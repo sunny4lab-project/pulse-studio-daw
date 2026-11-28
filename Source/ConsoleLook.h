@@ -10,7 +10,7 @@ public:
   if(style!=Slider::LinearVertical){LookAndFeel_V4::drawLinearSlider(g,x,y,w,h,pos,minPos,maxPos,style,slider);return;}
   if(h<12||w<12)return;const float cx=x+w*0.5f;
   g.setColour(PulseTheme::bgPrimary);g.fillRoundedRectangle(cx-3,y,6,(float)h,3);g.setColour(PulseTheme::border);g.drawRoundedRectangle(cx-3,y,6,(float)h,3,1);
-  g.setColour(Colour(0xff56616a));g.drawVerticalLine((int)cx,y,y+h);g.setColour(Colour(0xff26b9ad));g.drawVerticalLine((int)cx,pos,y+h);float last=-1000.f;
+  if(!slider.getProperties().getWithDefault("pulseCompactFader",false)){g.setColour(Colour(0xff56616a));g.drawVerticalLine((int)cx,y,y+h);g.setColour(Colour(0xff26b9ad));g.drawVerticalLine((int)cx,pos,y+h);float last=-1000.f;
   for(float db: {3.f,0.f,-5.f,-10.f,-20.f,-30.f,-40.f,-60.f}){
    if(db<slider.getMinimum() || db>slider.getMaximum())continue;
    float yy=(float)slider.getPositionOfValue(db);
@@ -18,13 +18,14 @@ public:
    g.drawHorizontalLine((int)yy,cx+7,cx+12);
    g.setFont(9.f);g.drawText(String((int)db),(int)cx+10,(int)yy-6,18,12,Justification::centredLeft,false);
   }
+  }
   float cw=std::min(21.f,w*0.72f),ch=15.f;
   Rectangle<float> cap(cx-cw/2,pos-ch/2,cw,ch);
   g.setColour(Colour(0xff080b0e));g.fillRoundedRectangle(cap.translated(1,2),3);
-  g.setGradientFill(ColourGradient(Colour(0xffe1e5e8),cap.getX(),cap.getY(),Colour(0xff7c8791),cap.getX(),cap.getBottom(),false));
+  g.setGradientFill(ColourGradient(Colour(0xfff8fafc),cap.getX(),cap.getY(),Colour(0xff334155),cap.getX(),cap.getBottom(),false));
   g.fillRoundedRectangle(cap,3);
   g.setColour(Colour(0xff424b54));g.drawRoundedRectangle(cap,3,1);
-  for(int i=-2;i<=2;++i){g.setColour(Colour(0xff56616a));g.drawHorizontalLine((int)pos+i*2,cap.getX()+4,cap.getRight()-4);}
+  if(!slider.getProperties().getWithDefault("pulseCompactFader",false))for(int i=-2;i<=2;++i){g.setColour(Colour(0xff56616a));g.drawHorizontalLine((int)pos+i*2,cap.getX()+4,cap.getRight()-4);}
   g.setColour(Colour(0xfff6f8fa));g.drawHorizontalLine((int)pos,cap.getX()+2,cap.getRight()-2);
  }
  void drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider&) override {
