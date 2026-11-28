@@ -9,7 +9,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  juce::KnownPluginList known;
  juce::Array<juce::PluginDescription> filtered;
  juce::StringArray favorites,failures;
- juce::Label heading,status;
+ juce::Label heading,status,columns;
  juce::TextEditor search;
  juce::ComboBox manufacturer,category;
  juce::ListBox list{"Installed effects",this};
@@ -61,9 +61,13 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  int getNumRows() override{return filtered.size();}
  void paintListBoxItem(int row,juce::Graphics& g,int w,int h,bool selected)override{
   if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto& p=filtered.getReference(row);
-  if(selected)g.fillAll(juce::Colour(0xff24485a));else if(row%2==0)g.fillAll(juce::Colour(0xff152431));
-  g.setColour(PulseTheme::text);g.setFont(13.f);g.drawFittedText((favorites.contains(p.createIdentifierString())?juce::String("* "):juce::String())+p.name,8,2,w*55/100-8,h-4,juce::Justification::centredLeft,1);
-  g.setColour(PulseTheme::muted);g.setFont(11.f);g.drawFittedText(p.manufacturerName+" | "+p.pluginFormatName+" | "+p.category,w*55/100,2,w*45/100-5,h-4,juce::Justification::centredLeft,1);
+  g.fillAll(selected?PulseTheme::active:PulseTheme::panel);auto a=juce::Rectangle<int>(8,1,std::max(0,w-16),h-2);int width=a.getWidth();
+  g.setColour(PulseTheme::text);g.setFont(12.f);
+  g.drawFittedText((favorites.contains(p.createIdentifierString())?juce::String("* "):juce::String())+p.name,a.removeFromLeft(width*29/100).reduced(2,0),juce::Justification::centredLeft,1);
+  g.drawFittedText(p.manufacturerName,a.removeFromLeft(width*23/100).reduced(2,0),juce::Justification::centredLeft,1);
+  g.drawFittedText(p.pluginFormatName,a.removeFromLeft(width*19/100).reduced(2,0),juce::Justification::centredLeft,1);
+  g.drawFittedText(p.category,a.reduced(2,0),juce::Justification::centredLeft,1);
+  g.setColour(PulseTheme::border.withAlpha(.55f));g.drawHorizontalLine(h-1,0,(float)w);
  }
  void selectedRowsChanged(int)override{updateButtons();}
  void listBoxItemDoubleClicked(int row,const juce::MouseEvent&)override{if(row>=0)loadSelected();}
@@ -156,22 +160,30 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
 
 public:
  PluginBrowser(Engine& engine,std::function<void(const juce::PluginDescription&)> callback,bool showInstruments=false):e(engine),instruments(showInstruments),onLoad(std::move(callback)){
-  for(auto* c:std::array<juce::Component*,13>{&heading,&status,&search,&manufacturer,&category,&list,&scan,&file,&cancel,&load,&favorite,&onlyFavorites,&clearBlacklist})addAndMakeVisible(c);
-  heading.setText(instruments?"PLUGIN LIBRARY / INSTRUMENTS":"PLUGIN LIBRARY / STEREO EFFECTS",juce::dontSendNotification);PulseTheme::style(heading,17,true);PulseTheme::style(status,11,false,PulseTheme::muted);
+  for(auto* c:std::array<juce::Component*,14>{&heading,&status,&search,&manufacturer,&category,&list,&scan,&file,&cancel,&load,&favorite,&onlyFavorites,&clearBlacklist,&columns})addAndMakeVisible(c);
+  heading.setText(instruments?"Instrument library":"Plugin library",juce::dontSendNotification);PulseTheme::style(heading,14,true);columns.setInterceptsMouseClicks(false);PulseTheme::style(status,11,false,PulseTheme::muted);
   search.setTextToShowWhenEmpty("Search plugin, manufacturer, category...",PulseTheme::muted);search.onTextChange=[this]{updateList();};
   manufacturer.onChange=[this]{updateList();};category.onChange=[this]{updateList();};
-  list.setRowHeight(28);list.setMultipleSelectionEnabled(false);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::panel);
+  list.setRowHeight(29);scan.setColour(juce::TextButton::buttonColourId,PulseTheme::active);list.setMultipleSelectionEnabled(false);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::panel);
   scan.onClick=[this]{startDefaultScan();};file.onClick=[this]{chooseFile();};cancel.onClick=[this]{finish(true);};load.onClick=[this]{loadSelected();};
   favorite.onClick=[this]{int row=list.getSelectedRow();if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto id=filtered[row].createIdentifierString();if(favorites.contains(id))favorites.removeString(id);else favorites.add(id);persist();updateList();};
   onlyFavorites.setClickingTogglesState(true);onlyFavorites.onClick=[this]{updateList();};
   clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pedal().deleteFile();persist();status.setText("Skipped plugins cleared. Scan again only if safe.",juce::dontSendNotification);};
   restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle.",juce::dontSendNotification);setSize(740,520);
  }
+ void refreshAvailability(){updateButtons();}
+ void focusLibrary(){search.grabKeyboardFocus();}
+ void reloadLibrary(){if(!scanning&&scanOwner==nullptr){favorites.clear();restore();updateList(true);}}
  void shutdown(){if(scanning)finish(true);else stopTimer();}
  ~PluginBrowser()override{shutdown();list.setModel(nullptr);}
+ void paint(juce::Graphics& g)override{
+  g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5,1);g.drawHorizontalLine(34,0,(float)getWidth());
+  auto a=columns.getBounds().reduced(8,0);int w=a.getWidth();g.setColour(PulseTheme::header);g.fillRect(columns.getBounds());g.setColour(PulseTheme::muted);g.setFont(11.f);
+  g.drawText("Plugin",a.removeFromLeft(w*29/100).reduced(2,0),juce::Justification::centredLeft);g.drawText("Vendor",a.removeFromLeft(w*23/100).reduced(2,0),juce::Justification::centredLeft);g.drawText("Format",a.removeFromLeft(w*19/100).reduced(2,0),juce::Justification::centredLeft);g.drawText("Category",a.reduced(2,0),juce::Justification::centredLeft);
+ }
  void resized()override{
-  auto r=getLocalBounds().reduced(10);heading.setBounds(r.removeFromTop(29));auto row=r.removeFromTop(30);search.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));manufacturer.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));category.setBounds(row.reduced(2));
-  row=r.removeFromTop(32);int n=4;for(auto* b:{&scan,&file,&cancel,&clearBlacklist})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));
-  status.setBounds(r.removeFromBottom(28));row=r.removeFromBottom(32);n=3;for(auto* b:{&onlyFavorites,&favorite,&load})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));list.setBounds(r.reduced(2));
+  auto r=getLocalBounds().reduced(8);heading.setBounds(r.removeFromTop(26));r.removeFromTop(6);auto row=r.removeFromTop(30);int n=4;for(auto* b:{&scan,&file,&cancel,&clearBlacklist})b->setBounds(row.removeFromLeft(std::min(96,row.getWidth()/n--)).reduced(2));
+  search.setBounds(r.removeFromTop(31).reduced(2));row=r.removeFromTop(27);manufacturer.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));category.setBounds(row.reduced(2));r.removeFromTop(4);
+  status.setBounds(r.removeFromBottom(36));row=r.removeFromBottom(28);n=3;for(auto* b:{&onlyFavorites,&favorite,&load})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));columns.setBounds(r.removeFromTop(27));list.setBounds(r);repaint();
  }
 };
