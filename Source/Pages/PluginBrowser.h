@@ -161,7 +161,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
 public:
  PluginBrowser(Engine& engine,std::function<void(const juce::PluginDescription&)> callback,bool showInstruments=false):e(engine),instruments(showInstruments),onLoad(std::move(callback)){
   for(auto* c:std::array<juce::Component*,14>{&heading,&status,&search,&manufacturer,&category,&list,&scan,&file,&cancel,&load,&favorite,&onlyFavorites,&clearBlacklist,&columns})addAndMakeVisible(c);
-  heading.setText(instruments?"Instrument library":"Plugin library",juce::dontSendNotification);PulseTheme::style(heading,14,true);columns.setInterceptsMouseClicks(false);PulseTheme::style(status,11,false,PulseTheme::muted);
+  heading.setText(instruments?"Instrument library":"Plugin library",juce::dontSendNotification);PulseTheme::style(heading,14,true);columns.setInterceptsMouseClicks(false,false);PulseTheme::style(status,11,false,PulseTheme::muted);
   search.setTextToShowWhenEmpty("Search plugin, manufacturer, category...",PulseTheme::muted);search.onTextChange=[this]{updateList();};
   manufacturer.onChange=[this]{updateList();};category.onChange=[this]{updateList();};
   list.setRowHeight(29);scan.setColour(juce::TextButton::buttonColourId,PulseTheme::active);list.setMultipleSelectionEnabled(false);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::panel);
