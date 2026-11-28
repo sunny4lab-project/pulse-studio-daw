@@ -2,7 +2,7 @@
 #include "../MixerStrip.h"
 #include "../UI/EnterpriseTheme.h"
 class ChannelInspector : public Component {
- OwnedArray<Strip>& strips;ComboBox selected,page;std::array<Slider,3> knobs;std::array<Label,3> labels;Label heading,hint,eqTitle;juce::Rectangle<int> graph;juce::Path response;std::array<float,pulse::eqBandCount> lastFreq{},lastGain{},lastQ{};bool lastBypass=false;TextButton bypass{"Tone bypass"};bool configuring=false;
+ OwnedArray<Strip>& strips;Engine& engine;double lastSampleRate=0;ComboBox selected,page;std::array<Slider,3> knobs;std::array<Label,3> labels;Label heading,hint,eqTitle;juce::Rectangle<int> graph;juce::Path response;std::array<float,pulse::eqBandCount> lastFreq{},lastGain{},lastQ{};bool lastBypass=false;TextButton bypass{"Tone bypass"};bool configuring=false;
  Strip* current() const {int i=selected.getSelectedId()-1;return i>=0&&i<strips.size()?strips[i]:nullptr;}
  int section() const {return page.getSelectedId();}
  void syncValues(){if(auto* s=current()){updateGraph(s->c.toneSettings());
@@ -15,7 +15,7 @@ class ChannelInspector : public Component {
   for(int i=0;i<3;++i)if(!knobs[i].isMouseButtonDown())knobs[i].setValue(v[i],dontSendNotification);
   bypass.setToggleState(s->c.toneBypass.load(),dontSendNotification);
  }}
- void updateGraph(const pulse::ToneSettings& t){if(t.frequency==lastFreq&&t.gain==lastGain&&t.q==lastQ&&t.bypass==lastBypass&&!response.isEmpty())return;lastFreq=t.frequency;lastGain=t.gain;lastQ=t.q;lastBypass=t.bypass;response.clear();std::array<pulse::PeakFilter,pulse::eqBandCount> filters;for(int i=0;i<pulse::eqBandCount;++i)filters[i].configure(t.frequency[i],t.gain[i],t.q[i],48000);for(int j=0;j<=160;++j){double x=j/160.0,w=6.283185307179586*20.0*std::pow(1000.0,x)/48000.0,db=0;double c=std::cos(w),s=std::sin(w),c2=std::cos(2*w),s2=std::sin(2*w);if(!t.bypass)for(auto& f:filters)if(f.active){double nr=f.b0+f.b1*c+f.b2*c2,ni=-f.b1*s-f.b2*s2,dr=1+f.a1*c+f.a2*c2,di=-f.a1*s-f.a2*s2;db+=10*std::log10(std::max(1e-12,(nr*nr+ni*ni)/std::max(1e-12,dr*dr+di*di)));}float y=(float)(.5-juce::jlimit(-18.0,18.0,db)/36.0);if(j==0)response.startNewSubPath((float)x,y);else response.lineTo((float)x,y);}repaint(graph);}
+ void updateGraph(const pulse::ToneSettings& t){double sr=std::max(8000.0,engine.rate.load());if(sr==lastSampleRate&&t.frequency==lastFreq&&t.gain==lastGain&&t.q==lastQ&&t.bypass==lastBypass&&!response.isEmpty())return;lastSampleRate=sr;lastFreq=t.frequency;lastGain=t.gain;lastQ=t.q;lastBypass=t.bypass;response.clear();std::array<pulse::PeakFilter,pulse::eqBandCount> filters;for(int i=0;i<pulse::eqBandCount;++i)filters[i].configure(t.frequency[i],t.gain[i],t.q[i],sr);for(int j=0;j<=160;++j){double x=j/160.0,w=6.283185307179586*std::min(sr*.499,20.0*std::pow(1000.0,x))/sr,db=0;double c=std::cos(w),s=std::sin(w),c2=std::cos(2*w),s2=std::sin(2*w);if(!t.bypass)for(auto& f:filters)if(f.active){double nr=f.b0+f.b1*c+f.b2*c2,ni=-f.b1*s-f.b2*s2,dr=1+f.a1*c+f.a2*c2,di=-f.a1*s-f.a2*s2;db+=10*std::log10(std::max(1e-12,(nr*nr+ni*ni)/std::max(1e-12,dr*dr+di*di)));}float y=(float)(.5-juce::jlimit(-18.0,18.0,db)/36.0);if(j==0)response.startNewSubPath((float)x,y);else response.lineTo((float)x,y);}repaint(graph);}
  void configure(){configuring=true;
   auto set=[&](int i,const String& name,double min,double max,double step,const String& suffix){labels[i].setText(name,dontSendNotification);knobs[i].setRange(min,max,step);knobs[i].setTextValueSuffix(suffix);knobs[i].setSkewFactor(1);knobs[i].setVisible(true);labels[i].setVisible(true);};
   if(section()==1){set(0,"High-pass",0,250,1," Hz");set(1,"Comp threshold",-60,0,.1," dB");set(2,"Comp ratio",1,8,.1,":1");hint.setText("Existing channel compressor and HPF.",dontSendNotification);}
@@ -28,7 +28,7 @@ class ChannelInspector : public Component {
  }
  void change(int i){if(configuring)return;if(auto* s=current()){float v=(float)knobs[i].getValue();if(section()==1){if(i==0)s->hp.setValue(v,sendNotificationSync);else if(i==1)s->c.threshold=v;else s->ratio.setValue(v,sendNotificationSync);}else if(section()==2){if(i==0)s->c.gateThreshold=v;else if(i==1)s->c.deessThreshold=v;}else if(section()<=10){int b=jlimit(0,pulse::eqBandCount-1,section()-3);if(i==0)s->c.eqFreq[b]=v;else if(i==1)s->c.eqGain[b]=v;else s->c.eqQ[b]=v;}else if(section()==11){if(i==0)s->c.trimDb=v;else if(i==1)s->c.polarity=v>.5f;else s->c.lowPass=v;}else if(section()==12){if(i==0)s->c.compAttack=v;else if(i==1)s->c.compRelease=v;else s->c.attackShape=v/100.f;}else{if(i==0)s->c.saturation=v/100.f;else if(i==1)s->c.channelLimit=v>.5f;else s->c.limitDb=v;}}}
 public:
- explicit ChannelInspector(OwnedArray<Strip>& s):strips(s){
+ explicit ChannelInspector(OwnedArray<Strip>& s,Engine& e):strips(s),engine(e){
   
   for(auto name:{"HPF / Compressor","Gate / De-esser","EQ 1 (low)","EQ 2 (mid)","EQ 3 (high)","EQ 4","EQ 5","EQ 6","EQ 7","EQ 8","Input / Polarity / LPF","Dynamics / Transient","Saturation / Peak ceiling"})page.addItem(name,page.getNumItems()+1);page.setSelectedId(3,dontSendNotification);
   for(auto* c:std::array<Component*,6>{&selected,&page,&heading,&hint,&bypass,&eqTitle})addAndMakeVisible(c);
