@@ -72,7 +72,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  void selectedRowsChanged(int)override{updateButtons();}
  void listBoxItemDoubleClicked(int row,const juce::MouseEvent&)override{if(row>=0)loadSelected();}
  void loadSelected(){
-  int row=list.getSelectedRow();if(scanning||!e.canEditInserts()||!juce::isPositiveAndBelow(row,filtered.size()))return;
+  int row=list.getSelectedRow();if(scanning||scanOwner!=nullptr||!e.canEditInserts()||!juce::isPositiveAndBelow(row,filtered.size()))return;
   auto description=filtered[row];if(onLoad)onLoad(description);
  }
  bool launch(const juce::String& action,const Candidate& item){
@@ -168,8 +168,8 @@ public:
   scan.onClick=[this]{startDefaultScan();};file.onClick=[this]{chooseFile();};cancel.onClick=[this]{finish(true);};load.onClick=[this]{loadSelected();};
   favorite.onClick=[this]{int row=list.getSelectedRow();if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto id=filtered[row].createIdentifierString();if(favorites.contains(id))favorites.removeString(id);else favorites.add(id);persist();updateList();};
   onlyFavorites.setClickingTogglesState(true);onlyFavorites.onClick=[this]{updateList();};
-  clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pedal().deleteFile();persist();status.setText("Skipped plugins cleared. Scan again only if safe.",juce::dontSendNotification);};
-  restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle.",juce::dontSendNotification);setSize(740,520);
+  clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pedal().deleteFile();persist();startDefaultScan();};
+  restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle. Double-click to load.",juce::dontSendNotification);setSize(740,520);
  }
  void refreshAvailability(){updateButtons();}
  void focusLibrary(){search.grabKeyboardFocus();}
