@@ -4,7 +4,7 @@
 using namespace juce;
 class ConsoleLook : public LookAndFeel_V4 {
 public:
- Font getTextButtonFont(TextButton&,int height) override {return Font(jlimit(10.f,13.f,height*0.55f));}
+ Font getTextButtonFont(TextButton&,int height) override {return Font(jlimit(10.f,12.f,height*0.43f));}
  void drawButtonBackground(Graphics& g,Button& b,const Colour& base,bool over,bool down) override {auto q=b.getLocalBounds().toFloat().reduced(0.8f);auto col=down?base.brighter(0.18f):over?base.brighter(0.09f):base;g.setColour(col);g.fillRoundedRectangle(q,4);g.setColour(over||b.getToggleState()?PulseTheme::cyan:PulseTheme::border);g.drawRoundedRectangle(q,4,0.8f);}
  void drawLinearSlider(Graphics& g,int x,int y,int w,int h,float pos,float minPos,float maxPos,const Slider::SliderStyle style,Slider& slider) override {
   if(style!=Slider::LinearVertical){LookAndFeel_V4::drawLinearSlider(g,x,y,w,h,pos,minPos,maxPos,style,slider);return;}
