@@ -31,6 +31,7 @@ class TimelineEditor final : public juce::Component,private juce::Timer {
     if(ev.x>=labelWidth){auto& clips=o.model.tracks[t].clips;for(int i=(int)clips.size()-1;i>=0;--i)if(at>=clips[i].start&&at<clips[i].start+clips[i].length){o.selectedClip=i;dragTrack=t;dragClip=i;dragStart=clips[i].start;break;}}
     o.syncFields();
    }
+   if(ev.mods.isPopupMenu()){dragTrack=dragClip=-1;o.openContextMenu(*this);repaint();return;}
    if(ev.x>=labelWidth&&!o.e.trackRecorder.active()&&!o.e.multitrack.active())o.e.transport.setPosition(juce::jlimit(0.0,o.e.transport.getLengthInSeconds(),(double)o.frameAt(ev.x)/pulse::timelineRate));
    repaint();
   }
@@ -41,6 +42,16 @@ class TimelineEditor final : public juce::Component,private juce::Timer {
    c.start=juce::jlimit((Frame)0,pulse::timelineLimit-c.length,dragStart+delta);o.commit(std::move(next));
   }
  } canvas{*this};
+ void openContextMenu(juce::Component& target){
+  const bool idle=e.canEditInserts()&&!exportTask&&!bounceTask&&musicDialog==nullptr&&instrumentDialog==nullptr;
+  juce::PopupMenu m;m.addItem(1,"Insert audio track",idle);m.addItem(2,"Import audio",idle);m.addItem(3,"Duplicate track",idle&&hasTrack());m.addItem(4,"Delete track",idle&&hasTrack());m.addItem(5,"Rename track",idle&&hasTrack());m.addItem(6,"MIDI / automation",idle&&hasTrack());m.addItem(7,"Bounce instrument to audio",idle&&hasTrack()&&!model.tracks[selectedTrack].notes.empty()&&model.tracks[selectedTrack].clips.empty());m.addSeparator();m.addItem(8,"Split at cursor",idle&&hasClip());m.addItem(9,"Duplicate clip",idle&&hasClip());m.addItem(10,"Delete clip",idle&&hasClip());m.addItem(11,"Loop clip",idle&&hasClip());m.addItem(12,"Launch clip",idle&&hasClip());
+  juce::Component::SafePointer<TimelineEditor> self(this);int track=selectedTrack,clip=selectedClip;
+  m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),[self,track,clip](int id){if(!self||!id||!self->e.canEditInserts()||self->exportTask||self->bounceTask||self->selectedTrack!=track||self->selectedClip!=clip)return;
+   if(id==3&&self->hasTrack()){auto next=self->model;auto t=next.tracks[track];t.name+=" Copy";t.mute=true;t.solo=false;next.tracks.push_back(std::move(t));if(self->commit(std::move(next))){self->selectedTrack=(int)self->model.tracks.size()-1;self->selectedClip=-1;self->syncFields();}return;}
+   if(id==5&&self->hasTrack()){self->name.grabKeyboardFocus();self->name.selectAll();return;}
+   juce::TextButton* action=nullptr;switch(id){case 1:action=&self->addTrack;break;case 2:action=&self->import;break;case 4:action=&self->eraseTrack;break;case 6:action=&self->music;break;case 7:action=&self->bounce;break;case 8:action=&self->split;break;case 9:action=&self->duplicate;break;case 10:action=&self->erase;break;case 11:action=&self->loopClip;break;case 12:action=&self->launch;break;}if(action&&action->isEnabled()&&action->onClick)action->onClick();
+  });
+ }
  bool hasTrack()const{return selectedTrack>=0&&selectedTrack<(int)model.tracks.size();}
  bool hasClip()const{return hasTrack()&&selectedClip>=0&&selectedClip<(int)model.tracks[selectedTrack].clips.size();}
  Frame frameAt(int x)const{return std::max<Frame>(0,(Frame)std::llround((x-labelWidth)/pixelsPerSecond*pulse::timelineRate));}
