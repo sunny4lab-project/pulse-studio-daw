@@ -5,6 +5,7 @@
 #include "CallbackDeadline.h"
 #include "AutoMixControl.h"
 #include "ChannelColours.h"
+#include "InputAutoPatch.h"
 #undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -73,4 +74,11 @@ static void testChannelColours(){
  assert(pulse::defaultChannelColour(1,1)==pulse::channelPalette[7]);
  assert(!pulse::validChannelColour(0x0055cb92u));
 }
-int main(){testTone();testMaster();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testInputAutoPatch(){
+ auto plan=pulse::planInputAutoPatch({-1,0,-1,4,-1},{-1,-1,2,-1,-1},6);
+ assert((plan==std::vector<int>{1,-1,-1,-1,3}));
+ assert((pulse::planInputAutoPatch({-1,-1,-1,-1},{-1,-1,-1,-1},2)==std::vector<int>{0,1,-1,-1}));
+ assert((pulse::planInputAutoPatch({-1,2},{-1,-1},0)==std::vector<int>{-1,-1}));
+ assert((pulse::planInputAutoPatch({-1,-1},{-1},4)==std::vector<int>{-1,-1}));
+}
+int main(){testTone();testMaster();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
