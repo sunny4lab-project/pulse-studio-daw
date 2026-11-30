@@ -51,7 +51,7 @@ inline bool testOutputMixes(){
  if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(1,samples-1),.04f)||!close(separated.getSample(2,samples-1),.4f*std::sqrt(.5f)*.25f)||!close(separated.getSample(3,samples-1),.4f*std::sqrt(.5f)*.25f))return pulse::testFailure(__FILE__,__LINE__);
  // Independent broadcast input must remain audible with no FOH input.
  d.source=-1;settle();if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.4f*std::sqrt(.5f)*.25f))return pulse::testFailure(__FILE__,__LINE__);
- d.broadcastSource=-1;settle();if(!close(separated.getSample(2,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);
+ d.broadcastBus=4;dual.broadcastBusGain[4]=.5f;settle();if(!close(separated.getSample(2,samples-1),.4f*std::sqrt(.5f)*.125f)||!close(dual.broadcastBusL[4].load(),.4f*std::sqrt(.5f)*.5f))return pulse::testFailure(__FILE__,__LINE__);dual.broadcastBusMute[4]=true;settle();if(!close(separated.getSample(2,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);dual.broadcastBusMute[4]=false;d.broadcastSource=-1;settle();if(!close(separated.getSample(2,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);
  dual.disarmAux();settle();return close(separated.getSample(2,samples-1),0.f);
 }
 }
