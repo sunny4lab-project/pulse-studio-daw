@@ -50,6 +50,15 @@ unexpected LIVE activation occurs.
    FOH timing stays unchanged, and disarming/rearming produces silence during
    the delay's initial fill rather than old audio. Restore 0 ms afterwards.
 
+8. With a known broadcast test mix, use **Setup → Save scene** (slot 1),
+   close and reopen Pulse Studio, restore the same project and press
+   **Recall scene**. Confirm only broadcast fader, pan, mute, lock and mix mode
+   change; no output becomes armed and routing does not move. Then modify one
+   channel name, house/broadcast input assignment or broadcast bus patch and
+   confirm Recall refuses to apply the old scene. Save it again only after
+   verifying the revised patch. Saved slots are user-local, not part of the
+   project file; no scene is applied automatically at startup.
+
    Positive delay makes broadcast audio **later**; it cannot correct audio
    that is already later than the video. Change it only with LIVE off.
 
