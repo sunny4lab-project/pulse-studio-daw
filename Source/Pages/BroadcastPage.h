@@ -145,14 +145,15 @@ public:
   const int consoleHeight=std::min(r.getHeight(),juce::jlimit(275,440,std::max(275,r.getHeight()-180)));
   auto console=r.removeFromTop(consoleHeight);
   masterPanel=console.removeFromRight(std::min(184,console.getWidth()/3)).reduced(1);
-  auto side=masterPanel.reduced(7);masterTitle.setBounds(side.removeFromTop(20));loudness.setBounds(side.removeFromTop(52));
-  const int meterHeight=std::min(110,std::max(30,side.getHeight()/3));masterMeter=side.removeFromTop(meterHeight+3).withSizeKeepingCentre(42,meterHeight);
-  peakInfo.setBounds(side.removeFromTop(32));outputLabel.setBounds(side.removeFromTop(17));outputPair.setBounds(side.removeFromTop(25));masterGain.setBounds(side.removeFromTop(27));masterMute.setBounds(side.removeFromTop(24));note.setBounds(side.removeFromTop(30));showLog.setBounds(side.removeFromTop(23));history.setBounds(logVisible?side:juce::Rectangle<int>());
+  const bool compactMaster=masterPanel.getHeight()<340;
+  auto side=masterPanel.reduced(7);masterTitle.setBounds(side.removeFromTop(compactMaster?19:20));loudness.setBounds(side.removeFromTop(compactMaster?40:52));
+  const int meterHeight=std::min(compactMaster?50:110,std::max(compactMaster?24:30,side.getHeight()/(compactMaster?5:3)));masterMeter=side.removeFromTop(meterHeight+3).withSizeKeepingCentre(42,meterHeight);
+  peakInfo.setBounds(side.removeFromTop(compactMaster?25:32));outputLabel.setBounds(side.removeFromTop(compactMaster?15:17));outputPair.setBounds(side.removeFromTop(25));masterGain.setBounds(side.removeFromTop(compactMaster?24:27));masterMute.setBounds(side.removeFromTop(compactMaster?22:24));note.setBounds(side.removeFromTop(compactMaster?23:30));showLog.setBounds(side.removeFromTop(compactMaster?19:23));history.setBounds(logVisible?side:juce::Rectangle<int>());
   route.setVisible(false);output.setVisible(false);
 
   auto bankHeader=console.removeFromTop(27);addChannel.setBounds(bankHeader.removeFromRight(std::min(82,bankHeader.getWidth())).reduced(1));busesTab.setBounds(bankHeader.removeFromRight(std::min(55,bankHeader.getWidth())).reduced(1));inputsTab.setBounds(bankHeader.removeFromRight(std::min(55,bankHeader.getWidth())).reduced(1));consoleHeading.setBounds(bankHeader.reduced(3));
   viewport.setVisible(!checks);viewport.setBounds(console);meterHelp.setVisible(checks);historyGraph=checks?console.withTrimmedBottom(38):juce::Rectangle<int>();if(checks)meterHelp.setBounds(console.removeFromBottom(34).reduced(4));
-  const int w=86,h=std::max(275,console.getHeight()-12);const int count=busView?busRows.size():rows.size();bank.setSize(std::max(console.getWidth()-12,count*w+4),h);
+  const int w=86,h=rows.isEmpty()&&!busView?std::max(1,console.getHeight()):std::max(275,console.getHeight()-12);const int count=busView?busRows.size():rows.size();bank.setSize(std::max(console.getWidth()-12,count*w+4),h);
   for(int i=0;i<rows.size();++i){rows[i]->setVisible(!busView);rows[i]->setBounds(i*w,0,w-3,h);}
   for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(busView);busRows[i]->setBounds(i*w,0,w-3,h);}
   emptyHint.setVisible(!checks&&!busView&&rows.isEmpty());emptyHint.setBounds(viewport.getBounds().reduced(20));emptyHint.toFront(false);
