@@ -12,7 +12,7 @@ class DeviceConnectPanel final : public juce::Component {
  juce::TextButton refresh{"Refresh devices"},connect{"Connect"},advanced{"Advanced settings"},back{"Back to connection"};
  juce::StringArray backendNames,inputNames,outputNames;
  std::unique_ptr<juce::AudioDeviceSelectorComponent> selector;
- bool shared=false;
+ bool shared=false,embedded=false;
  juce::AudioIODeviceType* selectedType(){
   for(auto* t:e.devices.getAvailableDeviceTypes())if(t->getTypeName()==backend.getText())return t;
   return nullptr;
@@ -60,8 +60,9 @@ class DeviceConnectPanel final : public juce::Component {
   for(int i=0;i<names.size();++i)box.addItem(names[i],i+1);box.setSelectedId(selected,juce::dontSendNotification);
  }
 public:
- explicit DeviceConnectPanel(Engine& engine):e(engine){
-  header.setText("Universal audio connection",juce::dontSendNotification);PulseTheme::style(header,18,true);addAndMakeVisible(header);
+ std::function<void()> beforeConnect,afterConnect;
+ explicit DeviceConnectPanel(Engine& engine,bool inlineView=false):e(engine),embedded(inlineView){
+  header.setText("Universal audio device",juce::dontSendNotification);PulseTheme::style(header,18,true);addAndMakeVisible(header);
   note.setText("Select the interface and startup parameters before opening the driver. Use driver defaults or a known compatible sample rate and buffer.",juce::dontSendNotification);note.setJustificationType(juce::Justification::topLeft);PulseTheme::style(note,12,false,PulseTheme::muted);addAndMakeVisible(note);
   const char* names[]={"Audio backend","Input device","Output / shared device","Sample rate (Hz)","Buffer (samples)","Input channels","Output channels"};
   juce::ComboBox* boxes[]={&backend,&input,&output,&sampleRate,&bufferSize,&inputCount,&outputCount};
@@ -76,11 +77,11 @@ public:
   refresh.onClick=[this]{inventory();};backend.onChange=[this]{endpoints();};
   output.onChange=[this]{if(shared){int idx=inputNames.indexOf(selectedName(output,outputNames));input.setSelectedId(idx>=0?idx+2:1,juce::dontSendNotification);}};
   connect.onClick=[this]{
-   auto in=selectedName(input,inputNames),out=selectedName(output,outputNames);
+   if(!e.canEditInserts()){showResult("Stop live audio, playback and recording first.");return;}if(beforeConnect)beforeConnect();auto in=selectedName(input,inputNames),out=selectedName(output,outputNames);
    auto error=e.openSelectedDevice(backend.getText(),in,out,sampleRate.getText().getDoubleValue(),bufferSize.getText().getIntValue(),in.isEmpty()?0:inputCount.getText().getIntValue(),outputCount.getText().getIntValue());
-   advanced.setEnabled(error.isEmpty());showResult(error);
+   advanced.setEnabled(error.isEmpty());showResult(error);if(afterConnect)afterConnect();
   };
-  advanced.onClick=[this]{setAdvanced(true);};back.onClick=[this]{setAdvanced(false);};
+  advanced.onClick=[this]{setAdvanced(true);};if(embedded)advanced.setVisible(false);back.onClick=[this]{setAdvanced(false);};
   inventory();auto* d=e.devices.getCurrentAudioDevice();
   if(d&&d->isPlaying()){
    auto current=e.devices.getAudioDeviceSetup();int idx=backendNames.indexOf(e.devices.getCurrentAudioDeviceType());if(idx>=0)backend.setSelectedId(idx+2,juce::dontSendNotification);endpoints(current.inputDeviceName,current.outputDeviceName);
@@ -89,11 +90,11 @@ public:
   advanced.setEnabled(d&&d->isPlaying());showResult(e.deviceError);setSize(610,550);
  }
  void resized() override {
-  auto r=getLocalBounds().reduced(12);header.setBounds(r.removeFromTop(32));
+  auto r=getLocalBounds().reduced(8);header.setBounds(r.removeFromTop(28));
   if(selector){back.setBounds(r.removeFromBottom(32).removeFromLeft(180));selector->setBounds(r);return;}
-  note.setBounds(r.removeFromTop(44));
+  note.setBounds(r.removeFromTop(embedded?0:44));
   juce::ComboBox* boxes[]={&backend,&input,&output,&sampleRate,&bufferSize,&inputCount,&outputCount};
-  for(int i=0;i<7;++i){auto row=r.removeFromTop(30);labels[(size_t)i].setBounds(row.removeFromLeft(170));boxes[i]->setBounds(row.reduced(2));}
-  auto row=r.removeFromTop(36);refresh.setBounds(row.removeFromLeft(row.getWidth()/3).reduced(2));connect.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));advanced.setBounds(row.reduced(2));report.setBounds(r.reduced(2));
+  for(int i=0;i<7;++i){auto row=r.removeFromTop(embedded?25:30);labels[(size_t)i].setBounds(row.removeFromLeft(std::min(135,row.getWidth()/2)));boxes[i]->setBounds(row.reduced(1));}
+  auto row=r.removeFromTop(28);refresh.setBounds(row.removeFromLeft(std::min(108,row.getWidth()/2)).reduced(1));connect.setBounds(row.removeFromLeft(std::min(90,row.getWidth())).reduced(1));if(!embedded)advanced.setBounds(row.reduced(1));report.setBounds(r.reduced(1));
  }
 };
