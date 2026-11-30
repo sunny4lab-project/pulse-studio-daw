@@ -9,9 +9,34 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
  Engine& e; pulse::DeviceMonitor& monitor;
  juce::Label heading,deviceName,format,connection,state,section,columns,tip,result;
  juce::TextButton configure{"Configure device"},scan{"Refresh devices"},save{"Save setup"},bulk{"Create mixer inputs"},routing{"Open routing"},autoReconnect{"Auto reconnect"};
- juce::TextButton inputs{"Active inputs"},outputs{"Active outputs"},discovered{"Discovered devices"},debug{"Diagnostics"};
+ juce::TextButton inputs{"Active inputs"},outputs{"Active outputs"},discovered{"Discovered devices"},debug{"Diagnostics"},exportReport{"Export diagnostics"};
  juce::ListBox list{"Audio endpoints",this};
- juce::StringArray lines; int tab=0; bool live=false;std::unique_ptr<DeviceConnectPanel> inlineSetup;juce::TextButton disconnect{"Disconnect"};juce::Rectangle<int> connectionCard,assignmentCard,setupCard;
+ juce::StringArray lines; int tab=0; bool live=false;std::unique_ptr<DeviceConnectPanel> inlineSetup;std::unique_ptr<juce::FileChooser> reportChooser;juce::TextButton disconnect{"Disconnect"};juce::Rectangle<int> connectionCard,assignmentCard,setupCard;
+ juce::String diagnosticReport()const{
+  juce::String report="Pulse Studio - hardware preflight report\n";
+  report<<"Generated: "<<juce::Time::getCurrentTime().toString(true,true)<<"\n";
+  report<<"OS: "<<juce::SystemStats::getOperatingSystemName()<<"\n";
+  report<<"Monitor: "<<monitor.status()<<"\n";
+  auto* d=e.devices.getCurrentAudioDevice();
+  report<<"Connected device: "<<(d?d->getName():"None")<<"\n";
+  report<<"Driver backend: "<<(d?d->getTypeName():"Offline")<<"\n";
+  if(d){
+   report<<"Sample rate (Hz): "<<juce::String(d->getCurrentSampleRate(),0)<<"\n";
+   report<<"Buffer size (samples): "<<d->getCurrentBufferSizeSamples()<<"\n";
+   report<<"Available input slots: "<<d->getInputChannelNames().size()<<"\n";
+   report<<"Available output slots: "<<d->getOutputChannelNames().size()<<"\n";
+   report<<"Enabled inputs: "<<e.activeChannelNames(true).joinIntoString(", ")<<"\n";
+   report<<"Enabled outputs: "<<e.activeChannelNames(false).joinIntoString(", ")<<"\n";
+   report<<"Driver CPU usage (%): "<<juce::String(e.devices.getCpuUsage()*100,1)<<"\n";
+  }
+  report<<"Engine fault: "<<(e.deviceFault.load()?"Yes":"No")<<"\n";
+  report<<"Alignment fault: "<<(e.alignmentFault.load()?"Yes":"No")<<"\n";
+  report<<"Recording write errors: "<<juce::String((int)e.missedWrites.load())<<"\n";
+  report<<"Device error: "<<e.deviceError<<"\n";
+  report<<"Detected endpoints:\n"<<monitor.devices().joinIntoString("\n")<<"\n";
+  report<<"\nNote: This is a device inventory/status report, not a round-trip latency measurement.\n";
+  return report;
+ }
  int getNumRows() override {return lines.size();}
  void paintListBoxItem(int row,juce::Graphics& g,int w,int h,bool selected) override {
   if(!juce::isPositiveAndBelow(row,lines.size()))return;
@@ -22,7 +47,7 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   g.drawFittedText(lines[row].trim(),r,juce::Justification::centredLeft,1);
   g.setColour(PulseTheme::border);g.drawHorizontalLine(h-1,0,(float)w);
  }
- void select(int n){tab=n;for(int i=0;i<4;++i)std::array<juce::TextButton*,4>{&inputs,&outputs,&discovered,&debug}[i]->setToggleState(i==tab,juce::dontSendNotification);list.deselectAllRows();refresh();}
+ void select(int n){tab=n;for(int i=0;i<4;++i)std::array<juce::TextButton*,4>{&inputs,&outputs,&discovered,&debug}[i]->setToggleState(i==tab,juce::dontSendNotification);exportReport.setVisible(tab==3);list.deselectAllRows();refresh();}
  void updateLines(const juce::StringArray& next){if(lines==next)return;lines=next;list.updateContent();list.repaint();}
 public:
  std::function<void()> onConfigure,onBulkAdd,onRouting;std::function<juce::StringArray()> assignmentRows;
@@ -36,6 +61,11 @@ public:
   bulk.onClick=[this]{if(onBulkAdd)onBulkAdd();};routing.onClick=[this]{if(onRouting)onRouting();};
   autoReconnect.setClickingTogglesState(true);autoReconnect.setToggleState(monitor.autoEnabled(),juce::dontSendNotification);autoReconnect.onClick=[this]{monitor.setAutoEnabled(autoReconnect.getToggleState());};
   inputs.onClick=[this]{select(0);};outputs.onClick=[this]{select(1);};discovered.onClick=[this]{select(2);};debug.onClick=[this]{select(3);};
+  addAndMakeVisible(exportReport);exportReport.setTooltip("Save local driver and channel details for a WING/Dante/Focusrite hardware review; no audio is captured.");exportReport.onClick=[this]{
+   reportChooser=std::make_unique<juce::FileChooser>("Save audio hardware diagnostics",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("PulseStudio-Hardware-Report.txt"),"*.txt");
+   juce::Component::SafePointer<AudioDevicePage> safe(this);
+   reportChooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting,[safe](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File{})return;auto output=f.getResult().withFileExtension("txt");auto text=safe->diagnosticReport();safe->result.setText(output.replaceWithText(text)?"Diagnostics saved to "+output.getFullPathName():"Could not write diagnostics file.",juce::dontSendNotification);});
+  };
   addAndMakeVisible(disconnect);disconnect.onClick=[this]{if(!e.canEditInserts())return;monitor.beginConfiguration();e.enabled=false;e.disarmAux();e.devices.closeAudioDevice();monitor.tick(false);refresh();};list.setRowHeight(26);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::bgPrimary);list.setOutlineThickness(1);list.setColour(juce::ListBox::outlineColourId,PulseTheme::border);select(0);
  }
  ~AudioDevicePage() override {list.setModel(nullptr);}
@@ -65,5 +95,5 @@ public:
   updateLines(next);repaint();
  }
  void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,setupCard,"");pulseui::card(g,connectionCard,"Connection status");pulseui::card(g,assignmentCard,"Hardware channel assignment");auto a=connectionCard.reduced(8).withTrimmedTop(33);auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();pulseui::kv(g,a.removeFromTop(25),"Device",active?d->getName():juce::String("Offline"));pulseui::kv(g,a.removeFromTop(25),"Driver",active?d->getTypeName():juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Input channels",juce::String(e.activeChannelNames(true).size()));pulseui::kv(g,a.removeFromTop(25),"Output channels",juce::String(e.activeChannelNames(false).size()));pulseui::kv(g,a.removeFromTop(25),"Measured round trip","Not measured");pulseui::kv(g,a.removeFromTop(25),"Clock / sample rate",active?juce::String(d->getCurrentSampleRate(),0)+" Hz":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Buffer duration",active&&d->getCurrentSampleRate()>0?juce::String(1000.0*d->getCurrentBufferSizeSamples()/d->getCurrentSampleRate(),2)+" ms":juce::String("--"));}
- void resized()override{auto a=getLocalBounds().reduced(5);auto top=a.removeFromTop(std::min(300,a.getHeight()*3/5));setupCard=top.removeFromLeft((top.getWidth()-6)/2);top.removeFromLeft(6);connectionCard=top;a.removeFromTop(6);assignmentCard=a;auto left=setupCard.reduced(5);if(inlineSetup)inlineSetup->setBounds(left);auto right=connectionCard.reduced(7).withTrimmedTop(212);auto row=right.removeFromTop(25);configure.setButtonText("Advanced setup");configure.setBounds(row.removeFromLeft(std::min(115,row.getWidth()/2)).reduced(1));disconnect.setBounds(row.removeFromLeft(std::min(90,row.getWidth())).reduced(1));autoReconnect.setBounds(row.reduced(1));row=right.removeFromTop(25);scan.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(1));save.setBounds(row.reduced(1));result.setBounds(right.removeFromTop(24));for(auto* c:std::array<juce::Component*,6>{&heading,&deviceName,&format,&connection,&state,&section})c->setVisible(false);auto r=assignmentCard.reduced(7).withTrimmedTop(31);row=r.removeFromTop(27);int n=6;for(auto* b:{&inputs,&outputs,&discovered,&debug,&bulk,&routing})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(1));columns.setBounds(r.removeFromTop(20));tip.setBounds(r.removeFromBottom(20));list.setBounds(r);}
+ void resized()override{auto a=getLocalBounds().reduced(5);auto top=a.removeFromTop(std::min(300,a.getHeight()*3/5));setupCard=top.removeFromLeft((top.getWidth()-6)/2);top.removeFromLeft(6);connectionCard=top;a.removeFromTop(6);assignmentCard=a;auto left=setupCard.reduced(5);if(inlineSetup)inlineSetup->setBounds(left);auto right=connectionCard.reduced(7).withTrimmedTop(212);auto row=right.removeFromTop(25);configure.setButtonText("Advanced setup");configure.setBounds(row.removeFromLeft(std::min(115,row.getWidth()/2)).reduced(1));disconnect.setBounds(row.removeFromLeft(std::min(90,row.getWidth())).reduced(1));autoReconnect.setBounds(row.reduced(1));row=right.removeFromTop(25);scan.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(1));save.setBounds(row.reduced(1));result.setBounds(right.removeFromTop(24));for(auto* c:std::array<juce::Component*,6>{&heading,&deviceName,&format,&connection,&state,&section})c->setVisible(false);auto r=assignmentCard.reduced(7).withTrimmedTop(31);row=r.removeFromTop(27);int n=6;for(auto* b:{&inputs,&outputs,&discovered,&debug,&bulk,&routing})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(1));columns.setBounds(r.removeFromTop(20));if(tab==3)exportReport.setBounds(r.removeFromBottom(24).removeFromRight(std::min(150,r.getWidth())).reduced(1));tip.setBounds(r.removeFromBottom(20));list.setBounds(r);}
 };
