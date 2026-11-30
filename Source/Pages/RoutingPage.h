@@ -1,15 +1,13 @@
 #pragma once
 #include "../EnterprisePanels.h"
-#include "../UI/EnterpriseTheme.h"
 #include "OutputMixPage.h"
 #include "InputPatchPage.h"
-class RoutingPage : public juce::Component {
- InputPatchPage patch;RoutingMatrix matrix;OutputMixPage outputs;juce::Label note;
- juce::TextButton patchTab{"Input patch"},busTab{"Bus routing"},outputTab{"Output patch"};
- int page=0;
- void update(){patch.setVisible(page==0);matrix.setVisible(page==1);outputs.setVisible(page==2);patchTab.setToggleState(page==0,juce::dontSendNotification);busTab.setToggleState(page==1,juce::dontSendNotification);outputTab.setToggleState(page==2,juce::dontSendNotification);note.setText(page==0?"Hardware input → mixer channel → bus":page==1?"Channel → one of ten stereo buses":"Master / auxiliary mix → hardware stereo pair",juce::dontSendNotification);resized();refresh();}
+class RoutingPage:public Component{
+ Engine& e;InputPatchPage patch;RoutingMatrix matrix;OutputMixPage outputs;TextButton overview{"Matrix"},inputTab{"Input patch"},outputTab{"Output patch"};ComboBox mode;Rectangle<int> alignment,summary;int page=0;
+ void select(int i){page=i;resized();refresh();}
 public:
- RoutingPage(Engine& e,juce::OwnedArray<Strip>& s,std::array<juce::String,B>& n):patch(e,s,n),matrix(s,n),outputs(e,n){for(auto* c:std::array<juce::Component*,7>{&patch,&matrix,&outputs,&note,&patchTab,&busTab,&outputTab})addAndMakeVisible(c);PulseTheme::style(note,11,false,PulseTheme::muted);patchTab.onClick=[this]{page=0;update();};busTab.onClick=[this]{page=1;update();};outputTab.onClick=[this]{page=2;update();};update();}
- void refresh(){if(page==0)patch.refresh();else if(page==2)outputs.refresh();else matrix.repaint();}
- void resized() override {auto r=getLocalBounds();auto row=r.removeFromTop(30);int n=3;for(auto* b:{&patchTab,&busTab,&outputTab})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));note.setBounds(r.removeFromBottom(22));if(page==0)patch.setBounds(r);else if(page==1)matrix.setBounds(r);else outputs.setBounds(r);}
+ RoutingPage(Engine& eng,OwnedArray<Strip>& s,std::array<String,B>& n):e(eng),patch(eng,s,n),matrix(eng,s,n),outputs(eng,n){for(auto* c:std::array<Component*,7>{&patch,&matrix,&outputs,&overview,&inputTab,&outputTab,&mode})addAndMakeVisible(c);overview.onClick=[this]{select(0);};inputTab.onClick=[this]{select(1);};outputTab.onClick=[this]{select(2);};mode.addItem("Low latency",1);mode.addItem("Compensated",2);mode.onChange=[this]{e.setCompensated(mode.getSelectedId()==2);refresh();};select(0);}
+ void refresh(){if(page==1)patch.refresh();if(page==2)outputs.refresh();if(page==0){mode.setEnabled(e.canEditInserts());if(!mode.isPopupActive())mode.setSelectedId(e.compensated.load()?2:1,dontSendNotification);matrix.repaint();repaint();}}
+ void paint(Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);if(page!=0)return;pulseui::card(g,summary,"Output patch");pulseui::card(g,alignment,"Alignment");auto a=summary.reduced(8).withTrimmedTop(32);auto pair=[](int n){return n<0?String("Disabled"):String(2*n+1)+" / "+String(2*n+2);};pulseui::kv(g,a.removeFromTop(25),"Master",pair(e.masterPair.load()));for(int j=0;j<pulse::auxMixCount;++j)pulseui::kv(g,a.removeFromTop(25),j==0?"Broadcast":j==1?"Monitors":"Recording",pair(e.auxPair[j].load())+" | "+(e.auxArmed[j].load()?"Armed":"Not armed"));a=alignment.reduced(8).withTrimmedTop(65);auto* d=e.devices.getCurrentAudioDevice();pulseui::kv(g,a.removeFromTop(25),"Device",d?d->getName():"Not connected");pulseui::kv(g,a.removeFromTop(25),"Plugin delay",String(e.alignmentSamples.load())+" samples");pulseui::kv(g,a.removeFromTop(25),"Actual round trip","Not measured");}
+ void resized()override{auto a=getLocalBounds().reduced(4);auto top=a.removeFromTop(27);for(auto* b:{&overview,&inputTab,&outputTab})b->setBounds(top.removeFromLeft(std::min(100,top.getWidth())).reduced(1));overview.setToggleState(page==0,dontSendNotification);inputTab.setToggleState(page==1,dontSendNotification);outputTab.setToggleState(page==2,dontSendNotification);matrix.setVisible(page==0);mode.setVisible(page==0);patch.setVisible(page==1);outputs.setVisible(page==2);if(page==1)patch.setBounds(a);else if(page==2)outputs.setBounds(a);else{auto low=a.removeFromBottom(std::min(180,a.getHeight()/2));summary=low.removeFromLeft((low.getWidth()-8)/2);low.removeFromLeft(8);alignment=low;mode.setBounds(alignment.reduced(8).withTrimmedTop(33).removeFromTop(26));a.removeFromBottom(6);matrix.setBounds(a);}}
 };
