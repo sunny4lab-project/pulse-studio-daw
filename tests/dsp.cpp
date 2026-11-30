@@ -1,5 +1,6 @@
 #include "Dsp.h"
 #include "ToneDSP.h"
+#include "BroadcastEq.h"
 #include "MasterDSP.h"
 #include "DelayAlignment.h"
 #include "CallbackDeadline.h"
@@ -19,6 +20,36 @@ static void testTone(){
  assert(measure(1000,.5f)>.30);
  t.gate=-80;t.deess=-32;dsp.prepare(t,rate);assert(measure(10000,.5f)<.30);
  t.bypass=true;dsp.prepare(t,rate);assert(dsp.process(.37f)==.37f);
+}
+static void testBroadcastEq(){
+ pulse::BroadcastEq eq;
+ const std::array<float,3> flat{};
+ float l[]={.25f,-.5f,1.f},r[]={-.125f,.75f,-1.f};
+ eq.process(l,r,3,48000,flat,false);
+ assert(l[0]==.25f&&l[1]==-.5f&&l[2]==1.f);
+ assert(r[0]==-.125f&&r[1]==.75f&&r[2]==-1.f);
+ eq.process(l,r,3,48000,flat,true);
+ assert(l[0]==.25f&&l[1]==-.5f&&l[2]==1.f);
+ assert(r[0]==-.125f&&r[1]==.75f&&r[2]==-1.f);
+ auto measure=[&](int band,float frequency,float db){
+  eq.reset();std::array<float,3> bands{};bands[(size_t)band]=db;
+  std::array<float,256> left{},right{};double power=0;constexpr double rate=48000;
+  for(int block=0;block<188;++block){
+   for(int i=0;i<256;++i){int sample=block*256+i;left[i]=.1f*std::sin(6.28318530718*frequency*sample/rate);right[i]=0;}
+   eq.process(left.data(),right.data(),256,rate,bands,true);
+   for(int i=0;i<256;++i){assert(std::isfinite(left[i])&&right[i]==0.f);if(block>=94)power+=left[i]*left[i];}
+  }
+  return std::sqrt(power/(94*256));
+ };
+ for(int band=0;band<pulse::BroadcastEq::bands;++band){
+  const float frequency=pulse::BroadcastEq::frequency[(size_t)band];
+  const double boosted=measure(band,frequency,6.f),cut=measure(band,frequency,-6.f);
+  assert(boosted>.13&&boosted<.15);
+  assert(cut>.03&&cut<.04);
+ }
+ eq.process(l,r,3,48000,flat,false);
+ assert(l[0]==.25f&&l[1]==-.5f&&l[2]==1.f);
+ assert(r[0]==-.125f&&r[1]==.75f&&r[2]==-1.f);
 }
 static void testMaster(){
  pulse::MasterLimiter limiter;float l[4]={2.f,.5f,-3.f,0.f},r[4]={1.f,.25f,-1.5f,0.f};
@@ -89,4 +120,4 @@ static void testInputAutoPatch(){
  assert((pulse::planInputAutoPatch({-1,2},{-1,-1},0)==std::vector<int>{-1,-1}));
  assert((pulse::planInputAutoPatch({-1,-1},{-1},4)==std::vector<int>{-1,-1}));
 }
-int main(){testTone();testMaster();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+int main(){testTone();testBroadcastEq();testMaster();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

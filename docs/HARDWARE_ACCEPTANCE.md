@@ -59,6 +59,14 @@ unexpected LIVE activation occurs.
    verifying the revised patch. Saved slots are user-local, not part of the
    project file; no scene is applied automatically at startup.
 
+9. With LIVE off, open **Broadcast Control → Setup → EQ**, enable the
+   broadcast EQ and apply a controlled +3 dB change to the 1 kHz band.
+   Restart the test feed and compare the physical AUX 1 return against the
+   FOH output. Only broadcast should change. Stop LIVE, press **Flat**, and
+   confirm the default 0 dB/bypassed signal path is neutral. Save the `.pulse`
+   project, reopen it, and confirm the EQ values and enabled state are restored
+   without arming a live output. Finally bypass EQ before normal operation.
+
    Positive delay makes broadcast audio **later**; it cannot correct audio
    that is already later than the video. Change it only with LIVE off.
 

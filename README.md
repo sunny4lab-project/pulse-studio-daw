@@ -59,8 +59,14 @@ The Broadcast panel records a rolling 100-event in-memory change history;
 **Export log** saves those recent events to a user-chosen text file for a
 soundcheck handoff. The export contains no audio and is not a complete or
 tamper-proof audit trail. History is cleared when the application exits.
-There is no independent broadcast EQ/plugin chain, hardware-console fader
-control, or independently verified true-peak limiter. The broadcast loudness
+Broadcast Setup now includes a **3-band broadcast master EQ** (120 Hz, 1 kHz,
+6.5 kHz, each -12 to +12 dB). It is flat and bypassed by default, processes
+only the independent AUX 1 broadcast feed before its limiter, and never
+changes the house master or AUX 2/3. Edit it with LIVE off, then save the
+`.pulse` project to retain the settings. The DSP uses fixed coefficients
+between changes, no callback allocations, and no additional plugin instances.
+This is not a full independent broadcast plugin chain. Hardware-console fader
+control and a verified true-peak limiter remain pending. The broadcast loudness
 meters and true-peak *estimate* do not replace measured hardware validation.
 Automixing is deterministic and experimental, not a trained AI engineer or a
 substitute for supervised real-world soundchecks and broadcast compliance tests.

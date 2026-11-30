@@ -6,6 +6,7 @@
 #include "Dsp.h"
 #include "CallbackDeadline.h"
 #include "ToneDSP.h"
+#include "BroadcastEq.h"
 #include "StemSource.h"
 #include "TimelineSource.h"
 #include "MixIntelligence.h"
@@ -30,6 +31,7 @@ public:
  pulse::StableList<Channel> ch; std::atomic<float> master{0.5f}, peak{0}; std::atomic<bool> enabled{false};
  pulse::CallbackDeadline callbackDeadline;
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};std::atomic<bool> playbackClick{false},stereoRecording{false};
+ std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;
  std::atomic<float> broadcastLeftPeak{0},broadcastRightPeak{0},broadcastShortLufs{-100},broadcastIntegratedLufs{-100},broadcastTruePeakEstimate{0};
  std::array<AudioBuffer<float>,B> broadcastBuses;std::array<std::atomic<float>,B> broadcastBusGain{},broadcastBusL{},broadcastBusR{};std::array<std::atomic<bool>,B> broadcastBusMute{},broadcastBusSolo{};pulse::LoudnessMeter broadcastLoudness; bool broadcastMeterActive=false;
  pulse::StereoAlignDelay broadcastAVDelay;int broadcastDelayLastSamples=-1;bool broadcastDelayWasActive=false;
@@ -67,6 +69,8 @@ public:
   disarmAux();if(mix==0)masterPair=pair;else auxPair[mix-1]=pair;return true;
  }
  bool setBroadcastDelayMs(int milliseconds){if(!canEditInserts())return false;broadcastDelayMs=std::clamp(milliseconds,0,maxBroadcastDelayMs);return true;}
+ bool setBroadcastEqEnabled(bool on){if(!canEditInserts())return false;broadcastEqEnabled=on;return true;}
+ bool setBroadcastEqGain(int band,float db){if(!canEditInserts()||band<0||band>=pulse::BroadcastEq::bands||!std::isfinite(db))return false;broadcastEqGain[(size_t)band]=std::clamp(db,-12.f,12.f);return true;}
  void prepareAlignment(){
   bool on=compensated.load();channelDelay.assign(on?channelCount():0,0);channelGroup.assign(on?channelCount():0,0);
   for(auto& rack:channelInserts)rack.prepareAlignment(on);for(auto& rack:busInserts)rack.prepareAlignment(on);
@@ -74,6 +78,7 @@ public:
   // Preallocate up to 500 ms at the active device rate outside the live callback.
   broadcastAVDelay.prepare((int)std::ceil(std::max(1.0,rate.load())*maxBroadcastDelayMs/1000.0)+1);
   broadcastDelayLastSamples=-1;broadcastDelayWasActive=false;
+  broadcastEq.reset();
  }
  bool setCompensated(bool on){
   if(!canEditInserts())return false;if(on==compensated.load())return true;
@@ -190,7 +195,7 @@ public:
   int mPair=masterPair.load();std::array<int,pulse::auxMixCount> pair{};std::array<bool,pulse::auxMixCount> auxActive{};
   for(int a=0;a<pulse::auxMixCount;++a){pair[a]=auxPair[a].load();bool available=pair[a]!=mPair&&pulse::outputPairAvailable(out,no,pair[a]);for(int j=0;j<a;++j)if(pair[j]==pair[a])available=false;auxAvailable[a]=available;auxActive[a]=available&&auxArmed[a].load()&&enabled.load();auxPeak[a]=0;}
   bool broadcastActive=auxActive[0]&&broadcastDirectEnabled.load()&&n<=broadcastBuses[0].getNumSamples();bool anyBroadcastSolo=false,anyBroadcastBusSolo=false;std::array<float,B> broadcastGains{};for(auto& c:ch)anyBroadcastSolo|=c.broadcastSolo.load();for(auto& b:broadcastBusSolo)anyBroadcastBusSolo|=b.load();for(int b=0;b<B;++b){broadcastBusL[b]=0;broadcastBusR[b]=0;broadcastGains[b]=broadcastBusMute[b].load()||(anyBroadcastBusSolo&&!broadcastBusSolo[b].load())?0.f:broadcastBusGain[b].load();if(broadcastActive)broadcastBuses[b].clear(0,n);}
-  if(!broadcastActive){broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;broadcastMeterActive=false;}
+  if(!broadcastActive){if(broadcastEq.active)broadcastEq.reset();broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;broadcastMeterActive=false;}
   float* broadcastL=broadcastActive?out[2*pair[0]]:nullptr;
   float* broadcastR=broadcastActive?out[2*pair[0]+1]:nullptr;
   if(!pulse::outputPairAvailable(out,no,mPair)||n<=0||n>playback.getNumSamples()) {peak=0;rms=0;return;}
@@ -212,7 +217,10 @@ public:
    for(int i=0;i<n;++i){float x=std::isfinite(l[i])?l[i]:0.f,y=rs>=0?(rr&&std::isfinite(rr[i])?rr[i]:0.f):x;ip=std::max(ip,std::max(std::abs(x),std::abs(y)));s.independentBroadcastSmooth+=smooth*(target-s.independentBroadcastSmooth);float a=x*lg*s.independentBroadcastSmooth,b=y*rg*s.independentBroadcastSmooth;bcL[i]+=a;bcR[i]+=b;lp=std::max(lp,std::abs(a));rp=std::max(rp,std::abs(b));op=std::max(op,std::max(std::abs(a),std::abs(b)));}
    s.broadcastInputPeak=ip;s.broadcastPeak=op;s.broadcastPostL=lp;s.broadcastPostR=rp;
   }
-  if(broadcastActive){for(int b=0;b<B;++b){const float g=broadcastGains[b];if(g<=0)continue;for(int k=0;k<2;++k){auto* src=broadcastBuses[b].getReadPointer(k);float pk=0;auto* dest=k?broadcastR:broadcastL;for(int i=0;i<n;++i){float v=src[i]*g;dest[i]+=v;pk=std::max(pk,std::abs(v));}if(k)broadcastBusR[b]=pk;else broadcastBusL[b]=pk;}}broadcastLimiter.process(broadcastL,broadcastR,n,rate.load(),-1.f,100.f,true);}
+  if(broadcastActive){for(int b=0;b<B;++b){const float g=broadcastGains[b];if(g<=0)continue;for(int k=0;k<2;++k){auto* src=broadcastBuses[b].getReadPointer(k);float pk=0;auto* dest=k?broadcastR:broadcastL;for(int i=0;i<n;++i){float v=src[i]*g;dest[i]+=v;pk=std::max(pk,std::abs(v));}if(k)broadcastBusR[b]=pk;else broadcastBusL[b]=pk;}}
+   std::array<float,pulse::BroadcastEq::bands> eqDb{};for(int b=0;b<pulse::BroadcastEq::bands;++b)eqDb[(size_t)b]=broadcastEqGain[(size_t)b].load();
+   broadcastEq.process(broadcastL,broadcastR,n,rate.load(),eqDb,broadcastEqEnabled.load());
+   broadcastLimiter.process(broadcastL,broadcastR,n,rate.load(),-1.f,100.f,true);}
   for(int a=0;a<pulse::auxMixCount;++a)if(auxActive[a]){float p=0,g=auxGain[a].load();for(int k=0;k<2;++k){auto* x=out[2*pair[a]+k];for(int i=0;i<n;++i){float y=pulse::outputMixSample(x[i],g);p=std::max(p,std::abs(y));x[i]=pulse::safeOutputSample(y);}}auxPeak[a]=p;}
   // AUX 1 is the broadcast stereo output, including its fallback post-bus feed.
   // The FOH master and other AUX pairs are never passed through this delay.
