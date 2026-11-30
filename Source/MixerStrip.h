@@ -2,6 +2,7 @@
 #include "AudioEngine.h"
 #include "AutoMixControl.h"
 #include "ChannelColourUI.h"
+#include "UI/VerticalStereoMeter.h"
 struct ColourNameLabel : juce::Label {
  std::function<void()> openColours,onSelect;
  void mouseDown(const juce::MouseEvent& ev) override {
@@ -47,8 +48,7 @@ public:
  void paint(Graphics& g) override {
   auto bounds=getLocalBounds().toFloat().reduced(1);g.setColour(selected?Colour(0xff12262b):Colour(0xff111923));g.fillRoundedRectangle(bounds,5);g.setColour(selected?Colour(0xff14e8c6):Colour(0xff233447));g.drawRoundedRectangle(bounds,5,selected?1.5f:1.f);
   g.setColour(getChannelColour(c));g.fillRoundedRectangle(name.getBounds().toFloat(),3);if(c.recordArm.load()){g.setColour(Colour(0xfff35d67));g.fillEllipse(5.f,7.f,7.f,7.f);}
-  auto meter=Rectangle<int>(getWidth()-19,gain.getY()+10,7,std::max(1,gain.getHeight()-37));
-  for(int k=0;k<2;++k){auto r=meter.translated(k*8,0);g.setColour(Colour(0xff080c11));g.fillRect(r);float p=k?c.postR.load():c.postL.load();float v=jlimit(0.f,1.f,(Decibels::gainToDecibels(p,-60.f)+60.f)/60.f);int segments=14;for(int j=0;j<segments;++j){auto cell=r.removeFromBottom(r.getHeight()/(segments-j)).reduced(0,1);g.setColour(j<v*segments?(j>=segments*0.95f?Colour(0xffe25a61):j>=segments*0.8f?Colour(0xfff59e0b):Colour(0xff14e8c6)):Colour(0xff1e2d3f));g.fillRect(cell);}}
+  PulseMeter::drawStereo(g,{getWidth()-19,gain.getY()+10,15,std::max(1,gain.getHeight()-37)},c.postL.load(),c.postR.load());
  }
  void resized() override {
   auto r=getLocalBounds().reduced(4);r.removeFromTop(1);name.setBounds(r.removeFromTop(22));r.removeFromTop(4);
