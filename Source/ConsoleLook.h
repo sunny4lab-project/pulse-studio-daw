@@ -5,6 +5,7 @@ using namespace juce;
 class ConsoleLook : public LookAndFeel_V4 {
 public:
  Font getTextButtonFont(TextButton&,int height) override {return Font(jlimit(10.f,12.f,height*0.43f));}
+ void drawButtonText(Graphics& g,TextButton& b,bool over,bool down) override {auto text=b.getButtonText();if(!text.containsChar('\n')){LookAndFeel_V4::drawButtonText(g,b,over,down);return;}auto a=b.getLocalBounds().reduced(1,3);g.setColour(b.getToggleState()?PulseTheme::cyan:PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::bold));g.drawFittedText(text.upToFirstOccurrenceOf("\n",false,false),a.removeFromTop(a.getHeight()/2),Justification::centred,1);g.setFont(9.f);g.drawFittedText(text.fromFirstOccurrenceOf("\n",false,false),a,Justification::centred,1);}
  void drawButtonBackground(Graphics& g,Button& b,const Colour& base,bool over,bool down) override {auto q=b.getLocalBounds().toFloat().reduced(0.8f);auto col=down?base.brighter(0.18f):over?base.brighter(0.09f):base;g.setColour(col);g.fillRoundedRectangle(q,4);g.setColour(over||b.getToggleState()?PulseTheme::cyan:PulseTheme::border);g.drawRoundedRectangle(q,4,0.8f);}
  void drawLinearSlider(Graphics& g,int x,int y,int w,int h,float pos,float minPos,float maxPos,const Slider::SliderStyle style,Slider& slider) override {
   if(style!=Slider::LinearVertical){LookAndFeel_V4::drawLinearSlider(g,x,y,w,h,pos,minPos,maxPos,style,slider);return;}

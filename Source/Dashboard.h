@@ -18,10 +18,10 @@
  #include <fstream>
  #include <unistd.h>
 #endif
+#include "UI/EnterpriseTheme.h"
 class Dashboard : public Component {
- Engine& e;
- String ram{"--"};
- int tick=0;
+ Engine& e;String ram{"--"},project{"Untitled project"},mixMode{"Manual"};std::array<String,B> busNames{};int tick=0;TextButton arrangement{"Open arrangement"},mixer{"Open mixer"};
+ juce::Rectangle<int> session,output,bus,markers,diagnostics;
  static uint64 residentBytes(){
 #if JUCE_WINDOWS
   PROCESS_MEMORY_COUNTERS m{};m.cb=sizeof(m);
@@ -36,29 +36,22 @@ class Dashboard : public Component {
   return 0;
 #endif
  }
+ void panel(Graphics& g,juce::Rectangle<int> b,const String& title){g.setColour(PulseTheme::panel);g.fillRoundedRectangle(b.toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(b.toFloat(),5,1);g.drawHorizontalLine(b.getY()+34,(float)b.getX(),(float)b.getRight());g.setFont(PulseTheme::font(13,true));g.setColour(PulseTheme::text);g.drawText(title,b.reduced(10,0).removeFromTop(34),Justification::centredLeft);}
+ void kv(Graphics& g,juce::Rectangle<int> b,const String& label,const String& value){g.setColour(PulseTheme::border.withAlpha(.55f));g.drawHorizontalLine(b.getBottom()-1,(float)b.getX(),(float)b.getRight());g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::text);g.drawFittedText(label,b.removeFromLeft(b.getWidth()*42/100),Justification::centredLeft,1);g.setColour(PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.drawFittedText(value,b,Justification::centredRight,1);}
+ void meter(Graphics& g,juce::Rectangle<int> b,const String& label,float peak){g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.setColour(PulseTheme::text);auto value=b.removeFromRight(std::min(76,b.getWidth()/3));g.drawText(String(Decibels::gainToDecibels(peak,-100.f),1)+" dB",value,Justification::centredRight);g.drawFittedText(label,b.removeFromLeft(b.getWidth()*43/100),Justification::centredLeft,1);auto track=b.reduced(5,0).withSizeKeepingCentre(std::max(1,b.getWidth()-10),7).toFloat();g.setColour(PulseTheme::bgPrimary);g.fillRoundedRectangle(track,2);g.setColour(PulseTheme::border);g.drawRoundedRectangle(track,2,1);auto fill=track.reduced(1);fill.setWidth(fill.getWidth()*jlimit(0.f,1.f,(Decibels::gainToDecibels(peak,-60.f)+60.f)/60.f));g.setColour(PulseTheme::cyan);g.fillRect(fill);}
 public:
- explicit Dashboard(Engine& engine):e(engine){}
+ std::function<void()> onArrangement,onMixer;
+ explicit Dashboard(Engine& engine):e(engine){addAndMakeVisible(arrangement);addAndMakeVisible(mixer);arrangement.setColour(TextButton::buttonColourId,PulseTheme::active);arrangement.onClick=[this]{if(onArrangement)onArrangement();};mixer.onClick=[this]{if(onMixer)onMixer();};}
+ void setSession(const String& name,const String& mode,const std::array<String,B>& names){project=name;mixMode=mode;busNames=names;}
  void refresh(){if(tick++%15==0){auto bytes=residentBytes();ram=bytes?String((double)bytes/(1024.0*1024.0),1)+" MB":"Unavailable";}repaint();}
+ static int contentHeight(int width){return width<540?1090:690;}
+ void resized()override{auto r=getLocalBounds().reduced(8);if(getWidth()<540){session=r.removeFromTop(190);r.removeFromTop(8);output=r.removeFromTop(190);r.removeFromTop(8);bus=r.removeFromTop(336);r.removeFromTop(8);markers=r.removeFromTop(160);}else{auto top=r.removeFromTop(190);session=top.removeFromLeft((top.getWidth()-8)/2);top.removeFromLeft(8);output=top;r.removeFromTop(8);auto row=r.removeFromTop(336);bus=row.removeFromLeft((row.getWidth()-8)/2);row.removeFromLeft(8);markers=row;}r.removeFromTop(8);diagnostics=r;auto buttons=session.reduced(10).removeFromBottom(29);arrangement.setBounds(buttons.removeFromLeft(std::min(132,buttons.getWidth()/2)).reduced(1));mixer.setBounds(buttons.removeFromLeft(std::min(95,buttons.getWidth())).reduced(1));}
  void paint(Graphics& g) override {
-  auto r=getLocalBounds().reduced(8);auto* d=e.devices.getCurrentAudioDevice();
-  bool ready=d&&d->isPlaying();double rate=d?d->getCurrentSampleRate():0;
-  int block=d?d->getCurrentBufferSizeSamples():0;
-  float peak=e.peak.load();bool clipping=peak>=1.f;
-  auto heading=r.removeFromTop(45);
-  g.setColour(Colour(0xffedf6fc));g.setFont(Font(22.f,Font::bold));g.drawText("PULSE STUDIO",heading.removeFromTop(27),Justification::centredLeft);
-  g.setColour(Colour(0xff92a9bb));g.setFont(11.f);g.drawText("ENTERPRISE / ENGINE OVERVIEW",heading,Justification::centredLeft);
-  auto panel=[&](juce::Rectangle<int> b){g.setColour(Colour(0xff0c1623));g.fillRoundedRectangle(b.toFloat(),7);g.setColour(Colour(0xff293c4d));g.drawRoundedRectangle(b.toFloat(),7,1);};
-  auto title=[&](juce::Rectangle<int> b,const String& text){g.setColour(Colour(0xff91aabd));g.setFont(Font(11.f,Font::bold));g.drawText(text,b,Justification::centredLeft);};
-  auto metric=[&](juce::Rectangle<int> b,const String& name,const String& value,const String& detail){b=b.reduced(3);panel(b);b=b.reduced(9);title(b.removeFromTop(16),name);g.setColour(Colour(0xff36d6d5));g.setFont(Font(25.f,Font::bold));g.drawFittedText(value,b.removeFromTop(34),Justification::centredLeft,1);g.setFont(10.f);g.setColour(Colour(0xff91aabd));g.drawFittedText(detail,b,Justification::centredLeft,1);};
-  int h=std::clamp(r.getHeight()/5,70,100);
-  auto row=r.removeFromTop(h);metric(row.removeFromLeft(row.getWidth()/2),"CPU",ready?String(e.devices.getCpuUsage()*100,1)+"%":"--","Audio callback load");metric(row,"RAM",ram,"Process resident memory");
-  row=r.removeFromTop(h);metric(row.removeFromLeft(row.getWidth()/2),"SAMPLE RATE",ready&&rate>0?String(rate/1000,1)+" kHz":"--","Active audio device");metric(row,"LATENCY",ready&&rate>0?String(block*1000.0/rate,2)+" ms":"--","One buffer, not round-trip");
-  r.removeFromTop(5);auto card=r.removeFromTop(std::min(r.getHeight(),170)).reduced(3);panel(card);card=card.reduced(10);title(card.removeFromTop(22),"SERVICE STATUS");
-  auto status=[&](const String& name,const String& value,Colour color){auto b=card.removeFromTop(std::min(32,card.getHeight()));g.setColour(Colour(0xff1c2b39));g.drawHorizontalLine(b.getBottom()-1,(float)b.getX(),(float)b.getRight());g.setColour(Colour(0xffd2dfe9));g.setFont(12.f);g.drawFittedText(name,b.removeFromLeft(b.getWidth()*42/100),Justification::centredLeft,1);g.setColour(color);g.setFont(Font(11.f,Font::bold));g.drawFittedText(value,b,Justification::centredRight,1);};
-  const auto neutral=Colour(0xff99afc1),green=Colour(0xff36d99b),warn=Colour(0xffe6b45c);
-  status("FOH Status","NOT CONFIGURED",neutral);
-  status("Broadcast Status",ready?(clipping?"OUTPUT CLIPPING":"ROUTE UNVERIFIED"):"DEVICE OFFLINE",ready&&clipping?warn:neutral);
-  status("Audio Device",ready?d->getName():String("NOT CONNECTED"),ready?green:neutral);
-  if(r.getHeight()>18){g.setColour(neutral);g.setFont(10.f);g.drawFittedText("Status reflects verified local information only.",r.reduced(5),Justification::topLeft,2);}
+  g.fillAll(PulseTheme::bgPrimary);auto* d=e.devices.getCurrentAudioDevice();bool ready=d&&d->isPlaying();double rate=ready?d->getCurrentSampleRate():0;int block=ready?d->getCurrentBufferSizeSamples():0;
+  panel(g,session,"Session overview");auto a=session.reduced(10).withTrimmedTop(30);kv(g,a.removeFromTop(25),"Project",project);kv(g,a.removeFromTop(25),"Workspace","Dashboard");kv(g,a.removeFromTop(25),"Audio engine",ready?"Connected":"Offline");kv(g,a.removeFromTop(25),"Tempo",String(e.projectBpm.load())+" BPM");
+  panel(g,output,"Output & live state");a=output.reduced(10).withTrimmedTop(29);float loud=e.shortLufs.load();g.setFont(Font(Font::getDefaultMonospacedFontName(),22.f,Font::bold));g.setColour(PulseTheme::cyan);g.drawText(ready&&loud>-99?String(loud,1)+" LUFS":"-- LUFS",a.removeFromTop(29),Justification::centredLeft);meter(g,a.removeFromTop(22),"Left",ready?e.masterLeft.load():0.f);meter(g,a.removeFromTop(22),"Right",ready?e.masterRight.load():0.f);kv(g,a.removeFromTop(23),"Live inputs",e.enabled.load()?"On":"Off");kv(g,a.removeFromTop(23),"Mix mode",mixMode);
+  panel(g,bus,"Bus overview");a=bus.reduced(10).withTrimmedTop(30);for(int b=0;b<B;++b)meter(g,a.removeFromTop(28),busNames[b].isNotEmpty()?busNames[b]:"Bus "+String(b+1),ready?e.busPeak[b].load():0.f);
+  panel(g,markers,"Session markers");a=markers.reduced(10).withTrimmedTop(30);auto hdr=a.removeFromTop(26);g.setColour(PulseTheme::header);g.fillRect(hdr);g.setColour(PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),10.f,Font::plain));g.drawText("Section",hdr.removeFromLeft(hdr.getWidth()/2).reduced(4),Justification::centredLeft);g.drawText("Start",hdr.removeFromLeft(hdr.getWidth()/2),Justification::centredLeft);g.drawText("Bars",hdr,Justification::centredLeft);g.setFont(PulseTheme::font(11));g.drawFittedText("No session markers available. Marker editing is not implemented in the timeline yet.",a.removeFromTop(62).reduced(5),Justification::topLeft,3);
+  panel(g,diagnostics,"Engine diagnostics");a=diagnostics.reduced(10).withTrimmedTop(30);auto row=a.removeFromTop(23);kv(g,row.removeFromLeft(row.getWidth()/2),"CPU",ready?String(e.devices.getCpuUsage()*100,1)+"%":"--");kv(g,row,"RAM",ram);row=a.removeFromTop(23);kv(g,row.removeFromLeft(row.getWidth()/2),"Sample rate",rate>0?String(rate/1000,1)+" kHz":"--");kv(g,row,"Buffer",rate>0?String(block*1000.0/rate,2)+" ms":"--");row=a.removeFromTop(23);kv(g,row.removeFromLeft(row.getWidth()/2),"FOH",e.enabled.load()?"Live":"Off");kv(g,row,"Broadcast",e.auxArmed[0].load()?"Armed":"Disarmed");kv(g,a.removeFromTop(23),"Audio device",ready?d->getName():String("Offline"));
  }
 };

@@ -47,7 +47,7 @@ public:
   title=&t;subtitle=&sub;metrics=&m;time=&clock;controls=buttons;
   for(auto* l:{title,subtitle,time})addAndMakeVisible(l);addChildComponent(*metrics);metrics->setVisible(false);for(auto* b:controls){addChildComponent(*b);b->setVisible(false);}
   for(auto* c:std::array<juce::Component*,20>{&logo,&reset,&stop,&play,&record,&loop,&click,&arr,&mix,&stage,&ai,&files,&liveState,&meter,&tempo,&bpmLabel,&tcLabel,&beatLabel,&beat,metrics})addAndMakeVisible(c);metrics->setVisible(false);
-  PulseTheme::style(t,13,true);PulseTheme::style(sub,10,false,PulseTheme::muted);PulseTheme::style(clock,14,true);
+  PulseTheme::style(t,14,true);PulseTheme::style(sub,10,false,PulseTheme::muted);PulseTheme::style(clock,14,true);
   clock.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),14.f,juce::Font::bold));beat.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),14.f,juce::Font::bold));beat.setColour(juce::Label::textColourId,PulseTheme::cyan);
   tcLabel.setText("TIMECODE",juce::dontSendNotification);beatLabel.setText("BAR.BEAT.TICK",juce::dontSendNotification);bpmLabel.setText("BPM",juce::dontSendNotification);for(auto* l:{&tcLabel,&beatLabel,&bpmLabel})PulseTheme::style(*l,10,false,PulseTheme::muted);
   tempo.setInputRestrictions(3,"0123456789");tempo.setText("120",false);tempo.setJustification(juce::Justification::centred);tempo.onReturnKey=[this]{applyTempo();tempo.giveAwayKeyboardFocus();};tempo.onFocusLost=[this]{applyTempo();};
@@ -56,18 +56,18 @@ public:
   loop.setClickingTogglesState(true);loop.setTooltip("Repeat loaded arrangement or audio at end of playback");loop.onClick=[this]{if(onLoop)onLoop(loop.getToggleState());};click.setClickingTogglesState(true);click.setTooltip("Playback metronome on main master, not broadcast");click.onClick=[this]{if(onClick)onClick(click.getToggleState());};
   arr.onClick=[this]{if(onWorkspace)onWorkspace(7);};mix.onClick=[this]{if(onWorkspace)onWorkspace(2);};stage.onClick=[this]{if(onWorkspace)onWorkspace(1);};ai.onClick=[this]{if(onWorkspace)onWorkspace(8);};files.onClick=[this]{if(onFilesToggle)onFilesToggle();};liveState.onClick=[this]{if(controls[6]){controls[6]->setToggleState(!controls[6]->getToggleState(),juce::dontSendNotification);invoke(controls[6]);}};liveState.setTooltip("Enable or disable live hardware input monitoring");
  }
- static int preferredHeight(int width){return width<1180?86:57;}
+ static int preferredHeight(int width){return width<1280?91:57;}
  void paint(juce::Graphics& g)override{
   g.fillAll(PulseTheme::header);g.setColour(PulseTheme::border);g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
   g.setColour(juce::Colour(0xff070b0f));g.fillRoundedRectangle(lcd.toFloat(),6);g.setColour(PulseTheme::border);g.drawRoundedRectangle(lcd.toFloat(),6,.8f);
  }
  void resized()override{
-  if(!title)return;auto r=getLocalBounds().reduced(8,5);bool narrow=getWidth()<1180;auto first=r.removeFromTop(narrow?36:r.getHeight());auto brand=first.removeFromLeft(std::min(235,first.getWidth()/3));logo.setBounds(brand.removeFromLeft(35).withSizeKeepingCentre(35,35));brand.removeFromLeft(7);auto textArea=brand.withSizeKeepingCentre(brand.getWidth(),32);title->setBounds(textArea.removeFromTop(18));subtitle->setBounds(textArea);first.removeFromLeft(8);
+  if(!title)return;auto r=getLocalBounds().reduced(8,5);bool narrow=getWidth()<1280;auto first=r.removeFromTop(narrow?40:r.getHeight());auto brand=first.removeFromLeft(std::min(235,first.getWidth()/3));logo.setBounds(brand.removeFromLeft(35).withSizeKeepingCentre(35,35));brand.removeFromLeft(7);auto textArea=brand.withSizeKeepingCentre(brand.getWidth(),32);title->setBounds(textArea.removeFromTop(18));subtitle->setBounds(textArea);first.removeFromLeft(8);
   auto place=[&](juce::Component& c,juce::Rectangle<int>& a,int w,int h=28){auto q=a.removeFromLeft(std::min(w,a.getWidth()));c.setBounds(q.reduced(2,0).withSizeKeepingCentre(std::max(1,q.getWidth()-4),std::min(h,q.getHeight())));};
   for(auto* b:{&reset,&stop,&play,&record})place(*b,first,30);place(loop,first,46);first.removeFromLeft(8);
   lcd=first.removeFromLeft(std::min(194,first.getWidth())).reduced(0,1);auto inner=lcd.reduced(7,3);auto tc=inner.removeFromLeft(std::min(110,inner.getWidth()*3/5));tcLabel.setBounds(tc.removeFromTop(13));time->setBounds(tc);beatLabel.setBounds(inner.removeFromTop(13));beat.setBounds(inner);
   auto options=narrow?r:first; if(narrow){options.removeFromLeft(3);}else options.removeFromLeft(8);
-  place(tempo,options,48);place(bpmLabel,options,29);place(meter,options,47);place(click,options,54);
+  place(tempo,options,48);place(bpmLabel,options,29);place(meter,options,61);place(click,options,54);
   auto shortcuts=options.removeFromRight(std::min(377,options.getWidth()));place(arr,shortcuts,86);place(mix,shortcuts,48);place(stage,shortcuts,43);place(ai,shortcuts,75);place(files,shortcuts,43);place(liveState,shortcuts,82);
   repaint();
  }
