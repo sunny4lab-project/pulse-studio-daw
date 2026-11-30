@@ -49,11 +49,12 @@ public:
   auto bounds=getLocalBounds().toFloat().reduced(1);
   auto top=selected?Colour(0xff1b343a):Colour(0xff1d2b38);
   auto bottom=selected?Colour(0xff0a1a1f):Colour(0xff0a1019);
-  g.setGradientFill(ColourGradient(top,bounds.getCentreX(),bounds.getY(),bottom,bounds.getCentreX(),bounds.getBottom(),false));
+  if(PulseTheme::lowGraphics)g.setColour(selected?Colour(0xff12262b):Colour(0xff111923));
+  else g.setGradientFill(ColourGradient(top,bounds.getCentreX(),bounds.getY(),bottom,bounds.getCentreX(),bounds.getBottom(),false));
   g.fillRoundedRectangle(bounds,5);
   g.setColour(selected?Colour(0xff14e8c6):Colour(0xff233447));g.drawRoundedRectangle(bounds,5,selected?1.5f:1.f);
   auto inner=bounds.reduced(2.f);
-  if(inner.getWidth()>8){
+  if(!PulseTheme::lowGraphics&&inner.getWidth()>8){
    g.setColour(Colours::white.withAlpha(0.09f));g.drawHorizontalLine((int)inner.getY(),inner.getX()+4,inner.getRight()-4);
    g.setColour(Colours::black.withAlpha(0.4f));g.drawHorizontalLine((int)inner.getBottom(),inner.getX()+4,inner.getRight()-4);
   }

@@ -1,6 +1,9 @@
 #pragma once
 #include <juce_gui_extra/juce_gui_extra.h>
 namespace PulseTheme {
+ // Read and updated on the JUCE message thread only. This controls paint style,
+ // never audio processing or meter data.
+ inline bool lowGraphics=false;
  inline const juce::Colour bgPrimary{0xff080c11},cyan{0xff14e8c6},panel{0xff0e151e},header{0xff0b1118},border{0xff233447},text{0xffe2e8f0},muted{0xff94a3b8},active{0xff0c3638},button{0xff131d29};
  inline juce::Font font(float size,bool bold=false){return juce::Font(size,bold?juce::Font::bold:juce::Font::plain);}
  inline void style(juce::Label& l,float size,bool bold=false,juce::Colour c=text){l.setFont(font(size,bold));l.setColour(juce::Label::textColourId,c);}

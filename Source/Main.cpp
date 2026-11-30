@@ -62,6 +62,7 @@ class Main : public Component, private Timer, private KeyListener {
   XmlElement xml("PulseStudioUI");
   xml.setAttribute("sidebar",sidebarMode);xml.setAttribute("browser",assetsShown);xml.setAttribute("inspector",inspectorShown);
   xml.setAttribute("detailed",details.getToggleState());xml.setAttribute("autosave",autosave.getToggleState());
+  xml.setAttribute("lowGraphics",PulseTheme::lowGraphics);
   xml.setAttribute("mixMode",mode.getSelectedId());auto file=uiPreferenceFile();
   if(file.getParentDirectory().createDirectory().failed())return "Could not create the preferences folder.";
   return file.replaceWithText(xml.toString())?"Preferences saved.":"Could not save preferences.";
@@ -72,6 +73,7 @@ class Main : public Component, private Timer, private KeyListener {
   setSidebarMode(xml->getIntAttribute("sidebar",1),false);
   assetsShown=xml->getBoolAttribute("browser",true);assetsExplicit=assetsShown;
   inspectorShown=xml->getBoolAttribute("inspector",true);
+  PulseTheme::lowGraphics=xml->getBoolAttribute("lowGraphics",false);
   details.setToggleState(xml->getBoolAttribute("detailed",false),dontSendNotification);
   autosave.setToggleState(xml->getBoolAttribute("autosave",false),dontSendNotification);
   int savedMode=xml->getIntAttribute("mixMode",1);if(savedMode>=1&&savedMode<=4)mode.setSelectedId(savedMode,sendNotificationSync);
@@ -79,6 +81,7 @@ class Main : public Component, private Timer, private KeyListener {
  void connectSettingsIfNeeded(){
   if(settingsConnected)return;settingsConnected=true;
   addAndMakeVisible(settingsPage);settingsPage.setVisible(false);
+  settingsPage.onAppearance=[this](int value){PulseTheme::lowGraphics=value==2;if(auto* top=getTopLevelComponent())top->repaint();};
   settingsPage.onNavigation=[this](int value){setSidebarMode(value);};
   settingsPage.onDensity=[this](int value){details.setToggleState(value==2,dontSendNotification);resized();};
   settingsPage.onInspector=[this](int value){inspectorShown=value==1;resized();};
@@ -166,7 +169,7 @@ public:
   aiPage.setVisible(workspace==8);if(workspace==8)aiPage.setBounds(r);
   externalPage.setVisible(workspace==5);if(workspace==5)externalPage.setBounds(r);
   bool info=workspace==11;integrationInfo.setVisible(false);autosave.setVisible(false);recover.setVisible(false);recoveryStatus.setVisible(false);
-  settingsPage.setVisible(info);if(info){settingsPage.setBounds(r);settingsPage.refresh(sidebarMode,details.getToggleState(),inspectorShown,assetsShown,autosave.getToggleState(),mode.getSelectedId());}
+  settingsPage.setVisible(info);if(info){settingsPage.setBounds(r);settingsPage.refresh(sidebarMode,details.getToggleState(),inspectorShown,assetsShown,autosave.getToggleState(),mode.getSelectedId(),PulseTheme::lowGraphics);}
   bool detailMode=details.getToggleState();for(auto* s:strips)s->setDetailed(detailMode);
   bool showArrangement=mixing&&workspace==7&&!detailMode;arrangement.setVisible(showArrangement&&showAlignedStems);timelineArrangement.setVisible(showArrangement&&!showAlignedStems);
   if(showArrangement){auto timelineBounds=r.removeFromTop(std::min(r.getHeight()*60/100,std::max(210,r.getHeight()-220))).reduced(1,2);if(showAlignedStems)arrangement.setBounds(timelineBounds);else{timelineArrangement.setBounds(timelineBounds);timelineArrangement.refresh();}}
