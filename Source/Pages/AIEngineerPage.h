@@ -29,6 +29,39 @@ public:
   apply.setEnabled(selected>=0&&mode!=1);recommendation.setText(selected>=0?strips[selected]->name.getText()+": suggested "+String(cut,1)+" dB at 2.5 kHz (unused EQ 7)":String("No masking cut suggested. Assign vocal and instrument roles; enable analysis."),dontSendNotification);
   for(int i=0;i<4;++i)modes[i].setToggleState(mode==std::array<int,4>{1,2,4,3}[i],dontSendNotification);channelTable.setSize(std::max(1,channelViewport.getWidth()-12),std::max(channelViewport.getHeight(),30+23*strips.size()));channelTable.repaint();repaint();if(armed&&ready&&mode!=1&&e.shortLufs.load()>-60&&onMasterStep){float db=Decibels::gainToDecibels(e.master.load(),-60.f);float step=pulse::masterStep(e.shortLufs.load(),target.getSelectedId()==3?-14.f:target.getSelectedId()==2?-16.f:-18.f,Decibels::gainToDecibels(e.estimatedTruePeak.load(),-100.f),db,anchor);if(std::abs(step)>.0001f)onMasterStep(step);}
  }
- void paint(Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,stateBox,"AI Engineer / mode");pulseui::card(g,loudBox,"Output loudness target");pulseui::card(g,spectrumBox,"Frequency balance");pulseui::card(g,suggestBox,"Mix recommendations");pulseui::card(g,channelBox,"Channel analysis");auto a=stateBox.reduced(8).withTrimmedTop(65);pulseui::kv(g,a.removeFromTop(25),"Analysis",e.analyzeMix.load()?"Local DSP enabled":"Off");pulseui::kv(g,a.removeFromTop(25),"Channel locks","Respected");pulseui::kv(g,a.removeFromTop(25),"Automation guard",e.enabled.load()&&e.peak.load()<.9f?"Review mode / locks":"Paused");a=loudBox.reduced(8).withTrimmedTop(32);g.setColour(PulseTheme::cyan);g.setFont(PulseTheme::font(20,true));float l=e.shortLufs.load();g.drawText(l>-99?String(l,1)+" LUFS":"-- LUFS",a.removeFromTop(28),Justification::centredLeft);auto row=a.removeFromTop(20);g.setFont(10.f);g.drawText("Peak",row.removeFromLeft(42),Justification::centredLeft);pulseui::meter(g,row.reduced(2,6),e.peak.load());a=spectrumBox.reduced(10).withTrimmedTop(35);std::array<float,3> energy{};for(auto* s:strips)if(!s->c.mute.load())for(int b=0;b<3;++b)energy[b]+=s->c.bandEnergy[b].load();auto footer=a.removeFromBottom(18);g.setColour(PulseTheme::muted);g.drawFittedText("Measured 3-band input energy (not an FFT response)",footer,Justification::centredLeft,1);for(int b=0;b<3;++b){auto col=a.removeFromLeft(a.getWidth()/(3-b)).reduced(10,4);g.setColour(PulseTheme::muted);g.drawText(std::array<const char*,3>{"Low","Mid","High"}[b],col.removeFromBottom(17),Justification::centred);auto v=juce::jlimit(0.f,1.f,(10.f*std::log10(std::max(1e-10f,energy[b]))+70.f)/70.f);g.setColour(PulseTheme::border);g.drawRect(col);g.setColour(PulseTheme::cyan);if(e.analyzeMix.load()&&e.enabled.load())g.fillRect(col.removeFromBottom((int)(col.getHeight()*v)));}}
- void resized()override{auto r=getLocalBounds().reduced(5);auto row=r.removeFromTop(std::min(170,r.getHeight()/3));stateBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);loudBox=row;r.removeFromTop(6);row=r.removeFromTop(std::min(155,r.getHeight()/2));spectrumBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);suggestBox=row;r.removeFromTop(6);channelBox=r;auto a=stateBox.reduced(8).withTrimmedTop(32).removeFromTop(28);for(int i=0;i<4;++i)modes[i].setBounds(a.removeFromLeft(a.getWidth()/(4-i)).reduced(1));a=loudBox.reduced(8).withTrimmedTop(82);auto t=a.removeFromTop(25);target.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));profile.setBounds(t.reduced(1));t=a.removeFromTop(25);learn.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));autoMaster.setBounds(t.reduced(1));a=suggestBox.reduced(8).withTrimmedTop(34);apply.setBounds(a.removeFromBottom(26));recommendation.setBounds(a);channelViewport.setBounds(channelBox.reduced(6).withTrimmedTop(30));modeCard.setVisible(false);guard.setVisible(false);}
+ void paint(Graphics& g)override{
+  g.fillAll(PulseTheme::bgPrimary);
+  pulseui::card(g,stateBox,"AI Engineer / mode");pulseui::card(g,loudBox,"Output loudness target");
+  pulseui::card(g,spectrumBox,"Frequency balance");pulseui::card(g,suggestBox,"Mix recommendations");pulseui::card(g,channelBox,"Channel analysis");
+  auto a=stateBox.reduced(8).withTrimmedTop(65);
+  pulseui::kv(g,a.removeFromTop(25),"Analysis",e.analyzeMix.load()?"Local DSP enabled":"Off");
+  pulseui::kv(g,a.removeFromTop(25),"Channel locks","Respected");
+  pulseui::kv(g,a.removeFromTop(25),"Automation guard",e.enabled.load()&&e.peak.load()<.9f?"Review mode / locks":"Paused");
+  a=loudBox.reduced(8).withTrimmedTop(32);g.setColour(PulseTheme::cyan);g.setFont(PulseTheme::font(20,true));
+  float l=e.shortLufs.load();g.drawText(l>-99?String(l,1)+" LUFS":"-- LUFS",a.removeFromTop(28),Justification::centredLeft);
+  auto levelRow=a.removeFromTop(20);g.setFont(10.f);g.drawText("Peak",levelRow.removeFromLeft(42),Justification::centredLeft);
+  pulseui::meter(g,levelRow.reduced(2,6),e.peak.load());
+  auto plot=spectrumBox.reduced(10).withTrimmedTop(36);
+  auto footer=plot.removeFromBottom(17);g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(10));
+  g.drawFittedText("Measured low, mid and high energy · no FFT when offline",footer,Justification::centredLeft,1);
+  if(plot.getWidth()>20&&plot.getHeight()>15){
+   for(int i=0;i<=5;++i){int x=plot.getX()+i*plot.getWidth()/5;g.setColour(PulseTheme::border.withAlpha(.7f));g.drawVerticalLine(x,(float)plot.getY(),(float)plot.getBottom());}
+   for(int i=0;i<=3;++i){int y=plot.getY()+i*plot.getHeight()/3;g.setColour(PulseTheme::border.withAlpha(.7f));g.drawHorizontalLine(y,(float)plot.getX(),(float)plot.getRight());}
+   bool active=e.analyzeMix.load()&&e.enabled.load()&&!strips.isEmpty();
+   if(active){
+    std::array<float,3> energy{};for(auto* s:strips)if(!s->c.mute.load())for(int b=0;b<3;++b)energy[b]+=s->c.bandEnergy[b].load();
+    std::array<float,3> ys{};for(int b=0;b<3;++b){float v=juce::jlimit(0.f,1.f,(10.f*std::log10(std::max(1e-10f,energy[b]))+70.f)/70.f);ys[b]=plot.getBottom()-plot.getHeight()*v;}
+    float x0=(float)plot.getX(),xm=(float)plot.getCentreX(),x2=(float)plot.getRight();
+    juce::Path curve;curve.startNewSubPath(x0,ys[0]);curve.quadraticTo(xm,ys[1],xm,ys[1]);curve.quadraticTo(x2,ys[2],x2,ys[2]);
+    auto fill=curve;fill.lineTo(x2,(float)plot.getBottom());fill.lineTo(x0,(float)plot.getBottom());fill.closeSubPath();
+    g.setColour(PulseTheme::cyan.withAlpha(.12f));g.fillPath(fill);g.setColour(PulseTheme::cyan);g.strokePath(curve,juce::PathStrokeType(1.6f));
+   }else{g.setColour(PulseTheme::muted);g.drawFittedText("Enable analysis with an active input to view frequency balance",plot.reduced(8),Justification::centred,2);}
+  }
+  auto table=suggestBox.reduced(10).withTrimmedTop(34).removeFromTop(21);
+  g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(10,true));
+  g.drawText("CHANNEL",table.removeFromLeft(table.getWidth()/3),Justification::centredLeft);
+  g.drawText("SUGGESTION",table.removeFromLeft(table.getWidth()/2),Justification::centredLeft);
+  g.drawText("ACTION",table,Justification::centredLeft);
+ }
+ void resized()override{auto r=getLocalBounds().reduced(5);auto row=r.removeFromTop(std::min(170,r.getHeight()/3));stateBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);loudBox=row;r.removeFromTop(6);row=r.removeFromTop(std::min(155,r.getHeight()/2));spectrumBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);suggestBox=row;r.removeFromTop(6);channelBox=r;auto a=stateBox.reduced(8).withTrimmedTop(32).removeFromTop(28);for(int i=0;i<4;++i)modes[i].setBounds(a.removeFromLeft(a.getWidth()/(4-i)).reduced(1));a=loudBox.reduced(8).withTrimmedTop(82);auto t=a.removeFromTop(25);target.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));profile.setBounds(t.reduced(1));t=a.removeFromTop(25);learn.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));autoMaster.setBounds(t.reduced(1));a=suggestBox.reduced(8).withTrimmedTop(57);apply.setBounds(a.removeFromBottom(26));recommendation.setBounds(a);channelViewport.setBounds(channelBox.reduced(6).withTrimmedTop(30));modeCard.setVisible(false);guard.setVisible(false);}
 };

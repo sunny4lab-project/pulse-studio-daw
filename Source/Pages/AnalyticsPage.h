@@ -1,26 +1,75 @@
 #pragma once
 #include "../AudioEngine.h"
-#include "../UI/EnterpriseCard.h"
+#include "../UI/WorkspaceCards.h"
+
+// Read-only engine telemetry. Offline devices never display invented activity.
 class AnalyticsPage : public juce::Component {
- Engine& e;EnterpriseCard cpu,callbackPeak,deadlineMisses,errors;std::array<float,120> history{};int next=0,count=0,ticks=0;
+ Engine& e;
+ std::array<float,120> cpuHistory{};
+ int next=0,count=0,ticks=0;
+ juce::Rectangle<int> performancePanel,audioPanel,busPanel;
+ static juce::String db(float peak){return juce::String(juce::Decibels::gainToDecibels(peak,-100.f),1)+" dBFS";}
+ bool connected()const{auto* d=e.devices.getCurrentAudioDevice();return d&&d->isPlaying();}
+ void drawHistory(juce::Graphics& g,juce::Rectangle<int> area){
+  if(area.isEmpty())return;
+  g.setColour(PulseTheme::bgPrimary);g.fillRect(area);
+  for(int i=0;i<=4;++i){int y=area.getY()+area.getHeight()*i/4;g.setColour(PulseTheme::border);g.drawHorizontalLine(y,(float)area.getX(),(float)area.getRight());}
+  juce::Path line;bool begun=false;
+  for(int i=0;i<count;++i){
+   float sample=cpuHistory[(next-count+i+120)%120];if(sample<0){begun=false;continue;}
+   float x=area.getX()+area.getWidth()*(120-count+i)/119.f;
+   float y=area.getBottom()-area.getHeight()*juce::jlimit(0.f,1.f,sample/100.f);
+   if(!begun)line.startNewSubPath(x,y);else line.lineTo(x,y);begun=true;
+  }
+  g.setColour(PulseTheme::cyan);g.strokePath(line,juce::PathStrokeType(1.7f));
+  if(!connected()||count==0){g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::muted);g.drawFittedText("Waiting for an active audio device",area.reduced(10),juce::Justification::centred,1);}
+ }
 public:
- explicit AnalyticsPage(Engine& engine):e(engine){for(auto* card:{&cpu,&callbackPeak,&deadlineMisses,&errors})addAndMakeVisible(*card);}
+ std::function<juce::String(int)> busName;
+ explicit AnalyticsPage(Engine& engine):e(engine){}
  void refresh(){
   if(ticks++%15!=0)return;
-  auto* d=e.devices.getCurrentAudioDevice();bool ready=d&&d->isPlaying();float usage=(float)e.devices.getCpuUsage()*100.f;
-  history[next]=ready?usage:-1.f;next=(next+1)%120;count=std::min(120,count+1);
-  cpu.set("AUDIO CPU",ready?juce::String(usage,1)+"%":"Offline","Driver-reported average");
-  auto peak=e.callbackDeadline.peakPermille.load(std::memory_order_relaxed);
-  auto missed=e.callbackDeadline.missedDeadlines.load(std::memory_order_relaxed);
-  callbackPeak.set("CALLBACK PEAK",ready?juce::String(peak/10.f,1)+"%":"Offline","Worst block since device start",peak>=900?juce::Colours::orange:PulseTheme::cyan);
-  deadlineMisses.set("DEADLINE WARNINGS",juce::String(missed),"Estimated callback overruns",missed?juce::Colours::orange:PulseTheme::cyan);
-  errors.set("RECORDING ERRORS",juce::String(e.missedWrites.load()),"Failed writer submissions");repaint();
+  cpuHistory[next]=connected()?(float)e.devices.getCpuUsage()*100.f:-1.f;
+  next=(next+1)%(int)cpuHistory.size();count=std::min((int)cpuHistory.size(),count+1);repaint();
  }
- int cardsHeight()const{return getWidth()>=900?104:198;}
- void resized() override {
-  auto r=getLocalBounds().reduced(4).removeFromTop(cardsHeight());
-  if(getWidth()>=900){int w=r.getWidth()/4;cpu.setBounds(r.removeFromLeft(w));callbackPeak.setBounds(r.removeFromLeft(w));deadlineMisses.setBounds(r.removeFromLeft(w));errors.setBounds(r);}
-  else {auto top=r.removeFromTop(r.getHeight()/2);cpu.setBounds(top.removeFromLeft(top.getWidth()/2));callbackPeak.setBounds(top);deadlineMisses.setBounds(r.removeFromLeft(r.getWidth()/2));errors.setBounds(r);}
+ void resized()override{
+  auto r=getLocalBounds().reduced(4);const int gap=6;
+  const int topHeight=std::min(330,std::max(225,r.getHeight()*49/100));
+  auto top=r.removeFromTop(std::min(topHeight,r.getHeight()));
+  performancePanel=top.removeFromLeft((top.getWidth()-gap)/2);top.removeFromLeft(gap);audioPanel=top;
+  r.removeFromTop(std::min(gap,r.getHeight()));busPanel=r;
  }
- void paint(juce::Graphics& g) override {auto r=getLocalBounds().reduced(7).withTrimmedTop(cardsHeight()+8);g.setColour(PulseTheme::panel);g.fillRoundedRectangle(r.toFloat(),6);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));g.drawText("AUDIO CPU HISTORY / LAST 120 SECONDS",r.removeFromTop(24),juce::Justification::centredLeft);r=r.reduced(10);for(int i=0;i<=4;++i){g.setColour(PulseTheme::border);int y=r.getY()+r.getHeight()*i/4;g.drawHorizontalLine(y,(float)r.getX(),(float)r.getRight());}juce::Path p;bool started=false;for(int i=0;i<count;++i){float v=history[(next-count+i+120)%120];if(v<0){started=false;continue;}float x=r.getX()+r.getWidth()*(120-count+i)/119.f,y=r.getBottom()-r.getHeight()*juce::jlimit(0.f,1.f,v/100.f);if(!started)p.startNewSubPath(x,y);else p.lineTo(x,y);started=true;}g.setColour(PulseTheme::cyan);g.strokePath(p,juce::PathStrokeType(2.f));}
+ void paint(juce::Graphics& g)override{
+  g.fillAll(PulseTheme::bgPrimary);
+  pulseui::card(g,performancePanel,"Performance telemetry");
+  pulseui::card(g,audioPanel,"Audio metrics");
+  pulseui::card(g,busPanel,"Bus meter overview");
+  const bool active=connected();
+  auto p=performancePanel.reduced(9).withTrimmedTop(33);
+  pulseui::kv(g,p.removeFromTop(24),"Audio CPU",active?juce::String(e.devices.getCpuUsage()*100.f,1)+"%":"Offline");
+  pulseui::kv(g,p.removeFromTop(24),"Worst callback load",active?juce::String(e.callbackDeadline.peakPermille.load()/10.f,1)+"%":"--");
+  pulseui::kv(g,p.removeFromTop(24),"Deadline misses",juce::String(e.callbackDeadline.missedDeadlines.load()));
+  pulseui::kv(g,p.removeFromTop(24),"Recording write errors",juce::String(e.missedWrites.load()));
+  pulseui::kv(g,p.removeFromTop(24),"Resident memory","Not tracked");
+  auto graph=p.reduced(3,6);if(graph.getHeight()>35)drawHistory(g,graph);
+  auto a=audioPanel.reduced(9).withTrimmedTop(33);
+  pulseui::kv(g,a.removeFromTop(26),"Peak",active?db(e.peak.load()):"-- dBFS");
+  pulseui::kv(g,a.removeFromTop(26),"Short-term loudness",active&&e.shortLufs.load()>-99?juce::String(e.shortLufs.load(),1)+" LUFS":"-- LUFS");
+  pulseui::kv(g,a.removeFromTop(26),"Integrated loudness",active&&e.integratedLufs.load()>-99?juce::String(e.integratedLufs.load(),1)+" LUFS":"-- LUFS");
+  pulseui::kv(g,a.removeFromTop(26),"True peak estimate",active?db(e.estimatedTruePeak.load()):"-- dBTP");
+  auto* dev=e.devices.getCurrentAudioDevice();
+  pulseui::kv(g,a.removeFromTop(26),"Active hardware",active?dev->getName():"None connected");
+  pulseui::kv(g,a.removeFromTop(26),"Sample rate",active?juce::String(dev->getCurrentSampleRate(),0)+" Hz":"--");
+  auto b=busPanel.reduced(9).withTrimmedTop(35);
+  const int rowHeight=std::min(31,std::max(12,b.getHeight()/B));
+  for(int i=0;i<B&&b.getHeight()>=rowHeight;++i){
+   auto row=b.removeFromTop(rowHeight);
+   const auto name=busName?busName(i):juce::String("Bus ")+juce::String(i+1);
+   g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::text);
+   g.drawFittedText(name,row.removeFromLeft(std::min(110,row.getWidth()/4)).reduced(2),juce::Justification::centredLeft,1);
+   auto value=row.removeFromRight(std::min(84,row.getWidth()/3));
+   g.setColour(PulseTheme::muted);g.drawFittedText(active?db(e.busPeak[i].load()):"-- dBFS",value.reduced(2),juce::Justification::centredRight,1);
+   pulseui::meter(g,row.reduced(4,std::max(1,rowHeight/3)),active?e.busPeak[i].load():0.f);
+  }
+ }
 };

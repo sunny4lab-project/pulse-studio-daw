@@ -39,7 +39,7 @@ public:
   addAndMakeVisible(disconnect);disconnect.onClick=[this]{if(!e.canEditInserts())return;monitor.beginConfiguration();e.enabled=false;e.disarmAux();e.devices.closeAudioDevice();monitor.tick(false);refresh();};list.setRowHeight(26);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::bgPrimary);list.setOutlineThickness(1);list.setColour(juce::ListBox::outlineColourId,PulseTheme::border);select(0);
  }
  ~AudioDevicePage() override {list.setModel(nullptr);}
- void refresh(){if(isShowing()&&!inlineSetup&&e.canEditInserts()){inlineSetup=std::make_unique<DeviceConnectPanel>(e,true);inlineSetup->beforeConnect=[this]{monitor.beginConfiguration();e.startAudio();};inlineSetup->afterConnect=[this]{monitor.tick(false);refresh();};addAndMakeVisible(*inlineSetup);resized();}
+ void refresh(){if(!inlineSetup){inlineSetup=std::make_unique<DeviceConnectPanel>(e,true);inlineSetup->beforeConnect=[this]{monitor.beginConfiguration();e.startAudio();};inlineSetup->afterConnect=[this]{monitor.tick(false);refresh();};addAndMakeVisible(*inlineSetup);resized();}
   auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();live=e.enabled.load();bool idle=e.canEditInserts(),review=monitor.requiresReview();
   auto ins=e.activeChannelNames(true),outs=e.activeChannelNames(false);
   deviceName.setText(d?d->getName():"No audio interface connected",juce::dontSendNotification);

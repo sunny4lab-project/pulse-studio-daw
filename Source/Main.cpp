@@ -37,6 +37,8 @@
 #include "Pages/BroadcastPage.h"
 #include "Pages/AIEngineerPage.h"
 #include "Pages/AnalyticsPage.h"
+#include "Pages/SettingsPage.h"
+#include "Pages/InstrumentsPage.h"
 #include "UI/HeaderBar.h"
 #include "UI/NavigationRail.h"
 #include "UI/StatusBar.h"
@@ -53,9 +55,44 @@ class Main : public Component, private Timer, private KeyListener {
   resized();}
  void cycleMonitor(){setMonitorMode((monitorMode+1)%3);}
  void toggleSidebarVisibility(){setSidebarMode(sidebarMode==2?lastShownSidebarMode:2);}
+ SettingsPage settingsPage;bool settingsConnected=false;
+ static File uiPreferenceFile(){return Engine::deviceSettingsFile().getSiblingFile("workspace-ui.xml");}
+ String saveUiPreferences(){
+  XmlElement xml("PulseStudioUI");
+  xml.setAttribute("sidebar",sidebarMode);xml.setAttribute("browser",assetsShown);xml.setAttribute("inspector",inspectorShown);
+  xml.setAttribute("detailed",details.getToggleState());xml.setAttribute("autosave",autosave.getToggleState());
+  xml.setAttribute("mixMode",mode.getSelectedId());auto file=uiPreferenceFile();
+  if(file.getParentDirectory().createDirectory().failed())return "Could not create the preferences folder.";
+  return file.replaceWithText(xml.toString())?"Preferences saved.":"Could not save preferences.";
+ }
+ void loadUiPreferences(){
+  auto file=uiPreferenceFile();if(!file.existsAsFile()||file.getSize()>4096)return;
+  auto xml=XmlDocument::parse(file);if(!xml||!xml->hasTagName("PulseStudioUI"))return;
+  setSidebarMode(xml->getIntAttribute("sidebar",1),false);
+  assetsShown=xml->getBoolAttribute("browser",true);assetsExplicit=assetsShown;
+  inspectorShown=xml->getBoolAttribute("inspector",true);
+  details.setToggleState(xml->getBoolAttribute("detailed",false),dontSendNotification);
+  autosave.setToggleState(xml->getBoolAttribute("autosave",false),dontSendNotification);
+  int savedMode=xml->getIntAttribute("mixMode",1);if(savedMode>=1&&savedMode<=4)mode.setSelectedId(savedMode,sendNotificationSync);
+ }
+ void connectSettingsIfNeeded(){
+  if(settingsConnected)return;settingsConnected=true;
+  addAndMakeVisible(settingsPage);settingsPage.setVisible(false);
+  settingsPage.onNavigation=[this](int value){setSidebarMode(value);};
+  settingsPage.onDensity=[this](int value){details.setToggleState(value==2,dontSendNotification);resized();};
+  settingsPage.onInspector=[this](int value){inspectorShown=value==1;resized();};
+  settingsPage.onBrowser=[this](int value){assetsShown=value==1;assetsExplicit=assetsShown;resized();};
+  settingsPage.onMixMode=[this](int value){mode.setSelectedId(value,sendNotificationSync);};
+  settingsPage.onAutosave=[this](bool value){autosave.setToggleState(value,dontSendNotification);if(autosave.onClick)autosave.onClick();};
+  settingsPage.onRecover=[this]{if(recover.onClick)recover.onClick();};
+  settingsPage.onSave=[this]{return saveUiPreferences();};
+  analyticsPage.busName=[this](int i){return juce::isPositiveAndBelow(i,B)?customNames[(size_t)i]:String("Bus");};
+  loadUiPreferences();
+ }
  bool keyPressed(const KeyPress& key,Component*)override{if(key.getModifiers().isCommandDown()&&!key.getModifiers().isShiftDown()&&(key.getKeyCode()=='b'||key.getKeyCode()=='B')){toggleSidebarVisibility();return true;}if(key.getModifiers().isCommandDown()&&key.getModifiers().isShiftDown()&&(key.getKeyCode()=='m'||key.getKeyCode()=='M')){cycleMonitor();return true;}if(!view.isShowing()||dynamic_cast<TextEditor*>(Component::getCurrentlyFocusedComponent())!=nullptr)return false;const bool cmd=key.getModifiers().isCommandDown();const int k=key.getKeyCode();if(cmd&&(k=='t'||k=='T')&&!key.getModifiers().isShiftDown()){addTrack.onClick();return true;}if(chosenStrip!=nullptr){if(cmd&&(k=='r'||k=='R')){chosenStrip->name.showEditor();return true;}if(cmd&&(k=='c'||k=='C')){clipboard=readSettings(*chosenStrip);return true;}if(cmd&&(k=='v'||k=='V')){pasteSettings(*chosenStrip);return true;}if(cmd&&(k=='d'||k=='D')){duplicateSettings(*chosenStrip);return true;}if(k==KeyPress::deleteKey){confirmDelete(*chosenStrip);return true;}}return false;}
  Engine e;pulse::DeviceMonitor deviceMonitor{e};bool watchDevices=true;Component::SafePointer<DialogWindow> deviceDialog; DashboardPage dashboard{e}; BrowserPanel browser; SetlistPanel setlist{e}; Label subtitle, deviceMetrics; MonitorPanel monitor{e}; Label sectionTitle, settingsText, masterLabel; TextButton firstBank{"<"}, nextBank{">"}; ArrangementView arrangement{e}; TextButton details{"Details"},trackMenu{"Tracks"},busToggle{"Buses"};bool busesExpanded=false,inspectorShown=true;int mixerBank=0;TextButton inputsBank{"Inputs"},busesBank{"Buses"},allBank{"All"},inspectorToggle{"Inspector ON"},channelAdd{"+ Channel"},dcaButton{"DCA"};Component::SafePointer<Strip> chosenStrip;struct TrackSettings {float gain=.25f,pan=0,hp=0,ratio=1,threshold=-18;int source=-1,right=-1,bus=3,role=1;std::uint32_t colour=0xffb6c8d9u;bool autoColour=true,valid=false;String name;};TrackSettings clipboard; Label transportTime; OwnedArray<Strip> strips; struct TrackBank:Component{std::function<void()> onContext;void mouseDown(const MouseEvent& ev)override{if(ev.mods.isPopupMenu()&&onContext)onContext();}} bank; Viewport view; Label workspaceInfo; std::array<TextButton,WorkspaceManager::count> tabs; WorkspaceManager workspaces; Label title,status,routeStatus; TextButton setup{"Device"},open{"Import"},play{"Play"},stop{"Stop"},rec{"Rec WAV"},end{"End rec"},live{"LIVE OFF"}; Slider master; int busPage=0; TextButton prevBus{"< Buses"},nextBus{"Buses >"}; Label busPageLabel; std::array<Slider,B> busSliders; std::array<Label,B> busLabels; std::array<String,B> customNames; TextButton renameBus{"Rename bus"}; ComboBox busChoice; TextButton saveProject{"Save"},loadProject{"Load"}; TextButton loadEffect{"Load FX"}, bypassEffect{"Bypass M1"}; ComboBox mode; Label modeLabel; std::unique_ptr<FileChooser> chooser; RoutingPage matrix{e,strips,customNames}; ScenePanel scenes; Label integrationInfo; HeaderBar headerBar; NavigationRail navigationRail; StatusBar statusBar; MixerPage mixerPage; AudioDevicePage audioDevicePage{e,deviceMonitor}; BroadcastPage broadcastPage{e}; AIEngineerPage aiPage{e,strips}; AnalyticsPage analyticsPage{e}; ChannelInspector inspector{strips,e};Viewport inspectorScroll; ExternalAudioPage externalPage{e}; PluginRackPanel rackPanel{e,strips,customNames}; TextButton addTrack{"+ Audio channel"},deleteTrack{"Delete channel"},trackTools{"DCA / Tracks"};Component::SafePointer<DialogWindow> trackDialog,timelineDialog;TextButton timelineButton{"Timeline"},autosave{"Idle autosave"},recover{"Recover last snapshot"};Label recoveryStatus;double lastSnapshot=0;Label trackCount;TextButton rackButton{"Inserts"},backToMixer{"< Back to Mixer"},masteringButton{"Master FX"},recordInputs{"Record inputs"},stopInputs{"Stop inputs"}; Label recordInfo; MasteringPanel mastering{e,customNames};OwnedArray<ConsoleOutputStrip> outputStrips;
 public:
+ InstrumentsPage instrumentsPage{e};bool instrumentsConnected=false;
  ~Main()override{stopTimer();if(timelineDialog!=nullptr){if(auto* p=dynamic_cast<TimelineEditor*>(timelineDialog->getContentComponent()))p->shutdown();timelineDialog->exitModalState(0);}if(trackDialog!=nullptr){if(auto* p=dynamic_cast<TrackControlPanel*>(trackDialog->getContentComponent()))p->shutdown();trackDialog->exitModalState(0);}e.trackRecorder.stop();}
  void selectWorkspaceForCapture(int i){rackButton.setToggleState(false,dontSendNotification);masteringButton.setToggleState(false,dontSendNotification);workspaces.select(i==WorkspaceManager::count?13:i==WorkspaceManager::count+1?15:i);resized();timerCallback();}
  // Synthetic preview only. Never called from the normal application startup.
@@ -106,6 +143,8 @@ public:
  void projectDialog(bool save){chooser=std::make_unique<FileChooser>(save?"Save Pulse project":"Load Pulse project",File::getSpecialLocation(File::userDocumentsDirectory),"*.pulse");chooser->launchAsync(save?(FileBrowserComponent::saveMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::warnAboutOverwriting):(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles),[this,save](const FileChooser& f){auto file=f.getResult();if(file==File{})return;if(save){auto error=saveProjectTo(file.withFileExtension("pulse"));if(error.isNotEmpty())AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Save failed",error);else projectName=file.getFileNameWithoutExtension();}else loadProjectFrom(file);});}
  void paint(Graphics& g) override {g.fillAll(PulseTheme::bgPrimary);}
  void resized() override {
+  connectSettingsIfNeeded();
+  if(!instrumentsConnected){instrumentsConnected=true;addAndMakeVisible(instrumentsPage);instrumentsPage.onEdit=[this]{timelineButton.triggerClick();};}
   auto r=getLocalBounds();headerBar.setBounds(r.removeFromTop(HeaderBar::preferredHeight(getWidth())));statusBar.setBounds(r.removeFromBottom(StatusBar::preferredHeight(getWidth())));
   if(sidebarMode!=2)navigationRail.setBounds(r.removeFromLeft(sidebarMode==1?(getWidth()<760?48:56):getWidth()>1050?166:150));else navigationRail.setBounds(0,0,0,0);const int workspace=workspaces.index();navigationRail.setSelected(workspace);headerBar.setWorkspace(workspace);
   const bool showAssets=assetsShown&&(getWidth()>=1050||assetsExplicit);browser.setVisible(showAssets);if(showAssets)browser.setBounds(r.removeFromLeft(getWidth()>=1050?246:204));r=r.reduced(10);bool monitorWorkspace=workspace==0&&monitorMode==0;monitor.setVisible(monitorWorkspace&&monitorMode!=2);if(monitor.isVisible()){monitor.setBounds(r.removeFromRight(monitorMode==0?210:48));r.removeFromRight(6);}else monitor.setBounds(0,0,0,0);
@@ -117,20 +156,14 @@ public:
   scenes.setVisible(workspace==10);if(workspace==10)scenes.setBounds(r);
   setlist.setVisible(workspace==9||workspace==1);
   if(workspace==9||workspace==1){setlist.setStage(workspace==1);setlist.setBounds(r.reduced(2));}
-  instrumentEditor.setVisible(workspace==14);instrumentInfo.setVisible(workspace==14);if(workspace==14){instrumentEditor.setBounds(r.removeFromTop(32).removeFromLeft(std::min(260,r.getWidth())));instrumentInfo.setBounds(r.removeFromTop(90));}
+  instrumentEditor.setVisible(false);instrumentInfo.setVisible(false);instrumentsPage.setVisible(workspace==14);if(workspace==14){instrumentsPage.setBounds(r);instrumentsPage.refresh();}
   audioDevicePage.setVisible(workspace==4);if(workspace==4)audioDevicePage.setBounds(r);
   analyticsPage.setVisible(workspace==12);if(workspace==12)analyticsPage.setBounds(r);
   broadcastPage.setVisible(workspace==6);if(workspace==6)broadcastPage.setBounds(r);timelineButton.setVisible(workspace==7);recordInputs.setVisible(workspace==7);stopInputs.setVisible(workspace==7);recordInfo.setVisible(workspace==7);if(workspace==7){auto recRow=r.removeFromTop(28);timelineButton.setBounds(recRow.removeFromLeft(82).reduced(1));recordInputs.setBounds(recRow.removeFromLeft(108).reduced(1));stopInputs.setBounds(recRow.removeFromLeft(92).reduced(1));recordInfo.setBounds(recRow);}
   aiPage.setVisible(workspace==8);if(workspace==8)aiPage.setBounds(r);
   externalPage.setVisible(workspace==5);if(workspace==5)externalPage.setBounds(r);
-  bool info=workspace==11;integrationInfo.setVisible(info);autosave.setVisible(info);recover.setVisible(info);recoveryStatus.setVisible(info);if(info){auto row=r.removeFromTop(32);autosave.setBounds(row.removeFromLeft(140).reduced(2));recover.setBounds(row.removeFromLeft(170).reduced(2));recoveryStatus.setBounds(r.removeFromTop(28));}
-  if(info){String message;
-   if(workspace==4)message="Configure any supported system audio interface using Device.";
-   if(workspace==5)message="External SoundGrid / SuperRack workflow.\n\nUse Device for a supported audio interface, or Load FX for a local stereo effect.\nNo native SoundGrid server discovery, routing or SuperRack remote control.";
-   if(workspace==11)message="Audio devices: use Device in the transport bar.\n\nProjects: Save and Load in the sidebar.\nMaster effect: Load FX and Bypass.\nLive inputs remain off at startup and project recall.";
-   if(workspace==12)message="Live sample peak, device CPU, sample rate, buffer and recording errors are shown in the right dashboard.\n\nHistorical analytics, LUFS and true peak analysis are not implemented.";
-   integrationInfo.setText(message,dontSendNotification);integrationInfo.setBounds(r.reduced(8));
-  }
+  bool info=workspace==11;integrationInfo.setVisible(false);autosave.setVisible(false);recover.setVisible(false);recoveryStatus.setVisible(false);
+  settingsPage.setVisible(info);if(info){settingsPage.setBounds(r);settingsPage.refresh(sidebarMode,details.getToggleState(),inspectorShown,assetsShown,autosave.getToggleState(),mode.getSelectedId());}
   bool detailMode=details.getToggleState();for(auto* s:strips)s->setDetailed(detailMode);
   bool showArrangement=mixing&&workspace==7&&!detailMode;arrangement.setVisible(showArrangement);
   if(showArrangement)arrangement.setBounds(r.removeFromTop(std::min(r.getHeight()*60/100,std::max(210,r.getHeight()-220))).reduced(1,2));

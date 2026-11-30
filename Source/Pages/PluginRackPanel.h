@@ -76,6 +76,9 @@ public:
 
  void paint(Graphics& g) override {g.fillAll(PulseTheme::bgPrimary);auto a=destination.getBounds();auto panel=juce::Rectangle<int>(a.getX()-8,0,a.getWidth()+16,getHeight()).toFloat().reduced(.5f);g.setColour(PulseTheme::panel);g.fillRoundedRectangle(panel,5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(panel,5,1);g.drawHorizontalLine(34,panel.getX(),panel.getRight());}
  void resized() override {
+  // A hidden-window UI snapshot does not satisfy isShowing(); still lay out the
+  // real installed-plugin library when the plugin workspace becomes visible.
+  if(isVisible()&&getWidth()>0&&!library)ensureLibrary();
   auto r=getLocalBounds();auto right=r.removeFromRight(std::min(330,std::max(216,r.getWidth()*31/100)));r.removeFromRight(8);if(library)library->setBounds(r);
   right=right.reduced(8);heading.setBounds(right.removeFromTop(26));right.removeFromTop(5);destinationLabel.setBounds(right.removeFromTop(18));destination.setBounds(right.removeFromTop(29));right.removeFromTop(4);modeLabel.setBounds(right.removeFromTop(18));latencyMode.setBounds(right.removeFromTop(29));right.removeFromTop(4);slotHeader.setBounds(right.removeFromTop(24));note.setBounds(right.removeFromBottom(35));latency.setBounds(right.removeFromBottom(44));auto row=right.removeFromBottom(26);load.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(1));editorButton.setBounds(row.reduced(1));rackList.setBounds(right);for(auto* c:std::array<Component*,7>{&slotChoice,&addSlot,&compensate,&bypass,&remove,&savePreset,&loadPreset})c->setVisible(false);
  }
