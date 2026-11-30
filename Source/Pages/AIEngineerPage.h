@@ -22,7 +22,7 @@ public:
   if(mode!=lastMode){if(mode==1){armed=false;autoMaster.setToggleState(false,dontSendNotification);}lastMode=mode;}
   bool solo=false;for(auto& c:e.ch)solo|=c.solo.load();
   bool ready=e.enabled.load()&&e.devices.getCurrentAudioDevice()!=nullptr&&!solo&&e.peak.load()<.9f;
-  modeCard.set("MIXING MODE",mode==1?"Manual":mode==2?"Assisted":mode==4?"Hybrid":"Autonomous",profile.getText()+" · Rule-based fader control");
+  modeCard.set("MIXING MODE",mode==1?"Manual":mode==2?"Assisted":mode==4?"Hybrid":"Autonomous",profile.getText()+" - rule-based fader control");
   guard.set("AUTOMATION GUARD",ready?"Ready":"Paused",ready?"Locks and gain bounds apply":"Live off, solo or high peak",ready?PulseTheme::cyan:juce::Colour(0xffe8bc62));
   selected=-1;cut=0;float vocal=0;if(e.analyzeMix.load()&&ready){for(auto* s:strips)if(!s->c.mute.load()&&s->c.peak.load()>.0032f&&(s->role.getSelectedId()==2||s->role.getSelectedId()==3))vocal+=s->c.bandEnergy[1].load()*s->c.gain.load()*s->c.gain.load();
    for(int i=0;i<strips.size();++i){auto* s=strips[i];if(s->role.getSelectedId()!=7&&s->role.getSelectedId()!=6)continue;if(s->lock.getToggleState()||s->c.mute.load()||s->c.peak.load()<.0032f||s->c.toneBypass.load()||std::abs(s->c.eqGain[6].load())>.01f)continue;float next=pulse::maskingCut(s->c.bandEnergy[1].load()*s->c.gain.load()*s->c.gain.load(),vocal);if(next<cut){selected=i;cut=next;}}}
@@ -43,7 +43,7 @@ public:
   pulseui::meter(g,levelRow.reduced(2,6),e.peak.load());
   auto plot=spectrumBox.reduced(10).withTrimmedTop(36);
   auto footer=plot.removeFromBottom(17);g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(10));
-  g.drawFittedText("Measured low, mid and high energy · no FFT when offline",footer,Justification::centredLeft,1);
+  g.drawFittedText("Measured low, mid and high energy - no FFT when offline",footer,Justification::centredLeft,1);
   if(plot.getWidth()>20&&plot.getHeight()>15){
    for(int i=0;i<=5;++i){int x=plot.getX()+i*plot.getWidth()/5;g.setColour(PulseTheme::border.withAlpha(.7f));g.drawVerticalLine(x,(float)plot.getY(),(float)plot.getBottom());}
    for(int i=0;i<=3;++i){int y=plot.getY()+i*plot.getHeight()/3;g.setColour(PulseTheme::border.withAlpha(.7f));g.drawHorizontalLine(y,(float)plot.getX(),(float)plot.getRight());}

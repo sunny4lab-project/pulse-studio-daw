@@ -21,9 +21,9 @@ public:
  SettingsPage(){
   for(auto* c:std::array<juce::Component*,11>{&appearance,&navigation,&density,&inspector,&browser,&mixMode,&toggleBrowser,&toggleInspector,&autosave,&recover,&save})addAndMakeVisible(c);
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);
-  choices(appearance,{{"Dark · studio",1}});appearance.setSelectedId(1,juce::dontSendNotification);appearance.setEnabled(false);
-  choices(navigation,{{"Compact · 56 px",1},{"Full labels",2},{"Hidden · shortcut Ctrl/Cmd+B",3}});
-  choices(density,{{"Compact · 70 px",1},{"Detailed · 118 px",2}});
+  choices(appearance,{{"Dark studio",1}});appearance.setSelectedId(1,juce::dontSendNotification);appearance.setEnabled(false);
+  choices(navigation,{{"Compact - 56 px",1},{"Full labels",2},{"Hidden - Ctrl/Cmd+B",3}});
+  choices(density,{{"Compact - 70 px",1},{"Detailed - 118 px",2}});
   choices(inspector,{{"Docked",1},{"Hidden",2}});
   choices(browser,{{"Expanded",1},{"Hidden",2}});
   choices(mixMode,{{"Manual",1},{"Assisted",2},{"Autonomous",3},{"Hybrid",4}});
@@ -64,7 +64,7 @@ public:
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Default mix mode");
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Project backup");
   g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(11));
-  g.drawFittedText("Local snapshot recovery · save your work before recalling.",safetyPanel.reduced(10).withTrimmedTop(148).removeFromTop(22),juce::Justification::centredLeft,1);
+  g.drawFittedText("Local recovery - save work before recalling.",safetyPanel.reduced(10).withTrimmedTop(134).removeFromTop(18),juce::Justification::centredLeft,1);
   auto a=aboutPanel.reduced(10).withTrimmedTop(36);
   g.setColour(PulseTheme::cyan.withAlpha(.09f));g.fillRoundedRectangle(a.removeFromTop(std::min(42,a.getHeight())).toFloat(),3);
   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11));

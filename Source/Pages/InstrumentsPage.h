@@ -27,7 +27,7 @@ public:
   for(auto* b:{&edit,&import}){addAndMakeVisible(b);b->onClick=[this]{if(onEdit)onEdit();};}
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);status.setJustificationType(juce::Justification::centredLeft);
   for(auto* field:{&midiInput,&grid,&voice}){addAndMakeVisible(field);PulseTheme::style(*field,12);field->setColour(juce::Label::backgroundColourId,PulseTheme::header);field->setColour(juce::Label::outlineColourId,PulseTheme::border);}
-  midiInput.setText("MIDI editor / imported notes",juce::dontSendNotification);grid.setText("1/4 · timeline grid",juce::dontSendNotification);voice.setText("Choose a voice in the timeline editor",juce::dontSendNotification);
+  midiInput.setText("MIDI editor / imported notes",juce::dontSendNotification);grid.setText("1/4 - timeline grid",juce::dontSendNotification);voice.setText("Choose a voice in the timeline editor",juce::dontSendNotification);
   refresh();
  }
  void refresh(){
@@ -45,7 +45,7 @@ public:
   g.setColour(PulseTheme::muted);g.setFont(11.f);g.drawText("Instrument",head.removeFromLeft(head.getWidth()/2),juce::Justification::centredLeft);g.drawText("Engine",head,juce::Justification::centredLeft);
   constexpr const char* names[]={"Sine Synth","Electric Keys","Organ","Pluck"};
   for(int i=0;i<4;++i){auto row=table.removeFromTop(37);g.setColour(i%2?PulseTheme::panel:PulseTheme::header);g.fillRect(row);g.setColour(PulseTheme::text);g.setFont(12.f);g.drawText(names[i],row.removeFromLeft(row.getWidth()/2).reduced(5,0),juce::Justification::centredLeft);g.setColour(PulseTheme::muted);g.drawText("Native synth",row.reduced(5,0),juce::Justification::centredLeft);}
-  auto message=libraryRect.reduced(12);message.removeFromTop(45+26+4*37+12);g.setColour(PulseTheme::cyan.withAlpha(.15f));g.fillRoundedRectangle(message.removeFromTop(32).toFloat(),3);g.setColour(PulseTheme::cyan);g.setFont(11.f);g.drawFittedText("Built-in synths are rendered from timeline MIDI. VSTi bounce runs in an isolated helper.",message.translated(0,-32),juce::Justification::centredLeft,2);
+  auto message=libraryRect.reduced(12);message.removeFromTop(45+26+4*37+12);auto banner=message.removeFromTop(32);g.setColour(PulseTheme::cyan.withAlpha(.15f));g.fillRoundedRectangle(banner.toFloat(),3);g.setColour(PulseTheme::cyan);g.setFont(11.f);g.drawFittedText("Built-in synths render timeline MIDI. VSTi bounce runs in an isolated helper.",banner.reduced(7,0),juce::Justification::centredLeft,2);
   auto control=controlRect.reduced(12);control.removeFromTop(45);g.setColour(PulseTheme::muted);g.setFont(11.f);
   for(auto label:{"MIDI input","Grid","Instrument output"}){g.drawText(label,control.removeFromTop(25),juce::Justification::centredLeft);control.removeFromTop(31);}
   auto area=rollRect.reduced(12);area.removeFromTop(43);area.removeFromBottom(36);
