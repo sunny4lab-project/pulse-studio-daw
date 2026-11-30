@@ -3,7 +3,7 @@
 #include "OutputMixPage.h"
 #include "InputPatchPage.h"
 class RoutingPage:public Component{
- Engine& e;InputPatchPage patch;RoutingMatrix matrix;OutputMixPage outputs;TextButton overview{"Matrix"},inputTab{"Input patch"},outputTab{"Output patch"};ComboBox mode;Rectangle<int> alignment,summary;int page=0;
+ Engine& e;InputPatchPage patch;RoutingMatrix matrix;OutputMixPage outputs;TextButton overview{"Matrix"},inputTab{"Input patch"},outputTab{"Output patch"};ComboBox mode;juce::Rectangle<int> alignment,summary;int page=0;
  void select(int i){page=i;resized();refresh();}
 public:
  RoutingPage(Engine& eng,OwnedArray<Strip>& s,std::array<String,B>& n):e(eng),patch(eng,s,n),matrix(eng,s,n),outputs(eng,n){for(auto* c:std::array<Component*,7>{&patch,&matrix,&outputs,&overview,&inputTab,&outputTab,&mode})addAndMakeVisible(c);overview.onClick=[this]{select(0);};inputTab.onClick=[this]{select(1);};outputTab.onClick=[this]{select(2);};mode.addItem("Low latency",1);mode.addItem("Compensated",2);mode.onChange=[this]{e.setCompensated(mode.getSelectedId()==2);refresh();};select(0);}
