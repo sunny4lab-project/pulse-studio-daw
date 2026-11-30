@@ -91,6 +91,12 @@ channel names, sample rate, buffer size, engine faults and write errors. No
 audio content is captured. Review the report before sharing it if your device
 names include private information.
 
+For an operator handoff, open **Broadcast Control → Export log** and choose a
+location for the current session's last 100 broadcast events. This is not a
+complete audit trail, and the event history is not automatically preserved
+when Pulse Studio closes. Check the text for sensitive channel names before
+sharing it.
+
 ## Evidence to attach to the acceptance result
 
 | Scenario | Device/backend | Rate | Buffer | Inputs/outputs | Result |

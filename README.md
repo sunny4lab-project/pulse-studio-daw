@@ -55,7 +55,10 @@ the user's Pulse Studio settings across restarts; the scenes are not embedded
 in project files. **Recall scene** is always manual and rejects a scene if the
 channel count, names, house/broadcast input assignments, or broadcast bus
 routes have changed. Never rely on a scene as a backup for a full project.
-The Broadcast panel records a rolling 100-event in-memory change history.
+The Broadcast panel records a rolling 100-event in-memory change history;
+**Export log** saves those recent events to a user-chosen text file for a
+soundcheck handoff. The export contains no audio and is not a complete or
+tamper-proof audit trail. History is cleared when the application exits.
 There is no independent broadcast EQ/plugin chain, hardware-console fader
 control, or independently verified true-peak limiter. The broadcast loudness
 meters and true-peak *estimate* do not replace measured hardware validation.
