@@ -44,6 +44,14 @@ unexpected LIVE activation occurs.
    house path is not unintentionally changed by broadcast-only adjustments.
 6. Verify left and right independently, including the physical return into the
    ATEM/OBS path, with any redundant ATEM audio processing disabled.
+7. With LIVE off, open **Broadcast Control → Setup** and set **A/V sync** to
+   120 ms; then resume the test feed. Measure the output against a matching
+   zero-delay recording or clap/slate reference. Confirm only AUX 1 is delayed,
+   FOH timing stays unchanged, and disarming/rearming produces silence during
+   the delay's initial fill rather than old audio. Restore 0 ms afterwards.
+
+   Positive delay makes broadcast audio **later**; it cannot correct audio
+   that is already later than the video. Change it only with LIVE off.
 
 **Pass:** distinct house and broadcast levels/routes; correct stereo assignment,
 no right-only output, no accidental feedback loop, and no broadcast signal
@@ -57,6 +65,8 @@ when the selected hardware pair is unavailable.
 3. Load one known installed plugin at a time while LIVE is off; confirm the
    plugin scanner does not freeze the audio process.
 4. Recheck 128/256/512 sample operation and compare the same signal path.
+   Include a run at 0 ms and 120 ms broadcast A/V delay, watching CPU and
+   audio deadline misses to confirm the delay stays low overhead.
 5. Measure physical round-trip latency with an external loopback procedure if
    needed. The displayed buffer duration is **not** measured round-trip delay.
 
@@ -80,6 +90,7 @@ names include private information.
 | WING Dante / DVS | | | | | Pending physical test |
 | Focusrite reference | | | | | Pending physical test |
 | Independent broadcast return | | | | | Pending physical test |
+| Broadcast A/V sync +120 ms | | | | | Pending physical test |
 | 10-minute plugin load | | | | | Pending physical test |
 
 CI verifies compilation, non-hardware unit tests and UI snapshots. It cannot

@@ -31,6 +31,10 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   }
   report<<"Engine fault: "<<(e.deviceFault.load()?"Yes":"No")<<"\n";
   report<<"Alignment fault: "<<(e.alignmentFault.load()?"Yes":"No")<<"\n";
+  report<<"Broadcast AUX 1 output pair (zero based): "<<e.auxPair[0].load()<<"\n";
+  report<<"Broadcast A/V audio delay (ms): "<<e.broadcastDelayMs.load()<<"\n";
+  report<<"Audio callback peak deadline usage (%): "<<juce::String(e.callbackDeadline.peakPermille.load()/10.0,1)<<"\n";
+  report<<"Audio callback deadline warnings: "<<juce::String((juce::int64)e.callbackDeadline.missedDeadlines.load())<<"\n";
   report<<"Recording write errors: "<<juce::String((int)e.missedWrites.load())<<"\n";
   report<<"Device error: "<<e.deviceError<<"\n";
   report<<"Detected endpoints:\n"<<monitor.devices().joinIntoString("\n")<<"\n";

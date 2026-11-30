@@ -36,6 +36,14 @@ static void testDelayPlan(){
  assert(p.valid&&p.total==60&&p.channelDelay[0]==30&&p.channelDelay[1]==0&&p.busDelay[1]==47&&p.playbackDelay==60);
  assert((!pulse::DelayPlan<3,2>::calculate({10,40,8},{0,0,1},{20,5},0,50).valid));
  pulse::StereoAlignDelay d;d.prepare(64);assert(d.configure(3));float l[]={1,0,0,0,0},r[]={.5f,0,0,0,0};d.process(l,r,5);assert(l[0]==0&&l[3]==1&&r[3]==.5f);assert(!d.configure(65));
+ // Broadcast A/V sync remains sample-exact across callback block boundaries.
+ pulse::StereoAlignDelay av;av.prepare(24);assert(av.configure(6));
+ float a1[]={1,2,3,4},b1[]={-1,-2,-3,-4};av.process(a1,b1,4);
+ for(int i=0;i<4;++i)assert(a1[i]==0&&b1[i]==0);
+ float a2[]={5,6,7,8},b2[]={-5,-6,-7,-8};av.process(a2,b2,4);
+ assert(a2[0]==0&&a2[1]==0&&a2[2]==1&&a2[3]==2);
+ assert(b2[0]==0&&b2[1]==0&&b2[2]==-1&&b2[3]==-2);
+ assert(av.configure(0));float a3[]={9},b3[]={-9};av.process(a3,b3,1);assert(a3[0]==9&&b3[0]==-9);
 }
 static void testCallbackDeadline(){
  pulse::CallbackDeadline meter;
