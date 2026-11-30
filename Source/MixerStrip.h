@@ -46,7 +46,17 @@ public:
  void setDetailed(bool v){detailed=v;for(auto* x:std::array<Component*,6>{&input,&rightInput,&role,&group,&hp,&ratio})x->setVisible(v);lock.setVisible(v);apply.setVisible(v);advice.setVisible(v);resized();repaint();}
  void mouseDown(const MouseEvent& ev) override {if(ev.mods.isPopupMenu()){if(onContext)onContext(*this);}else if(onSelect)onSelect(*this);}
  void paint(Graphics& g) override {
-  auto bounds=getLocalBounds().toFloat().reduced(1);g.setColour(selected?Colour(0xff12262b):Colour(0xff111923));g.fillRoundedRectangle(bounds,5);g.setColour(selected?Colour(0xff14e8c6):Colour(0xff233447));g.drawRoundedRectangle(bounds,5,selected?1.5f:1.f);
+  auto bounds=getLocalBounds().toFloat().reduced(1);
+  auto top=selected?Colour(0xff1b343a):Colour(0xff1d2b38);
+  auto bottom=selected?Colour(0xff0a1a1f):Colour(0xff0a1019);
+  g.setGradientFill(ColourGradient(top,bounds.getCentreX(),bounds.getY(),bottom,bounds.getCentreX(),bounds.getBottom(),false));
+  g.fillRoundedRectangle(bounds,5);
+  g.setColour(selected?Colour(0xff14e8c6):Colour(0xff233447));g.drawRoundedRectangle(bounds,5,selected?1.5f:1.f);
+  auto inner=bounds.reduced(2.f);
+  if(inner.getWidth()>8){
+   g.setColour(Colours::white.withAlpha(0.09f));g.drawHorizontalLine((int)inner.getY(),inner.getX()+4,inner.getRight()-4);
+   g.setColour(Colours::black.withAlpha(0.4f));g.drawHorizontalLine((int)inner.getBottom(),inner.getX()+4,inner.getRight()-4);
+  }
   g.setColour(getChannelColour(c));g.fillRoundedRectangle(name.getBounds().toFloat(),3);if(c.recordArm.load()){g.setColour(Colour(0xfff35d67));g.fillEllipse(5.f,7.f,7.f,7.f);}
   PulseMeter::drawStereo(g,{getWidth()-19,gain.getY()+10,15,std::max(1,gain.getHeight()-37)},c.postL.load(),c.postR.load());
  }
