@@ -37,6 +37,7 @@ class ArrangementMixer final : public juce::Component {
    name.setBounds(area.removeFromTop(23));
    effects.setBounds(area.removeFromTop(22));
    auto switches=area.removeFromBottom(23);
+   send.setButtonText(getWidth()<94?juce::String::fromUTF8("\xe2\x86\x97"):juce::String("Snd"));
    send.setBounds(switches.removeFromRight(switches.getWidth()/3).reduced(1));
    mute.setBounds(switches.removeFromLeft(switches.getWidth()/2).reduced(1));
    solo.setBounds(switches.reduced(1));

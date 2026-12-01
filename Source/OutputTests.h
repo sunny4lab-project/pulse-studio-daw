@@ -64,6 +64,24 @@ inline bool testOutputMixes(){
  // Independent broadcast input must remain audible with no FOH input.
  d.source=-1;settle();if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.4f*std::sqrt(.5f)*.25f))return pulse::testFailure(__FILE__,__LINE__);
  d.broadcastBus=4;dual.broadcastBusGain[4]=.5f;settle();if(!close(separated.getSample(2,samples-1),.4f*std::sqrt(.5f)*.125f)||!close(dual.broadcastBusL[4].load(),.4f*std::sqrt(.5f)*.5f))return pulse::testFailure(__FILE__,__LINE__);dual.broadcastBusMute[4]=true;settle();if(!close(separated.getSample(2,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);dual.broadcastBusMute[4]=false;d.broadcastSource=-1;settle();if(!close(separated.getSample(2,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);
+ // Output availability for an explicitly patched broadcast input is independent of the FOH pair.
+ d.broadcastSource=1;d.broadcastBus=9;
+ dual.masterMute=true;dual.master=0.f;
+ auto* houseL=separateOut[0];
+ auto* houseR=separateOut[1];
+ separateOut[0]=nullptr;separateOut[1]=nullptr;
+ settle();
+ const float expectedBroadcast=.4f*std::sqrt(.5f)*.25f;
+ if(!dual.auxAvailable[0].load()||!close(separated.getSample(2,samples-1),expectedBroadcast)
+    ||!close(separated.getSample(3,samples-1),expectedBroadcast)||dual.masterLeft.load()!=0.f)
+  return pulse::testFailure(__FILE__,__LINE__);
+ // Master restoration and edits must leave that broadcast signal unchanged.
+ separateOut[0]=houseL;separateOut[1]=houseR;
+ dual.masterMute=false;dual.master=1.f;d.source=0;d.trimDb=12.f;d.pan=-1.f;
+ settle();
+ if(!close(separated.getSample(2,samples-1),expectedBroadcast)
+    ||!close(separated.getSample(3,samples-1),expectedBroadcast))
+  return pulse::testFailure(__FILE__,__LINE__);
  dual.disarmAux();settle();return close(separated.getSample(2,samples-1),0.f);
 }
 }
