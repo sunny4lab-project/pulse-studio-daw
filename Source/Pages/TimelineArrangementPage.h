@@ -111,6 +111,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
 public:
  std::function<void()> onOpenEditor;
  int mixerSelection()const{return selectedTrack;}
+ juce::Colour mixerTrackColour(std::size_t track)const{return palette[track%palette.size()];}
  void selectFromMixer(int track){
   refresh();
   if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return;

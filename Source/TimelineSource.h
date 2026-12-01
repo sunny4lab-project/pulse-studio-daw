@@ -32,21 +32,17 @@ inline bool validClip(const AudioClip& c,Frame available){
 // Immutable session snapshot, rendered by the transport read-ahead thread.
 // The fixed 48 kHz project clock supports mixed file rates via linear interpolation.
 class TimelineSource final : public juce::PositionableAudioSource {
- struct Item {const TimelineTrack* track;const AudioClip* clip;std::unique_ptr<juce::AudioFormatReader> reader;};
+ struct Item {const AudioClip* clip;std::unique_ptr<juce::AudioFormatReader> reader;};
+ static constexpr int renderFrames=512;
  TimelineSession model;std::vector<Item> items;
+ std::vector<std::size_t> trackItemEnds;
  std::vector<std::array<float,2>> blockPeaks;
  std::vector<std::array<std::atomic<float>,2>> trackPeaks;
+ juce::AudioBuffer<float> trackScratch{2,renderFrames};
  juce::AudioBuffer<float> scratch{2,8194};std::atomic<Frame> position{0};Frame total=0;bool anySolo=false;bool routed=false,loop=false;unsigned routeMask=0;
  std::atomic<bool> readError{false};
  explicit TimelineSource(TimelineSession s):model(std::move(s)),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
   for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
- }
- void mixSample(const juce::AudioSourceChannelInfo& info,const TimelineTrack& track,int channel,int frame,float sample){
-  const int output=outputStart(track)+channel;
-  if(output>=info.buffer->getNumChannels()||!std::isfinite(sample))return;
-  info.buffer->addSample(output,frame,sample);
-  auto& peak=blockPeaks[static_cast<std::size_t>(&track-model.tracks.data())][channel];
-  peak=std::max(peak,std::abs(sample));
  }
 public:
  static std::unique_ptr<TimelineSource> create(juce::AudioFormatManager& formats,TimelineSession s,juce::String& error){
@@ -61,8 +57,9 @@ public:
    for(auto& c:t.clips){
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(c.file));
     if(!r||r->numChannels<1||r->numChannels>2||!std::isfinite(r->sampleRate)||r->sampleRate<8000||r->sampleRate>384000||r->lengthInSamples<=0||!validClip(c,TimelineSession::duration(*r))){error="Missing or invalid clip: "+c.file.getFileName();return {};}
-    src->items.push_back({&t,&c,std::move(r)});
+    src->items.push_back({&c,std::move(r)});
    }
+   src->trackItemEnds.push_back(src->items.size());
   }
   src->total=src->model.length();error.clear();return src;
  }
@@ -86,30 +83,71 @@ public:
   if(!info.buffer||info.numSamples<=0)return;Frame pos=position.load();if(loop&&total>0){int remaining=info.numSamples,offset=info.startSample;Frame at=pos;while(remaining>0){Frame local=at%total;int n=(int)std::min<Frame>(remaining,total-local);renderBlock({info.buffer,offset,n},local);remaining-=n;offset+=n;at+=n;}}else renderBlock(info,pos);position=pos+info.numSamples;
  }
 private:
- void renderBlock(const juce::AudioSourceChannelInfo& info,Frame pos){info.clearActiveBufferRegion();
-  std::fill(blockPeaks.begin(),blockPeaks.end(),std::array<float,2>{});
-  for(auto& item:items){
-   auto& t=*item.track;auto& c=*item.clip;auto& r=*item.reader;
-   if(t.mute||(anySolo&&!t.solo)||(t.gain==0&&t.gainAutomation.empty())||c.gain==0)continue;
-   Frame begin=std::max(pos,c.start),end=std::min(pos+info.numSamples,c.start+c.length);
-   if(end<=begin)continue;
-   double ratio=r.sampleRate/timelineRate*c.playbackRate;float g=c.gain;
-   for(Frame p=begin;p<end;){
-    int n=(int)std::min<Frame>(512,end-p);
-    double first=((double)c.offset+(double)(p-c.start)*c.playbackRate)*r.sampleRate/timelineRate;Frame base=(Frame)std::floor(first);
-    int need=(int)std::floor(first-base+(n-1)*ratio)+2;
-    scratch.clear();int available=(int)std::min<Frame>(need,std::max<Frame>(0,r.lengthInSamples-base));
-    if(available<=0||!r.read(&scratch,0,available,base,true,true)){readError=true;p+=n;continue;}
-    for(int i=0;i<n;++i){
-     double x=first-base+i*ratio;int j=(int)x;float f=(float)(x-j);Frame local=p+i-c.start;
-     float env=1.f;if(c.fadeIn>0)env=std::min(env,(float)local/(float)c.fadeIn);
-     if(c.fadeOut>0)env=std::min(env,(float)(c.length-1-local)/(float)c.fadeOut);
-     float gain=automationAt(t.gainAutomation,p+i,t.gain),pan=automationAt(t.panAutomation,p+i,t.pan);float panL=std::min(1.f,1.f-pan),panR=std::min(1.f,1.f+pan);
-     for(int k=0;k<std::min(2,info.buffer->getNumChannels());++k){auto* data=scratch.getReadPointer(r.numChannels==1?0:k);float v=data[j]+f*(data[j+1]-data[j]);mixSample(info,t,k,info.startSample+(int)(p-pos)+i,v*g*gain*env*(k?panR:panL));}
-    }p+=n;
+ void renderClip(const TimelineTrack& track,const Item& item,Frame start,int frames){
+  const auto& clip=*item.clip;
+  auto& reader=*item.reader;
+  const Frame begin=std::max(start,clip.start);
+  const Frame end=std::min(start+frames,clip.start+clip.length);
+  if(end<=begin||clip.gain==0)return;
+  const int count=(int)(end-begin);
+  const double ratio=reader.sampleRate/timelineRate*clip.playbackRate;
+  const double first=(clip.offset+(begin-clip.start)*clip.playbackRate)*reader.sampleRate/timelineRate;
+  const Frame base=(Frame)std::floor(first);
+  const int need=(int)std::floor(first-base+(count-1)*ratio)+2;
+  const int available=(int)std::min<Frame>(need,std::max<Frame>(0,reader.lengthInSamples-base));
+  scratch.clear();
+  if(available<=0||!reader.read(&scratch,0,available,base,true,true)){readError=true;return;}
+  for(int i=0;i<count;++i){
+   const double x=first-base+i*ratio;
+   const int index=(int)x;
+   const float fraction=(float)(x-index);
+   const Frame local=begin+i-clip.start;
+   float envelope=1.f;
+   if(clip.fadeIn>0)envelope=std::min(envelope,(float)local/(float)clip.fadeIn);
+   if(clip.fadeOut>0)envelope=std::min(envelope,(float)(clip.length-1-local)/(float)clip.fadeOut);
+   const float gain=automationAt(track.gainAutomation,begin+i,track.gain)*clip.gain*envelope;
+   const float pan=automationAt(track.panAutomation,begin+i,track.pan);
+   for(int channel=0;channel<2;++channel){
+    const auto* data=scratch.getReadPointer(reader.numChannels==1?0:channel);
+    const float value=(data[index]+fraction*(data[index+1]-data[index]))*gain;
+    if(std::isfinite(value))
+     trackScratch.addSample(channel,(int)(begin-start)+i,value*std::min(1.f,1.f+(channel?pan:-pan)));
    }
   }
-  for(auto& t:model.tracks){if(t.mute||(anySolo&&!t.solo))continue;for(auto& note:t.notes){Frame begin=std::max(pos,note.start),end=std::min(pos+info.numSamples,note.start+note.length);for(Frame p=begin;p<end;++p){float value=instrumentSample(t.instrument,note.pitch,p-note.start,note.length,note.velocity,timelineRate)*automationAt(t.gainAutomation,p,t.gain);float pan=automationAt(t.panAutomation,p,t.pan);for(int k=0;k<std::min(2,info.buffer->getNumChannels());++k)mixSample(info,t,k,info.startSample+(int)(p-pos),value*std::min(1.f,1.f+(k?pan:-pan)));}}}
+ }
+
+ void renderBlock(const juce::AudioSourceChannelInfo& info,Frame pos){
+  info.clearActiveBufferRegion();
+  std::fill(blockPeaks.begin(),blockPeaks.end(),std::array<float,2>{});
+  for(int offset=0;offset<info.numSamples;offset+=renderFrames){
+   const int frames=std::min(renderFrames,info.numSamples-offset);
+   const Frame start=pos+offset;
+   for(std::size_t i=0;i<model.tracks.size();++i){
+    const auto& track=model.tracks[i];
+    if(track.mute||(anySolo&&!track.solo)||(track.gain==0&&track.gainAutomation.empty()))continue;
+    const auto first=i==0?0:trackItemEnds[i-1];
+    if(first==trackItemEnds[i]&&track.notes.empty())continue;
+    const int output=outputStart(track);
+    if(output>=info.buffer->getNumChannels())continue;
+    trackScratch.clear();
+    for(auto item=first;item<trackItemEnds[i];++item)renderClip(track,items[item],start,frames);
+    for(const auto& note:track.notes){
+     const auto begin=std::max(start,note.start);
+     const auto end=std::min(start+frames,note.start+note.length);
+     for(Frame frame=begin;frame<end;++frame){
+      const float value=instrumentSample(track.instrument,note.pitch,frame-note.start,note.length,note.velocity,timelineRate)
+                        *automationAt(track.gainAutomation,frame,track.gain);
+      const float pan=automationAt(track.panAutomation,frame,track.pan);
+      for(int channel=0;channel<2;++channel)
+       trackScratch.addSample(channel,(int)(frame-start),value*std::min(1.f,1.f+(channel?pan:-pan)));
+     }
+    }
+    for(int channel=0;channel<2&&output+channel<info.buffer->getNumChannels();++channel){
+     info.buffer->addFrom(output+channel,info.startSample+offset,trackScratch,channel,0,frames);
+     blockPeaks[i][channel]=std::max(blockPeaks[i][channel],trackScratch.getMagnitude(channel,0,frames));
+    }
+   }
+  }
   for(std::size_t i=0;i<trackPeaks.size();++i)
    for(int channel=0;channel<2;++channel)
     trackPeaks[i][channel].store(blockPeaks[i][channel],std::memory_order_relaxed);

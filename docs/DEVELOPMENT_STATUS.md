@@ -35,7 +35,7 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 ### Phase 2 changes
 
 - Arrangement and Mixer share a timeline strip bank. The hardware console remains accessible from both views. Gain, pan, mute and solo commit into the existing timeline model while audio is idle. Tracks with gain or pan automation show that the corresponding manual control is unavailable.
-- The strip meters report the strongest rendered clip or note contribution per channel before destination effects, rather than the sum of overlapping clips. The FX shortcut opens the assigned bus or master insert rack. Dedicated inserts per timeline track remain open.
+- Each stereo strip meter measures the summed track signal before destination effects, including overlaps. Timeline-only views reserve space for those strips and the master. The FX shortcut opens the assigned bus or master insert rack. Dedicated inserts per timeline track remain open.
 - Native tests exercise the linked strip controls and verify rendered stereo meter readings. Capture mode produces populated Arrangement screenshots at all three widths.
 
 - Added a live Audio Devices summary below the Arrangement asset browser and a post-master spectrum in the mixer at wider layouts. The audio callback only copies an on-demand stereo frame. FFT processing runs on the UI thread.

@@ -9,6 +9,7 @@ class ArrangementMixer final : public juce::Component {
   juce::TextButton name, mute{"M"}, solo{"S"}, effects;
   juce::Slider gain, pan;
   std::array<float,2> peak{};
+  juce::Colour trackColour=PulseTheme::muted;
   const pulse::TimelineSource* gainDragSource=nullptr;
   const pulse::TimelineSource* panDragSource=nullptr;
   bool selected=false;
@@ -46,6 +47,8 @@ class ArrangementMixer final : public juce::Component {
    g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),4.f);
    g.setColour(selected?PulseTheme::cyan:PulseTheme::border);
    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),4.f,1.f);
+   g.setColour(trackColour);
+   g.fillRect(getLocalBounds().reduced(5,1).removeFromTop(2));
    PulseMeter::drawStereo(g,{getWidth()-18,gain.getY()+2,13,std::max(0,gain.getHeight()-18)},peak[0],peak[1]);
   }
  };
@@ -137,8 +140,14 @@ public:
    auto& strip=*strips[i];
    const auto& track=source->session().tracks[(std::size_t)i];
    strip.name.setButtonText(track.name);
+   strip.trackColour=arrangement.mixerTrackColour((std::size_t)i);
    strip.effects.setButtonText(track.bus<0?"Master FX":"Bus "+juce::String(track.bus+1)+" FX");
-   strip.effects.setTooltip("Open the insert rack for this track's output route");
+   const int rackIndex=track.bus<0?engine.rackCount():engine.channelCount()+track.bus;
+   const auto& firstInsert=engine.rackAt(rackIndex).slots[0];
+   juce::String description="Open the insert rack for this track's output route";
+   if(firstInsert.plugin)
+    description+="\nSlot 1: "+firstInsert.plugin->getName()+(firstInsert.bypass.load()?" (bypassed)":"");
+   strip.effects.setTooltip(description);
    const bool gainEditable=editable&&track.gainAutomation.empty();
    const bool panEditable=editable&&track.panAutomation.empty();
    strip.gain.setEnabled(gainEditable);
@@ -175,9 +184,15 @@ public:
   strip.pan.setValue(.25,juce::sendNotificationSync);
   strip.mute.onClick();
   strip.solo.onClick();
+  engine.enabled=true;
+  strip.mute.onClick();
+  engine.enabled=false;
+  refresh();
+  const auto& otherTrack=engine.timeline->session().tracks[0];
   const auto& track=engine.timeline->session().tracks[1];
   return std::abs(track.gain-juce::Decibels::decibelsToGain(-6.f))<.001f
       &&track.pan==.25f&&track.mute&&track.solo
+      &&otherTrack.gain==1.f&&!otherTrack.mute&&!otherTrack.solo
       &&strip.mute.getToggleState()&&strip.solo.getToggleState();
  }
 };
