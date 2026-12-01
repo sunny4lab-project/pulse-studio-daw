@@ -134,6 +134,13 @@ inline bool testOutputMixes(){
     ||!close(separated.getSample(2,samples-1),.009375f)
     ||dual.sends.enabled.load()||dual.sends.delaySend[4].load()!=0.f)
   return pulse::testFailure(__FILE__,__LINE__);
+ dual.broadcastSends.delaySend[4]=0.f;
+ track.broadcastDelaySend=.25f;
+ settle();
+ if(!close(separated.getSample(0,samples-1),0.f)
+    ||!close(separated.getSample(2,samples-1),.009375f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ dual.broadcastSends.delaySend[4]=.5f;
  juce::XmlElement project("PulseProject");
  project.setAttribute("version",12);
  BroadcastProject::save(dual,project);
@@ -155,6 +162,7 @@ inline bool testOutputMixes(){
      &&restored.broadcastSends.delaySend[4].load()==.5f&&!restored.sends.enabled.load()
      &&saved.broadcastName==track.broadcastName&&saved.broadcastSource.load()==1
      &&saved.broadcastRightSource.load()==0&&saved.broadcastGain.load()==.5f
+     &&saved.broadcastDelaySend.load()==.25f&&saved.broadcastReverbSend.load()==0.f
      &&saved.broadcastBus.load()==4&&!saved.broadcastMute.load();
 }
 }

@@ -28,6 +28,8 @@ public:
    xml->setAttribute("bus",track.broadcastBus.load());
    xml->setAttribute("gain",(double)track.broadcastGain.load());
    xml->setAttribute("pan",(double)track.broadcastPan.load());
+   xml->setAttribute("reverbSend",(double)track.broadcastReverbSend.load());
+   xml->setAttribute("delaySend",(double)track.broadcastDelaySend.load());
    xml->setAttribute("mute",track.broadcastMute.load());
    xml->setAttribute("solo",track.broadcastSolo.load());
    xml->setAttribute("lock",track.broadcastLock.load());
@@ -46,7 +48,10 @@ public:
     const int input=xml->getIntAttribute("input",-1),right=xml->getIntAttribute("rightInput",-1);
     const int bus=xml->getIntAttribute("bus",B-1),role=xml->getIntAttribute("role",1);
     const double gain=xml->getDoubleAttribute("gain",0),pan=xml->getDoubleAttribute("pan",0);
-    if(!xml->hasTagName("Track")||xml->getNumChildElements()!=0
+    const double reverbSend=xml->getDoubleAttribute("reverbSend",0),delaySend=xml->getDoubleAttribute("delaySend",0);
+    if(!std::isfinite(reverbSend)||reverbSend<0||reverbSend>1
+       ||!std::isfinite(delaySend)||delaySend<0||delaySend>1
+       ||!xml->hasTagName("Track")||xml->getNumChildElements()!=0
        ||input<-1||input>=4096||right<-1||right>=4096||bus<0||bus>=B||role<1||role>7
        ||!std::isfinite(gain)||gain<0||gain>1.5||!std::isfinite(pan)||std::abs(pan)>1)
      return "Invalid independent broadcast track.";
@@ -56,6 +61,8 @@ public:
     track.broadcastSource=input;track.broadcastRightSource=right;track.broadcastBus=bus;
     track.bus=bus;
     track.broadcastGain=(float)gain;track.broadcastPan=(float)pan;
+    track.broadcastReverbSend=(float)reverbSend;
+    track.broadcastDelaySend=(float)delaySend;
     track.broadcastMute=xml->getBoolAttribute("mute",true);
     track.broadcastSolo=xml->getBoolAttribute("solo",false);
     track.broadcastLock=xml->getBoolAttribute("lock",false);

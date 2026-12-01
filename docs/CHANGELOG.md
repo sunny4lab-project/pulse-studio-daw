@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added independent Broadcast track reverb and delay sends with smoothing, project recall and scene recall.
 - Adjust Arrangement track gain, pan, mute, and solo without stopping playback. Track gain changes and mute or solo transitions use a 10 ms ramp. Projects save the current mixer values.
 - Adjust per-track reverb and delay sends from the Arrangement mixer during playback.
 - Trim gain and offset pan while automation plays, with the original envelopes preserved.

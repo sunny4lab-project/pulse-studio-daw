@@ -55,6 +55,17 @@ public:
   if(v>0)verbInput.addFrom(channel,0,data,n,v);
   if(d>0)delayInput.addFrom(channel,0,data,n,d);
  }
+ struct TrackSendBuffer {
+  float* reverbLeft=nullptr;
+  float* reverbRight=nullptr;
+  float* delayLeft=nullptr;
+  float* delayRight=nullptr;
+ };
+ TrackSendBuffer trackSendBuffer() {
+  if(!renderActive)return {};
+  return {verbInput.getWritePointer(0),verbInput.getWritePointer(1),
+          delayInput.getWritePointer(0),delayInput.getWritePointer(1)};
+ }
  void addTrackSends(const juce::AudioBuffer<float>& playback,int first,int n){
   if(!renderActive||playback.getNumChannels()<first+4)return;
   for(int channel=0;channel<2;++channel){
