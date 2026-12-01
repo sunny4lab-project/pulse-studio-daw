@@ -2,28 +2,45 @@
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
 
-// A native, read-only-at-audio-rate arrangement surface. Clips and notes come
-// from the real TimelineSession; no sample tracks, waveforms or meters are drawn.
+// Native arrangement: real session data and background-built waveform thumbnails.
+// All layout, thumbnail management and painting happen on the message thread.
 class TimelineArrangementPage final : public juce::Component, private juce::Timer {
  Engine& e;
  pulse::TimelineSession model;
  const pulse::TimelineSource* lastSource=nullptr;
  juce::Array<juce::File> lastStems;
- juce::TextButton add{"+ Add clip"},split{"Split"},erase{"Delete"},edit{"Open editor"},snapButton{"SNAP ON"},zoomIn{"+"},zoomOut{"-"};
+ juce::TextButton add{"+ Add clip"},split{"Split"},erase{"Delete"},edit{"Open editor"},snapButton{"SNAP ON"},zoomIn{"+"},zoomOut{"-"},rowSize{"Height: 55"};
  bool snap=true;int zoom=1,selectedTrack=-1,selectedClip=-1,firstVisibleTrack=0;
  double seconds=120;
+ int rowPixels=55; // zero means fit tracks to available height
+ juce::AudioThumbnailCache waveCache{4};
+ struct WaveEntry {juce::File file;std::unique_ptr<juce::AudioThumbnail> thumbnail;};
+ std::vector<WaveEntry> waves;
+ static constexpr int maxVisibleWaveFiles=12;
+ static constexpr int rulerHeight=37;
  juce::Rectangle<int> lanes;
- const std::array<juce::Colour,8> palette{{juce::Colour(0xfff59e0b),juce::Colour(0xff3b82f6),juce::Colour(0xff14e8c6),juce::Colour(0xff38bdf8),juce::Colour(0xffa855f7),juce::Colour(0xffd946ef),juce::Colour(0xff10b981),juce::Colour(0xff94a3b8)}};
- int headingWidth()const{return getWidth()>560?154:getWidth()>360?126:92;}
- juce::Rectangle<int> clipRegion()const{return lanes.withTrimmedTop(38).withTrimmedLeft(headingWidth());}
- int visibleRows()const{return std::max(4,std::min(9,std::max(4,clipRegion().getHeight()/42)));}
- int laneHeight()const{return std::max(23,clipRegion().getHeight()/visibleRows());}
+ const std::array<juce::Colour,8> palette{{juce::Colour(0xffb3ce9b),juce::Colour(0xffe5bd88),juce::Colour(0xffd8ce88),juce::Colour(0xffb7a9e5),juce::Colour(0xff9acdd2),juce::Colour(0xffc5a2bb),juce::Colour(0xff9fc4a9),juce::Colour(0xff9daebd)}};
+ int headingWidth()const{return std::min(getWidth()/3,getWidth()>950?230:getWidth()>560?170:126);}
+ juce::Rectangle<int> clipRegion()const{return lanes.withTrimmedTop(rulerHeight).withTrimmedLeft(headingWidth());}
+ int laneHeight()const{return rowPixels>0?rowPixels:juce::jlimit(30,130,clipRegion().getHeight()/std::max(1,(int)model.tracks.size()));}
+ int visibleRows()const{return std::max(1,(clipRegion().getHeight()+laneHeight()-1)/laneHeight());}
+ int maxFirstTrack()const{return std::max(0,(int)model.tracks.size()-std::max(1,clipRegion().getHeight()/laneHeight()));}
+ void clampScroll(){firstVisibleTrack=juce::jlimit(0,maxFirstTrack(),firstVisibleTrack);}
+ void chooseTrackHeight(){juce::PopupMenu menu;int id=1;for(int h:{30,55,90,130,0}){menu.addItem(id++,h==0?juce::String("Fit all tracks"):juce::String(h)+" px",true,rowPixels==h);}juce::Component::SafePointer<TimelineArrangementPage> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&rowSize),[safe](int choice){if(!safe||choice<1||choice>5)return;const int heights[]={30,55,90,130,0};safe->rowPixels=heights[choice-1];safe->rowSize.setButtonText(safe->rowPixels?"Height: "+juce::String(safe->rowPixels):juce::String("Fit tracks"));safe->clampScroll();safe->repaint();});}
+ juce::AudioThumbnail* waveFor(const juce::File& file)const{for(const auto& w:waves)if(w.file==file)return w.thumbnail.get();return nullptr;}
+ void prepareVisibleWaveforms(){
+  if(clipRegion().isEmpty())return;juce::Array<juce::File> wanted;
+  for(int i=firstVisibleTrack;i<std::min((int)model.tracks.size(),firstVisibleTrack+visibleRows());++i)for(const auto& c:model.tracks[(size_t)i].clips){if(c.start/pulse::timelineRate<seconds&&wanted.size()<maxVisibleWaveFiles&&!wanted.contains(c.file))wanted.add(c.file);}
+  waves.erase(std::remove_if(waves.begin(),waves.end(),[&](const WaveEntry& w){return !wanted.contains(w.file);}),waves.end());
+  // Only open one new source per UI tick. JUCE scans audio on its thumbnail thread.
+  for(const auto& f:wanted)if(!waveFor(f)){auto thumbnail=std::make_unique<juce::AudioThumbnail>(2048,e.formats,waveCache);thumbnail->setSource(new juce::FileInputSource(f));waves.push_back({f,std::move(thumbnail)});break;}
+ }
  double extent()const{return std::max(30.0,std::min(1800.0,model.length()/pulse::timelineRate+8.0));}
  float xAt(pulse::Frame frames,juce::Rectangle<int> lane)const{return lane.getX()+lane.getWidth()*(float)((frames/pulse::timelineRate)/seconds);}
  bool editable()const{return e.canEditInserts();}
  void warn(const juce::String& title,const juce::String& message){juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,title,message);}
  void updateActions(){const bool hasClip=selectedTrack>=0&&selectedTrack<(int)model.tracks.size()&&selectedClip>=0&&selectedClip<(int)model.tracks[(size_t)selectedTrack].clips.size();split.setEnabled(hasClip&&editable());erase.setEnabled(hasClip&&editable());snapButton.setButtonText(snap?"SNAP ON":"SNAP OFF");}
- void timerCallback()override{if(isShowing())refresh();}
+ void timerCallback()override{if(isShowing()){refresh();prepareVisibleWaveforms();}else if(!waves.empty())waves.clear();}
  void splitAtPlayhead(){
   if(!editable()||selectedTrack<0||selectedClip<0)return;
   auto next=model;auto frame=(pulse::Frame)std::llround(e.transport.getCurrentPosition()*pulse::timelineRate);
@@ -44,7 +61,8 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
 public:
  std::function<void()> onOpenEditor;
  explicit TimelineArrangementPage(Engine& engine):e(engine){
-  for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut})addAndMakeVisible(b);
+  for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize})addAndMakeVisible(b);
+  rowSize.setTooltip("Set arrangement track height: compact, standard, expanded, large or fit");rowSize.onClick=[this]{chooseTrackHeight();};
   add.onClick=[this]{if(onOpenEditor)onOpenEditor();};edit.onClick=add.onClick;
   split.onClick=[this]{splitAtPlayhead();};erase.onClick=[this]{deleteSelected();};
   snapButton.onClick=[this]{snap=!snap;updateActions();};zoomIn.onClick=[this]{zoom=std::min(8,zoom*2);seconds=extent()/zoom;repaint();};zoomOut.onClick=[this]{zoom=std::max(1,zoom/2);seconds=extent()/zoom;repaint();};
@@ -53,46 +71,65 @@ public:
  }
  void refresh(bool force=false){
   if(force||lastSource!=e.timeline.get()||lastStems!=e.stemFiles){
-   lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;updateActions();repaint();
-  }else repaint();
+   lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
+  }else{updateActions();repaint();}
  }
  void resized()override{
-  auto top=getLocalBounds().reduced(3).removeFromTop(30);
-  add.setBounds(top.removeFromLeft(82).reduced(1));split.setBounds(top.removeFromLeft(52).reduced(1));erase.setBounds(top.removeFromLeft(57).reduced(1));edit.setBounds(top.removeFromLeft(94).reduced(1));
-  zoomIn.setBounds(top.removeFromRight(25).reduced(1));zoomOut.setBounds(top.removeFromRight(25).reduced(1));snapButton.setBounds(top.removeFromRight(90).reduced(1));
-  lanes=getLocalBounds().reduced(3).withTrimmedTop(32);
+  auto bounds=getLocalBounds().reduced(3);bool narrow=bounds.getWidth()<540;auto top=bounds.removeFromTop(30);
+  auto place=[](juce::TextButton& b,juce::Rectangle<int>& r,int width){b.setBounds(r.removeFromLeft(std::min(width,r.getWidth())).reduced(1));};
+  place(add,top,82);place(split,top,52);place(erase,top,57);place(edit,top,94);
+  auto options=narrow?bounds.removeFromTop(30):top;
+  place(rowSize,options,88);place(snapButton,options,83);place(zoomOut,options,27);place(zoomIn,options,27);
+  bounds.removeFromTop(2);lanes=bounds;clampScroll();
  }
  void paint(juce::Graphics& g)override{
-  g.fillAll(PulseTheme::bgPrimary);auto body=lanes;if(body.isEmpty())return;
-  auto ruler=body.removeFromTop(38);auto label=ruler.removeFromLeft(headingWidth());
-  g.setColour(juce::Colour(0xff0c131c));g.fillRect(label);g.setColour(PulseTheme::border);g.drawRect(label);
+  g.fillAll(juce::Colour(0xff191b1f));auto body=lanes;if(body.isEmpty())return;
+  g.setColour(juce::Colour(0xff202328));g.fillRect(0,0,getWidth(),lanes.getY());
+  auto ruler=body.removeFromTop(rulerHeight);auto label=ruler.removeFromLeft(headingWidth());
+  g.setColour(juce::Colour(0xff1d2025));g.fillRect(label);g.setColour(juce::Colour(0xff373e46));g.drawRect(label);
   g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText(juce::String(model.tracks.size())+" AUDIO / MIDI TRACKS",label.reduced(7,0),juce::Justification::centredLeft,1);
-  g.setColour(juce::Colour(0xff0c131c));g.fillRect(ruler);
+  g.setColour(juce::Colour(0xff1d2025));g.fillRect(ruler);
   const double barSeconds=60.0/std::max(1,e.projectBpm.load())*std::max(1,e.projectBeats.load());
   const int bars=std::max(1,(int)std::ceil(seconds/barSeconds));const int interval=std::max(1,bars/23);
-  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*i*barSeconds/seconds);if(x>ruler.getRight())break;g.setColour(PulseTheme::border);g.drawVerticalLine(x,(float)ruler.getY(),(float)lanes.getBottom());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(i+1),x+3,ruler.getY()+12,40,15,juce::Justification::centredLeft);}
+  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*i*barSeconds/seconds);if(x>ruler.getRight())break;g.setColour(juce::Colour(0xff373e46));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(i+1),x+3,ruler.getY()+12,40,15,juce::Justification::centredLeft);}
   const int visible=visibleRows();const int rowHeight=laneHeight();
   for(int slot=0;slot<visible;++slot){int index=slot+firstVisibleTrack;auto row=body.removeFromTop(rowHeight);if(row.isEmpty())break;
-   auto head=row.removeFromLeft(headingWidth());g.setColour(juce::Colour(0xff0c131c));g.fillRect(head);g.setColour(PulseTheme::border);g.drawRect(head);
+   auto head=row.removeFromLeft(headingWidth());g.setColour(juce::Colour(selectedTrack==index?0xff2a3036:0xff1c1f24));g.fillRect(head);g.setColour(juce::Colour(0xff373e46));g.drawRect(head);
    g.setColour(index<(int)model.tracks.size()?palette[(size_t)index%palette.size()]:PulseTheme::border);g.fillRect(head.removeFromLeft(3));
    if(index<(int)model.tracks.size()){
-    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(6,1);g.setFont(11.f);g.setColour(PulseTheme::text);g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),content.removeFromTop(rowHeight/2),juce::Justification::centredLeft,1);
+    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(6,1);g.setFont(11.f);g.setColour(PulseTheme::text);g.drawFittedText(juce::String(index+1).paddedLeft('0',2)+"  "+(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1)),content.removeFromTop(std::min(content.getHeight(),std::max(14,rowHeight/2))),juce::Justification::centredLeft,1);
     g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText((t.mute?"MUTED ":t.solo?"SOLO ":"")+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft);
    }
-   g.setColour(index%2?juce::Colour(0xff0a1119):juce::Colour(0xff0b151e));g.fillRect(row);g.setColour(PulseTheme::border);g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
+   g.setColour(index%2?juce::Colour(0xff1a1d21):juce::Colour(0xff181a1e));g.fillRect(row);
+   // Draw the beat grid after filling each lane, before painting any clips.
+   const int subdivisions=(row.getWidth()*barSeconds/seconds>=40)?std::max(1,e.projectBeats.load()):1;
+   for(int i=0;i<=bars;i+=interval){for(int beat=0;beat<subdivisions;++beat){double at=(i+(double)beat/subdivisions)*barSeconds;if(at>=seconds)break;int x=row.getX()+(int)std::lround(row.getWidth()*at/seconds);g.setColour(juce::Colour(beat==0?0xff30353b:0xff23272c));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
+   g.setColour(juce::Colour(0xff373e46));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
    if(index>=(int)model.tracks.size())continue;
    const auto& t=model.tracks[(size_t)index];auto colour=palette[(size_t)index%palette.size()];
    for(int c=0;c<(int)t.clips.size();++c){const auto& clip=t.clips[(size_t)c];int left=(int)xAt(clip.start,row),right=(int)xAt(clip.start+clip.length,row);if(right<=row.getX()||left>=row.getRight())continue;
-    auto box=juce::Rectangle<int>(left,row.getY()+3,std::max(4,right-left),std::max(3,rowHeight-7)).getIntersection(row);
-    g.setColour(colour.withAlpha(selectedTrack==index&&selectedClip==c?.5f:.23f));g.fillRoundedRectangle(box.toFloat(),3);g.setColour(colour);g.drawRoundedRectangle(box.toFloat().reduced(.5f),3,1);
-    g.setColour(PulseTheme::text);g.setFont(10.f);g.drawFittedText(clip.file.getFileNameWithoutExtension(),box.reduced(5,1),juce::Justification::centredLeft,1);
+    auto box=juce::Rectangle<int>(left,row.getY()+4,std::max(4,right-left-2),std::max(1,row.getHeight()-8)).getIntersection(row);
+    if(box.isEmpty())continue;
+    const bool selected=selectedTrack==index&&selectedClip==c;
+    g.setColour(juce::Colour(0xff1c1f24).interpolatedWith(colour,selected?.42f:.23f));g.fillRoundedRectangle(box.toFloat(),4);
+    g.setColour(colour);g.fillRect(box.getX()+2,box.getY(),std::max(0,box.getWidth()-4),2);
+    if(selected)g.drawRoundedRectangle(box.toFloat().reduced(.5f),4,1);
+    auto content=box.reduced(5,2);g.setFont(10.f);g.drawFittedText(clip.file.getFileNameWithoutExtension(),content.removeFromTop(std::min(14,content.getHeight())),juce::Justification::centredLeft,1);
+    if(auto* w=waveFor(clip.file);w&&w->getTotalLength()>0&&content.getHeight()>3&&content.getWidth()>3){
+     const double timelineLeft=(double)(content.getX()-row.getX())/std::max(1,row.getWidth())*seconds;
+     const double timelineRight=(double)(content.getRight()-row.getX())/std::max(1,row.getWidth())*seconds;
+     const double clipStart=clip.start/pulse::timelineRate,offset=clip.offset/pulse::timelineRate;
+     const double sourceStart=juce::jlimit(0.0,w->getTotalLength(),offset+std::max(0.0,timelineLeft-clipStart)*clip.playbackRate);
+     const double sourceEnd=juce::jlimit(sourceStart,w->getTotalLength(),offset+std::min(clip.length/pulse::timelineRate,std::max(0.0,timelineRight-clipStart))*clip.playbackRate);
+     if(sourceEnd>sourceStart){g.setColour(colour.withAlpha(.85f));w->drawChannels(g,content,sourceStart,sourceEnd,1.f);}
+    }
    }
-   for(const auto& note:t.notes){int left=(int)xAt(note.start,row),right=(int)xAt(note.start+note.length,row);if(right<=row.getX()||left>=row.getRight())continue;int noteY=row.getY()+3+(127-note.pitch)*std::max(1,rowHeight-7)/128;
+   for(const auto& note:t.notes){int left=(int)xAt(note.start,row),right=(int)xAt(note.start+note.length,row);if(right<=row.getX()||left>=row.getRight())continue;int noteY=row.getY()+3+(127-note.pitch)*std::max(1,row.getHeight()-7)/128;
     g.setColour(colour);g.fillRoundedRectangle(juce::Rectangle<float>((float)left,(float)noteY,(float)std::max(3,right-left),4.f).getIntersection(row.toFloat()),1);
    }
   }
   const int playhead=ruler.getX()+(int)std::lround(ruler.getWidth()*e.transport.getCurrentPosition()/seconds);
-  if(playhead>=ruler.getX()&&playhead<=ruler.getRight()){g.setColour(PulseTheme::cyan);g.drawVerticalLine(playhead,(float)lanes.getY(),(float)lanes.getBottom());}
+  if(playhead>=ruler.getX()&&playhead<=ruler.getRight()){g.setColour(juce::Colour(0xffc4f58a));g.drawVerticalLine(playhead,(float)lanes.getY(),(float)lanes.getBottom());}
   if(model.tracks.empty()){g.setColour(PulseTheme::muted);g.setFont(12.f);g.drawFittedText("No arrangement tracks yet. Open the editor to add audio clips or MIDI parts.",clipRegion().reduced(12),juce::Justification::centred,2);}
  }
  void mouseDown(const juce::MouseEvent& ev)override{
@@ -104,7 +141,7 @@ public:
   updateActions();repaint();
  }
  void mouseWheelMove(const juce::MouseEvent& ev,const juce::MouseWheelDetails& wheel)override{
-  if(!clipRegion().contains(ev.getPosition())||model.tracks.size()<=((size_t)visibleRows()))return;
-  int maximum=std::max(0,(int)model.tracks.size()-visibleRows());firstVisibleTrack=juce::jlimit(0,maximum,firstVisibleTrack+(wheel.deltaY<0?3:-3));repaint();
+  if(!lanes.withTrimmedTop(rulerHeight).contains(ev.getPosition())||maxFirstTrack()==0)return;
+  int maximum=maxFirstTrack();firstVisibleTrack=juce::jlimit(0,maximum,firstVisibleTrack+(wheel.deltaY<0?3:-3));repaint();
  }
 };
