@@ -2,7 +2,7 @@
 #include "AudioEngine.h"
 
 namespace pulse {
-// Version 9 projects add a dedicated broadcast rack after the master.
+// Version 9 adds broadcast master FX. Version 12 adds broadcast bus and track FX.
 // A failed restore leaves the running rack untouched.
 class PluginProject {
  static constexpr int maxStateBytes=16*1024*1024;
@@ -17,7 +17,7 @@ class PluginProject {
  };
 public:
  static bool hasPlugins(const Engine& e){
-  for(int r=0;r<=e.broadcastRackIndex();++r)for(const auto& slot:e.rackAt(r).slots)if(slot.plugin)return true;
+  for(int r=0;r<=e.lastBroadcastRackIndex();++r)for(const auto& slot:e.rackAt(r).slots)if(slot.plugin)return true;
   return false;
  }
  static juce::String save(Engine& e,juce::XmlElement& root){
@@ -34,24 +34,32 @@ public:
     item->setAttribute("state",state.toBase64Encoding());
     auto desc=p->getPluginDescription().createXml();item->addChildElement(desc.release());return true;
    };
-   for(int r=0;r<=e.broadcastRackIndex();++r){plugins.setAttribute("slots"+juce::String(r),e.rackAt(r).visibleSlots);for(int s=0;s<insertsPerRack;++s){auto& x=e.rackAt(r).slots[s];if(!saveOne(r,s,x.plugin.get(),x.bypass.load()))return "Plugin state exceeds project size limit.";}}
+   const int last=root.getIntAttribute("version")>=12?e.lastBroadcastRackIndex():e.broadcastRackIndex();
+   for(int r=0;r<=last;++r){plugins.setAttribute("slots"+juce::String(r),e.rackAt(r).visibleSlots);for(int s=0;s<insertsPerRack;++s){auto& x=e.rackAt(r).slots[s];if(!saveOne(r,s,x.plugin.get(),x.bypass.load()))return "Plugin state exceeds project size limit.";}}
   }
   root.addChildElement(new juce::XmlElement(plugins));return {};
  }
- static juce::String restore(Engine& e,const juce::XmlElement& root,int targetCount=-1,std::function<void()> beforeSwap={}){
+ static juce::String restore(Engine& e,const juce::XmlElement& root,int targetCount=-1,
+                             std::function<void()> beforeSwap={},int targetBroadcastTracks=-1){
   if(!e.canEditInserts())return "Stop live audio, playback and recording before opening a project.";
   auto* list=root.getChildByName("Plugins");
   if(!list&&root.getIntAttribute("version")>=2)return "Missing plugin rack section.";
-  if(targetCount<0)targetCount=e.channelCount();int masterRack=targetCount+B,broadcastRack=masterRack+1;int oldMaster=targetCount+(root.getIntAttribute("version")<3?legacyBusCount:B);size_t slotCount=index(broadcastRack,insertsPerRack-1)+1;
+  if(targetCount<0)targetCount=e.channelCount();
+  if(targetBroadcastTracks<0)targetBroadcastTracks=e.independentBroadcast.size();
+  const int version=root.getIntAttribute("version");
+  const int masterRack=targetCount+B,broadcastRack=masterRack+1,lastRack=broadcastRack+B+targetBroadcastTracks;
+  const int supportedRack=version>=12?lastRack:broadcastRack;
+  const int oldMaster=targetCount+(version<3?legacyBusCount:B);
+  const size_t slotCount=index(lastRack,insertsPerRack-1)+1;
   if(list&&(size_t)list->getNumChildElements()>slotCount)return "Too many plugin slots for this mixer.";
   const auto prep=e.pluginPreparation();
-  std::vector<Pending> pending(slotCount);std::vector<bool> seen(slotCount,false);std::vector<int> rackLatency((size_t)broadcastRack+1,0),visible((size_t)broadcastRack+1,initialInsertSlots);size_t total=0;
-  if(list&&root.getIntAttribute("version")>=4)for(int r=0;r<=broadcastRack;++r)visible[r]=juce::jlimit(initialInsertSlots,insertsPerRack,list->getIntAttribute("slots"+juce::String(r),initialInsertSlots));
+  std::vector<Pending> pending(slotCount);std::vector<bool> seen(slotCount,false);std::vector<int> rackLatency((size_t)lastRack+1,0),visible((size_t)lastRack+1,initialInsertSlots);size_t total=0;
+  if(list&&version>=4)for(int r=0;r<=supportedRack;++r)visible[r]=juce::jlimit(initialInsertSlots,insertsPerRack,list->getIntAttribute("slots"+juce::String(r),initialInsertSlots));
   if(list)for(auto* x:list->getChildIterator()){
    int rack=x->getIntAttribute("rack",-1),slot=x->getIntAttribute("slot",-1);
    if(rack==oldMaster)rack=masterRack;
-   else if(rack>=masterRack&&!(root.getIntAttribute("version")>=9&&rack==broadcastRack))return "Project has effects on unsupported bus or broadcast racks.";
-   if(!x->hasTagName("Effect")||rack<0||rack>broadcastRack||slot<0||slot>=insertsPerRack||(rack==masterRack&&root.getIntAttribute("version")<4&&slot!=0)||x->getNumChildElements()!=1)return "Invalid plugin slot in project.";
+   else if(rack>=masterRack&&!(version>=9&&rack>=broadcastRack&&rack<=supportedRack))return "Project has effects on unsupported bus or broadcast racks.";
+   if(!x->hasTagName("Effect")||rack<0||rack>supportedRack||slot<0||slot>=insertsPerRack||(rack==masterRack&&version<4&&slot!=0)||x->getNumChildElements()!=1)return "Invalid plugin slot in project.";
    auto i=index(rack,slot);if(seen[i])return "Duplicate plugin slot.";seen[i]=true;
    juce::PluginDescription desc;if(!desc.loadFromXml(*x->getChildElement(0))||desc.isInstrument)return "Invalid or unsupported effect description.";
    juce::MemoryBlock state;auto encoded=x->getStringAttribute("state");
@@ -61,7 +69,7 @@ public:
    if(p->getTotalNumInputChannels()!=2||p->getTotalNumOutputChannels()!=2)return desc.name+" is not a stereo effect.";
    p->prepareToPlay(prep.sampleRate,prep.blockSize);p->setStateInformation(state.getData(),(int)state.getSize());
    int latency=p->getLatencySamples();p->releaseResources();
-   if(rack==broadcastRack&&latency!=0)return desc.name+" reports latency and cannot run in the live broadcast rack.";
+   if(rack>=broadcastRack&&latency!=0)return desc.name+" reports latency and cannot run in a live broadcast rack.";
    if(rack!=masterRack){if(latency<0||latency>maxRackLatency-rackLatency[rack])return desc.name+" exceeds the per-rack latency budget.";rackLatency[rack]+=latency;}visible[rack]=std::max(visible[rack],slot+1);
    pending[i].plugin=std::move(p);pending[i].bypass=x->getBoolAttribute("bypass",false);
   }
@@ -70,7 +78,7 @@ public:
   {
    Detached detached(e);
    if(beforeSwap)beforeSwap();e.ch.swap(newChannels);e.channelInserts.swap(newRacks);
-   for(int r=0;r<=e.broadcastRackIndex();++r){e.rackAt(r).visibleSlots=visible[r];for(int s=0;s<insertsPerRack;++s){auto& src=pending[index(r,s)];auto& dst=e.rackAt(r).slots[s];dst.plugin=std::move(src.plugin);dst.bypass=src.bypass;}}
+   for(int r=0;r<=e.lastBroadcastRackIndex();++r){auto& rack=e.rackAt(r);rack.renderFailed=false;rack.visibleSlots=visible[r];for(int s=0;s<insertsPerRack;++s){auto& src=pending[index(r,s)];auto& dst=rack.slots[s];dst.plugin=std::move(src.plugin);dst.bypass=src.bypass;}}
   }
   return {};
  }

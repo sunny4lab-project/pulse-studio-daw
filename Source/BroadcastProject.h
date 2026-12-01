@@ -5,6 +5,7 @@ namespace pulse {
 class BroadcastProject {
  pulse::StableList<BroadcastChannel> staged;
 public:
+ int trackCount()const noexcept{return staged.size();}
  static void save(const Engine& engine,juce::XmlElement& root){
   if(engine.independentBroadcast.size()==0)return;
   auto* list=root.createNewChildElement("BroadcastTracks");
@@ -39,6 +40,7 @@ public:
        ||!std::isfinite(gain)||gain<0||gain>1.5||!std::isfinite(pan)||std::abs(pan)>1)
      return "Invalid independent broadcast track.";
     auto& track=next.append();
+    track.inserts=std::make_shared<InsertRack>();
     track.broadcastName=xml->getStringAttribute("name","BC "+juce::String(next.size())).substring(0,100);
     track.broadcastSource=input;track.broadcastRightSource=right;track.broadcastBus=bus;
     track.bus=bus;

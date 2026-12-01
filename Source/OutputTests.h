@@ -2,6 +2,8 @@
 #include "TestDiagnostics.h"
 #include "AudioEngine.h"
 #include "BroadcastProject.h"
+#include "ConsolidatedTests.h"
+#include "PluginProject.h"
 namespace pulse {
 inline bool testOutputMixes(){
  Engine engine;if(!engine.addChannel())return pulse::testFailure(__FILE__,__LINE__);
@@ -100,24 +102,44 @@ inline bool testOutputMixes(){
  if(!close(separated.getSample(2,samples-1),.4f*.5f*.5f*.25f)
     ||!close(separated.getSample(3,samples-1),.2f*.5f*.5f*.25f))
   return pulse::testFailure(__FILE__,__LINE__);
+ const float houseBeforeBroadcastFx=separated.getSample(0,samples-1);
+ dual.enabled=false;
+ dual.pluginBuffer.setSize(2,samples);
+ track.inserts->slots[0].plugin=std::make_unique<TestDelayEffect>(0,.5f);
+ dual.broadcastBusInserts[4].slots[0].plugin=std::make_unique<TestDelayEffect>(0,.5f);
+ track.inserts->prepare(48000,samples);
+ dual.broadcastBusInserts[4].prepare(48000,samples);
+ dual.enabled=true;
+ settle();
+ if(!close(separated.getSample(2,samples-1),.00625f)
+    ||!close(separated.getSample(0,samples-1),houseBeforeBroadcastFx)
+    ||track.inserts.get()==&dual.busInserts[4]||track.inserts.get()==&dual.broadcastBusInserts[4])
+  return pulse::testFailure(__FILE__,__LINE__);
  dual.enabled=false;
  if(!dual.removeChannel(0)||dual.channelCount()!=0||&dual.broadcastChannel(0)!=&track)
   return pulse::testFailure(__FILE__,__LINE__);
  dual.enabled=true;dual.auxArmed[0]=true;
  settle();
- if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.025f))
+ if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.00625f))
   return pulse::testFailure(__FILE__,__LINE__);
  juce::XmlElement project("PulseProject");
- project.setAttribute("version",11);
+ project.setAttribute("version",12);
  BroadcastProject::save(dual,project);
+ dual.enabled=false;
+ if(PluginProject::save(dual,project).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
  Engine restored;
+ restored.pluginFormats.addFormat(std::make_unique<TestTimelinePluginFormat>());
  BroadcastProject restore;
  if(restore.stage(project).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
- restore.apply(restored);
+ if(PluginProject::restore(restored,project,0,[&]{restore.apply(restored);},restore.trackCount()).isNotEmpty())
+  return pulse::testFailure(__FILE__,__LINE__);
  if(restored.channelCount()!=0||restored.broadcastChannelCount()!=1||restored.auxArmed[0].load())
   return pulse::testFailure(__FILE__,__LINE__);
  const auto& saved=restored.broadcastChannel(0);
- return saved.broadcastName==track.broadcastName&&saved.broadcastSource.load()==1
+ const auto* savedTrackEffect=dynamic_cast<TestDelayEffect*>(saved.inserts->slots[0].plugin.get());
+ const auto* savedBusEffect=dynamic_cast<TestDelayEffect*>(restored.broadcastBusInserts[4].slots[0].plugin.get());
+ return savedTrackEffect&&savedBusEffect&&close(savedTrackEffect->testGain(),.5f)&&close(savedBusEffect->testGain(),.5f)
+     &&saved.broadcastName==track.broadcastName&&saved.broadcastSource.load()==1
      &&saved.broadcastRightSource.load()==0&&saved.broadcastGain.load()==.5f
      &&saved.broadcastBus.load()==4&&!saved.broadcastMute.load();
 }
