@@ -151,6 +151,8 @@ inline bool testTimeline(){
  if(!e.timeline->setTrackMix(1,{.7f,.25f,true,true,{.2f,.4f},.5f,.5f}))return pulse::testFailure(__FILE__,__LINE__);
  const int rackIndex=e.timelineRackIndex(1);
  auto& rack=e.rackAt(rackIndex);
+ e.pluginFormats.addFormat(std::make_unique<TestTimelinePluginFormat>());
+ rack.slots[0].plugin=std::make_unique<TestDelayEffect>(13,.65f);
  rack.slots[0].bypass=true;
  if(!e.reorderInsert(rackIndex,0,4)||!rack.slots[4].bypass.load()||rack.visibleSlots!=5)
   return pulse::testFailure(__FILE__,__LINE__);
@@ -161,6 +163,11 @@ inline bool testTimeline(){
  if(!e.timeline||e.timeline->session().tracks.size()!=2||e.timeline->session().tracks[0].clips.size()!=2
     ||e.rackAt(e.timelineRackIndex(1)).visibleSlots!=5)return pulse::testFailure(__FILE__,__LINE__);
  const auto restoredMix=e.timeline->trackMix(1);
+ const auto& restoredSlot=e.rackAt(e.timelineRackIndex(1)).slots[4];
+ const auto* restoredPlugin=dynamic_cast<const TestDelayEffect*>(restoredSlot.plugin.get());
+ if(!restoredPlugin||!restoredSlot.bypass.load()||restoredPlugin->getLatencySamples()!=13
+    ||!close(restoredPlugin->testGain(),.65f)||e.rackAt(e.timelineRackIndex(0)).slots[4].plugin)
+  return pulse::testFailure(__FILE__,__LINE__);
  if(!close(restoredMix.gain,.7f)||!close(restoredMix.pan,.25f)||!restoredMix.mute||!restoredMix.solo
     ||!close(restoredMix.sends[0],.2f)||!close(restoredMix.sends[1],.4f)
     ||!close(restoredMix.automationGainTrim,.5f)||!close(restoredMix.automationPanOffset,.5f))
@@ -172,7 +179,9 @@ inline bool testTimeline(){
  if(!rd->read(&data,0,96,0,true,true)||!close(data.getSample(1,40),.5f))return pulse::testFailure(__FILE__,__LINE__);
  auto cancelled=dir.getChildFile("cancel.wav");if(renderTimelineWav(*render,cancelled,[](double){return false;},error)||cancelled.exists())return pulse::testFailure(__FILE__,__LINE__);
  // Missing clip references must not replace the current valid session.
- auto* clip=root.getChildByName("Timeline")->getChildElement(0)->getChildElement(0);clip->setAttribute("path",dir.getChildFile("missing.wav").getFullPathName());
+ auto* clip=root.getChildByName("Timeline")->getChildElement(0)->getChildByName("Clip");
+ if(!clip)return pulse::testFailure(__FILE__,__LINE__);
+ clip->setAttribute("path",dir.getChildFile("missing.wav").getFullPathName());
  ProjectMedia bad;return bad.stage(e,root).isNotEmpty()&&e.timeline&&e.timeline->session().tracks.size()==2;
 }
 }

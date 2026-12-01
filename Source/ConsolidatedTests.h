@@ -2,6 +2,7 @@
 #include "TestDiagnostics.h"
 #include "AudioEngine.h"
 #include <stdexcept>
+#include <cstring>
 namespace pulse {
 // Synthetic stereo effect with known sample delay. No external plugin or hardware.
 class TestDelayEffect final : public juce::AudioPluginInstance {
@@ -26,9 +27,40 @@ public:
  void setCurrentProgram(int)override{}
  const juce::String getProgramName(int)override{return "Default";}
  void changeProgramName(int,const juce::String&)override{}
- void getStateInformation(juce::MemoryBlock&)override{}
- void setStateInformation(const void*,int)override{}
- void fillInPluginDescription(juce::PluginDescription& d)const override{d.name=getName();d.pluginFormatName="Synthetic";d.numInputChannels=2;d.numOutputChannels=2;}
+ float testGain()const noexcept{return gain;}
+ void getStateInformation(juce::MemoryBlock& state)override{
+  state.setSize(sizeof(gain)+sizeof(delay));
+  std::memcpy(state.getData(),&gain,sizeof(gain));
+  std::memcpy(static_cast<char*>(state.getData())+sizeof(gain),&delay,sizeof(delay));
+ }
+ void setStateInformation(const void* bytes,int size)override{
+  if(size!=(int)(sizeof(gain)+sizeof(delay)))return;
+  std::memcpy(&gain,bytes,sizeof(gain));
+  std::memcpy(&delay,static_cast<const char*>(bytes)+sizeof(gain),sizeof(delay));
+  setLatencySamples(delay);
+ }
+ void fillInPluginDescription(juce::PluginDescription& d)const override{
+  d.name=getName();d.pluginFormatName="Synthetic Timeline Test";d.fileOrIdentifier="pulse-test-delay";
+  d.uniqueId=71;d.numInputChannels=2;d.numOutputChannels=2;
+ }
+};
+class TestTimelinePluginFormat final : public juce::AudioPluginFormat {
+public:
+ juce::String getName()const override{return "Synthetic Timeline Test";}
+ void findAllTypesForFile(juce::OwnedArray<juce::PluginDescription>&,const juce::String&)override{}
+ bool fileMightContainThisPluginType(const juce::String& id)override{return id=="pulse-test-delay";}
+ juce::String getNameOfPluginFromIdentifier(const juce::String&)override{return "Synthetic delay";}
+ bool pluginNeedsRescanning(const juce::PluginDescription&)override{return false;}
+ bool doesPluginStillExist(const juce::PluginDescription&)override{return true;}
+ bool canScanForPlugins()const override{return false;}
+ bool isTrivialToScan()const override{return true;}
+ juce::StringArray searchPathsForPlugins(const juce::FileSearchPath&,bool,bool)override{return {};}
+ juce::FileSearchPath getDefaultLocationsToSearch()override{return {};}
+ bool requiresUnblockedMessageThreadDuringCreation(const juce::PluginDescription&)const override{return false;}
+private:
+ void createPluginInstance(const juce::PluginDescription&,double,int,PluginCreationCallback callback)override{
+  callback(std::make_unique<TestDelayEffect>(0),{});
+ }
 };
 inline bool testConsolidated(){
  // Distinct plugin identities sharing a single library file must survive cache serialization.

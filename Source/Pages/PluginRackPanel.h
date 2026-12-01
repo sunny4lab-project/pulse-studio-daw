@@ -35,6 +35,7 @@ class PluginRackPanel : public Component, private ListBoxModel {
  void ensureLibrary(){if(library)return;library=std::make_unique<PluginBrowser>(e,[this](const PluginDescription& desc){if(!e.canEditInserts())return;window.reset();auto error=e.changeInsertDescription(rackIndex(),slotIndex(),&desc);message(error);refresh();});addAndMakeVisible(*library);resized();}
  void message(const String& error){if(error.isNotEmpty())AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Plugin rack",error);}
 public:
+ int selectedRackIndex()const{return rackIndex();}
  void closeEditor(){chooser.reset();window.reset();editorRack.reset();if(browserDialog!=nullptr){if(auto* p=dynamic_cast<PluginBrowser*>(browserDialog->getContentComponent()))p->shutdown();browserDialog->exitModalState(0);browserDialog=nullptr;}}
  ~PluginRackPanel()override{closeEditor();if(library)library->shutdown();rackList.setModel(nullptr);}
  void visibilityChanged()override{if(isShowing()){bool existed=library!=nullptr;ensureLibrary();if(existed)library->reloadLibrary();refresh();}}

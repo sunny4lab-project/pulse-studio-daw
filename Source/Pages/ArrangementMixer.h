@@ -257,4 +257,10 @@ public:
       &&otherTrack.gain==1.f&&!otherTrack.mute&&!otherTrack.solo
       &&!strip.mute.getToggleState()&&strip.solo.getToggleState();
  }
+ bool exerciseSelectedEffects(){
+  const int track=arrangement.mixerSelection();
+  if(!juce::isPositiveAndBelow(track,strips.size()))return false;
+  strips[track]->effects.onClick();
+  return true;
+ }
 };

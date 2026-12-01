@@ -152,6 +152,9 @@ public:
   timelineMixToggle.onClick();
   if(!arrangementMix.isVisible()||timelineArrangement.mixerSelection()!=1)
    return pulse::testFailure(__FILE__,__LINE__);
+  if(!arrangementMix.exerciseSelectedEffects()||!workspaces.is(Workspace::Plugins)
+     ||rackPanel.selectedRackIndex()!=e.timelineRackIndex(1))
+   return pulse::testFailure(__FILE__,__LINE__);
   return true;
  }
  bool prepareArrangementSampleForCapture(){
