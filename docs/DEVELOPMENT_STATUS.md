@@ -38,6 +38,8 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 - Routed Broadcast Patch / I/O to Routing Matrix, which contains input patch and output tabs, and kept the Arrangement timeline visible when mixer Details is enabled.
 - Added a CTest regression for frame assembly, sample-rate changes, stereo preservation, and consumer handoff.
 - Added native regression checks for all 16 workspace navigation handlers across three capture sizes and three sidebar modes, the Broadcast routing shortcut, Arrangement Details, and stereo spectrum capture from the actual master output. Wide captures now use expanded navigation for design comparison.
+- Restored expanded, compact, and hidden monitor visibility in the six monitoring workspaces. The native navigation regression also exercises these three sizes.
+- The first Phase 2 run [46590430556](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/46590430556) passed on all three platforms at `86dfd7762ccda4de14f08693ec1e568c993aa473`. Checked the exact-run images against Arrangement frame 2:2 and the HTML reference. The audio-device card and offline spectrum are visible in the wide Arrangement capture. The native inspector and instrument-linked mixer layout still differ from the reference. Verified the dimensions of all 54 workspace images and found the three mixer samples present.
 
 - The arrangement Delete dialog retains the original track and clip and cancels if the arrangement model is replaced while confirmation is pending. Native GUI regression is pending.
 - Windows CI now requires all 18 UI captures at 1700 px as well as the existing two widths. Hosted verification is pending.

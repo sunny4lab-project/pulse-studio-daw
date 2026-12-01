@@ -129,6 +129,13 @@ public:
        ||!mixerPage.isVisible()||mixerPage.getBounds().isEmpty())
     return pulse::testFailure(__FILE__,__LINE__);
    details.setToggleState(false,dontSendNotification);
+   workspaces.select(Workspace::Mixer);
+   for(int monitorLayout=0;monitorLayout<3;++monitorLayout){
+    setMonitorMode(monitorLayout,false);
+    const int width=monitorLayout==0?210:monitorLayout==1?48:0;
+    if(monitor.isVisible()!=(width!=0)||monitor.getWidth()!=width)
+     return pulse::testFailure(__FILE__,__LINE__);
+   }
   }
   return true;
  }
@@ -195,7 +202,7 @@ public:
    auto rail=r.removeFromLeft(getWidth()>=1600?220:getWidth()>=1200?190:160);
    if(arrangementDevicePanel.isVisible())arrangementDevicePanel.setBounds(rail.removeFromBottom(103).reduced(2));
    browser.setBounds(rail);
-  }r=r.reduced(4);bool monitorWorkspace=workspace==0&&monitorMode==0;monitor.setVisible(monitorWorkspace&&monitorMode!=2);if(monitor.isVisible()){monitor.setBounds(r.removeFromRight(monitorMode==0?210:48));r.removeFromRight(6);}else monitor.setBounds(0,0,0,0);
+  }r=r.reduced(4);const bool monitorWorkspace=workspaces.is(Workspace::Dashboard)||workspaces.is(Workspace::Live)||workspaces.is(Workspace::Mixer)||workspaces.is(Workspace::Broadcast)||workspaces.is(Workspace::Recording)||workspaces.is(Workspace::AI);monitor.setVisible(monitorWorkspace&&monitorMode!=2);if(monitor.isVisible()){monitor.setBounds(r.removeFromRight(monitorMode==0?210:48));r.removeFromRight(6);}else monitor.setBounds(0,0,0,0);
   const bool pluginView=workspace==13||(workspace==2&&rackButton.getToggleState());auto pageHeader=r.removeFromTop(workspace==7?24:35);backToMixer.setVisible(pluginView);if(pluginView){backToMixer.setBounds(pageHeader.removeFromLeft(std::min(128,pageHeader.getWidth())).reduced(1));pageHeader.removeFromLeft(8);}workspaceInfo.setText(pluginView?String("Plugin Manager"):String(WorkspaceManager::names[workspace]),dontSendNotification);workspaceInfo.setBounds(pageHeader.reduced(4,0));r.removeFromTop(3);
   dashboard.setVisible(workspace==0);if(workspace==0)dashboard.setBounds(r);
   bool mixing=workspace==2||(workspace==7&&!arrangementMixerHidden);bool showRacks=workspace==13||(workspace==2&&rackButton.getToggleState());bool showMastering=workspace==15;masteringButton.setVisible(false);mastering.setVisible(showMastering);rackButton.setVisible(workspace==2&&!showRacks);rackPanel.setVisible(showRacks);
