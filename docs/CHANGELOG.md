@@ -12,6 +12,7 @@
 - Add independent, zero-latency stereo insert racks on dedicated broadcast tracks and all ten broadcast buses.
 - Add smoothed broadcast bus sends and independent master reverb and delay returns.
 - Recall dedicated broadcast scenes across unrelated FOH track edits, including bus levels, sends and master returns.
+- Offer signal-based gain suggestions for the selected Broadcast track in Assisted mode. Apply them manually without moving FOH faders.
 
 - Share an Arrangement track mixer between Arrangement and Mixer, with track selection, gain, pan, mute, solo, signal meters, and shortcuts to the assigned output rack.
 
