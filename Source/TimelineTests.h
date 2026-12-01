@@ -19,6 +19,41 @@ inline bool testTimeline(){
  String error;auto source=TimelineSource::create(e.formats,model,error);if(!source||source->getTotalLength()!=96)return pulse::testFailure(__FILE__,__LINE__);
  AudioBuffer<float> data(2,96);AudioSourceChannelInfo info(&data,0,96);source->getNextAudioBlock(info);
  auto close=[](float a,float b){return std::abs(a-b)<.0001f;};
+ const auto liveA=dir.getChildFile("live-a.wav"),liveB=dir.getChildFile("live-b.wav");
+ if(!write(liveA,48000,2,4096,.2f,.2f)||!write(liveB,48000,2,4096,.1f,.3f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ TimelineSession liveModel;
+ liveModel.tracks.resize(2);
+ for(int i=0;i<2;++i){
+  AudioClip clip;
+  clip.file=i==0?liveA:liveB;
+  clip.length=4096;
+  liveModel.tracks[i].clips.push_back(clip);
+ }
+ auto live=TimelineSource::create(e.formats,std::move(liveModel),error);
+ if(!live)return pulse::testFailure(__FILE__,__LINE__);
+ AudioBuffer<float> rolling(2,512);
+ AudioSourceChannelInfo rollingInfo(&rolling,0,512);
+ live->getNextAudioBlock(rollingInfo);
+ if(!close(rolling.getSample(0,511),.3f)||!close(rolling.getSample(1,511),.5f)
+    ||!live->setTrackMix(1,{.5f,1.f,false,false}))
+  return pulse::testFailure(__FILE__,__LINE__);
+ live->getNextAudioBlock(rollingInfo);
+ if(live->getNextReadPosition()!=1024||std::abs(rolling.getSample(1,0)-.5f)>.001f
+    ||!close(rolling.getSample(0,511),.2f)||!close(rolling.getSample(1,511),.35f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ for(int frame=1;frame<512;++frame)
+  if(std::abs(rolling.getSample(1,frame)-rolling.getSample(1,frame-1))>.001f)
+   return pulse::testFailure(__FILE__,__LINE__);
+ if(!live->setTrackMix(1,{.5f,1.f,true,false}))return pulse::testFailure(__FILE__,__LINE__);
+ live->getNextAudioBlock(rollingInfo);
+ if(std::abs(rolling.getSample(1,0)-.35f)>.001f||!close(rolling.getSample(1,511),.2f)
+    ||!live->setTrackMix(1,{.5f,1.f,false,true}))
+  return pulse::testFailure(__FILE__,__LINE__);
+ live->getNextAudioBlock(rollingInfo);
+ if(!close(rolling.getSample(0,511),0.f)||!close(rolling.getSample(1,511),.15f)
+    ||live->getNextReadPosition()!=2048)
+  return pulse::testFailure(__FILE__,__LINE__);
  const auto keysPeak=source->trackPeak(1);
  if(!close(keysPeak[0],.1f)||!close(keysPeak[1],.3f)||source->trackPeak(2)!=std::array<float,2>{})
   return pulse::testFailure(__FILE__,__LINE__);
@@ -39,9 +74,13 @@ inline bool testTimeline(){
  model.tracks[1].solo=true;auto solo=TimelineSource::create(e.formats,model,error);if(!solo)return pulse::testFailure(__FILE__,__LINE__);solo->getNextAudioBlock(info);if(!close(data.getSample(0,24),0)||!close(data.getSample(1,40),.3f))return pulse::testFailure(__FILE__,__LINE__);
  model.tracks[1].solo=false;
  if(e.setTimeline(model,0).isNotEmpty()||!e.timeline)return pulse::testFailure(__FILE__,__LINE__);
+ if(!e.timeline->setTrackMix(1,{.7f,.25f,true,true}))return pulse::testFailure(__FILE__,__LINE__);
  XmlElement root("PulseProject");root.setAttribute("version",6);ProjectMedia::save(e,root);ProjectMedia media;
  if(media.stage(e,root).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);media.apply(e);
  if(!e.timeline||e.timeline->session().tracks.size()!=2||e.timeline->session().tracks[0].clips.size()!=2)return pulse::testFailure(__FILE__,__LINE__);
+ const auto restoredMix=e.timeline->trackMix(1);
+ if(!close(restoredMix.gain,.7f)||!close(restoredMix.pan,.25f)||!restoredMix.mute||!restoredMix.solo)
+  return pulse::testFailure(__FILE__,__LINE__);
  auto invalid=model;invalid.tracks[0].clips[0].length=10000;if(TimelineSource::create(e.formats,invalid,error))return pulse::testFailure(__FILE__,__LINE__);
  auto render=TimelineSource::create(e.formats,model,error);auto out=dir.getChildFile("render.wav");
  if(!render||!renderTimelineWav(*render,out,{},error)||!out.existsAsFile())return pulse::testFailure(__FILE__,__LINE__);

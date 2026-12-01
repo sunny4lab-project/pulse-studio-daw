@@ -22,12 +22,12 @@ class ArrangementMixer final : public juce::Component {
    gain.setSkewFactorFromMidPoint(-12);
    gain.setTextBoxStyle(juce::Slider::TextBoxBelow,true,53,16);
    gain.setTextValueSuffix(" dB");
-   gain.setTooltip("Track gain. Commit on release while audio is stopped.");
+   gain.setTooltip("Track gain");
    pan.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
    pan.setRange(-1,1,.01);
    pan.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);
    pan.setDoubleClickReturnValue(true,0);
-   pan.setTooltip("Track pan. Commit on release while audio is stopped.");
+   pan.setTooltip("Track pan");
    mute.setTooltip("Mute arrangement track");
    solo.setTooltip("Solo arrangement track");
   }
@@ -63,7 +63,7 @@ class ArrangementMixer final : public juce::Component {
  int selection=-1;
  int pitch=91;
 
- void edit(int track,const std::function<void(pulse::TimelineTrack&)>& update){
+ void edit(int track,const std::function<void(pulse::TimelineTrackMix&)>& update){
   if(arrangement.updateTrackMix(source,track,update))
    source=engine.timeline.get();
   refresh();
@@ -78,7 +78,7 @@ class ArrangementMixer final : public juce::Component {
    auto commit=[this,track,control,isGain](const pulse::TimelineSource* expected){
     if(!source||source!=expected||source!=engine.timeline.get())return;
     const auto value=(float)control->getValue();
-    const auto& current=source->session().tracks[(std::size_t)track];
+    const auto current=source->trackMix((std::size_t)track);
     if(isGain){
      if(std::abs(juce::Decibels::gainToDecibels(current.gain,-60.f)-value)<.009f)return;
      edit(track,[value](auto& t){t.gain=juce::Decibels::decibelsToGain(value,-60.f);});
@@ -91,7 +91,7 @@ class ArrangementMixer final : public juce::Component {
     const auto* expected=std::exchange(dragSource,nullptr);
     commit(expected);
    };
-   slider.onValueChange=[this,&dragSource,commit]{if(!dragSource)commit(source);};
+   slider.onValueChange=[this,&dragSource,commit]{commit(dragSource?dragSource:source);};
   };
   bindSlider(strip->gain,strip->gainDragSource,true);
   bindSlider(strip->pan,strip->panDragSource,false);
@@ -127,7 +127,7 @@ public:
    resized();
   }
   empty.setVisible(count==0);
-  const bool editable=source&&engine.canEditInserts();
+  const bool editable=source!=nullptr;
   const int nextSelection=arrangement.mixerSelection();
   if(nextSelection!=selection&&nextSelection>=0){
    const int x=nextSelection*pitch;
@@ -139,6 +139,7 @@ public:
   for(int i=0;i<count;++i){
    auto& strip=*strips[i];
    const auto& track=source->session().tracks[(std::size_t)i];
+   const auto mix=source->trackMix((std::size_t)i);
    strip.name.setButtonText(track.name);
    strip.trackColour=arrangement.mixerTrackColour((std::size_t)i);
    strip.effects.setButtonText(track.bus<0?"Master FX":"Bus "+juce::String(track.bus+1)+" FX");
@@ -154,13 +155,13 @@ public:
    strip.pan.setEnabled(panEditable);
    strip.mute.setEnabled(editable);
    strip.solo.setEnabled(editable);
-   strip.gain.setTooltip(track.gainAutomation.empty()?"Track gain · stop audio to edit":"Gain follows track automation");
-   strip.pan.setTooltip(track.panAutomation.empty()?"Track pan · stop audio to edit":"Pan follows track automation");
+   strip.gain.setTooltip(track.gainAutomation.empty()?"Track gain":"Gain follows track automation");
+   strip.pan.setTooltip(track.panAutomation.empty()?"Track pan":"Pan follows track automation");
    if(!strip.gain.isMouseButtonDown())
-    strip.gain.setValue(juce::Decibels::gainToDecibels(track.gain,-60.f),juce::dontSendNotification);
-   if(!strip.pan.isMouseButtonDown())strip.pan.setValue(track.pan,juce::dontSendNotification);
-   strip.mute.setToggleState(track.mute,juce::dontSendNotification);
-   strip.solo.setToggleState(track.solo,juce::dontSendNotification);
+    strip.gain.setValue(juce::Decibels::gainToDecibels(mix.gain,-60.f),juce::dontSendNotification);
+   if(!strip.pan.isMouseButtonDown())strip.pan.setValue(mix.pan,juce::dontSendNotification);
+   strip.mute.setToggleState(mix.mute,juce::dontSendNotification);
+   strip.solo.setToggleState(mix.solo,juce::dontSendNotification);
    strip.peak=engine.transport.isPlaying()&&!engine.clipLoop?source->trackPeak((std::size_t)i):std::array<float,2>{};
    strip.selected=i==selection;
    strip.repaint();
@@ -189,11 +190,11 @@ public:
   strip.mute.onClick();
   engine.enabled=false;
   refresh();
-  const auto& otherTrack=engine.timeline->session().tracks[0];
-  const auto& track=engine.timeline->session().tracks[1];
+  const auto otherTrack=engine.timeline->trackMix(0);
+  const auto track=engine.timeline->trackMix(1);
   return std::abs(track.gain-juce::Decibels::decibelsToGain(-6.f))<.001f
-      &&track.pan==.25f&&track.mute&&track.solo
+      &&track.pan==.25f&&!track.mute&&track.solo
       &&otherTrack.gain==1.f&&!otherTrack.mute&&!otherTrack.solo
-      &&strip.mute.getToggleState()&&strip.solo.getToggleState();
+      &&!strip.mute.getToggleState()&&strip.solo.getToggleState();
  }
 };

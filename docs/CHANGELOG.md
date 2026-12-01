@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Adjust Arrangement track gain, pan, mute, and solo without stopping playback. Track gain changes and mute or solo transitions use a 10 ms ramp. Projects save the current mixer values.
+
 - Share an Arrangement track mixer between Arrangement and Mixer, with track selection, gain, pan, mute, solo, signal meters, and shortcuts to the assigned output rack.
 
 - Add the Arrangement audio-device summary and real post-master spectrum.

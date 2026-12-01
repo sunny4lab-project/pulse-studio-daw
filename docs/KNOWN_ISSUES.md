@@ -5,6 +5,7 @@ The table records the current review. Grouped rows cover inspected entry points.
 | ID | Priority | Scope | Classification | Evidence and remaining check |
 | --- | --- | --- | --- | --- |
 | CI-01 | P0 | Exact revision builds and tests | Broken | Local Windows configuration fails without MSVC. Run Windows, macOS and Linux builds in CI and retain their results. |
+| MIX-02 | P1 | Playback-safe Arrangement track controls | Partially implemented | Gain, pan, mute and solo use the live parameter path. Automatable plugin parameters, editable automation while playing, and dedicated track sends are pending. Measure physical output and read-ahead response on devices separately. |
 | CI-02 | P0 | Capture coverage and release provenance | Implemented but unverified | CI now requires 1700 px captures, records the exact checkout and attempt, and hashes Windows payloads. Execute hosted jobs to validate. |
 | PKG-01 | P0 | Windows x64 installer | Implemented but unverified | Inno Setup config includes the executable and shortcuts. New hosted smoke check compares installed payload and tests uninstall. Upgrade, signature and minimum supported OS remain open. |
 | UI-01 | P1 | Navigation, transport and shell | Implemented but unverified | Native workspace enum and button callbacks exist. Runtime dispatch, keyboard navigation, focus, compact and hidden layouts still need per-control checks. |

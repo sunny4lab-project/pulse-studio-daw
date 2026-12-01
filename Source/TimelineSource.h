@@ -15,6 +15,13 @@ struct TimelineTrack {
  juce::String name;float gain=1.f,pan=0.f;bool mute=false,solo=false;
  std::vector<AudioClip> clips;std::vector<MidiNote> notes;std::vector<AutomationPoint> gainAutomation,panAutomation;int instrument=0,bus=-1;
 };
+struct TimelineTrackMix {
+ float gain=1.f,pan=0.f;
+ bool mute=false,solo=false;
+ void applyTo(TimelineTrack& track)const noexcept{
+  track.gain=gain;track.pan=pan;track.mute=mute;track.solo=solo;
+ }
+};
 struct TimelineSession {
  std::vector<TimelineTrack> tracks;
  Frame length()const{Frame end=0;for(auto& t:tracks){for(auto& c:t.clips)end=std::max(end,c.start+c.length);for(auto& n:t.notes)end=std::max(end,n.start+n.length);}return end;}
@@ -34,14 +41,24 @@ inline bool validClip(const AudioClip& c,Frame available){
 class TimelineSource final : public juce::PositionableAudioSource {
  struct Item {const AudioClip* clip;std::unique_ptr<juce::AudioFormatReader> reader;};
  static constexpr int renderFrames=512;
+ static constexpr int mixRampFrames=480;
+ struct TrackMixState {
+  std::atomic<float> gain{1.f},pan{0.f};
+  std::atomic<bool> mute{false},solo{false};
+  // Smoothers and the sampled controls belong exclusively to the render thread.
+  TimelineTrackMix sampled;
+  std::array<juce::SmoothedValue<float>,2> levels;
+ };
+ static_assert(std::atomic<float>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
  TimelineSession model;std::vector<Item> items;
+ std::vector<TrackMixState> mixes;
  std::vector<std::size_t> trackItemEnds;
  std::vector<std::array<float,2>> blockPeaks;
  std::vector<std::array<std::atomic<float>,2>> trackPeaks;
  juce::AudioBuffer<float> trackScratch{2,renderFrames};
- juce::AudioBuffer<float> scratch{2,8194};std::atomic<Frame> position{0};Frame total=0;bool anySolo=false;bool routed=false,loop=false;unsigned routeMask=0;
+ juce::AudioBuffer<float> scratch{2,8194};std::atomic<Frame> position{0};Frame total=0;bool routed=false,loop=false;unsigned routeMask=0;
  std::atomic<bool> readError{false};
- explicit TimelineSource(TimelineSession s):model(std::move(s)),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
+ explicit TimelineSource(TimelineSession s):model(std::move(s)),mixes(model.tracks.size()),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
   for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
  }
 public:
@@ -53,13 +70,23 @@ public:
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
    if(t.instrument<0||t.instrument>3||!validAutomation(t.gainAutomation,timelineLimit,0,4)||!validAutomation(t.panAutomation,timelineLimit,-1,1)){error="Invalid instrument or automation.";return {};}
    for(auto& n:t.notes)if(n.start<0||n.start>=timelineLimit||n.length<=0||n.length>timelineLimit-n.start||n.pitch<0||n.pitch>127||!std::isfinite(n.velocity)||n.velocity<0||n.velocity>1){error="Invalid MIDI note.";return {};}
-   src->anySolo|=t.solo;
    for(auto& c:t.clips){
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(c.file));
     if(!r||r->numChannels<1||r->numChannels>2||!std::isfinite(r->sampleRate)||r->sampleRate<8000||r->sampleRate>384000||r->lengthInSamples<=0||!validClip(c,TimelineSession::duration(*r))){error="Missing or invalid clip: "+c.file.getFileName();return {};}
     src->items.push_back({&c,std::move(r)});
    }
    src->trackItemEnds.push_back(src->items.size());
+  }
+  const bool initialSolo=std::any_of(src->model.tracks.begin(),src->model.tracks.end(),[](const auto& t){return t.solo;});
+  for(std::size_t i=0;i<src->mixes.size();++i){
+   const auto& t=src->model.tracks[i];
+   const TimelineTrackMix mix{t.gain,t.pan,t.mute,t.solo};
+   src->setTrackMix(i,mix);
+   for(int channel=0;channel<2;++channel){
+    auto& level=src->mixes[i].levels[channel];
+    level.reset(mixRampFrames);
+    level.setCurrentAndTargetValue(mixLevel(t,mix,initialSolo,channel));
+   }
   }
   src->total=src->model.length();error.clear();return src;
  }
@@ -68,6 +95,27 @@ public:
  unsigned busMask()const{return routeMask;}
  int outputStart(const TimelineTrack& t)const{return routed&&t.bus>=0?2*(t.bus+1):0;}
  const TimelineSession& session()const{return model;}
+ TimelineTrackMix trackMix(std::size_t i)const noexcept{
+  if(i>=mixes.size())return {};
+  const auto& mix=mixes[i];
+  return {mix.gain.load(std::memory_order_relaxed),mix.pan.load(std::memory_order_relaxed),
+          mix.mute.load(std::memory_order_relaxed),mix.solo.load(std::memory_order_relaxed)};
+ }
+ bool setTrackMix(std::size_t i,TimelineTrackMix value)noexcept{
+  if(i>=mixes.size()||!std::isfinite(value.gain)||!std::isfinite(value.pan)
+      ||value.gain<0.f||value.gain>4.f||std::abs(value.pan)>1.f)return false;
+  auto& mix=mixes[i];
+  mix.gain.store(value.gain,std::memory_order_relaxed);
+  mix.pan.store(value.pan,std::memory_order_relaxed);
+  mix.mute.store(value.mute,std::memory_order_relaxed);
+  mix.solo.store(value.solo,std::memory_order_relaxed);
+  return true;
+ }
+ TimelineSession sessionWithMix()const{
+  auto snapshot=model;
+  for(std::size_t i=0;i<mixes.size();++i)trackMix(i).applyTo(snapshot.tracks[i]);
+  return snapshot;
+ }
  std::array<float,2> trackPeak(std::size_t track)const noexcept{
   if(track>=trackPeaks.size())return {};
   return {trackPeaks[track][0].load(std::memory_order_relaxed),trackPeaks[track][1].load(std::memory_order_relaxed)};
@@ -83,6 +131,13 @@ public:
   if(!info.buffer||info.numSamples<=0)return;Frame pos=position.load();if(loop&&total>0){int remaining=info.numSamples,offset=info.startSample;Frame at=pos;while(remaining>0){Frame local=at%total;int n=(int)std::min<Frame>(remaining,total-local);renderBlock({info.buffer,offset,n},local);remaining-=n;offset+=n;at+=n;}}else renderBlock(info,pos);position=pos+info.numSamples;
  }
 private:
+ static float mixLevel(const TimelineTrack& track,TimelineTrackMix mix,bool anySolo,int channel)noexcept{
+  if(mix.mute||(anySolo&&!mix.solo))return 0.f;
+  const float gain=track.gainAutomation.empty()?mix.gain:1.f;
+  const float pan=track.panAutomation.empty()?mix.pan:0.f;
+  return gain*std::min(1.f,1.f+(channel?pan:-pan));
+ }
+
  void renderClip(const TimelineTrack& track,const Item& item,Frame start,int frames){
   const auto& clip=*item.clip;
   auto& reader=*item.reader;
@@ -105,8 +160,8 @@ private:
    float envelope=1.f;
    if(clip.fadeIn>0)envelope=std::min(envelope,(float)local/(float)clip.fadeIn);
    if(clip.fadeOut>0)envelope=std::min(envelope,(float)(clip.length-1-local)/(float)clip.fadeOut);
-   const float gain=automationAt(track.gainAutomation,begin+i,track.gain)*clip.gain*envelope;
-   const float pan=automationAt(track.panAutomation,begin+i,track.pan);
+   const float gain=automationAt(track.gainAutomation,begin+i,1.f)*clip.gain*envelope;
+   const float pan=automationAt(track.panAutomation,begin+i,0.f);
    for(int channel=0;channel<2;++channel){
     const auto* data=scratch.getReadPointer(reader.numChannels==1?0:channel);
     const float value=(data[index]+fraction*(data[index+1]-data[index]))*gain;
@@ -122,9 +177,18 @@ private:
   for(int offset=0;offset<info.numSamples;offset+=renderFrames){
    const int frames=std::min(renderFrames,info.numSamples-offset);
    const Frame start=pos+offset;
+   bool anySolo=false;
+   for(std::size_t i=0;i<mixes.size();++i){
+    mixes[i].sampled=trackMix(i);
+    anySolo|=mixes[i].sampled.solo;
+   }
    for(std::size_t i=0;i<model.tracks.size();++i){
     const auto& track=model.tracks[i];
-    if(track.mute||(anySolo&&!track.solo)||(track.gain==0&&track.gainAutomation.empty()))continue;
+    auto& mix=mixes[i];
+    for(int channel=0;channel<2;++channel)
+     mix.levels[channel].setTargetValue(mixLevel(track,mix.sampled,anySolo,channel));
+    if((!mix.levels[0].isSmoothing()&&mix.levels[0].getCurrentValue()==0.f)
+       &&(!mix.levels[1].isSmoothing()&&mix.levels[1].getCurrentValue()==0.f))continue;
     const auto first=i==0?0:trackItemEnds[i-1];
     if(first==trackItemEnds[i]&&track.notes.empty())continue;
     const int output=outputStart(track);
@@ -136,13 +200,15 @@ private:
      const auto end=std::min(start+frames,note.start+note.length);
      for(Frame frame=begin;frame<end;++frame){
       const float value=instrumentSample(track.instrument,note.pitch,frame-note.start,note.length,note.velocity,timelineRate)
-                        *automationAt(track.gainAutomation,frame,track.gain);
-      const float pan=automationAt(track.panAutomation,frame,track.pan);
+                        *automationAt(track.gainAutomation,frame,1.f);
+      const float pan=automationAt(track.panAutomation,frame,0.f);
       for(int channel=0;channel<2;++channel)
        trackScratch.addSample(channel,(int)(frame-start),value*std::min(1.f,1.f+(channel?pan:-pan)));
      }
     }
-    for(int channel=0;channel<2&&output+channel<info.buffer->getNumChannels();++channel){
+    for(int channel=0;channel<2;++channel){
+     mix.levels[channel].applyGain(trackScratch.getWritePointer(channel),frames);
+     if(output+channel>=info.buffer->getNumChannels())continue;
      info.buffer->addFrom(output+channel,info.startSample+offset,trackScratch,channel,0,frames);
      blockPeaks[i][channel]=std::max(blockPeaks[i][channel],trackScratch.getMagnitude(channel,0,frames));
     }

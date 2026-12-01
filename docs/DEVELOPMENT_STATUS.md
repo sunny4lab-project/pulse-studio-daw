@@ -34,6 +34,10 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 
 ### Phase 2 changes
 
+- Phase 2A moves timeline gain, pan, mute, and solo to lock-free parameter storage. The render thread applies 480-frame ramps to the summed stereo track while playback continues. The existing read-ahead buffer affects when edits become audible and when meter values appear. Transport and structural edits retain their existing guarded paths.
+- Regressions cover gain and pan changes across consecutive render blocks, mute and solo transitions, bounded sample steps, continuous cursor position, overlapping clips, mixer synchronization while LIVE is flagged, and project recall of updated mixer values.
+- Automation envelopes retain control of their assigned dimensions. Live envelope editing, dedicated track inserts and their parameter controls, and per-track sends remain open.
+
 - Arrangement and Mixer share a timeline strip bank. The hardware console remains accessible from both views. Gain, pan, mute and solo commit into the existing timeline model while audio is idle. Tracks with gain or pan automation show that the corresponding manual control is unavailable.
 - Each stereo strip meter measures the summed track signal before destination effects, including overlaps. Timeline-only views reserve space for those strips and the master. The FX shortcut opens the assigned bus or master insert rack. Dedicated inserts per timeline track remain open.
 - Native tests exercise the linked strip controls and verify rendered stereo meter readings. Capture mode produces populated Arrangement screenshots at all three widths.

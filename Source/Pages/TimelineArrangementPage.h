@@ -47,7 +47,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  void timerCallback()override{if(isShowing()){refresh();prepareVisibleWaveforms();}else if(!waves.empty())waves.clear();}
  void splitAtPlayhead(){
   if(!editable()||selectedTrack<0||selectedClip<0)return;
-  auto next=model;auto frame=(pulse::Frame)std::llround(e.transport.getCurrentPosition()*pulse::timelineRate);
+  auto next=e.timelineSession();auto frame=(pulse::Frame)std::llround(e.transport.getCurrentPosition()*pulse::timelineRate);
   if(!next.split(selectedTrack,selectedClip,frame)){warn("Position the playhead","Select a clip and set the playhead inside it before splitting.");return;}
   auto error=e.setTimeline(std::move(next),e.transport.getCurrentPosition());if(error.isNotEmpty())warn("Split failed",error);else refresh(true);
  }
@@ -60,7 +60,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    if(!safe||!answer||!safe->editable())return;
    safe->refresh();
    if(safe->modelRevision!=revision)return;
-   auto next=safe->model;
+   auto next=safe->e.timelineSession();
    if(!juce::isPositiveAndBelow(track,(int)next.tracks.size()))return;
    auto& clips=next.tracks[(size_t)track].clips;
    if(!juce::isPositiveAndBelow(clip,(int)clips.size()))return;
@@ -73,7 +73,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
   if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return;
   const auto revision=modelRevision;
   const auto& original=model.tracks[(size_t)track];
-  const bool canChange=e.timeline!=nullptr&&editable();
+  const bool canChange=e.timeline!=nullptr;
   juce::PopupMenu menu;
   menu.addItem(1,"Mute track",canChange,original.mute);
   menu.addItem(2,"Solo track",canChange,original.solo);
@@ -88,24 +88,11 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    }
    if(choice!=1&&choice!=2)return;
    safe->refresh();
-   if(safe->modelRevision!=revision||!safe->e.timeline||!safe->editable())return;
-   auto next=safe->model;
-   auto& updated=next.tracks[(size_t)track];
-   if(choice==1)updated.mute=!updated.mute;
-   else updated.solo=!updated.solo;
-   const auto heights=safe->individualHeights;
-   const auto first=safe->firstVisibleTrack;
-   auto error=safe->e.setTimeline(std::move(next),safe->e.transport.getCurrentPosition());
-   if(error.isNotEmpty()){
-    safe->warn("Track mix unchanged",error);
-    return;
-   }
-   safe->refresh(true);
-   safe->individualHeights=heights;
-   safe->firstVisibleTrack=first;
-   safe->selectedTrack=track;
-   safe->clampScroll();
-   safe->repaint();
+   if(safe->modelRevision!=revision||!safe->e.timeline)return;
+   safe->updateTrackMix(safe->e.timeline.get(),track,[choice](auto& mix){
+    if(choice==1)mix.mute=!mix.mute;
+    else mix.solo=!mix.solo;
+   });
   });
  }
 public:
@@ -124,22 +111,11 @@ public:
   repaint();
  }
  bool updateTrackMix(const pulse::TimelineSource* source,int track,
-                     const std::function<void(pulse::TimelineTrack&)>& update){
-  if(!source||source!=e.timeline.get()||!editable())return false;
-  refresh();
-  if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return false;
-  auto next=model;
-  update(next.tracks[(size_t)track]);
-  auto error=e.setTimeline(std::move(next),e.transport.getCurrentPosition());
-  if(error.isNotEmpty()){
-   warn("Track mix unchanged",error);
-   return false;
-  }
-  const auto heights=individualHeights;
-  const int first=firstVisibleTrack;
-  refresh(true);
-  individualHeights=heights;
-  firstVisibleTrack=first;
+                     const std::function<void(pulse::TimelineTrackMix&)>& update){
+  if(!source||source!=e.timeline.get()||track<0)return false;
+  auto mix=source->trackMix((std::size_t)track);
+  update(mix);
+  if(!e.timeline->setTrackMix((std::size_t)track,mix))return false;
   selectFromMixer(track);
   return true;
  }
@@ -156,7 +132,10 @@ public:
   if(force||lastSource!=e.timeline.get()||lastStems!=e.stemFiles){
    ++modelRevision;
    lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();individualHeights.assign(model.tracks.size(),0);dragTrack=-1;selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
-  }else{updateActions();repaint();}
+  }else{
+   if(e.timeline)for(std::size_t i=0;i<model.tracks.size();++i)e.timeline->trackMix(i).applyTo(model.tracks[i]);
+   updateActions();repaint();
+  }
  }
  void resized()override{
   auto bounds=getLocalBounds().reduced(3);bool narrow=bounds.getWidth()<540;auto top=bounds.removeFromTop(30);
