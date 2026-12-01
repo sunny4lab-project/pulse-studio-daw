@@ -10,6 +10,8 @@
 - Keep an armed, explicitly patched broadcast mix running when its output pair is available and the FOH output pair is unavailable.
 - Add, remove, patch and save dedicated broadcast tracks without creating or deleting house channels.
 - Add independent, zero-latency stereo insert racks on dedicated broadcast tracks and all ten broadcast buses.
+- Add smoothed broadcast bus sends and independent master reverb and delay returns.
+- Recall dedicated broadcast scenes across unrelated FOH track edits, including bus levels, sends and master returns.
 
 - Share an Arrangement track mixer between Arrangement and Mixer, with track selection, gain, pan, mute, solo, signal meters, and shortcuts to the assigned output rack.
 

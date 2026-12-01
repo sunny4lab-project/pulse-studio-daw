@@ -122,6 +122,18 @@ inline bool testOutputMixes(){
  settle();
  if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.00625f))
   return pulse::testFailure(__FILE__,__LINE__);
+ dual.broadcastSends.delaySend[4]=.5f;
+ dual.broadcastSends.delayMs=20.f;
+ dual.broadcastSends.delayReturn=1.f;
+ dual.broadcastSends.reverbReturn=0.f;
+ dual.broadcastSends.feedback=0.f;
+ dual.broadcastSends.prepare(48000,samples);
+ dual.broadcastSends.enabled=true;
+ settle();
+ if(!close(separated.getSample(0,samples-1),0.f)
+    ||!close(separated.getSample(2,samples-1),.009375f)
+    ||dual.sends.enabled.load()||dual.sends.delaySend[4].load()!=0.f)
+  return pulse::testFailure(__FILE__,__LINE__);
  juce::XmlElement project("PulseProject");
  project.setAttribute("version",12);
  BroadcastProject::save(dual,project);
@@ -139,6 +151,8 @@ inline bool testOutputMixes(){
  const auto* savedTrackEffect=dynamic_cast<TestDelayEffect*>(saved.inserts->slots[0].plugin.get());
  const auto* savedBusEffect=dynamic_cast<TestDelayEffect*>(restored.broadcastBusInserts[4].slots[0].plugin.get());
  return savedTrackEffect&&savedBusEffect&&close(savedTrackEffect->testGain(),.5f)&&close(savedBusEffect->testGain(),.5f)
+     &&restored.broadcastSends.enabled.load()&&restored.broadcastSends.delayReturn.load()==1.f
+     &&restored.broadcastSends.delaySend[4].load()==.5f&&!restored.sends.enabled.load()
      &&saved.broadcastName==track.broadcastName&&saved.broadcastSource.load()==1
      &&saved.broadcastRightSource.load()==0&&saved.broadcastGain.load()==.5f
      &&saved.broadcastBus.load()==4&&!saved.broadcastMute.load();

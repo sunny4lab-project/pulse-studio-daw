@@ -41,6 +41,7 @@ public:
  std::atomic<float> broadcastLeftPeak{0},broadcastRightPeak{0},broadcastShortLufs{-100},broadcastIntegratedLufs{-100},broadcastTruePeakEstimate{0};
  std::array<AudioBuffer<float>,B> broadcastBuses;std::array<std::atomic<float>,B> broadcastBusGain{},broadcastBusL{},broadcastBusR{};std::array<std::atomic<bool>,B> broadcastBusMute{},broadcastBusSolo{};pulse::LoudnessMeter broadcastLoudness; bool broadcastMeterActive=false;
  pulse::StereoAlignDelay broadcastAVDelay;int broadcastDelayLastSamples=-1;bool broadcastDelayWasActive=false;
+ pulse::SendEffects broadcastSends{true};
  AudioDeviceManager devices; AudioFormatManager formats; AudioTransportSource transport; TimeSliceThread disk{"Recording disk"}, stemDisk{"Stem read ahead"};
  pulse::MultitrackRecorder multitrack{disk};pulse::TrackRecorder trackRecorder{disk};static constexpr int dcaCount=8;std::array<std::atomic<float>,dcaCount> dcaGain{};std::array<std::atomic<bool>,dcaCount> dcaMute{}; pulse::SendEffects sends; pulse::MasterLimiter limiter;pulse::BroadcastTruePeakLimiter broadcastLimiter;bool broadcastLimiterWasActive=false;pulse::LoudnessMeter loudness;
  std::atomic<bool> limiterEnabled{false},resetLoudness{false};std::atomic<float> limiterCeiling{-1.f},limiterRelease{100.f},limiterReduction{0.f},momentaryLufs{-100.f},shortLufs{-100.f},integratedLufs{-100.f},estimatedTruePeak{0.f};
@@ -139,6 +140,14 @@ public:
   disarmAux();if(mix==0)masterPair=pair;else auxPair[mix-1]=pair;return true;
  }
  bool setBroadcastDelayMs(int milliseconds){if(!canEditInserts())return false;broadcastDelayMs=std::clamp(milliseconds,0,maxBroadcastDelayMs);return true;}
+ bool setBroadcastSendsEnabled(bool enabled){
+  if(!canEditInserts())return false;
+  if(broadcastSends.enabled.load()==enabled)return true;
+  if(started)devices.removeAudioCallback(this);
+  broadcastSends.enabled=enabled;
+  if(started)devices.addAudioCallback(this);
+  return true;
+ }
  bool setBroadcastEqEnabled(bool on){if(!canEditInserts())return false;broadcastEqEnabled=on;return true;}
  bool setBroadcastEqGain(int band,float db){if(!canEditInserts()||band<0||band>=pulse::BroadcastEq::bands||!std::isfinite(db))return false;broadcastEqGain[(size_t)band]=std::clamp(db,-12.f,12.f);return true;}
  void prepareAlignment(){
@@ -249,7 +258,7 @@ public:
   StringArray names;for(auto* type:devices.getAvailableDeviceTypes())names.add(type->getTypeName());return names;
  }
  ~Engine() override {devices.removeAudioCallback(this); trackRecorder.stop();multitrack.stop();stopRecord(); transport.setSource(nullptr); stemDisk.stopThread(2000);disk.stopThread(2000);}
- void audioDeviceAboutToStart(AudioIODevice* d) override {callbackDeadline.reset();enabled=false;deviceFault=false;disarmAux();for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast)prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();}
+ void audioDeviceAboutToStart(AudioIODevice* d) override {callbackDeadline.reset();enabled=false;deviceFault=false;disarmAux();for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast)prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();}
  void audioDeviceError(const String&) override {trackRecorder.invalidate();multitrack.invalidate();deviceFault=true;deviceFaultNotice=true;enabled=false;disarmAux();peak=0;rms=0;}
  void audioDeviceStopped() override {masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}++deviceStopSerial;enabled=false;multitrack.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;disarmAux();for(auto& a:auxAvailable)a=false;for(auto& p:auxPeak)p=0;peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
  // Bypass costly per-sample DSP and plugin processing for silent strips, while
@@ -285,6 +294,7 @@ public:
   }catch(...){rack.renderFailed.store(true,std::memory_order_relaxed);return false;}
  }
  void renderDirectBroadcast(const float* const* in,int ni,float* broadcastL,float* broadcastR,int n,bool broadcastActive,bool anyBroadcastSolo,const std::array<float,B>& broadcastGains,bool houseAvailable){
+  broadcastSends.begin(n,broadcastActive);
   // Explicit hardware input patches bypass the FOH channel path. No extra audio buffers or allocations.
   for(int i=0;i<broadcastChannelCount();++i){auto& s=broadcastChannel(i);
    int src=s.broadcastSource.load();if(src==-2){s.independentBroadcastSmooth=0.f;s.broadcastInputPeak=houseAvailable&&i<channelCount()?ch[i].peak.load():0.f;if(!houseAvailable){s.broadcastSmooth=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;}continue;}
@@ -341,8 +351,10 @@ public:
       peak=std::max(peak,std::abs(value));
      }
      if(channel)broadcastBusR[b]=peak;else broadcastBusL[b]=peak;
+     broadcastSends.send(b,channel,input,gain,n);
     }
    }
+   broadcastSends.render(broadcastL,broadcastR,n);
    std::array<float,pulse::BroadcastEq::bands> eqDb{};for(int b=0;b<pulse::BroadcastEq::bands;++b)eqDb[(size_t)b]=broadcastEqGain[(size_t)b].load();
    broadcastEq.process(broadcastL,broadcastR,n,rate.load(),eqDb,broadcastEqEnabled.load());
    broadcastInserts.process(broadcastL,broadcastR,n,pluginMidi,false);

@@ -1,6 +1,6 @@
 # Development roadmap
 
-**Current priorities.** Maintain CI coverage for live Arrangement controls, track racks, latency alignment and recall. Verify independent broadcast track and bus plugins, then add broadcast sends and returns and separately scoped snapshots. Verify isolation with synthetic inputs. Keep real-plugin and physical-device acceptance separate.
+**Current priorities.** Maintain CI coverage for live Arrangement controls, track racks, latency alignment and recall. Extend broadcast routing, verify total isolation with synthetic inputs, then proceed through device compatibility and performance work. Keep real-plugin and physical-device acceptance separate.
 
 1. **P0 · Verify the current branch.** Build with Visual Studio 2022 and run CTest, the native application test modes, and startup smoke checks. Obtain results for the same source revision on macOS and Linux. Record the full SHA and actual outcomes in [development status](DEVELOPMENT_STATUS.md).
 2. **P0 · Verify live routing and performance.** Follow the [hardware acceptance checklist](HARDWARE_ACCEPTANCE.md) for WING, Dante DVS, independent physical returns, safe arming, A/V delay and limiter behavior. Record CPU, process memory, deadline usage and dropouts under sustained load with and without real plugins.

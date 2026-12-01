@@ -4,9 +4,20 @@
 namespace pulse {
 class BroadcastProject {
  pulse::StableList<BroadcastChannel> staged;
+ bool returnsOn=false;
+ float reverbLevel=.25f,delayLevel=.25f;
+ std::array<float,B> reverb{},delay{};
 public:
  int trackCount()const noexcept{return staged.size();}
  static void save(const Engine& engine,juce::XmlElement& root){
+  const auto& effects=engine.broadcastSends;
+  root.setAttribute("broadcastReturns",effects.enabled.load());
+  root.setAttribute("broadcastReverbReturn",(double)effects.reverbReturn.load());
+  root.setAttribute("broadcastDelayReturn",(double)effects.delayReturn.load());
+  for(int bus=0;bus<B;++bus){
+   root.setAttribute("broadcastReverb"+juce::String(bus),(double)effects.reverbSend[bus].load());
+   root.setAttribute("broadcastDelay"+juce::String(bus),(double)effects.delaySend[bus].load());
+  }
   if(engine.independentBroadcast.size()==0)return;
   auto* list=root.createNewChildElement("BroadcastTracks");
   for(const auto& track:engine.independentBroadcast){
@@ -54,10 +65,28 @@ public:
     track.automaticColour=xml->getBoolAttribute("automaticColour",true);
    }
   }
+  auto gain=[&](const juce::String& attr,float fallback){
+   const double value=root.getDoubleAttribute(attr,fallback);
+   return std::isfinite(value)?(float)juce::jlimit(0.0,1.0,value):fallback;
+  };
+  returnsOn=root.getBoolAttribute("broadcastReturns",false);
+  reverbLevel=gain("broadcastReverbReturn",.25f);
+  delayLevel=gain("broadcastDelayReturn",.25f);
+  for(int bus=0;bus<B;++bus){
+   reverb[bus]=gain("broadcastReverb"+juce::String(bus),0.f);
+   delay[bus]=gain("broadcastDelay"+juce::String(bus),0.f);
+  }
   staged.swap(next);
   return {};
  }
  // Project restore calls this while the audio callback is detached.
- void apply(Engine& engine)noexcept{engine.independentBroadcast.swap(staged);}
+ void apply(Engine& engine)noexcept{
+  engine.independentBroadcast.swap(staged);
+  auto& effects=engine.broadcastSends;
+  effects.enabled=returnsOn;
+  effects.reverbReturn=reverbLevel;
+  effects.delayReturn=delayLevel;
+  for(int bus=0;bus<B;++bus){effects.reverbSend[bus]=reverb[bus];effects.delaySend[bus]=delay[bus];}
+ }
 };
 }
