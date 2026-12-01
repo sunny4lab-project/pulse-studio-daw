@@ -1,11 +1,11 @@
 # Approved UI parity contract
 
-The uploaded `Pulse_Studio_UI_Broadcast_Console.html` is the authoritative visual and interaction reference. Preserve it without edits. No page, panel, control, or existing native functionality may be removed merely to simplify implementation. Sample values and preview labels must become truthful engine-backed values and connection states; do not display simulated audio as real.
+The [approved Figma file](https://www.figma.com/design/iv9yuqKYCgO6PBKiqD4iVv/Untitled?node-id=0-1) is the primary visual reference. Use the original `Pulse_Studio_UI_Broadcast_Console.html` as a secondary reference for native behaviors and states absent from Figma. Preserve both references without edits. No page, panel, control, or existing native functionality may be removed merely to simplify implementation. Sample values and preview labels must become truthful engine-backed values and connection states; do not display simulated audio as real.
 
 ## Workspace inventory (16)
 Dashboard; Arrangement; Mixer; Live Performance; Plugin Manager; Instruments; AI Engineer; Broadcast Control; Routing Matrix; Audio Devices; External Audio; Setlist Manager; Snapshots & Scenes; Mastering; Analytics; Settings.
 
-Preserve the compact dark/teal theme, transport/header, navigation rail, collapsible searchable sound/asset browser, status bar, inspector, timeline, channel colors, fader geometry, banks and scrollable content. Retain existing native workflows and test small and large desktop layouts against the HTML.
+Apply the approved charcoal and lime design tokens, transport/header, navigation rail, collapsible searchable sound/asset browser, status bar, inspector, timeline, channel colors, fader geometry, banks and scrollable content. Retain existing native workflows and test small and large desktop layouts against the HTML.
 
 ## Broadcast must be a dedicated mixer, not a stage view
 - Dedicated input device selection and input patch per channel (mono/stereo, shared bus when explicitly selected); add channels; separate input and ten-bus banks; channel color/name, gain, pan, mute, solo, channel selection and insert slots.

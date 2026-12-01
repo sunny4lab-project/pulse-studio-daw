@@ -11,7 +11,9 @@ namespace PulseTheme {
   muted{0xffa1aeb9},active{0xff2b3828},button{0xff2b2e34},
   rail{0xff101316},railDivider{0xff2c343b},railCard{0xff1f252a},
   railNumber{0xff546775},railSelection{0xffd1f5ad},railCaption{0xff81919e},
-  transportDeck{0xff101215},statusSurface{0xff141619};
+  transportDeck{0xff101215},statusSurface{0xff141619},librarySurface{0xff1b1d21},
+  arrangementToolbar{0xff202328},trackHeading{0xff1d2025},trackSurface{0xff1c1f24},
+  selectedTrack{0xff272b31},playhead{0xffd2f6a8};
  inline void controlSurface(juce::Graphics& g,juce::Rectangle<float> bounds,
                             juce::Colour fill,bool outlined){
   if(bounds.isEmpty())return;

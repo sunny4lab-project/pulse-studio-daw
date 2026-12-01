@@ -45,6 +45,12 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 - Native regressions exercise the selected strip's Track FX shortcut and use an in-process test format to save and reload a synthetic plugin's state, latency, bypass and rack position.
 - Revision `aa0d2f9437435210f972edead6927cb0b1f9c364` passed [Windows, macOS and Ubuntu CI](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/46604194140). Windows passed all 13 native groups, installer verification and the three capture sizes. Checked the native Arrangement captures against the existing visual reference work. Full design parity and exhaustively exercising every context menu remain separate acceptance work.
 
+### Figma GUI overhaul
+
+- The approved page contains 12 wide frames. The first native pass adopts the palette, the 220 px wide navigation rail, the 58 px studio bar, the 78 px transport and the 32 px status bar. Existing JUCE navigation, menus, DSP and Broadcast control bindings are retained.
+- Arrangement adopts the reference track-number column, header, clip and playhead styling. The library uses a vertical category list at the wide size and compact filters when space is limited.
+- Remaining visual acceptance includes Inter typography, approved icon assets, the studio menu and project hierarchy, complete Arrangement tools, device and master panels, clip and meter proportions, and the per-workspace body layouts. Broadcast keeps its independent operating console while its presentation is reconciled with the simpler Figma frame.
+
 ### Phase 3 isolation
 
 - Explicit broadcast input patches have their own rendering path if the configured FOH output pair is missing. AUX 1 still requires a valid separate pair and explicit arming. A global device fault still silences output. FOH-following broadcast sources still depend on the house path.
