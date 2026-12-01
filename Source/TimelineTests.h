@@ -26,9 +26,11 @@ inline bool testTimeline(){
  overlap.tracks[1].clips.push_back(c2);
  auto overlapSource=TimelineSource::create(e.formats,std::move(overlap),error);
  if(!overlapSource)return pulse::testFailure(__FILE__,__LINE__);
- overlapSource->getNextAudioBlock(info);
+ AudioBuffer<float> overlapData(2,96);
+ overlapSource->getNextAudioBlock({&overlapData,0,96});
  const auto overlapPeak=overlapSource->trackPeak(1);
- if(!close(overlapPeak[0],.2f)||!close(overlapPeak[1],.6f))
+ if(!close(overlapPeak[0],.2f)||!close(overlapPeak[1],.6f)
+    ||!close(overlapData.getSample(0,40),.4f)||!close(overlapData.getSample(1,40),.8f))
   return pulse::testFailure(__FILE__,__LINE__);
  if(!close(data.getSample(0,0),0)||!close(data.getSample(0,16),0)||!close(data.getSample(0,20),.1f)||!close(data.getSample(0,40),.3f)||!close(data.getSample(1,40),.5f)||!close(data.getSample(0,90),.1f))return pulse::testFailure(__FILE__,__LINE__);
  auto faster=model;faster.tracks.resize(1);auto& fc=faster.tracks[0].clips[0];fc.start=0;fc.offset=80;fc.length=24;fc.playbackRate=2;fc.fadeIn=fc.fadeOut=0;auto fast=TimelineSource::create(e.formats,faster,error);if(!fast)return pulse::testFailure(__FILE__,__LINE__);fast->getNextAudioBlock(info);if(fast->failed()||!close(data.getSample(0,0),.2f)||!close(data.getSample(0,23),.2f)||!close(data.getSample(0,24),0))return pulse::testFailure(__FILE__,__LINE__);
