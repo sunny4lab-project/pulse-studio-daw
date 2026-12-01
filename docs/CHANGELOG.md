@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the Arrangement audio-device summary and real post-master spectrum.
+- Open Routing Matrix from Broadcast Patch / I/O and keep the Arrangement timeline visible in mixer Details mode.
+
 - Preserve the selected clip when confirming Arrangement deletion and cancel if the underlying arrangement changes.
 - Require 1700 px native UI captures alongside the two existing sizes.
 - Record source and CI provenance, preserve JUnit output, and verify the Windows installer's executable payload and uninstall on the build runner.

@@ -8,6 +8,7 @@
 #include "AutoMixControl.h"
 #include "ChannelColours.h"
 #include "InputAutoPatch.h"
+#include "SpectrumCapture.h"
 #undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -154,4 +155,21 @@ static void testInputAutoPatch(){
  assert((pulse::planInputAutoPatch({-1,2},{-1,-1},0)==std::vector<int>{-1,-1}));
  assert((pulse::planInputAutoPatch({-1,-1},{-1},4)==std::vector<int>{-1,-1}));
 }
-int main(){testTone();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testSpectrumCapture(){
+ pulse::SpectrumCapture capture;
+ pulse::SpectrumCapture::Frame frame;
+ std::array<float,pulse::SpectrumCapture::frameSize> left{},right{};
+ left.fill(.25f);
+ right.fill(-.5f);
+ capture.push(left.data(),right.data(),1024,48000);
+ assert(!capture.read(frame));
+ capture.request();
+ capture.push(left.data(),right.data(),256,44100);
+ capture.push(left.data(),right.data(),768,48000);
+ assert(!capture.read(frame));
+ capture.push(left.data(),right.data(),256,48000);
+ assert(capture.read(frame)&&frame.rate==48000);
+ assert(frame.channels[0].front()==.25f&&frame.channels[1].back()==-.5f);
+ assert(!capture.read(frame));
+}
+int main(){testTone();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

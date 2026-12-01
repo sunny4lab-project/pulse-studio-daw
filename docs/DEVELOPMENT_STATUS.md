@@ -28,6 +28,16 @@ The installed executable has no confirmed source SHA. Its results apply only to 
 
 ## Changes under verification
 
+### Phase 1 hosted result · 2026-12-01
+
+GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/46589276445) passed on Windows, macOS, and Ubuntu at `de1705a1d9b4265ff03d9d53bf793a417480a6eb`. All three ran CTest. Windows also passed startup, ASIO registration, native regression, required UI captures at 864, 1360, and 1700 px, and installer payload and uninstall validation. The run publishes JUnit reports, native logs, screenshots, and a Windows installer manifest carrying source and executable hashes. Physical audio and exact design parity remain separate checks.
+
+### Phase 2 changes
+
+- Added a live Audio Devices summary below the Arrangement asset browser and a post-master spectrum in the mixer at wider layouts. The audio callback only copies an on-demand stereo frame. FFT processing runs on the UI thread.
+- Routed Broadcast Patch / I/O to Routing Matrix, which contains input patch and output tabs, and kept the Arrangement timeline visible when mixer Details is enabled.
+- Added a CTest regression for frame assembly, sample-rate changes, stereo preservation, and consumer handoff.
+
 - The arrangement Delete dialog retains the original track and clip and cancels if the arrangement model is replaced while confirmation is pending. Native GUI regression is pending.
 - Windows CI now requires all 18 UI captures at 1700 px as well as the existing two widths. Hosted verification is pending.
 - CI now writes revision and workflow provenance, retains CTest JUnit output, and checks the installed Windows executable hash and uninstall before uploading the installer. The hosted workflow has yet to run with these changes.

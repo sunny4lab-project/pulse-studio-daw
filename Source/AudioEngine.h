@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "Dsp.h"
 #include "CallbackDeadline.h"
+#include "SpectrumCapture.h"
 #include "ToneDSP.h"
 #include "BroadcastEq.h"
 #include "StemSource.h"
@@ -31,6 +32,7 @@ class Engine : public AudioIODeviceCallback {
 public:
  pulse::StableList<Channel> ch; std::atomic<float> master{0.5f}, peak{0}; std::atomic<bool> enabled{false};
  pulse::CallbackDeadline callbackDeadline;
+ pulse::SpectrumCapture masterSpectrum;
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};std::atomic<bool> playbackClick{false},stereoRecording{false};
  std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;
  std::atomic<float> broadcastLeftPeak{0},broadcastRightPeak{0},broadcastShortLufs{-100},broadcastIntegratedLufs{-100},broadcastTruePeakEstimate{0};
@@ -249,6 +251,7 @@ public:
   limiter.process(mixOut[0],mixOut[1],n,rate.load(),limiterCeiling.load(),limiterRelease.load(),limiterEnabled.load());limiterReduction=limiter.reduction;
   for(int c=0;c<2;++c){float cp=0;for(int i=0;i<n;++i){if(muteMaster)mixOut[c][i]=0.f;p=std::max(p,std::abs(mixOut[c][i]));mixOut[c][i]=pulse::safeOutputSample(mixOut[c][i]);cp=std::max(cp,std::abs(mixOut[c][i]));squares+=mixOut[c][i]*mixOut[c][i];}if(c)masterRight=cp;else masterLeft=cp;}peak=p;
   if(resetLoudness.exchange(false))loudness.reset(rate.load());loudness.process(mixOut[0],mixOut[1],n);momentaryLufs=loudness.getMomentary();shortLufs=loudness.getShortTerm();integratedLufs=loudness.getIntegrated();estimatedTruePeak=loudness.getHeldPeak();rms=n>0?(float)std::sqrt(squares/(2.0*n)):0.f;if(p>1.f)++clippedBlocks;
+  masterSpectrum.push(mixOut[0],mixOut[1],n,rate.load(std::memory_order_relaxed));
   const ScopedTryLock lock(recordLock); if(lock.isLocked() && writer && !writer->write(mixOut,n)) ++missedWrites;
  }
  bool canEditInserts(){const ScopedLock lock(recordLock);return !enabled.load()&&!transport.isPlaying()&&!writer&&!multitrack.active()&&!trackRecorder.active();}
