@@ -32,6 +32,7 @@ class ProjectMedia {
  static juce::String loadTrackRack(Engine& e,const juce::XmlElement& xml,TimelineTrack& track,std::size_t& total){
   if(track.inserts||xml.getNumChildElements()>insertsPerRack)return "Invalid timeline insert rack.";
   auto rack=std::make_shared<InsertRack>();
+  int rackLatency=0;
   rack->visibleSlots=juce::jlimit(initialInsertSlots,insertsPerRack,xml.getIntAttribute("visible",initialInsertSlots));
   for(auto* node:xml.getChildIterator()){
    const int slot=node->getIntAttribute("slot",-1);
@@ -54,7 +55,8 @@ class ProjectMedia {
     plugin->setStateInformation(state.getData(),(int)state.getSize());
     const int latency=plugin->getLatencySamples();
     plugin->releaseResources();
-    if(latency!=0)return description.name+" reports latency and cannot run in a timeline track rack.";
+    if(latency<0||latency>maxRackLatency-rackLatency)return description.name+" exceeds the timeline rack latency budget.";
+    rackLatency+=latency;
     rack->slots[slot].plugin=std::move(plugin);
     rack->slots[slot].bypass=node->getBoolAttribute("bypass",false);
     rack->visibleSlots=std::max(rack->visibleSlots,slot+1);

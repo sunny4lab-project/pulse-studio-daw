@@ -61,6 +61,9 @@ class TimelineSource final : public juce::PositionableAudioSource {
   TimelineTrackMix sampled;
   juce::SmoothedValue<float> fader, balance, gate;
   std::array<juce::SmoothedValue<float>,2> sendLevels;
+  std::array<juce::SmoothedValue<float>,insertsPerRack> insertWet;
+  StereoAlignDelay alignment;
+  int plannedLatency=0, appliedDelay=-1;
  };
  static_assert(std::atomic<float>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
  TimelineSession model;std::vector<Item> items;
@@ -70,10 +73,13 @@ class TimelineSource final : public juce::PositionableAudioSource {
  std::vector<std::array<std::atomic<float>,2>> trackPeaks;
  juce::AudioBuffer<float> trackScratch{2,renderFrames};
  juce::AudioBuffer<float> trackDry{2,renderFrames};
+ juce::AudioBuffer<float> slotDry{2,renderFrames};
  juce::AudioBuffer<float> scratch{2,8194};std::atomic<Frame> position{0};Frame total=0;bool routed=false,loop=false;unsigned routeMask=0;
  std::atomic<bool> readError{false};
  bool trackSends=false;
- bool trackEffects=false,trackEffectsPrepared=false;
+ bool trackEffects=false,trackEffectsPrepared=false,compensateTrackEffects=false;
+ std::atomic<int> preparedLatency{0};
+ std::atomic<int>* reportedLatency=nullptr;
  juce::MidiBuffer trackMidi;
  explicit TimelineSource(TimelineSession s):model(std::move(s)),mixes(model.tracks.size()),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
   for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
@@ -115,7 +121,12 @@ public:
  }
  void enableBusOutputs(){routed=true;}
  void enableTrackSends(){trackSends=true;}
- void enableTrackEffects(){trackEffects=true;trackMidi.ensureSize(2048);}
+ void enableTrackEffects(bool compensated=false,std::atomic<int>* report=nullptr){
+  trackEffects=true;
+  compensateTrackEffects=compensated;
+  reportedLatency=report;
+  trackMidi.ensureSize(2048);
+ }
  void enableLoop(){loop=total>0;}
  unsigned busMask()const{return routeMask;}
  int trackSendBase()const noexcept{return routed&&routeMask?2*(busCount+1):2;}
@@ -158,10 +169,27 @@ public:
  bool failed()const{return readError.load();}
  void prepareToPlay(int,double)override{
   if(!trackEffects||trackEffectsPrepared)return;
-  for(auto& track:model.tracks){
+  int longest=0;
+  for(std::size_t i=0;i<model.tracks.size();++i){
+   auto& track=model.tracks[i];
    try{track.inserts->prepare(timelineRate,renderFrames);}
    catch(...){track.inserts->renderFailed.store(true,std::memory_order_relaxed);}
+   int latency=track.inserts->renderFailed.load()?0:track.inserts->latency(compensateTrackEffects);
+   if(latency<0){track.inserts->renderFailed.store(true,std::memory_order_relaxed);latency=0;}
+   mixes[i].plannedLatency=latency;
+   for(int slot=0;slot<insertsPerRack;++slot){
+    auto& wet=mixes[i].insertWet[slot];
+    wet.reset(mixRampFrames);
+    wet.setCurrentAndTargetValue(track.inserts->slots[slot].bypass.load()?0.f:1.f);
+   }
+   longest=std::max(longest,latency);
   }
+  for(auto& mix:mixes){
+   if(longest>0)mix.alignment.prepare(longest);
+   mix.appliedDelay=-1;
+  }
+  preparedLatency.store(longest);
+  if(reportedLatency)reportedLatency->store(longest);
   trackEffectsPrepared=true;
  }
  void releaseResources()override{
@@ -170,16 +198,61 @@ public:
    try{track.inserts->release();}
    catch(...){track.inserts->renderFailed.store(true,std::memory_order_relaxed);}
   }
+  preparedLatency=0;
+  if(reportedLatency)*reportedLatency=0;
   trackEffectsPrepared=false;
  }
  void setNextReadPosition(Frame p)override{position=std::max<Frame>(0,p);}
  Frame getNextReadPosition()const override{return position.load();}
- Frame getTotalLength()const override{return total;}
+ Frame getTotalLength()const override{return total>0?total+preparedLatency.load():0;}
  bool isLooping()const override{return loop;}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& info)override{
   if(!info.buffer||info.numSamples<=0)return;Frame pos=position.load();if(loop&&total>0){int remaining=info.numSamples,offset=info.startSample;Frame at=pos;while(remaining>0){Frame local=at%total;int n=(int)std::min<Frame>(remaining,total-local);renderBlock({info.buffer,offset,n},local);remaining-=n;offset+=n;at+=n;}}else renderBlock(info,pos);position=pos+info.numSamples;
  }
 private:
+ bool processTrackRack(InsertRack& rack,TrackMixState& mix,int frames){
+  if(rack.renderFailed.load(std::memory_order_relaxed))return false;
+  if(rack.latency(compensateTrackEffects)!=mix.plannedLatency){
+   rack.renderFailed.store(true,std::memory_order_relaxed);
+   return false;
+  }
+  bool savedDry=false;
+  try{
+   for(int i=0;i<insertsPerRack;++i){
+    auto& slot=rack.slots[i];
+    if(!slot.plugin||(!compensateTrackEffects&&slot.plugin->getLatencySamples()!=0))continue;
+    auto& wet=mix.insertWet[i];
+    wet.setTargetValue(slot.bypass.load(std::memory_order_relaxed)?0.f:1.f);
+    if(!wet.isSmoothing()&&wet.getCurrentValue()==0.f)continue;
+    if(!savedDry){
+     for(int channel=0;channel<2;++channel)trackDry.copyFrom(channel,0,trackScratch,channel,0,frames);
+     savedDry=true;
+    }
+    if(wet.isSmoothing())
+     for(int channel=0;channel<2;++channel)slotDry.copyFrom(channel,0,trackScratch,channel,0,frames);
+    float* channels[]={trackScratch.getWritePointer(0),trackScratch.getWritePointer(1)};
+    juce::AudioBuffer<float> block(channels,2,frames);
+    trackMidi.clear();
+    slot.plugin->processBlock(block,trackMidi);
+    const bool blend=wet.isSmoothing();
+    for(int iFrame=0;iFrame<frames;++iFrame){
+     const float level=blend?wet.getNextValue():1.f;
+     for(int channel=0;channel<2;++channel){
+      auto& sample=channels[channel][iFrame];
+      if(!std::isfinite(sample))sample=0.f;
+      if(blend)sample=level*sample+(1.f-level)*slotDry.getSample(channel,iFrame);
+     }
+    }
+   }
+  }catch(...){
+   rack.renderFailed.store(true,std::memory_order_relaxed);
+   if(savedDry)for(int channel=0;channel<2;++channel)
+    trackScratch.copyFrom(channel,0,trackDry,channel,0,frames);
+   return false;
+  }
+  return true;
+ }
+
  static float trackFader(const TimelineTrack& track,const TimelineTrackMix& mix)noexcept{
   return track.gainAutomation.empty()?mix.gain:mix.automationGainTrim;
  }
@@ -246,6 +319,7 @@ private:
   for(int offset=0;offset<info.numSamples;offset+=renderFrames){
    const int frames=std::min(renderFrames,info.numSamples-offset);
    const Frame start=pos+offset;
+   const int timelineDelay=preparedLatency.load(std::memory_order_relaxed);
    bool anySolo=false;
    for(std::size_t i=0;i<mixes.size();++i){
     mixes[i].sampled=trackMix(i);
@@ -263,6 +337,8 @@ private:
        ||(!mix.fader.isSmoothing()&&mix.fader.getCurrentValue()==0.f)){
      mix.gate.skip(frames);mix.fader.skip(frames);mix.balance.skip(frames);
      if(trackSends)for(auto& level:mix.sendLevels)level.skip(frames);
+     if(mix.appliedDelay>0)mix.alignment.configure(0);
+     mix.appliedDelay=-1;
      continue;
     }
     const auto first=i==0?0:trackItemEnds[i-1];
@@ -281,16 +357,14 @@ private:
      }
     }
     auto& inserts=*track.inserts;
-    if(trackEffectsPrepared&&!inserts.renderFailed.load(std::memory_order_relaxed)&&inserts.active(false)){
-     for(int channel=0;channel<2;++channel)trackDry.copyFrom(channel,0,trackScratch,channel,0,frames);
-     try{
-      inserts.process(trackScratch.getWritePointer(0),trackScratch.getWritePointer(1),frames,trackMidi,false);
-     }catch(...){
-      inserts.renderFailed.store(true,std::memory_order_relaxed);
-      for(int channel=0;channel<2;++channel)trackScratch.copyFrom(channel,0,trackDry,channel,0,frames);
-     }
+    const int processedLatency=trackEffectsPrepared&&processTrackRack(inserts,mix,frames)?mix.plannedLatency:0;
+    const int trackDelay=timelineDelay-processedLatency;
+    if(mix.appliedDelay!=trackDelay){
+     if(timelineDelay>0)mix.alignment.configure(trackDelay);
+     mix.appliedDelay=trackDelay;
     }
-    mixTrack(track,mix,start,frames);
+    if(trackDelay>0)mix.alignment.process(trackScratch.getWritePointer(0),trackScratch.getWritePointer(1),frames);
+    mixTrack(track,mix,start-timelineDelay,frames);
     for(int channel=0;channel<2;++channel){
      if(output+channel>=info.buffer->getNumChannels())continue;
      info.buffer->addFrom(output+channel,info.startSample+offset,trackScratch,channel,0,frames);

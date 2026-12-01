@@ -5,7 +5,8 @@
 - Adjust Arrangement track gain, pan, mute, and solo without stopping playback. Track gain changes and mute or solo transitions use a 10 ms ramp. Projects save the current mixer values.
 - Adjust per-track reverb and delay sends from the Arrangement mixer during playback.
 - Trim gain and offset pan while automation plays, with the original envelopes preserved.
-- Open dedicated Arrangement track insert racks with zero-latency stereo effects, bypass, native editors, slot reordering, and project state recall.
+- Open dedicated Arrangement track insert racks with stereo effects, bypass, native editors, slot reordering, and project state recall.
+- Align delayed timeline effects in compensated mode and crossfade bypass for zero-latency track effects.
 
 - Share an Arrangement track mixer between Arrangement and Mixer, with track selection, gain, pan, mute, solo, signal meters, and shortcuts to the assigned output rack.
 

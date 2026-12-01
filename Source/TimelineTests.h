@@ -34,6 +34,7 @@ inline bool testTimeline(){
  auto automationModel=liveModel;
  auto insertModel=liveModel;
  insertModel.tracks[1].bus=1;
+ auto alignedModel=insertModel;
  auto insertSource=TimelineSource::create(e.formats,std::move(insertModel),error);
  if(!insertSource)return pulse::testFailure(__FILE__,__LINE__);
  insertSource->enableBusOutputs();
@@ -52,9 +53,24 @@ inline bool testTimeline(){
   return pulse::testFailure(__FILE__,__LINE__);
  trackRack.slots[0].bypass=true;
  insertSource->getNextAudioBlock({&routedAudio,0,512});
- if(!close(routedAudio.getSample(0,511),.2f)||!close(routedAudio.getSample(4,511),.1f))
+ if(!close(routedAudio.getSample(0,511),.2f)||!close(routedAudio.getSample(4,511),.1f)
+    ||std::abs(routedAudio.getSample(4,0)-.05f)>.001f)
   return pulse::testFailure(__FILE__,__LINE__);
  insertSource->releaseResources();
+ auto aligned=TimelineSource::create(e.formats,std::move(alignedModel),error);
+ if(!aligned)return pulse::testFailure(__FILE__,__LINE__);
+ std::atomic<int> reportedLatency{0};
+ aligned->enableBusOutputs();
+ aligned->enableTrackEffects(true,&reportedLatency);
+ aligned->session().tracks[1].inserts->slots[0].plugin=std::make_unique<TestDelayEffect>(16);
+ aligned->prepareToPlay(512,48000);
+ aligned->getNextAudioBlock({&routedAudio,0,512});
+ if(reportedLatency.load()!=16||aligned->getTotalLength()!=4112
+    ||!close(routedAudio.getSample(0,15),0.f)||!close(routedAudio.getSample(4,15),0.f)
+    ||!close(routedAudio.getSample(0,16),.2f)||!close(routedAudio.getSample(4,16),.1f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ aligned->releaseResources();
+ if(reportedLatency.load()!=0)return pulse::testFailure(__FILE__,__LINE__);
  automationModel.tracks[0].clips.clear();
  automationModel.tracks[1].gainAutomation={{0,.5f}};
  automationModel.tracks[1].panAutomation={{0,-.5f}};

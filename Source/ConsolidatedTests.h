@@ -50,6 +50,9 @@ inline bool testConsolidated(){
  juce::AudioBuffer<float> input(3,block),output(2,block);input.clear();
  const float* ins[]={input.getReadPointer(0),input.getReadPointer(1),input.getReadPointer(2)};
  float* outs[]={output.getWritePointer(0),output.getWritePointer(1)};
+ if(!e.calculateAlignment(3,ins,1,24)||e.alignmentSamples.load()!=32
+    ||e.channelDelay[0]!=12||e.channelDelay[1]!=24||e.arrangementDelay[0]!=0)
+  return pulse::testFailure(__FILE__,__LINE__);
  e.enabled=true;
  // Let existing channel gain smoothing settle before testing a common impulse.
  for(int i=0;i<32;++i)e.audioDeviceIOCallbackWithContext(ins,3,outs,2,block,{});

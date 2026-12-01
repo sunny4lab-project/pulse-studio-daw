@@ -22,6 +22,7 @@
 #include "ChannelColours.h"
 #include <atomic>
 #include <cmath>
+#include <optional>
 using namespace juce;
 constexpr int B=pulse::busCount;
 static String busName(int b){switch(b){case 0:return "Drums";case 1:return "Instruments";case 2:return "Vocals";case 3:return "Other";default:return "Bus "+String(b+1);}}
@@ -73,6 +74,9 @@ public:
  std::atomic<bool> compensated{false},alignmentFault{false};std::atomic<int> alignmentSamples{0};
  std::atomic<int> masterPair{0};std::array<std::atomic<int>,pulse::auxMixCount> auxPair{{1,2,3}};
  std::vector<int> channelDelay,channelGroup;std::array<int,B> busDelay{};pulse::StereoAlignDelay playbackAlignment;int playbackDelay=-1;
+ std::array<pulse::StereoAlignDelay,2> trackSendAlignment;
+ int trackSendDelay=-1;
+ std::atomic<int> timelineFxDelay{0};
  bool setOutputPair(int mix,int pair){
   if(!canEditInserts()||mix<0||mix>pulse::auxMixCount||pair<-1||pair>=pulse::maxOutputChannels/2||(mix==0&&pair<0))return false;
   auto* d=devices.getCurrentAudioDevice();if(pair>=0&&(!d||pair>=d->getActiveOutputChannels().countNumberOfSetBits()/2))return false;
@@ -87,6 +91,8 @@ public:
   for(auto& rack:channelInserts)rack.prepareAlignment(on);for(auto& rack:busInserts)rack.prepareAlignment(on);
   broadcastInserts.prepareAlignment(false);
   for(auto& a:arrangementAlign)a.prepare(on?pulse::maxAlignmentLatency:0);arrangementLast.fill(-1);playbackAlignment.prepare(on?pulse::maxAlignmentLatency:0);playbackDelay=-1;alignmentSamples=0;alignmentFault=false;
+  for(auto& send:trackSendAlignment)send.prepare(on?pulse::maxAlignmentLatency:0);
+  trackSendDelay=-1;
   // Preallocate up to 500 ms at the active device rate outside the live callback.
   broadcastAVDelay.prepare((int)std::ceil(std::max(1.0,rate.load())*maxBroadcastDelayMs/1000.0)+1);
   broadcastDelayLastSamples=-1;broadcastDelayWasActive=false;
@@ -94,15 +100,23 @@ public:
  }
  bool setCompensated(bool on){
   if(!canEditInserts())return false;if(on==compensated.load())return true;
+  if(clipLoop)return false;
+  std::optional<SuspendTimeline> paused;
+  if(timeline)paused.emplace(*this);
   if(started)devices.removeAudioCallback(this);compensated=on;prepareAlignment();if(started)devices.addAudioCallback(this);return true;
  }
- bool calculateAlignment(int ni,const float* const* in,unsigned routed=0){
+ bool calculateAlignment(int ni,const float* const* in,unsigned routed=0,int timelineLatency=0){
   if(channelDelay.size()!=(size_t)channelCount()||channelGroup.size()!=channelDelay.size())return false;
-  std::array<int,B> maxInput{},busLat{};std::array<bool,B> used{};int total=0;
+  std::array<int,B> maxInput{},busLat{};std::array<bool,B> used{};int total=timelineLatency;
   for(int c=0;c<channelCount();++c){int group=std::clamp(ch[c].bus.load(),0,B-1);channelGroup[c]=group;int src=ch[c].source.load();channelDelay[c]=-1;if(!in||src<0||src>=ni||!in[src])continue;
    int latency=channelInserts[c].latency(true);if(latency<0)return false;channelDelay[c]=latency;used[group]=true;maxInput[group]=std::max(maxInput[group],latency);
   }
-  for(int b=0;b<B;++b){if(routed&(1u<<b))used[b]=true;arrangementDelay[b]=maxInput[b];busDelay[b]=0;if(!used[b])continue;busLat[b]=busInserts[b].latency(true);if(busLat[b]<0)return false;total=std::max(total,maxInput[b]+busLat[b]);}
+  for(int b=0;b<B;++b){
+   if(routed&(1u<<b)){used[b]=true;maxInput[b]=std::max(maxInput[b],timelineLatency);}
+   arrangementDelay[b]=(routed&(1u<<b))?maxInput[b]-timelineLatency:0;
+   busDelay[b]=0;if(!used[b])continue;busLat[b]=busInserts[b].latency(true);if(busLat[b]<0)return false;
+   total=std::max(total,maxInput[b]+busLat[b]);
+  }
   for(int c=0;c<channelCount();++c)if(channelDelay[c]>=0)channelDelay[c]=maxInput[channelGroup[c]]-channelDelay[c];
   for(int b=0;b<B;++b)if(used[b])busDelay[b]=total-maxInput[b]-busLat[b];
   alignmentSamples=total;return total<=pulse::maxAlignmentLatency;
@@ -212,7 +226,7 @@ public:
   float* broadcastR=broadcastActive?out[2*pair[0]+1]:nullptr;
   if(!pulse::outputPairAvailable(out,no,mPair)||n<=0||n>playback.getNumSamples()) {peak=0;rms=0;return;}
   float* mixOut[]={out[2*mPair],out[2*mPair+1]};
-  unsigned routed=playback.getNumChannels()>=2*(B+1)?arrangementMask.load():0;bool pdc=compensated.load();if(pdc&&!calculateAlignment(ni,in,routed)){alignmentFault=true;alignmentSamples=0;enabled=false;disarmAux();peak=0;rms=0;return;}alignmentFault=false;
+  unsigned routed=playback.getNumChannels()>=2*(B+1)?arrangementMask.load():0;bool pdc=compensated.load();const int timelineLatency=pdc?(int)std::lround(timelineFxDelay.load(std::memory_order_relaxed)*rate.load()/pulse::timelineRate):0;if(pdc&&!calculateAlignment(ni,in,routed,timelineLatency)){alignmentFault=true;alignmentSamples=0;enabled=false;disarmAux();peak=0;rms=0;return;}alignmentFault=false;
   sends.begin(n);std::array<bool,B> used{}; bool solo=false; for(auto& c:ch) solo|=c.solo.load();
   for(int c=0;c<channelCount();++c){auto& s=ch[c]; float p=0, post=0,pl=0,pr=0; int src=s.source.load(), group=pdc?channelGroup[c]:std::clamp(s.bus.load(),0,B-1); if(in && src>=0 && src<ni && in[src]) {int rs=s.rightSource.load();const float* xr=rs>=0&&rs<ni?in[rs]:nullptr;const bool followBroadcast=broadcastActive&&s.broadcastSource.load()==-2;if(skipSilentChannel(s,c,in[src],xr,n,solo,pdc,followBroadcast))continue;if(!used[group]){buses[group].clear(0,n);used[group]=true;}auto* bl=buses[group].getWritePointer(0);auto* br=buses[group].getWritePointer(1);auto* x=in[src];bool stereo=rs>=0;if(analyzeMix.load()){s.spectrum.analyze(x,xr,n,rate.load());for(int j=0;j<3;++j)s.bandEnergy[j]=s.spectrum.energy[j];s.inputPower=s.spectrum.rms;}for(int i=0;i<n;++i){p=std::max(p,std::abs(x[i]));if(xr)p=std::max(p,std::abs(xr[i]));} {int dca=s.dca.load();float dg=dca>=0&&dca<dcaCount?(dcaMute[dca].load()?0.f:dcaGain[dca].load()):1.f;float g=(enabled && !s.mute && (!solo || s.solo))?s.gain.load()*dg:0.f, a=s.pan;float trim=pulse::dbGain(std::clamp(s.trimDb.load(),-24.f,24.f))*(s.polarity.load()?-1.f:1.f); float l=std::sqrt((1-a)*0.5f),r=std::sqrt((1+a)*0.5f); float hp=pulse::coefficient(s.hp.load(),rate), th=pulse::dbGain(s.threshold), ratio=s.ratio, attack=1.f-std::exp(-1000.f/(std::clamp(s.compAttack.load(),.1f,100.f)*(float)rate.load())), release=1.f-std::exp(-1000.f/(std::clamp(s.compRelease.load(),10.f,1000.f)*(float)rate.load())), smooth=pulse::coefficient(100,rate); bool insertActive=(g>0.f&&channelInserts[c].active(pdc))||(pdc&&channelDelay[c]>0);if(!insertActive&&pdc)channelInserts[c].clearAlignment();auto* il=insertActive?pluginBuffer.getWritePointer(0):nullptr;auto* ir=insertActive?pluginBuffer.getWritePointer(1):nullptr;auto& bcBus=broadcastBuses[std::clamp(s.broadcastBus.load(),0,B-1)];float* bcL=followBroadcast?bcBus.getWritePointer(0):nullptr;float* bcR=followBroadcast?bcBus.getWritePointer(1):nullptr;float broadcastTarget=followBroadcast&&!s.broadcastMute.load()&&(!anyBroadcastSolo||s.broadcastSolo.load())?std::clamp(s.broadcastGain.load(),0.f,1.5f):0.f;float broadcastPan=std::clamp(s.broadcastPan.load(),-1.f,1.f);float broadcastP=0.f,bcPeakL=0.f,bcPeakR=0.f;if(!followBroadcast)s.broadcastSmooth=0.f;auto tone=s.toneSettings();s.toneLeft.prepare(tone,rate.load());if(stereo)s.toneRight.prepare(tone,rate.load());for(int i=0;i<n;++i){float y=s.dsp.process(s.toneLeft.process(x[i]*trim),g,hp,th,ratio,attack,release,smooth);if(followBroadcast)s.broadcastSmooth+=smooth*(broadcastTarget-s.broadcastSmooth);post=std::max(post,std::abs(y));if(stereo){float yr=s.rightDsp.process(s.toneRight.process(xr?xr[i]*trim:0.f),g,hp,th,ratio,attack,release,smooth);post=std::max(post,std::abs(yr));if(followBroadcast){float lb=s.dsp.lastPreGain*s.broadcastSmooth*std::min(1.f,1.f-broadcastPan),rb=s.rightDsp.lastPreGain*s.broadcastSmooth*std::min(1.f,1.f+broadcastPan);bcL[i]+=lb;bcR[i]+=rb;bcPeakL=std::max(bcPeakL,std::abs(lb));bcPeakR=std::max(bcPeakR,std::abs(rb));broadcastP=std::max(broadcastP,std::max(std::abs(lb),std::abs(rb)));}float left=y*std::min(1.f,1-a),right=yr*std::min(1.f,1+a);if(insertActive){il[i]=left;ir[i]=right;}else{bl[i]+=left;br[i]+=right;pl=std::max(pl,std::abs(left));pr=std::max(pr,std::abs(right));}}else{if(followBroadcast){float v=s.dsp.lastPreGain*s.broadcastSmooth;float lb=v*std::sqrt((1.f-broadcastPan)*.5f),rb=v*std::sqrt((1.f+broadcastPan)*.5f);bcL[i]+=lb;bcR[i]+=rb;bcPeakL=std::max(bcPeakL,std::abs(lb));bcPeakR=std::max(bcPeakR,std::abs(rb));broadcastP=std::max(broadcastP,std::max(std::abs(lb),std::abs(rb)));}if(insertActive){il[i]=y*l;ir[i]=y*r;}else{bl[i]+=y*l;br[i]+=y*r;pl=std::max(pl,std::abs(y*l));pr=std::max(pr,std::abs(y*r));}}}if(insertActive){if(g>0.f)channelInserts[c].process(il,ir,n,pluginMidi,pdc);if(pdc){if(g>0.f)channelInserts[c].align(il,ir,n,std::max(0,channelDelay[c]));else{channelInserts[c].clearAlignment();FloatVectorOperations::clear(il,n);FloatVectorOperations::clear(ir,n);}}post=0;for(int i=0;i<n;++i){post=std::max(post,std::max(std::abs(il[i]),std::abs(ir[i])));bl[i]+=il[i];br[i]+=ir[i];pl=std::max(pl,std::abs(il[i]));pr=std::max(pr,std::abs(ir[i]));}}s.broadcastPeak=broadcastP;s.broadcastPostL=bcPeakL;s.broadcastPostR=bcPeakR;}}else {skipSilentChannel(s,c,nullptr,nullptr,n,solo,pdc,broadcastActive&&s.broadcastSource.load()==-2);} s.peak=p;s.postPeak=post;s.postL=pl;s.postR=pr;}
   const bool clickActive=playbackClick.load()&&transport.isPlaying();const double clickStart=clickActive?transport.getCurrentPosition():0.0;playback.clear();AudioSourceChannelInfo info(&playback,0,n);transport.getNextAudioBlock(info);
@@ -251,10 +265,20 @@ public:
    broadcastAVDelay.configure(0);broadcastDelayLastSamples=-1;broadcastDelayWasActive=false;
   }
   if(broadcastActive){if(!broadcastMeterActive){broadcastLoudness.reset(rate.load());broadcastMeterActive=true;}broadcastLeftPeak=FloatVectorOperations::findMaximum(broadcastL,n);broadcastRightPeak=FloatVectorOperations::findMaximum(broadcastR,n);broadcastLeftPeak=std::max(broadcastLeftPeak.load(),-FloatVectorOperations::findMinimum(broadcastL,n));broadcastRightPeak=std::max(broadcastRightPeak.load(),-FloatVectorOperations::findMinimum(broadcastR,n));broadcastLoudness.process(broadcastL,broadcastR,n);broadcastShortLufs=broadcastLoudness.getShortTerm();broadcastIntegratedLufs=broadcastLoudness.getIntegrated();broadcastTruePeakEstimate=broadcastLimiter.heldPostPeak;}
-  sends.addTrackSends(playback,routed?2*(B+1):2,n);
+  const int sendBase=routed?2*(B+1):2;
+  if(pdc&&playback.getNumChannels()>=sendBase+4){
+   const int delay=alignmentSamples.load()-timelineLatency;
+   if(trackSendDelay!=delay){
+    for(auto& send:trackSendAlignment)send.configure(delay);
+    trackSendDelay=delay;
+   }
+   for(int send=0;send<2;++send)
+    trackSendAlignment[send].process(playback.getWritePointer(sendBase+send*2),playback.getWritePointer(sendBase+send*2+1),n);
+  }
+  sends.addTrackSends(playback,sendBase,n);
   sends.render(mixOut[0],mixOut[1],n);
   if(clickActive){const double sr=rate.load(),beatLength=60.0/std::clamp(projectBpm.load(),40,240);const int beats=std::clamp(projectBeats.load(),2,7);if(sr>0)for(int i=0;i<n;++i){double t=clickStart+i/sr;auto beatIndex=(int64)std::floor(t/beatLength);double phase=t-beatIndex*beatLength;if(phase>=0&&phase<.016){float tick=(float)(.045*(1.0-phase/.016)*std::sin(6.283185307179586*(beatIndex%beats==0?1500.0:1000.0)*phase));mixOut[0][i]+=tick;mixOut[1][i]+=tick;}}}
-  if(pdc){int delay=alignmentSamples.load();if(delay!=playbackDelay){playbackAlignment.configure(delay);playbackDelay=delay;}playbackAlignment.process(playback.getWritePointer(0),playback.getWritePointer(1),n);}
+  if(pdc){int delay=alignmentSamples.load()-timelineLatency;if(delay!=playbackDelay){playbackAlignment.configure(delay);playbackDelay=delay;}playbackAlignment.process(playback.getWritePointer(0),playback.getWritePointer(1),n);}
   for(int c=0;c<2;++c)FloatVectorOperations::add(mixOut[c],playback.getReadPointer(c),n);masterInserts.process(mixOut[0],mixOut[1],n,pluginMidi,true);float p=0;double squares=0;const bool muteMaster=masterMute.load();float masterGain=muteMaster?0.f:master.load();for(int c=0;c<2;++c)FloatVectorOperations::multiply(mixOut[c],masterGain,n);
   limiter.process(mixOut[0],mixOut[1],n,rate.load(),limiterCeiling.load(),limiterRelease.load(),limiterEnabled.load());limiterReduction=limiter.reduction;
   for(int c=0;c<2;++c){float cp=0;for(int i=0;i<n;++i){if(muteMaster)mixOut[c][i]=0.f;p=std::max(p,std::abs(mixOut[c][i]));mixOut[c][i]=pulse::safeOutputSample(mixOut[c][i]);cp=std::max(cp,std::abs(mixOut[c][i]));squares+=mixOut[c][i]*mixOut[c][i];}if(c)masterRight=cp;else masterLeft=cp;}peak=p;
@@ -273,6 +297,7 @@ public:
  }
  void attachTimeline(double cursor){
   if(!timeline||timeline->getTotalLength()<=0)return;
+  timeline->enableTrackEffects(compensated.load(),&timelineFxDelay);
   transport.setSource(timeline.get(),16384,&stemDisk,pulse::timelineRate,timeline->playbackChannelCount());
   arrangementMask=timeline->busMask();
   transport.setPosition(jlimit(0.0,transport.getLengthInSeconds(),cursor));
@@ -284,6 +309,7 @@ public:
    jassert(!e.transport.isPlaying()&&!e.clipLoop);
    e.transport.setSource(nullptr);
    e.arrangementMask=0;
+   e.timelineFxDelay=0;
   }
   ~SuspendTimeline(){engine.attachTimeline(cursor);}
  };
@@ -292,9 +318,13 @@ public:
    SuspendTimeline pause(*this);
    operate();
   }else{
-   if(started)devices.removeAudioCallback(this);
+   struct DevicePause {
+    Engine& engine;
+    bool attached;
+    explicit DevicePause(Engine& e):engine(e),attached(e.started){if(attached)e.devices.removeAudioCallback(&e);}
+    ~DevicePause(){if(attached)engine.devices.addAudioCallback(&engine);}
+   } pause(*this);
    operate();
-   if(started)devices.addAudioCallback(this);
   }
  }
  bool reorderInsert(int rack,int from,int to){
@@ -325,7 +355,6 @@ public:
    if(instance->getTotalNumInputChannels()!=2||instance->getTotalNumOutputChannels()!=2)return "Only stereo 2-in/2-out effects are supported";
    instance->prepareToPlay(prep.sampleRate,prep.blockSize);int latency=instance->getLatencySamples();instance->releaseResources();
    if(rack==broadcastRackIndex()&&latency!=0)return "Broadcast effects must report zero latency to preserve live A/V sync.";
-   if(isTimelineRack(rack)&&latency!=0)return "Arrangement track effects must currently report zero latency.";
    if(rack!=rackCount()){int other=0;auto& rackRef=rackAt(rack);for(int i=0;i<pulse::insertsPerRack;++i)if(i!=slot&&rackRef.slots[i].plugin){int l=rackRef.slots[i].plugin->getLatencySamples();if(l<0||l>pulse::maxRackLatency-other)return "Existing rack latency exceeds budget.";other+=l;}
    if(latency<0||latency>pulse::maxRackLatency-other)return "Effect chain latency exceeds the 4096-sample per-rack budget.";}
   }
@@ -354,9 +383,9 @@ public:
   return loadPluginDescription(*found[0]);
  }
  pulse::TimelineSession timelineSession(){if(timeline)return timeline->sessionWithMix();pulse::TimelineSession session;for(int i=0;i<stemFiles.size();++i){std::unique_ptr<AudioFormatReader> r(formats.createReaderFor(stemFiles[i]));if(!r)continue;pulse::TimelineTrack t;t.name=stemFiles[i].getFileNameWithoutExtension();t.gain=stemTrims[i].load()/std::max(1,stemFiles.size());t.mute=stemMutes[i].load();pulse::AudioClip clip;clip.file=stemFiles[i];clip.length=pulse::TimelineSession::duration(*r);t.clips.push_back(clip);session.tracks.push_back(std::move(t));}return session;}
- String startClipLoop(int track,int clip){if(!canEditInserts()||clipLoop||!timeline)return "Stop audio and commit an arrangement first.";auto& model=timeline->session();if(track<0||track>=(int)model.tracks.size()||clip<0||clip>=(int)model.tracks[track].clips.size())return "Select a clip.";pulse::TimelineSession preview;pulse::TimelineTrack t=model.tracks[track];timeline->trackMix((std::size_t)track).applyTo(t);auto c=t.clips[clip];t.clips.clear();t.notes.clear();t.gainAutomation.clear();t.panAutomation.clear();t.mute=false;t.solo=false;c.start=0;t.clips.push_back(c);preview.tracks.push_back(std::move(t));String error;auto source=pulse::TimelineSource::create(formats,std::move(preview),error);if(!source)return error;source->enableBusOutputs();source->enableTrackSends();source->enableTrackEffects();source->enableLoop();loopReturnCursor=transport.getCurrentPosition();transport.stop();transport.setSource(nullptr);clipLoop=std::move(source);transport.setSource(clipLoop.get(),16384,&stemDisk,pulse::timelineRate,clipLoop->playbackChannelCount());arrangementMask=clipLoop->busMask();transport.start();return {};}
- void stopClipLoop(){if(!clipLoop)return;transport.stop();transport.setSource(nullptr);clipLoop.reset();arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){transport.setSource(timeline.get(),16384,&stemDisk,pulse::timelineRate,timeline->playbackChannelCount());arrangementMask=timeline->busMask();transport.setPosition(jlimit(0.0,transport.getLengthInSeconds(),loopReturnCursor));}}
- void applyTimeline(std::unique_ptr<pulse::TimelineSource> next,double cursor){transport.stop();transport.setSource(nullptr);clipLoop.reset();reader.reset();stemFiles.clear();timeline=std::move(next);arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){timeline->enableBusOutputs();timeline->enableTrackSends();timeline->enableTrackEffects();attachTimeline(cursor);}}
+ String startClipLoop(int track,int clip){if(!canEditInserts()||clipLoop||!timeline)return "Stop audio and commit an arrangement first.";auto& model=timeline->session();if(track<0||track>=(int)model.tracks.size()||clip<0||clip>=(int)model.tracks[track].clips.size())return "Select a clip.";pulse::TimelineSession preview;pulse::TimelineTrack t=model.tracks[track];timeline->trackMix((std::size_t)track).applyTo(t);auto c=t.clips[clip];t.clips.clear();t.notes.clear();t.gainAutomation.clear();t.panAutomation.clear();t.mute=false;t.solo=false;c.start=0;t.clips.push_back(c);preview.tracks.push_back(std::move(t));String error;auto source=pulse::TimelineSource::create(formats,std::move(preview),error);if(!source)return error;source->enableBusOutputs();source->enableTrackSends();source->enableTrackEffects(compensated.load(),&timelineFxDelay);source->enableLoop();loopReturnCursor=transport.getCurrentPosition();transport.stop();transport.setSource(nullptr);clipLoop=std::move(source);transport.setSource(clipLoop.get(),16384,&stemDisk,pulse::timelineRate,clipLoop->playbackChannelCount());arrangementMask=clipLoop->busMask();transport.start();return {};}
+ void stopClipLoop(){if(!clipLoop)return;transport.stop();transport.setSource(nullptr);clipLoop.reset();arrangementMask=0;attachTimeline(loopReturnCursor);}
+ void applyTimeline(std::unique_ptr<pulse::TimelineSource> next,double cursor){transport.stop();transport.setSource(nullptr);clipLoop.reset();reader.reset();stemFiles.clear();timeline=std::move(next);arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){timeline->enableBusOutputs();timeline->enableTrackSends();attachTimeline(cursor);}}
  String setTimeline(pulse::TimelineSession model,double cursor){if(!canEditInserts())return "Stop playback, live audio and recording before editing clips.";String error;auto next=pulse::TimelineSource::create(formats,std::move(model),error);if(!next)return error;applyTimeline(std::move(next),cursor);return {};}
  bool replaceStems(const Array<File>& files,bool reset){if(files.isEmpty()||files.size()>pulse::stemCount)return false;auto next=std::make_unique<pulse::StemSource>(stemTrims,stemMutes);for(const auto& f:files)if(!next->add(std::unique_ptr<AudioFormatReader>(formats.createReaderFor(f))))return false;transport.stop();transport.setSource(nullptr);clipLoop.reset();timeline.reset();arrangementMask=0;if(reset){for(auto& t:stemTrims)t=1.f;for(auto& m:stemMutes)m=false;}reader=std::move(next);stemFiles=files;transport.setSource(reader.get(),16384,&stemDisk,reader->getRate());transport.setPosition(0);return true;}
  bool load(File f){Array<File> files;files.add(f);return replaceStems(files,true);}
