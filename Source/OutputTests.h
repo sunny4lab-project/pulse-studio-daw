@@ -137,8 +137,9 @@ inline bool testOutputMixes(){
  dual.broadcastSends.delaySend[4]=0.f;
  track.broadcastDelaySend=.25f;
  settle();
- if(!close(separated.getSample(0,samples-1),0.f)
-    ||!close(separated.getSample(2,samples-1),.009375f))
+ // The track send taps before the bus insert and .5 bus fader, so .25 adds one dry-path equivalent.
+ if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(1,samples-1),0.f)
+    ||!close(separated.getSample(2,samples-1),.0125f)||!close(separated.getSample(3,samples-1),.00625f))
   return pulse::testFailure(__FILE__,__LINE__);
  dual.broadcastSends.delaySend[4]=.5f;
  juce::XmlElement project("PulseProject");

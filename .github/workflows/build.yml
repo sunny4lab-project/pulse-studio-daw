@@ -31,7 +31,7 @@ jobs:
             runner_image = $env:ImageVersion
           } | ConvertTo-Json | Set-Content verification/build.json
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libgl1-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libgl1-mesa-dev xvfb xauth
       - if: runner.os != 'Windows'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - if: runner.os == 'Windows'
@@ -40,6 +40,29 @@ jobs:
       - name: Run CTest and preserve results
         shell: pwsh
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --output-junit (Join-Path $env:GITHUB_WORKSPACE 'verification/ctest.xml')
+      - name: Run native application regressions on macOS and Linux
+        timeout-minutes: 8
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          exe="$(find build/PulseStudio_artefacts/Release -type f -name 'Pulse Studio' -print -quit)"
+          if [[ -z "$exe" ]]; then
+            echo 'Native application binary missing'
+            exit 1
+          fi
+          result=0
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a "$exe" --test-stems || result=$?
+          else
+            "$exe" --test-stems || result=$?
+          fi
+          if [[ ! -s PulseStudio-native-tests.log ]]; then
+            echo 'Native application test report missing'
+            exit 1
+          fi
+          cp PulseStudio-native-tests.log verification/
+          cat verification/PulseStudio-native-tests.log
+          exit "$result"
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -53,7 +76,9 @@ jobs:
           $asioTest = Start-Process -FilePath $exe.FullName -ArgumentList '--test-asio' -Wait -PassThru
           if ($asioTest.ExitCode -ne 0) { throw 'ASIO backend missing from Windows build' }
           $stemTest = Start-Process -FilePath $exe.FullName -ArgumentList '--test-stems' -WorkingDirectory $PWD.Path -Wait -PassThru
-          if (Test-Path 'PulseStudio-native-tests.log') { Get-Content 'PulseStudio-native-tests.log' }
+          if (!(Test-Path 'PulseStudio-native-tests.log')) { throw 'Native application test report missing' }
+          Copy-Item PulseStudio-native-tests.log verification/
+          Get-Content verification/PulseStudio-native-tests.log
           if ($stemTest.ExitCode -ne 0) { throw "Native regression suite failed (exit $($stemTest.ExitCode)); see named checks above." }
           $preview = Start-Process -FilePath $exe.FullName -ArgumentList '--capture-ui' -WorkingDirectory $PWD.Path -Wait -PassThru
           if ($preview.ExitCode -ne 0) { throw 'UI snapshot failed' }
