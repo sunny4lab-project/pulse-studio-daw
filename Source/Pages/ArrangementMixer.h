@@ -161,7 +161,7 @@ class ArrangementMixer final : public juce::Component {
   strip->effects.onClick=[this,track]{
    if(source&&source==engine.timeline.get()&&onEffects){
     arrangement.selectFromMixer(track);
-    onEffects(source->session().tracks[(std::size_t)track].bus);
+    onEffects(engine.timelineRackIndex(track));
    }
   };
  }
@@ -203,10 +203,9 @@ public:
    const auto mix=source->trackMix((std::size_t)i);
    strip.name.setButtonText(track.name);
    strip.trackColour=arrangement.mixerTrackColour((std::size_t)i);
-   strip.effects.setButtonText(track.bus<0?"Master FX":"Bus "+juce::String(track.bus+1)+" FX");
-   const int rackIndex=track.bus<0?engine.rackCount():engine.channelCount()+track.bus;
-   const auto& firstInsert=engine.rackAt(rackIndex).slots[0];
-   juce::String description="Open the insert rack for this track's output route";
+   strip.effects.setButtonText("Track FX");
+   const auto& firstInsert=track.inserts->slots[0];
+   juce::String description="Open this track's insert rack";
    if(firstInsert.plugin)
     description+="\nSlot 1: "+firstInsert.plugin->getName()+(firstInsert.bypass.load()?" (bypassed)":"");
    strip.effects.setTooltip(description);

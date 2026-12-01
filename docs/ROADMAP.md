@@ -1,6 +1,6 @@
 # Development roadmap
 
-**Current Phase 2 priorities.** Verify live Arrangement gain, pan, mute, solo, sends and recall on the exact revision. Implement track inserts with persistent identity, editor lifetime management, guarded graph changes and latency alignment. Then continue the separate broadcast graph after critical Phase 2 software checks.
+**Current Phase 2 priorities.** Maintain CI coverage for live Arrangement controls and recall. Verify the dedicated stereo track racks with real plugins and integrate delayed effects with downstream latency alignment. Then continue the separate broadcast graph after critical Phase 2 software checks.
 
 1. **P0 · Verify the current branch.** Build with Visual Studio 2022 and run CTest, the native application test modes, and startup smoke checks. Obtain results for the same source revision on macOS and Linux. Record the full SHA and actual outcomes in [development status](DEVELOPMENT_STATUS.md).
 2. **P0 · Verify live routing and performance.** Follow the [hardware acceptance checklist](HARDWARE_ACCEPTANCE.md) for WING, Dante DVS, independent physical returns, safe arming, A/V delay and limiter behavior. Record CPU, process memory, deadline usage and dropouts under sustained load with and without real plugins.

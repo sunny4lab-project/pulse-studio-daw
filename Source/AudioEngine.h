@@ -49,8 +49,15 @@ public:
  int channelCount()const{return ch.size();}
  int rackCount()const{return channelCount()+B;}
  int broadcastRackIndex()const{return rackCount()+1;}
- pulse::InsertRack& rackAt(int i){return i==broadcastRackIndex()?broadcastInserts:i==rackCount()?masterInserts:i<channelCount()?channelInserts[i]:busInserts[i-channelCount()];}
- const pulse::InsertRack& rackAt(int i)const{return i==broadcastRackIndex()?broadcastInserts:i==rackCount()?masterInserts:i<channelCount()?channelInserts[i]:busInserts[i-channelCount()];}
+ int timelineInsertCount()const{return timeline?(int)timeline->session().tracks.size():0;}
+ int lastRackIndex()const{return broadcastRackIndex()+timelineInsertCount();}
+ int timelineRackIndex(int track)const{return broadcastRackIndex()+1+track;}
+ bool isTimelineRack(int rack)const{return rack>broadcastRackIndex()&&rack<=lastRackIndex();}
+ std::shared_ptr<pulse::InsertRack> timelineRack(int rack)const{
+  return isTimelineRack(rack)?timeline->session().tracks[(std::size_t)(rack-timelineRackIndex(0))].inserts:nullptr;
+ }
+ pulse::InsertRack& rackAt(int i){return isTimelineRack(i)?*timelineRack(i):i==broadcastRackIndex()?broadcastInserts:i==rackCount()?masterInserts:i<channelCount()?channelInserts[i]:busInserts[i-channelCount()];}
+ const pulse::InsertRack& rackAt(int i)const{return isTimelineRack(i)?*timelineRack(i):i==broadcastRackIndex()?broadcastInserts:i==rackCount()?masterInserts:i<channelCount()?channelInserts[i]:busInserts[i-channelCount()];}
  // Call only while idle, with UI references to removed channels released.
  bool addChannels(const std::vector<int>& sources){
   if(sources.empty()||!canEditInserts())return false;
@@ -264,11 +271,53 @@ public:
    return {d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples(),true};
   return {};
  }
+ void attachTimeline(double cursor){
+  if(!timeline||timeline->getTotalLength()<=0)return;
+  transport.setSource(timeline.get(),16384,&stemDisk,pulse::timelineRate,timeline->playbackChannelCount());
+  arrangementMask=timeline->busMask();
+  transport.setPosition(jlimit(0.0,transport.getLengthInSeconds(),cursor));
+ }
+ struct SuspendTimeline {
+  Engine& engine;
+  double cursor;
+  explicit SuspendTimeline(Engine& e):engine(e),cursor(e.transport.getCurrentPosition()){
+   jassert(!e.transport.isPlaying()&&!e.clipLoop);
+   e.transport.setSource(nullptr);
+   e.arrangementMask=0;
+  }
+  ~SuspendTimeline(){engine.attachTimeline(cursor);}
+ };
+ template<class Operation> void editInsertGraph(int rack,Operation&& operate){
+  if(isTimelineRack(rack)){
+   SuspendTimeline pause(*this);
+   operate();
+  }else{
+   if(started)devices.removeAudioCallback(this);
+   operate();
+   if(started)devices.addAudioCallback(this);
+  }
+ }
+ bool reorderInsert(int rack,int from,int to){
+  if(rack<0||rack>lastRackIndex()||from<0||from>=pulse::insertsPerRack
+     ||to<0||to>=pulse::insertsPerRack||!canEditInserts()||(isTimelineRack(rack)&&clipLoop))return false;
+  editInsertGraph(rack,[&]{
+   auto& chain=rackAt(rack);
+   auto& slots=chain.slots;
+   std::swap(slots[from].plugin,slots[to].plugin);
+   const bool previous=slots[from].bypass.load();
+   slots[from].bypass=slots[to].bypass.load();
+   slots[to].bypass=previous;
+   chain.visibleSlots=std::max(chain.visibleSlots,to+1);
+  });
+  return true;
+ }
  String changeInsertDescription(int rack,int slot,const PluginDescription* desc){
-  if(rack<0||rack>broadcastRackIndex()||slot<0||slot>=pulse::insertsPerRack)return "Invalid insert slot";
+  if(rack<0||rack>lastRackIndex()||slot<0||slot>=pulse::insertsPerRack)return "Invalid insert slot";
+  if(isTimelineRack(rack)&&clipLoop)return "Close the clip loop before changing track inserts.";
   if(!canEditInserts())return "Stop playback and recording and disable live inputs first.";
-  const auto prep=pluginPreparation();
+  const auto prep=isTimelineRack(rack)?PluginPreparation{pulse::timelineRate,512,false}:pluginPreparation();
   std::unique_ptr<AudioPluginInstance> instance;
+  try{
   if(desc){
    if(desc->isInstrument)return "Virtual instruments are not yet supported.";
    String error;instance=pluginFormats.createPluginInstance(*desc,prep.sampleRate,prep.blockSize,error);
@@ -276,11 +325,19 @@ public:
    if(instance->getTotalNumInputChannels()!=2||instance->getTotalNumOutputChannels()!=2)return "Only stereo 2-in/2-out effects are supported";
    instance->prepareToPlay(prep.sampleRate,prep.blockSize);int latency=instance->getLatencySamples();instance->releaseResources();
    if(rack==broadcastRackIndex()&&latency!=0)return "Broadcast effects must report zero latency to preserve live A/V sync.";
+   if(isTimelineRack(rack)&&latency!=0)return "Arrangement track effects must currently report zero latency.";
    if(rack!=rackCount()){int other=0;auto& rackRef=rackAt(rack);for(int i=0;i<pulse::insertsPerRack;++i)if(i!=slot&&rackRef.slots[i].plugin){int l=rackRef.slots[i].plugin->getLatencySamples();if(l<0||l>pulse::maxRackLatency-other)return "Existing rack latency exceeds budget.";other+=l;}
    if(latency<0||latency>pulse::maxRackLatency-other)return "Effect chain latency exceeds the 4096-sample per-rack budget.";}
   }
+  }catch(...){return "The effect reported an error while loading or preparing.";}
   if(!canEditInserts())return "Transport or live state changed. Stop audio first.";
-  if(started)devices.removeAudioCallback(this);auto& target=rackAt(rack).slots[slot];target.plugin=std::move(instance);target.bypass=false;rackAt(rack).visibleSlots=std::max(rackAt(rack).visibleSlots,slot+1);if(started)devices.addAudioCallback(this);return {};
+  editInsertGraph(rack,[&]{
+   auto& chain=rackAt(rack);
+   auto& target=chain.slots[slot];target.plugin=std::move(instance);target.bypass=false;
+   chain.renderFailed=false;
+   chain.visibleSlots=std::max(chain.visibleSlots,slot+1);
+  });
+  return {};
  }
  String changeInsert(int rack,int slot,const File& file){
   if(file==File{})return changeInsertDescription(rack,slot,nullptr);
@@ -297,9 +354,9 @@ public:
   return loadPluginDescription(*found[0]);
  }
  pulse::TimelineSession timelineSession(){if(timeline)return timeline->sessionWithMix();pulse::TimelineSession session;for(int i=0;i<stemFiles.size();++i){std::unique_ptr<AudioFormatReader> r(formats.createReaderFor(stemFiles[i]));if(!r)continue;pulse::TimelineTrack t;t.name=stemFiles[i].getFileNameWithoutExtension();t.gain=stemTrims[i].load()/std::max(1,stemFiles.size());t.mute=stemMutes[i].load();pulse::AudioClip clip;clip.file=stemFiles[i];clip.length=pulse::TimelineSession::duration(*r);t.clips.push_back(clip);session.tracks.push_back(std::move(t));}return session;}
- String startClipLoop(int track,int clip){if(!canEditInserts()||clipLoop||!timeline)return "Stop audio and commit an arrangement first.";auto& model=timeline->session();if(track<0||track>=(int)model.tracks.size()||clip<0||clip>=(int)model.tracks[track].clips.size())return "Select a clip.";pulse::TimelineSession preview;pulse::TimelineTrack t=model.tracks[track];timeline->trackMix((std::size_t)track).applyTo(t);auto c=t.clips[clip];t.clips.clear();t.notes.clear();t.gainAutomation.clear();t.panAutomation.clear();t.mute=false;t.solo=false;c.start=0;t.clips.push_back(c);preview.tracks.push_back(std::move(t));String error;auto source=pulse::TimelineSource::create(formats,std::move(preview),error);if(!source)return error;source->enableBusOutputs();source->enableTrackSends();source->enableLoop();loopReturnCursor=transport.getCurrentPosition();transport.stop();transport.setSource(nullptr);clipLoop=std::move(source);transport.setSource(clipLoop.get(),16384,&stemDisk,pulse::timelineRate,clipLoop->playbackChannelCount());arrangementMask=clipLoop->busMask();transport.start();return {};}
+ String startClipLoop(int track,int clip){if(!canEditInserts()||clipLoop||!timeline)return "Stop audio and commit an arrangement first.";auto& model=timeline->session();if(track<0||track>=(int)model.tracks.size()||clip<0||clip>=(int)model.tracks[track].clips.size())return "Select a clip.";pulse::TimelineSession preview;pulse::TimelineTrack t=model.tracks[track];timeline->trackMix((std::size_t)track).applyTo(t);auto c=t.clips[clip];t.clips.clear();t.notes.clear();t.gainAutomation.clear();t.panAutomation.clear();t.mute=false;t.solo=false;c.start=0;t.clips.push_back(c);preview.tracks.push_back(std::move(t));String error;auto source=pulse::TimelineSource::create(formats,std::move(preview),error);if(!source)return error;source->enableBusOutputs();source->enableTrackSends();source->enableTrackEffects();source->enableLoop();loopReturnCursor=transport.getCurrentPosition();transport.stop();transport.setSource(nullptr);clipLoop=std::move(source);transport.setSource(clipLoop.get(),16384,&stemDisk,pulse::timelineRate,clipLoop->playbackChannelCount());arrangementMask=clipLoop->busMask();transport.start();return {};}
  void stopClipLoop(){if(!clipLoop)return;transport.stop();transport.setSource(nullptr);clipLoop.reset();arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){transport.setSource(timeline.get(),16384,&stemDisk,pulse::timelineRate,timeline->playbackChannelCount());arrangementMask=timeline->busMask();transport.setPosition(jlimit(0.0,transport.getLengthInSeconds(),loopReturnCursor));}}
- void applyTimeline(std::unique_ptr<pulse::TimelineSource> next,double cursor){transport.stop();transport.setSource(nullptr);clipLoop.reset();reader.reset();stemFiles.clear();timeline=std::move(next);arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){timeline->enableBusOutputs();timeline->enableTrackSends();transport.setSource(timeline.get(),16384,&stemDisk,pulse::timelineRate,timeline->playbackChannelCount());arrangementMask=timeline->busMask();transport.setPosition(jlimit(0.0,transport.getLengthInSeconds(),cursor));}}
+ void applyTimeline(std::unique_ptr<pulse::TimelineSource> next,double cursor){transport.stop();transport.setSource(nullptr);clipLoop.reset();reader.reset();stemFiles.clear();timeline=std::move(next);arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){timeline->enableBusOutputs();timeline->enableTrackSends();timeline->enableTrackEffects();attachTimeline(cursor);}}
  String setTimeline(pulse::TimelineSession model,double cursor){if(!canEditInserts())return "Stop playback, live audio and recording before editing clips.";String error;auto next=pulse::TimelineSource::create(formats,std::move(model),error);if(!next)return error;applyTimeline(std::move(next),cursor);return {};}
  bool replaceStems(const Array<File>& files,bool reset){if(files.isEmpty()||files.size()>pulse::stemCount)return false;auto next=std::make_unique<pulse::StemSource>(stemTrims,stemMutes);for(const auto& f:files)if(!next->add(std::unique_ptr<AudioFormatReader>(formats.createReaderFor(f))))return false;transport.stop();transport.setSource(nullptr);clipLoop.reset();timeline.reset();arrangementMask=0;if(reset){for(auto& t:stemTrims)t=1.f;for(auto& m:stemMutes)m=false;}reader=std::move(next);stemFiles=files;transport.setSource(reader.get(),16384,&stemDisk,reader->getRate());transport.setPosition(0);return true;}
  bool load(File f){Array<File> files;files.add(f);return replaceStems(files,true);}

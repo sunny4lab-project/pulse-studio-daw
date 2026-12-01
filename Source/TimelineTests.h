@@ -2,6 +2,7 @@
 #include "TestDiagnostics.h"
 #include "ProjectMedia.h"
 #include "TimelineExport.h"
+#include "ConsolidatedTests.h"
 namespace pulse {
 inline bool testTimeline(){
  using namespace juce;
@@ -31,6 +32,29 @@ inline bool testTimeline(){
   liveModel.tracks[i].clips.push_back(clip);
  }
  auto automationModel=liveModel;
+ auto insertModel=liveModel;
+ insertModel.tracks[1].bus=1;
+ auto insertSource=TimelineSource::create(e.formats,std::move(insertModel),error);
+ if(!insertSource)return pulse::testFailure(__FILE__,__LINE__);
+ insertSource->enableBusOutputs();
+ insertSource->enableTrackEffects();
+ auto& trackRack=*insertSource->session().tracks[1].inserts;
+ auto& otherRack=*insertSource->session().tracks[0].inserts;
+ if(&trackRack==&otherRack||&trackRack==&e.busInserts[1]||&trackRack==&e.masterInserts)
+  return pulse::testFailure(__FILE__,__LINE__);
+ trackRack.slots[0].plugin=std::make_unique<TestDelayEffect>(0,.5f);
+ otherRack.slots[0].plugin=std::make_unique<TestDelayEffect>(0,0.f,true);
+ insertSource->prepareToPlay(512,48000);
+ AudioBuffer<float> routedAudio(insertSource->playbackChannelCount(),512);
+ insertSource->getNextAudioBlock({&routedAudio,0,512});
+ if(!close(routedAudio.getSample(0,511),.2f)||!otherRack.renderFailed.load()
+    ||!close(routedAudio.getSample(4,511),.05f)||!close(routedAudio.getSample(5,511),.15f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ trackRack.slots[0].bypass=true;
+ insertSource->getNextAudioBlock({&routedAudio,0,512});
+ if(!close(routedAudio.getSample(0,511),.2f)||!close(routedAudio.getSample(4,511),.1f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ insertSource->releaseResources();
  automationModel.tracks[0].clips.clear();
  automationModel.tracks[1].gainAutomation={{0,.5f}};
  automationModel.tracks[1].panAutomation={{0,-.5f}};
@@ -109,9 +133,17 @@ inline bool testTimeline(){
  model.tracks[1].solo=false;
  if(e.setTimeline(model,0).isNotEmpty()||!e.timeline)return pulse::testFailure(__FILE__,__LINE__);
  if(!e.timeline->setTrackMix(1,{.7f,.25f,true,true,{.2f,.4f},.5f,.5f}))return pulse::testFailure(__FILE__,__LINE__);
- XmlElement root("PulseProject");root.setAttribute("version",6);ProjectMedia::save(e,root);ProjectMedia media;
+ const int rackIndex=e.timelineRackIndex(1);
+ auto& rack=e.rackAt(rackIndex);
+ rack.slots[0].bypass=true;
+ if(!e.reorderInsert(rackIndex,0,4)||!rack.slots[4].bypass.load()||rack.visibleSlots!=5)
+  return pulse::testFailure(__FILE__,__LINE__);
+ XmlElement root("PulseProject");root.setAttribute("version",10);
+ if(ProjectMedia::save(e,root).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
+ ProjectMedia media;
  if(media.stage(e,root).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);media.apply(e);
- if(!e.timeline||e.timeline->session().tracks.size()!=2||e.timeline->session().tracks[0].clips.size()!=2)return pulse::testFailure(__FILE__,__LINE__);
+ if(!e.timeline||e.timeline->session().tracks.size()!=2||e.timeline->session().tracks[0].clips.size()!=2
+    ||e.rackAt(e.timelineRackIndex(1)).visibleSlots!=5)return pulse::testFailure(__FILE__,__LINE__);
  const auto restoredMix=e.timeline->trackMix(1);
  if(!close(restoredMix.gain,.7f)||!close(restoredMix.pan,.25f)||!restoredMix.mute||!restoredMix.solo
     ||!close(restoredMix.sends[0],.2f)||!close(restoredMix.sends[1],.4f)

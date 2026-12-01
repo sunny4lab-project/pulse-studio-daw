@@ -3,8 +3,10 @@
 #include <vector>
 #include <cmath>
 #include <algorithm>
+#include <memory>
 #include "TimelineMusic.h"
 #include "MixerTopology.h"
+#include "InsertRack.h"
 namespace pulse {
 using Frame=juce::int64;
 inline constexpr double timelineRate=48000.0;
@@ -17,6 +19,7 @@ struct TimelineTrack {
  std::vector<AudioClip> clips;std::vector<MidiNote> notes;std::vector<AutomationPoint> gainAutomation,panAutomation;int instrument=0,bus=-1;
  std::array<float,2> sends{};
  float automationGainTrim=1.f,automationPanOffset=0.f;
+ std::shared_ptr<InsertRack> inserts;
 };
 struct TimelineTrackMix {
  float gain=1.f,pan=0.f;
@@ -66,9 +69,12 @@ class TimelineSource final : public juce::PositionableAudioSource {
  std::vector<std::array<float,2>> blockPeaks;
  std::vector<std::array<std::atomic<float>,2>> trackPeaks;
  juce::AudioBuffer<float> trackScratch{2,renderFrames};
+ juce::AudioBuffer<float> trackDry{2,renderFrames};
  juce::AudioBuffer<float> scratch{2,8194};std::atomic<Frame> position{0};Frame total=0;bool routed=false,loop=false;unsigned routeMask=0;
  std::atomic<bool> readError{false};
  bool trackSends=false;
+ bool trackEffects=false,trackEffectsPrepared=false;
+ juce::MidiBuffer trackMidi;
  explicit TimelineSource(TimelineSession s):model(std::move(s)),mixes(model.tracks.size()),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
   for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
  }
@@ -76,6 +82,7 @@ public:
  static std::unique_ptr<TimelineSource> create(juce::AudioFormatManager& formats,TimelineSession s,juce::String& error){
   auto src=std::unique_ptr<TimelineSource>(new TimelineSource(std::move(s)));
   for(auto& t:src->model.tracks){
+   if(!t.inserts)t.inserts=std::make_shared<InsertRack>();
    if(!std::isfinite(t.gain)||t.gain<0||t.gain>4||!std::isfinite(t.pan)||std::abs(t.pan)>1){error="Invalid track gain/pan.";return {};}
    if(t.bus<-1||t.bus>=10){error="Invalid arrangement bus.";return {};}
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
@@ -108,6 +115,7 @@ public:
  }
  void enableBusOutputs(){routed=true;}
  void enableTrackSends(){trackSends=true;}
+ void enableTrackEffects(){trackEffects=true;trackMidi.ensureSize(2048);}
  void enableLoop(){loop=total>0;}
  unsigned busMask()const{return routeMask;}
  int trackSendBase()const noexcept{return routed&&routeMask?2*(busCount+1):2;}
@@ -148,8 +156,22 @@ public:
   return {trackPeaks[track][0].load(std::memory_order_relaxed),trackPeaks[track][1].load(std::memory_order_relaxed)};
  }
  bool failed()const{return readError.load();}
- void prepareToPlay(int,double)override{}
- void releaseResources()override{}
+ void prepareToPlay(int,double)override{
+  if(!trackEffects||trackEffectsPrepared)return;
+  for(auto& track:model.tracks){
+   try{track.inserts->prepare(timelineRate,renderFrames);}
+   catch(...){track.inserts->renderFailed.store(true,std::memory_order_relaxed);}
+  }
+  trackEffectsPrepared=true;
+ }
+ void releaseResources()override{
+  if(!trackEffectsPrepared)return;
+  for(auto& track:model.tracks){
+   try{track.inserts->release();}
+   catch(...){track.inserts->renderFailed.store(true,std::memory_order_relaxed);}
+  }
+  trackEffectsPrepared=false;
+ }
  void setNextReadPosition(Frame p)override{position=std::max<Frame>(0,p);}
  Frame getNextReadPosition()const override{return position.load();}
  Frame getTotalLength()const override{return total;}
@@ -256,6 +278,16 @@ private:
       const float value=instrumentSample(track.instrument,note.pitch,frame-note.start,note.length,note.velocity,timelineRate);
       for(int channel=0;channel<2;++channel)
        trackScratch.addSample(channel,(int)(frame-start),value);
+     }
+    }
+    auto& inserts=*track.inserts;
+    if(trackEffectsPrepared&&!inserts.renderFailed.load(std::memory_order_relaxed)&&inserts.active(false)){
+     for(int channel=0;channel<2;++channel)trackDry.copyFrom(channel,0,trackScratch,channel,0,frames);
+     try{
+      inserts.process(trackScratch.getWritePointer(0),trackScratch.getWritePointer(1),frames,trackMidi,false);
+     }catch(...){
+      inserts.renderFailed.store(true,std::memory_order_relaxed);
+      for(int channel=0;channel<2;++channel)trackScratch.copyFrom(channel,0,trackDry,channel,0,frames);
      }
     }
     mixTrack(track,mix,start,frames);

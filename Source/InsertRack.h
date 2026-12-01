@@ -14,6 +14,7 @@ struct InsertSlot {
 struct InsertRack {
  std::array<InsertSlot,insertsPerRack> slots;
  int visibleSlots=initialInsertSlots; // message-thread UI only
+ std::atomic<bool> renderFailed{false};
  StereoAlignDelay alignment;
  int lastDelay=-1;
  int latency(bool compensated) const noexcept {

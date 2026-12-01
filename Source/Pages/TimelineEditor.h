@@ -47,7 +47,7 @@ class TimelineEditor final : public juce::Component,private juce::Timer {
   juce::PopupMenu m;m.addItem(1,"Insert audio track",idle);m.addItem(2,"Import audio",idle);m.addItem(3,"Duplicate track",idle&&hasTrack());m.addItem(4,"Delete track",idle&&hasTrack());m.addItem(5,"Rename track",idle&&hasTrack());m.addItem(6,"MIDI / automation",idle&&hasTrack());m.addItem(7,"Bounce instrument to audio",idle&&hasTrack()&&!model.tracks[selectedTrack].notes.empty()&&model.tracks[selectedTrack].clips.empty());m.addSeparator();m.addItem(8,"Split at cursor",idle&&hasClip());m.addItem(9,"Duplicate clip",idle&&hasClip());m.addItem(10,"Delete clip",idle&&hasClip());m.addItem(11,"Loop clip",idle&&hasClip());m.addItem(12,"Launch clip",idle&&hasClip());
   juce::Component::SafePointer<TimelineEditor> self(this);int track=selectedTrack,clip=selectedClip;
   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),[self,track,clip](int id){if(!self||!id||!self->e.canEditInserts()||self->exportTask||self->bounceTask||self->selectedTrack!=track||self->selectedClip!=clip)return;
-   if(id==3&&self->hasTrack()){auto next=self->model;auto t=next.tracks[track];t.name+=" Copy";t.mute=true;t.solo=false;next.tracks.push_back(std::move(t));if(self->commit(std::move(next))){self->selectedTrack=(int)self->model.tracks.size()-1;self->selectedClip=-1;self->syncFields();}return;}
+   if(id==3&&self->hasTrack()){auto next=self->model;auto t=next.tracks[track];t.name+=" Copy";t.mute=true;t.solo=false;t.inserts.reset();next.tracks.push_back(std::move(t));if(self->commit(std::move(next))){self->selectedTrack=(int)self->model.tracks.size()-1;self->selectedClip=-1;self->syncFields();}return;}
    if(id==5&&self->hasTrack()){self->name.grabKeyboardFocus();self->name.selectAll();return;}
    juce::TextButton* action=nullptr;switch(id){case 1:action=&self->addTrack;break;case 2:action=&self->import;break;case 4:action=&self->eraseTrack;break;case 6:action=&self->music;break;case 7:action=&self->bounce;break;case 8:action=&self->split;break;case 9:action=&self->duplicate;break;case 10:action=&self->erase;break;case 11:action=&self->loopClip;break;case 12:action=&self->launch;break;}if(action&&action->isEnabled()&&action->onClick)action->onClick();
   });
@@ -77,7 +77,7 @@ class TimelineEditor final : public juce::Component,private juce::Timer {
   double cursor=e.transport.getCurrentPosition();auto error=e.setTimeline(next,cursor);
   if(error.isNotEmpty()){message(error);return false;}
   if(history){undoStack.push_back(model);if(undoStack.size()>32)undoStack.erase(undoStack.begin());redoStack.clear();}
-  model=std::move(next);refresh();message("Arrangement updated.");return true;
+  model=e.timelineSession();refresh();message("Arrangement updated.");return true;
  }
  void history(bool back){auto& from=back?undoStack:redoStack;auto& to=back?redoStack:undoStack;if(from.empty())return;auto next=from.back(),previous=model;if(commit(std::move(next),false)){from.pop_back();to.push_back(std::move(previous));}}
  void syncFields(){

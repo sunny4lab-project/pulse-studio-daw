@@ -1,16 +1,21 @@
 #pragma once
 #include "TestDiagnostics.h"
 #include "AudioEngine.h"
+#include <stdexcept>
 namespace pulse {
 // Synthetic stereo effect with known sample delay. No external plugin or hardware.
 class TestDelayEffect final : public juce::AudioPluginInstance {
- StereoAlignDelay line;int delay;
+ StereoAlignDelay line;int delay;float gain;bool fail;
 public:
- explicit TestDelayEffect(int samples):AudioPluginInstance(BusesProperties().withInput("In",juce::AudioChannelSet::stereo()).withOutput("Out",juce::AudioChannelSet::stereo())),delay(samples){setLatencySamples(samples);}
+ explicit TestDelayEffect(int samples,float multiplier=1.f,bool failRender=false):AudioPluginInstance(BusesProperties().withInput("In",juce::AudioChannelSet::stereo()).withOutput("Out",juce::AudioChannelSet::stereo())),delay(samples),gain(multiplier),fail(failRender){setLatencySamples(samples);}
  const juce::String getName()const override{return "Synthetic delay";}
  void prepareToPlay(double,int)override{line.prepare(delay);line.configure(delay);}
  void releaseResources()override{}
- void processBlock(juce::AudioBuffer<float>& block,juce::MidiBuffer&)override{line.process(block.getWritePointer(0),block.getWritePointer(1),block.getNumSamples());}
+ void processBlock(juce::AudioBuffer<float>& block,juce::MidiBuffer&)override{
+  line.process(block.getWritePointer(0),block.getWritePointer(1),block.getNumSamples());
+  block.applyGain(gain);
+  if(fail)throw std::runtime_error("Synthetic plugin error");
+ }
  double getTailLengthSeconds()const override{return 0;}
  bool acceptsMidi()const override{return false;}
  bool producesMidi()const override{return false;}
