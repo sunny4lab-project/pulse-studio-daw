@@ -1,6 +1,7 @@
 #pragma once
 #include "TestDiagnostics.h"
 #include "AudioEngine.h"
+#include "BroadcastProject.h"
 namespace pulse {
 inline bool testOutputMixes(){
  Engine engine;if(!engine.addChannel())return pulse::testFailure(__FILE__,__LINE__);
@@ -82,6 +83,42 @@ inline bool testOutputMixes(){
  if(!close(separated.getSample(2,samples-1),expectedBroadcast)
     ||!close(separated.getSample(3,samples-1),expectedBroadcast))
   return pulse::testFailure(__FILE__,__LINE__);
- dual.disarmAux();settle();return close(separated.getSample(2,samples-1),0.f);
+ dual.disarmAux();settle();
+ if(!close(separated.getSample(2,samples-1),0.f)||dual.addIndependentBroadcast())
+  return pulse::testFailure(__FILE__,__LINE__);
+
+ dual.enabled=false;
+ d.broadcastSource=-1;
+ if(!dual.addIndependentBroadcast()||dual.channelCount()!=1||dual.broadcastChannelCount()!=2)
+  return pulse::testFailure(__FILE__,__LINE__);
+ auto& track=dual.broadcastChannel(1);
+ if(track.broadcastSource.load()!=-1||!track.broadcastMute.load())return pulse::testFailure(__FILE__,__LINE__);
+ track.broadcastSource=1;track.broadcastRightSource=0;track.broadcastGain=.5f;
+ track.broadcastPan=0;track.broadcastMute=false;track.broadcastBus=4;
+ dual.enabled=true;dual.auxArmed[0]=true;
+ settle();
+ if(!close(separated.getSample(2,samples-1),.4f*.5f*.5f*.25f)
+    ||!close(separated.getSample(3,samples-1),.2f*.5f*.5f*.25f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ dual.enabled=false;
+ if(!dual.removeChannel(0)||dual.channelCount()!=0||&dual.broadcastChannel(0)!=&track)
+  return pulse::testFailure(__FILE__,__LINE__);
+ dual.enabled=true;dual.auxArmed[0]=true;
+ settle();
+ if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.025f))
+  return pulse::testFailure(__FILE__,__LINE__);
+ juce::XmlElement project("PulseProject");
+ project.setAttribute("version",11);
+ BroadcastProject::save(dual,project);
+ Engine restored;
+ BroadcastProject restore;
+ if(restore.stage(project).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
+ restore.apply(restored);
+ if(restored.channelCount()!=0||restored.broadcastChannelCount()!=1||restored.auxArmed[0].load())
+  return pulse::testFailure(__FILE__,__LINE__);
+ const auto& saved=restored.broadcastChannel(0);
+ return saved.broadcastName==track.broadcastName&&saved.broadcastSource.load()==1
+     &&saved.broadcastRightSource.load()==0&&saved.broadcastGain.load()==.5f
+     &&saved.broadcastBus.load()==4&&!saved.broadcastMute.load();
 }
 }

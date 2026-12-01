@@ -1,13 +1,13 @@
 #pragma once
 #include "AudioEngine.h"
 
-inline juce::Colour getChannelColour(const Channel& channel) {
+inline juce::Colour getChannelColour(const BroadcastChannel& channel) {
  auto custom=channel.customColour.load();
  return juce::Colour(channel.automaticColour.load()||!pulse::validChannelColour(custom)
   ?pulse::defaultChannelColour(channel.mixRole.load(),channel.bus.load()):custom);
 }
 
-inline void appendTrackColours(juce::PopupMenu& menu,const Channel& channel,int base){
+inline void appendTrackColours(juce::PopupMenu& menu,const BroadcastChannel& channel,int base){
  menu.addItem(base,"Automatic by channel role",true,channel.automaticColour.load());
  menu.addSeparator();
  const char* labels[]={"Gold / Speech","Coral / Lead","Purple / BGV","Blue / Keys","Green / Bass","Orange / Guitar","Crimson / Drums","Teal / Instruments","Silver","Yellow","Pink","Sky Blue"};
@@ -16,7 +16,7 @@ inline void appendTrackColours(juce::PopupMenu& menu,const Channel& channel,int 
   menu.addItem(base+i+1,labels[i],true,!channel.automaticColour.load()&&channel.customColour.load()==pulse::channelPalette[i],swatch);
  }
 }
-inline bool applyTrackColour(Channel& c,int choice,int base){
+inline bool applyTrackColour(BroadcastChannel& c,int choice,int base){
  if(choice==base){c.automaticColour=true;return true;}
  if(choice>base&&choice<=base+pulse::channelPaletteSize){c.customColour=pulse::channelPalette[choice-base-1];c.automaticColour=false;return true;}
  return false;

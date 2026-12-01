@@ -26,12 +26,14 @@
 using namespace juce;
 constexpr int B=pulse::busCount;
 static String busName(int b){switch(b){case 0:return "Drums";case 1:return "Instruments";case 2:return "Vocals";case 3:return "Other";default:return "Bus "+String(b+1);}}
-struct Channel {pulse::MixSpectrum spectrum;std::array<std::atomic<float>,3> bandEnergy{{0.f,0.f,0.f}};std::atomic<float> inputPower{0}; std::atomic<float> gain{0.25f}, pan{0}, peak{0}, postPeak{0}, postL{0},postR{0}, hp{0}, threshold{-18}, ratio{1}; std::atomic<int> bus{3}, source{-1}, rightSource{-1}; pulse::StripDSP dsp, rightDsp; pulse::ToneDSP toneLeft,toneRight; bool processingActive=false;float broadcastSmooth=0.f,independentBroadcastSmooth=0.f;std::atomic<int> broadcastSource{-2},broadcastRightSource{-1},broadcastBus{9};std::atomic<bool> broadcastSolo{false};std::atomic<float> broadcastPostL{0},broadcastPostR{0};std::atomic<float> broadcastInputPeak{0.f};std::atomic<float> broadcastGain{0.f},broadcastPan{0.f},broadcastPeak{0.f};std::atomic<bool> broadcastMute{false},broadcastLock{false};std::atomic<int> mixRole{1};std::atomic<std::uint32_t> customColour{0xffb6c8d9u};std::atomic<bool> automaticColour{true}; std::array<std::atomic<float>,pulse::eqBandCount> eqFreq{{120.f,1000.f,6500.f,60.f,250.f,500.f,2500.f,12000.f}},eqGain{{0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f}},eqQ{{.8f,1.f,.8f,1.f,1.f,1.f,1.f,1.f}};std::atomic<float> trimDb{0},lowPass{0},attackShape{0},saturation{0},limitDb{0},compAttack{5.3f},compRelease{79.6f};std::atomic<bool> polarity{false},channelLimit{false},recordArm{false};std::atomic<int> dca{-1};std::atomic<float> gateThreshold{-80.f},deessThreshold{-80.f};std::atomic<bool> toneBypass{false};
+struct BroadcastChannel {String broadcastName; std::atomic<int> bus{3}, source{-1}, rightSource{-1}; float broadcastSmooth=0.f,independentBroadcastSmooth=0.f;std::atomic<int> broadcastSource{-2},broadcastRightSource{-1},broadcastBus{9};std::atomic<bool> broadcastSolo{false};std::atomic<float> broadcastPostL{0},broadcastPostR{0};std::atomic<float> broadcastInputPeak{0.f};std::atomic<float> broadcastGain{0.f},broadcastPan{0.f},broadcastPeak{0.f};std::atomic<bool> broadcastMute{false},broadcastLock{false};std::atomic<int> mixRole{1};std::atomic<std::uint32_t> customColour{0xffb6c8d9u};std::atomic<bool> automaticColour{true}; };
+struct Channel : BroadcastChannel {pulse::MixSpectrum spectrum;std::array<std::atomic<float>,3> bandEnergy{{0.f,0.f,0.f}};std::atomic<float> inputPower{0}; std::atomic<float> gain{0.25f}, pan{0}, peak{0}, postPeak{0}, postL{0},postR{0}, hp{0}, threshold{-18}, ratio{1};  pulse::StripDSP dsp, rightDsp; pulse::ToneDSP toneLeft,toneRight; bool processingActive=false; std::array<std::atomic<float>,pulse::eqBandCount> eqFreq{{120.f,1000.f,6500.f,60.f,250.f,500.f,2500.f,12000.f}},eqGain{{0.f,0.f,0.f,0.f,0.f,0.f,0.f,0.f}},eqQ{{.8f,1.f,.8f,1.f,1.f,1.f,1.f,1.f}};std::atomic<float> trimDb{0},lowPass{0},attackShape{0},saturation{0},limitDb{0},compAttack{5.3f},compRelease{79.6f};std::atomic<bool> polarity{false},channelLimit{false},recordArm{false};std::atomic<int> dca{-1};std::atomic<float> gateThreshold{-80.f},deessThreshold{-80.f};std::atomic<bool> toneBypass{false};
  pulse::ToneSettings toneSettings() const {pulse::ToneSettings t;for(int i=0;i<pulse::eqBandCount;++i){t.frequency[i]=eqFreq[i].load();t.gain[i]=eqGain[i].load();t.q[i]=eqQ[i].load();}t.gate=gateThreshold.load();t.deess=deessThreshold.load();t.bypass=toneBypass.load();t.lowPass=lowPass.load();t.attackShape=attackShape.load();t.saturation=saturation.load();t.limit=channelLimit.load();t.limitDb=limitDb.load();return t;}
   std::atomic<bool> mute{true}, solo{false}; };
 class Engine : public AudioIODeviceCallback {
 public:
- pulse::StableList<Channel> ch; std::atomic<float> master{0.5f}, peak{0}; std::atomic<bool> enabled{false};
+ pulse::StableList<Channel> ch;
+ pulse::StableList<BroadcastChannel> independentBroadcast; std::atomic<float> master{0.5f}, peak{0}; std::atomic<bool> enabled{false};
  pulse::CallbackDeadline callbackDeadline;
  pulse::SpectrumCapture masterSpectrum;
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};std::atomic<bool> playbackClick{false},stereoRecording{false};
@@ -48,6 +50,42 @@ public:
  float getAuxSend(int bus,int mix) const noexcept {return auxSend[bus*pulse::auxMixCount+mix].load();}
  AudioPluginFormatManager pluginFormats; pulse::StableList<pulse::InsertRack> channelInserts;std::array<pulse::InsertRack,B> busInserts;pulse::InsertRack masterInserts,broadcastInserts;
  int channelCount()const{return ch.size();}
+ static constexpr int maxIndependentBroadcastTracks=256;
+ int broadcastChannelCount()const{return channelCount()+independentBroadcast.size();}
+ bool isIndependentBroadcast(int index)const{return index>=channelCount()&&index<broadcastChannelCount();}
+ BroadcastChannel& broadcastChannel(int index){
+  return isIndependentBroadcast(index)?independentBroadcast[index-channelCount()]:static_cast<BroadcastChannel&>(ch[index]);
+ }
+ const BroadcastChannel& broadcastChannel(int index)const{
+  return isIndependentBroadcast(index)?independentBroadcast[index-channelCount()]:static_cast<const BroadcastChannel&>(ch[index]);
+ }
+ bool addIndependentBroadcast(){
+  if(!canEditInserts()||independentBroadcast.size()>=maxIndependentBroadcastTracks)return false;
+  if(started)devices.removeAudioCallback(this);
+  bool added=false;
+  try{
+   String name;
+   for(int number=1;;++number){
+    name="BC "+String(number);
+    bool taken=false;
+    for(const auto& track:independentBroadcast)taken|=track.broadcastName==name;
+    if(!taken)break;
+   }
+   auto& channel=independentBroadcast.append();
+   channel.broadcastSource=-1;channel.broadcastMute=true;channel.broadcastName=name;
+   channel.bus=channel.broadcastBus.load();
+   added=true;
+  }catch(const std::bad_alloc&){}
+  if(started)devices.addAudioCallback(this);
+  return added;
+ }
+ bool removeIndependentBroadcast(int index){
+  if(!isIndependentBroadcast(index)||!canEditInserts())return false;
+  if(started)devices.removeAudioCallback(this);
+  independentBroadcast.erase(index-channelCount());
+  if(started)devices.addAudioCallback(this);
+  return true;
+ }
  int rackCount()const{return channelCount()+B;}
  int broadcastRackIndex()const{return rackCount()+1;}
  int timelineInsertCount()const{return timeline?(int)timeline->session().tracks.size():0;}
@@ -215,7 +253,7 @@ public:
  }
  void renderDirectBroadcast(const float* const* in,int ni,float* broadcastL,float* broadcastR,int n,bool broadcastActive,bool anyBroadcastSolo,const std::array<float,B>& broadcastGains,bool houseAvailable){
   // Explicit hardware input patches bypass the FOH channel path. No extra audio buffers or allocations.
-  for(auto& s:ch){
+  for(int i=0;i<broadcastChannelCount();++i){auto& s=broadcastChannel(i);
    int src=s.broadcastSource.load();if(src==-2){s.independentBroadcastSmooth=0.f;s.broadcastInputPeak=houseAvailable?s.peak.load():0.f;if(!houseAvailable){s.broadcastSmooth=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;}continue;}
    int rs=s.broadcastRightSource.load();const float* l=in&&src>=0&&src<ni?in[src]:nullptr;const float* rr=in&&rs>=0&&rs<ni?in[rs]:nullptr;
    float ip=0.f,op=0.f,lp=0.f,rp=0.f;if(!broadcastActive||!l){s.independentBroadcastSmooth=0.f;s.broadcastInputPeak=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;continue;}auto& bcBus=broadcastBuses[std::clamp(s.broadcastBus.load(),0,B-1)];auto* bcL=bcBus.getWritePointer(0);auto* bcR=bcBus.getWritePointer(1);
@@ -266,14 +304,14 @@ public:
   for(int c=0;c<no;++c) if(out[c]) FloatVectorOperations::clear(out[c],n);
   int mPair=masterPair.load();std::array<int,pulse::auxMixCount> pair{};std::array<bool,pulse::auxMixCount> auxActive{};
   for(int a=0;a<pulse::auxMixCount;++a){pair[a]=auxPair[a].load();bool available=pair[a]!=mPair&&pulse::outputPairAvailable(out,no,pair[a]);for(int j=0;j<a;++j)if(pair[j]==pair[a])available=false;auxAvailable[a]=available;auxActive[a]=available&&auxArmed[a].load()&&enabled.load();auxPeak[a]=0;}
-  bool broadcastActive=auxActive[0]&&broadcastDirectEnabled.load()&&n<=broadcastBuses[0].getNumSamples();bool anyBroadcastSolo=false,anyBroadcastBusSolo=false;std::array<float,B> broadcastGains{};for(auto& c:ch)anyBroadcastSolo|=c.broadcastSolo.load();for(auto& b:broadcastBusSolo)anyBroadcastBusSolo|=b.load();for(int b=0;b<B;++b){broadcastBusL[b]=0;broadcastBusR[b]=0;broadcastGains[b]=broadcastBusMute[b].load()||(anyBroadcastBusSolo&&!broadcastBusSolo[b].load())?0.f:broadcastBusGain[b].load();if(broadcastActive)broadcastBuses[b].clear(0,n);}
+  bool broadcastActive=auxActive[0]&&broadcastDirectEnabled.load()&&n<=broadcastBuses[0].getNumSamples();bool anyBroadcastSolo=false,anyBroadcastBusSolo=false;std::array<float,B> broadcastGains{};for(int i=0;i<broadcastChannelCount();++i)anyBroadcastSolo|=broadcastChannel(i).broadcastSolo.load();for(auto& b:broadcastBusSolo)anyBroadcastBusSolo|=b.load();for(int b=0;b<B;++b){broadcastBusL[b]=0;broadcastBusR[b]=0;broadcastGains[b]=broadcastBusMute[b].load()||(anyBroadcastBusSolo&&!broadcastBusSolo[b].load())?0.f:broadcastBusGain[b].load();if(broadcastActive)broadcastBuses[b].clear(0,n);}
   if(!broadcastActive){if(broadcastEq.active)broadcastEq.reset();if(broadcastLimiterWasActive){broadcastLimiter.reset();broadcastLimiterWasActive=false;}broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;broadcastMeterActive=false;}
   float* broadcastL=broadcastActive?out[2*pair[0]]:nullptr;
   float* broadcastR=broadcastActive?out[2*pair[0]+1]:nullptr;
   if(!pulse::outputPairAvailable(out,no,mPair)||n>playback.getNumSamples()){
    peak=0;rms=0;masterLeft=0;masterRight=0;
    bool explicitSolo=false;
-   for(auto& channel:ch)explicitSolo|=channel.broadcastSource.load()>=0&&channel.broadcastSolo.load();
+   for(int i=0;i<broadcastChannelCount();++i){const auto& channel=broadcastChannel(i);explicitSolo|=channel.broadcastSource.load()>=0&&channel.broadcastSolo.load();}
    renderDirectBroadcast(in,ni,broadcastL,broadcastR,n,broadcastActive,explicitSolo,broadcastGains,false);
    if(broadcastActive)applyAuxLevel(broadcastL,broadcastR,0,n);
    finishBroadcastOutput(broadcastL,broadcastR,n,broadcastActive,broadcastActive);
