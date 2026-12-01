@@ -10,9 +10,10 @@ inline bool testProjectRecall(){
  PluginDescription instrument;instrument.isInstrument=true;
  if(e.changeInsertDescription(0,0,&instrument)!="Virtual instruments are not yet supported.")return pulse::testFailure(__FILE__,__LINE__);
  if(e.changeInsertDescription(0,0,nullptr).isNotEmpty()||e.devices.getCurrentAudioDevice()!=nullptr||e.enabled.load())return pulse::testFailure(__FILE__,__LINE__);
- XmlElement project("PulseProject");project.setAttribute("version",4);project.setAttribute("channelCount",1);e.rackAt(0).visibleSlots=12;e.masterInserts.visibleSlots=16;
+ XmlElement project("PulseProject");project.setAttribute("version",9);project.setAttribute("channelCount",1);e.rackAt(0).visibleSlots=12;e.masterInserts.visibleSlots=16;e.broadcastInserts.visibleSlots=7;
  if(PluginProject::save(e,project).isNotEmpty()||!project.getChildByName("Plugins")||PluginProject::restore(e,project).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
- if(e.rackAt(0).visibleSlots!=12||e.masterInserts.visibleSlots!=16)return pulse::testFailure(__FILE__,__LINE__);
+ if(e.rackAt(0).visibleSlots!=12||e.masterInserts.visibleSlots!=16||e.broadcastInserts.visibleSlots!=7||&e.rackAt(e.broadcastRackIndex())!=&e.broadcastInserts)return pulse::testFailure(__FILE__,__LINE__);
+ if(e.changeInsertDescription(e.broadcastRackIndex(),0,nullptr).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
  XmlElement missing("PulseProject");missing.setAttribute("version",3);
  if(PluginProject::restore(e,missing).isEmpty())return pulse::testFailure(__FILE__,__LINE__);
  auto* bad=project.getChildByName("Plugins")->createNewChildElement("Effect");bad->setAttribute("rack",9999);

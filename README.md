@@ -65,9 +65,24 @@ only the independent AUX 1 broadcast feed before its limiter, and never
 changes the house master or AUX 2/3. Edit it with LIVE off, then save the
 `.pulse` project to retain the settings. The DSP uses fixed coefficients
 between changes, no callback allocations, and no additional plugin instances.
-This is not a full independent broadcast plugin chain. Hardware-console fader
-control and a verified true-peak limiter remain pending. The broadcast loudness
-meters and true-peak *estimate* do not replace measured hardware validation.
+**Broadcast FX** opens a separate 16-slot stereo insert rack for AUX 1 only.
+It comes after the broadcast EQ and before the broadcast limiter; master/bus
+inserts do not affect it. The rack supports the existing installed-plugin
+browser, per-slot bypass, presets, and `.pulse` project recall. For low-latency
+live use, only stereo 2-in/2-out effects reporting **zero plugin latency**
+are accepted. If a plugin later reports nonzero latency at the real device
+rate, its processing is skipped; physical output must be tested. Third-party
+plugins can still use substantial CPU/RAM or stall, so load and test with
+LIVE off and build the chain gradually.
+
+The broadcast output now uses a **4x oversampled intersample-peak limiter**
+with a 24-tap windowed-sinc reconstruction, conservative 0.15 dB headroom,
+and a fixed 48-sample lookahead (1 ms at 48 kHz) on AUX 1 only. Its displayed
+held-peak estimate uses the post-limiter 4x detector rather than cubic
+interpolation. This is a more conservative peak guard, **not a certified
+BS.1770 true-peak limiter**; measure the physical return before relying on it
+for distribution compliance. The selectable A/V sync delay is additional to
+the 48-sample limiter delay. Hardware-console fader control remains pending.
 Automixing is deterministic and experimental, not a trained AI engineer or a
 substitute for supervised real-world soundchecks and broadcast compliance tests.
 

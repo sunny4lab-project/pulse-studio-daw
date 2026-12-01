@@ -75,7 +75,7 @@ class BroadcastPage : public juce::Component {
  };
  struct Snapshot {std::vector<SceneChannel> channels;int mode=1,profile=1;bool saved=false;};
  struct BusRow:juce::Component{Engine& e;int i;juce::Label title;juce::Slider gain;juce::TextButton mute{"M"},solo{"S"};BusRow(Engine& engine,int b):e(engine),i(b){for(auto* c:std::array<juce::Component*,4>{&title,&gain,&mute,&solo})addAndMakeVisible(c);title.setText(busTitle(i),juce::dontSendNotification);PulseTheme::style(title,10,true,juce::Colour(0xff080c11));title.setJustificationType(juce::Justification::centred);gain.setSliderStyle(juce::Slider::LinearVertical);gain.setRange(-60,0,.1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(juce::Slider::TextBoxBelow,false,64,18);gain.getProperties().set("pulseCompactFader",true);gain.setSkewFactorFromMidPoint(-12);gain.onValueChange=[this]{e.broadcastBusGain[i]=juce::Decibels::decibelsToGain((float)gain.getValue(),-60.f);};mute.setClickingTogglesState(true);solo.setClickingTogglesState(true);mute.onClick=[this]{e.broadcastBusMute[i]=mute.getToggleState();};solo.onClick=[this]{e.broadcastBusSolo[i]=solo.getToggleState();};}void refresh(){if(!gain.isMouseButtonDown())gain.setValue(juce::Decibels::gainToDecibels(e.broadcastBusGain[i].load(),-60.f),juce::dontSendNotification);mute.setToggleState(e.broadcastBusMute[i].load(),juce::dontSendNotification);solo.setToggleState(e.broadcastBusSolo[i].load(),juce::dontSendNotification);repaint();}void paint(juce::Graphics& g)override{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),5,1);g.setColour(PulseTheme::cyan);g.fillRoundedRectangle(title.getBounds().toFloat(),3);drawStereo(g,{getWidth()-20,gain.getY()+5,15,std::max(1,gain.getHeight()-26)},e.broadcastBusL[i].load(),e.broadcastBusR[i].load());}void resized()override{auto r=getLocalBounds().reduced(5);title.setBounds(r.removeFromTop(22));auto b=r.removeFromBottom(24);mute.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));solo.setBounds(b.reduced(1));r.removeFromRight(18);gain.setBounds(r);}};
- Engine& e;EnterpriseCard route,loudness;juce::OwnedArray<BusRow> busRows;juce::TextButton inputsTab{"Inputs"},busesTab{"Buses"},addChannel{"+ Channel"},patch{"Patch / I/O"},browserToggle{"Browser"},consoleTab{"Console"},checksTab{"Metering & checks"},settingsTab{"Setup"};juce::Label deviceLabel,deviceCaption,contextLabel,consoleHeading,emptyHint,selectedLabel,analysisLabel,flowLabel,masterTitle,outputLabel;bool busView=false,checks=false,setupVisible=false;int selectedIndex=0;juce::Rectangle<int> masterMeter,masterPanel,selectedPanel,analysisPanel,flowPanel,historyGraph;juce::Label meterHelp;std::array<float,120> loudnessHistory{};int historyWrite=0,historyCount=0,historyTick=0;MeterWidget output;juce::ComboBox outputPair;juce::StringArray outputNames;juce::Slider masterGain;juce::Label peakInfo;juce::TextButton masterMute{"Mute master"};float restoreGain=1.f;
+ Engine& e;EnterpriseCard route,loudness;juce::OwnedArray<BusRow> busRows;juce::TextButton inputsTab{"Inputs"},busesTab{"Buses"},addChannel{"+ Channel"},patch{"Patch / I/O"},fxShortcut{"Broadcast FX"},browserToggle{"Browser"},consoleTab{"Console"},checksTab{"Metering & checks"},settingsTab{"Setup"};juce::Label deviceLabel,deviceCaption,contextLabel,consoleHeading,emptyHint,selectedLabel,analysisLabel,flowLabel,masterTitle,outputLabel;bool busView=false,checks=false,setupVisible=false;int selectedIndex=0;juce::Rectangle<int> masterMeter,masterPanel,selectedPanel,analysisPanel,flowPanel,historyGraph;juce::Label meterHelp;std::array<float,120> loudnessHistory{};int historyWrite=0,historyCount=0,historyTick=0;MeterWidget output;juce::ComboBox outputPair;juce::StringArray outputNames;juce::Slider masterGain;juce::Label peakInfo;juce::TextButton masterMute{"Mute master"};float restoreGain=1.f;
  juce::ComboBox mode,profile,slot;juce::TextButton enable{"Enable broadcast feed"},arm{"Arm broadcast"},save{"Save scene"},recall{"Recall scene"};
  juce::Label avDelayLabel;juce::Slider avDelay;
  juce::TextButton eqToggle{"EQ off"},eqFlat{"Flat"};std::array<juce::Label,pulse::BroadcastEq::bands> eqCaption;std::array<juce::Slider,pulse::BroadcastEq::bands> eqGain;
@@ -173,10 +173,10 @@ class BroadcastPage : public juce::Component {
    rows[i]->anchor=saved.gain;rows[i]->manualHold=false;rows[i]->refresh();}
   log("Recalled scene "+juce::String(slot.getSelectedId())+" (routing and arming unchanged)");}
 public:
- std::function<void()> onAddChannel,onPatch,onBrowser;std::function<juce::String(int)> channelName;
+ std::function<void()> onAddChannel,onPatch,onBrowser,onEffects;std::function<juce::String(int)> channelName;
  explicit BroadcastPage(Engine& engine):e(engine){
   for(auto* c:std::array<juce::Component*,12>{&route,&loudness,&output,&mode,&profile,&slot,&enable,&arm,&save,&recall,&avDelayLabel,&avDelay})addAndMakeVisible(c);
-  for(auto* c:std::array<juce::Component*,13>{&inputsTab,&busesTab,&addChannel,&patch,&browserToggle,&consoleTab,&checksTab,&deviceLabel,&selectedLabel,&analysisLabel,&flowLabel,&masterTitle,&outputLabel})addAndMakeVisible(c);
+  for(auto* c:std::array<juce::Component*,14>{&inputsTab,&busesTab,&addChannel,&patch,&fxShortcut,&browserToggle,&consoleTab,&checksTab,&deviceLabel,&selectedLabel,&analysisLabel,&flowLabel,&masterTitle,&outputLabel})addAndMakeVisible(c);
   for(auto* c:std::array<juce::Component*,4>{&deviceCaption,&contextLabel,&consoleHeading,&settingsTab})addAndMakeVisible(c);
   for(auto* l:{&deviceLabel,&selectedLabel,&analysisLabel,&flowLabel,&masterTitle,&outputLabel})PulseTheme::style(*l,11,false);
   PulseTheme::style(contextLabel,9,true,PulseTheme::muted);PulseTheme::style(deviceCaption,10,false,PulseTheme::muted);PulseTheme::style(consoleHeading,11,true);
@@ -193,6 +193,8 @@ public:
   avDelay.onDragEnd=[this]{persistAVDelay();log("Broadcast audio delay "+juce::String(e.broadcastDelayMs.load())+" ms");};
   addAndMakeVisible(eqToggle);addAndMakeVisible(eqFlat);
   eqToggle.setClickingTogglesState(true);
+  fxShortcut.setTooltip("Open the isolated broadcast stereo-effects rack. Stop LIVE before changing effects.");
+  fxShortcut.onClick=[this]{if(onEffects)onEffects();};
   eqToggle.setTooltip("3-band broadcast-master EQ only. Bypassed and flat by default; does not affect FOH or other AUX outputs. Edit with LIVE off, then save the project.");
   eqToggle.onClick=[this]{if(!e.setBroadcastEqEnabled(eqToggle.getToggleState()))eqToggle.setToggleState(e.broadcastEqEnabled.load(),juce::dontSendNotification);else log(eqToggle.getToggleState()?"Broadcast EQ enabled":"Broadcast EQ bypassed");refresh();};
   eqFlat.setTooltip("Reset all broadcast EQ bands to 0 dB while LIVE is off.");
@@ -283,6 +285,7 @@ public:
   browserToggle.setBounds(top.removeFromRight(std::min(69,top.getWidth())).reduced(1));
   patch.setBounds(top.removeFromRight(std::min(87,top.getWidth())).reduced(1));
   settingsTab.setBounds(top.removeFromRight(std::min(83,top.getWidth())).reduced(1));
+  fxShortcut.setBounds(top.removeFromRight(std::min(99,top.getWidth())).reduced(1));
   auto deviceRow=r.removeFromTop(28);deviceCaption.setBounds(deviceRow.removeFromLeft(std::min(90,deviceRow.getWidth()/4)).reduced(2));deviceLabel.setBounds(deviceRow.reduced(2));
 
   for(auto* c:std::array<juce::Component*,10>{&mode,&profile,&enable,&arm,&slot,&save,&recall,&patchInputs,&avDelayLabel,&avDelay})c->setVisible(setupVisible);

@@ -50,6 +50,11 @@ unexpected LIVE activation occurs.
    FOH timing stays unchanged, and disarming/rearming produces silence during
    the delay's initial fill rather than old audio. Restore 0 ms afterwards.
 
+   Positive delay makes broadcast audio **later**; it cannot correct audio
+   that is already later than the video. Change it only with LIVE off. The
+   broadcast true-peak limiter adds a fixed **48-sample** lookahead on top of
+   this adjustment (1 ms at 48 kHz).
+
 8. With a known broadcast test mix, use **Setup → Save scene** (slot 1),
    close and reopen Pulse Studio, restore the same project and press
    **Recall scene**. Confirm only broadcast fader, pan, mute, lock and mix mode
@@ -67,8 +72,19 @@ unexpected LIVE activation occurs.
    project, reopen it, and confirm the EQ values and enabled state are restored
    without arming a live output. Finally bypass EQ before normal operation.
 
-   Positive delay makes broadcast audio **later**; it cannot correct audio
-   that is already later than the video. Change it only with LIVE off.
+10. With LIVE off, choose **Broadcast FX**. Load one known zero-latency stereo
+    effect into the new independent rack, save the project, and confirm that
+    recalling it restores its state and bypass. With low test levels, confirm
+    the effect changes only AUX 1, not FOH or other AUX outputs. Try an effect
+    that reports nonzero latency and verify Pulse Studio refuses its insertion.
+    Repeat at the actual device rate and buffer. Remove test effects afterward.
+
+11. Feed a controlled high-frequency test signal into the broadcast mix and
+    capture the physical stereo return at 48 kHz. Check the output with a
+    trusted *external* true-peak meter and record its highest dBTP against the
+    -1 dB nominal limiter setting, with documented headroom. Verify stereo
+    balance and absence of clipping or limiter-induced dropouts. This 4x FIR
+    limiter has not been certified against ITU-R BS.1770 conformance signals.
 
 **Pass:** distinct house and broadcast levels/routes; correct stereo assignment,
 no right-only output, no accidental feedback loop, and no broadcast signal
@@ -76,7 +92,10 @@ when the selected hardware pair is unavailable.
 
 ## 3. Buffer and stability check
 
-1. Capture the idle CPU and memory footprint before loading plugins.
+1. Capture the idle Pulse Studio CPU and process memory footprint before
+   loading plugins (Windows Task Manager/Resource Monitor, macOS Activity
+   Monitor, or a Linux process monitor). Record the actual process RSS or
+   working set, not the computer's total installed RAM.
 2. Record actual rates, buffers, driver CPU load, peak levels, dropouts and
    write-error counts after a 10-minute controlled audio pass.
 3. Load one known installed plugin at a time while LIVE is off; confirm the
@@ -86,18 +105,42 @@ when the selected hardware pair is unavailable.
    audio deadline misses to confirm the delay stays low overhead.
 5. Measure physical round-trip latency with an external loopback procedure if
    needed. The displayed buffer duration is **not** measured round-trip delay.
+6. With the same 48 kHz / 256-sample routing, compare no plugin, one effect,
+   four effects, and eight effects in **Broadcast FX**. Keep the same input
+   signal and note the exact plugin name, version, preset, bypass state and
+   sample-accurate latency reported by each plugin. For each step, capture
+   60 seconds of peak driver CPU, process CPU/RAM, callback deadline usage,
+   missed deadlines, dropouts and physical return latency. Repeat the
+   10-minute stability test with the intended real-world chain at 128 and
+   512 samples. Any problematic plugin should remain bypassed.
 
 **Pass:** no audio-engine fault, unexpected disconnect, deadline miss, dropout
 or escalating memory usage under the agreed test load. Record the exact
 hardware/driver/plugin versions alongside the measurements.
 
+### Real plugin-load measurements (fill in on the test machine)
+
+Use the same project, interface, 48 kHz rate, buffer and monitored test input
+for each row. Record CPU and *process* RAM from the OS process monitor and
+deadline usage from exported Pulse Studio diagnostics. Do not substitute
+synthetic DSP unit-test results for these measurements.
+
+| Broadcast effects | Device / buffer | Pulse Studio CPU peak % | Process RAM peak MB | Callback deadline peak % | Missed deadlines | Measured return latency ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 (baseline) | | | | | | |
+| 1 real plugin | | | | | | |
+| 4 real plugins | | | | | | |
+| 8 real plugins | | | | | | |
+| Intended livestream chain, 10 min | | | | | | |
+
 ## 4. Save a diagnostic report
 
 Open **Audio Devices → Diagnostics → Export diagnostics** and save the generated
 `.txt` file. It includes the selected backend, discovered endpoints, enabled
-channel names, sample rate, buffer size, engine faults and write errors. No
-audio content is captured. Review the report before sharing it if your device
-names include private information.
+channel names, sample rate, buffer size, broadcast effect count and limiter
+lookahead, engine faults, callback deadlines and write errors. No audio content
+is captured. Review the report before sharing it if device or channel names
+include private information.
 
 For an operator handoff, open **Broadcast Control → Export log** and choose a
 location for the current session's last 100 broadcast events. This is not a
@@ -114,6 +157,9 @@ sharing it.
 | Focusrite reference | | | | | Pending physical test |
 | Independent broadcast return | | | | | Pending physical test |
 | Broadcast A/V sync +120 ms | | | | | Pending physical test |
+| Broadcast FX isolation + plugin load | | | | | Pending physical test |
+| Broadcast true peak / external meter | | | | | Pending physical test |
+| Broadcast effect CPU/RAM (0/1/4/8) | | | | | Pending physical test |
 | 10-minute plugin load | | | | | Pending physical test |
 
 CI verifies compilation, non-hardware unit tests and UI snapshots. It cannot

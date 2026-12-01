@@ -2,6 +2,7 @@
 #include "ToneDSP.h"
 #include "BroadcastEq.h"
 #include "MasterDSP.h"
+#include "BroadcastTruePeakLimiter.h"
 #include "DelayAlignment.h"
 #include "CallbackDeadline.h"
 #include "AutoMixControl.h"
@@ -62,6 +63,39 @@ static void testMaster(){
  assert(meter.getHeldPeak()>=.0999f&&meter.getHeldPeak()<.12f);
  meter.reset(48000);a.fill(0);meter.process(a.data(),a.data(),480);assert(meter.getIntegrated()==-100);
 }
+static void testBroadcastTruePeakLimiter(){
+ pulse::BroadcastTruePeakLimiter limiter;limiter.prepare();
+ constexpr int latency=pulse::BroadcastTruePeakLimiter::latencySamples;
+ std::array<float,latency+2> left{},right{};
+ left[0]=.25f;right[0]=-.125f;
+ limiter.process(left.data(),right.data(),(int)left.size(),48000,-1.f,100.f,true);
+ for(int i=0;i<latency;++i)assert(left[(size_t)i]==0.f&&right[(size_t)i]==0.f);
+ assert(std::abs(left[(size_t)latency]-.25f)<.00001f&&std::abs(right[(size_t)latency]+.125f)<.00001f);
+ limiter.reset();
+ pulse::OversampledPeak4x detector;detector.prepare();
+ constexpr double pi=3.14159265358979323846,rate=48000.0;
+ float measuredInput=0.f;double measuredOutput=0;std::array<float,128> l{},r{};
+ for(int block=0;block<200;++block){
+  for(int i=0;i<128;++i){int n=block*128+i;l[(size_t)i]=1.2f*std::sin(2*pi*12000*n/rate+pi/4);r[(size_t)i]=0.f;
+   measuredInput=std::max(measuredInput,detector.process(l[(size_t)i],0.f));}
+  limiter.process(l.data(),r.data(),128,rate,-1.f,100.f,true);
+  for(int i=0;i<128;++i){assert(std::isfinite(l[(size_t)i])&&r[(size_t)i]==0.f);measuredOutput=std::max(measuredOutput,(double)std::abs(l[(size_t)i]));}
+ }
+ // Discrete samples are < -1 dBFS, but reconstructed intersample peaks exceed 0 dBFS.
+ assert(measuredInput>1.1f&&measuredInput<1.25f);
+ assert(limiter.gain<.9f&&limiter.heldPostPeak<.92f&&measuredOutput<.9);
+ limiter.reset();assert(limiter.heldPostPeak==0.f&&limiter.gain==1.f);
+ l.fill(0);r.fill(0);limiter.process(l.data(),r.data(),128,rate,-1.f,100.f,true);
+ for(int i=0;i<128;++i)assert(l[(size_t)i]==0.f&&r[(size_t)i]==0.f);
+ // Reproducible transient-rich stereo input also stays below the guard ceiling.
+ limiter.reset();std::uint32_t seed=0x12345678u;
+ for(int block=0;block<256;++block){
+  for(int i=0;i<128;++i){seed=seed*1664525u+1013904223u;l[(size_t)i]=1.7f*((seed>>8)&0xffff)/65535.f-.85f;
+   seed=seed*1664525u+1013904223u;r[(size_t)i]=1.7f*((seed>>8)&0xffff)/65535.f-.85f;}
+  limiter.process(l.data(),r.data(),128,rate,-1.f,100.f,true);
+ }
+ assert(limiter.heldPostPeak<.92f);
+}
 static void testDelayPlan(){
  auto p=pulse::DelayPlan<3,2>::calculate({10,40,8},{0,0,1},{20,5},0,100);
  assert(p.valid&&p.total==60&&p.channelDelay[0]==30&&p.channelDelay[1]==0&&p.busDelay[1]==47&&p.playbackDelay==60);
@@ -120,4 +154,4 @@ static void testInputAutoPatch(){
  assert((pulse::planInputAutoPatch({-1,2},{-1,-1},0)==std::vector<int>{-1,-1}));
  assert((pulse::planInputAutoPatch({-1,-1},{-1},4)==std::vector<int>{-1,-1}));
 }
-int main(){testTone();testBroadcastEq();testMaster();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+int main(){testTone();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
