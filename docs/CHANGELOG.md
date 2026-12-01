@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add live Mute and Solo controls directly to Arrangement track headers, and align the wide transport deck and project identifier with Figma.
+
 - Apply the approved Figma charcoal and lime tokens, flat controls, and wide studio shell dimensions across JUCE workspaces.
 - Configure Broadcast automatic gain cut and boost limits per project and undo the last Assisted gain change on a track.
 - Measure Broadcast true peak after the output fader and A/V delay.

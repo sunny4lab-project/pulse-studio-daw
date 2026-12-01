@@ -15,11 +15,11 @@ namespace PulseTheme {
   arrangementToolbar{0xff202328},trackHeading{0xff1d2025},trackSurface{0xff1c1f24},
   selectedTrack{0xff272b31},playhead{0xffd2f6a8};
  inline void controlSurface(juce::Graphics& g,juce::Rectangle<float> bounds,
-                            juce::Colour fill,bool outlined){
+                            juce::Colour fill,bool outlined,float radius=5.f){
   if(bounds.isEmpty())return;
   g.setColour(fill);
-  g.fillRoundedRectangle(bounds,5.f);
-  if(outlined){g.setColour(border);g.drawRoundedRectangle(bounds,5.f,1.f);}
+  g.fillRoundedRectangle(bounds,radius);
+  if(outlined){g.setColour(border);g.drawRoundedRectangle(bounds,radius,1.f);}
  }
  inline juce::Font font(float size,bool bold=false){return juce::Font(size,bold?juce::Font::bold:juce::Font::plain);}
  inline void style(juce::Label& l,float size,bool bold=false,juce::Colour c=text){l.setFont(font(size,bold));l.setColour(juce::Label::textColourId,c);}

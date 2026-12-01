@@ -4,12 +4,12 @@
 using namespace juce;
 class ConsoleLook : public LookAndFeel_V4 {
 public:
- Font getTextButtonFont(TextButton&,int height) override {return Font(jlimit(10.f,12.f,height*0.43f));}
+ Font getTextButtonFont(TextButton& button,int height) override {return Font(button.getProperties().contains("timelineHeaderAction")?8.f:jlimit(10.f,12.f,height*0.43f));}
  void drawButtonText(Graphics& g,TextButton& b,bool over,bool down) override {auto text=b.getButtonText();if(!text.containsChar('\n')){LookAndFeel_V4::drawButtonText(g,b,over,down);return;}auto a=b.getLocalBounds().reduced(1,3);g.setColour(b.getToggleState()?PulseTheme::cyan:PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::bold));g.drawFittedText(text.upToFirstOccurrenceOf("\n",false,false),a.removeFromTop(a.getHeight()/2),Justification::centred,1);g.setFont(9.f);g.drawFittedText(text.fromFirstOccurrenceOf("\n",false,false),a,Justification::centred,1);}
  // Flat studio controls use the same surface as the workspace chrome.
  void drawButtonBackground(Graphics& g,Button& b,const Colour& base,bool over,bool down) override {
   const auto fill=base.brighter(down?.12f:over?.06f:0.f);
-  PulseTheme::controlSurface(g,b.getLocalBounds().toFloat().reduced(.7f),fill,over||b.hasKeyboardFocus(false));
+  PulseTheme::controlSurface(g,b.getLocalBounds().toFloat().reduced(.7f),fill,over||b.hasKeyboardFocus(false),b.getProperties().contains("timelineHeaderAction")?3.f:5.f);
  }
  void drawLinearSlider(Graphics& g,int x,int y,int w,int h,float pos,float minPos,float maxPos,const Slider::SliderStyle style,Slider& slider) override {
   if(style!=Slider::LinearVertical){LookAndFeel_V4::drawLinearSlider(g,x,y,w,h,pos,minPos,maxPos,style,slider);return;}

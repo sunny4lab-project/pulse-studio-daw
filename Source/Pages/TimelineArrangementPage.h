@@ -21,6 +21,69 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  static constexpr int maxVisibleWaveFiles=12;
  static constexpr int rulerHeight=37;
  juce::Rectangle<int> lanes;
+ struct TrackActions {
+  juce::TextButton mute{"M"},solo{"S"};
+  int track=-1;
+  std::size_t revision=0;
+ };
+ std::vector<std::unique_ptr<TrackActions>> trackActions;
+ static constexpr int actionWidth=17,actionHeight=19,actionSpacing=5;
+ void updateTrackActions(){
+  auto rows=lanes.withTrimmedTop(rulerHeight);
+  const int width=headingWidth();
+  std::size_t used=0;
+  for(int i=firstVisibleTrack;i<(int)model.tracks.size()&&rows.getHeight()>=actionHeight;++i){
+   auto row=rows.removeFromTop(heightFor(i)).withWidth(width);
+   if(row.getHeight()<actionHeight)break;
+   if(used==trackActions.size()){
+    auto entry=std::make_unique<TrackActions>();
+    auto* action=entry.get();
+    for(auto* button:{&action->mute,&action->solo}){
+     button->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff292d34));
+     button->setColour(juce::TextButton::textColourOffId,juce::Colour(0xff919aa7));
+     button->setWantsKeyboardFocus(true);
+     button->getProperties().set("timelineHeaderAction",true);
+     addChildComponent(*button);
+    }
+    action->mute.onClick=[this,action]{toggleHeaderMix(*action,true);};
+    action->solo.onClick=[this,action]{toggleHeaderMix(*action,false);};
+    trackActions.push_back(std::move(entry));
+   }
+   auto& entry=*trackActions[used++];
+   const auto& track=model.tracks[(std::size_t)i];
+   if(entry.track!=i||entry.revision!=modelRevision){
+    entry.mute.setTitle("Mute "+track.name);
+    entry.solo.setTitle("Solo "+track.name);
+    entry.mute.setTooltip(entry.mute.getTitle());
+    entry.solo.setTooltip(entry.solo.getTitle());
+   }
+   entry.track=i;
+   entry.revision=modelRevision;
+   entry.mute.setToggleState(track.mute,juce::dontSendNotification);
+   entry.solo.setToggleState(track.solo,juce::dontSendNotification);
+   const int x=row.getRight()-(width>=220?74:46);
+   const int y=row.getY()+std::min(16,std::max(0,(row.getHeight()-actionHeight)/2));
+   entry.mute.setBounds(x,y,actionWidth,actionHeight);
+   entry.solo.setBounds(x+actionWidth+actionSpacing,y,actionWidth,actionHeight);
+   for(auto* button:{&entry.mute,&entry.solo}){
+    button->setVisible(true);
+    button->setEnabled(e.timeline!=nullptr);
+   }
+  }
+  for(;used<trackActions.size();++used){
+   trackActions[used]->track=-1;
+   trackActions[used]->mute.setVisible(false);
+   trackActions[used]->solo.setVisible(false);
+  }
+ }
+ void toggleHeaderMix(const TrackActions& entry,bool mute){
+  if(entry.revision!=modelRevision||lastSource!=e.timeline.get())return;
+  updateTrackMix(lastSource,entry.track,[mute](auto& mix){
+   if(mute)mix.mute=!mix.mute;
+   else mix.solo=!mix.solo;
+  });
+  refresh();
+ }
  const std::array<juce::Colour,8> palette{{juce::Colour(0xffb3ce9b),juce::Colour(0xffe5bd88),juce::Colour(0xffd8ce88),juce::Colour(0xffb7a9e5),juce::Colour(0xff9acdd2),juce::Colour(0xffc5a2bb),juce::Colour(0xff9fc4a9),juce::Colour(0xff9daebd)}};
  int headingWidth()const{return std::min(getWidth()/3,getWidth()>950?230:getWidth()>560?170:126);}
  juce::Rectangle<int> clipRegion()const{return lanes.withTrimmedTop(rulerHeight).withTrimmedLeft(headingWidth());}
@@ -30,7 +93,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  int maxFirstTrack()const{int n=(int)model.tracks.size(),i=n,used=0;while(i>0){int h=heightFor(i-1);if(used+h>clipRegion().getHeight()&&i<n)break;used+=h;--i;if(used>=clipRegion().getHeight())break;}return std::max(0,i);}
  int trackAt(int y,bool edge=false)const{int at=clipRegion().getY();for(int i=firstVisibleTrack;i<(int)model.tracks.size()&&at<clipRegion().getBottom();++i){int bottom=at+heightFor(i);if(edge){if(bottom<=clipRegion().getBottom()&&std::abs(y-bottom)<=4)return i;}else if(y>=at&&y<bottom)return i;at=bottom;}return -1;}
  void clampScroll(){firstVisibleTrack=juce::jlimit(0,maxFirstTrack(),firstVisibleTrack);}
- void chooseTrackHeight(){juce::PopupMenu menu;int id=1;for(int h:{30,55,90,130,0}){menu.addItem(id++,h==0?juce::String("Fit all tracks"):juce::String(h)+" px",true,rowPixels==h);}juce::Component::SafePointer<TimelineArrangementPage> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&rowSize),[safe](int choice){if(!safe||choice<1||choice>5)return;const int heights[]={30,55,90,130,0};safe->rowPixels=heights[choice-1];safe->individualHeights.assign(safe->model.tracks.size(),0);safe->dragTrack=-1;safe->rowSize.setButtonText(safe->rowPixels?"Height: "+juce::String(safe->rowPixels):juce::String("Fit tracks"));safe->clampScroll();safe->repaint();});}
+ void chooseTrackHeight(){juce::PopupMenu menu;int id=1;for(int h:{30,55,90,130,0}){menu.addItem(id++,h==0?juce::String("Fit all tracks"):juce::String(h)+" px",true,rowPixels==h);}juce::Component::SafePointer<TimelineArrangementPage> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&rowSize),[safe](int choice){if(!safe||choice<1||choice>5)return;const int heights[]={30,55,90,130,0};safe->rowPixels=heights[choice-1];safe->individualHeights.assign(safe->model.tracks.size(),0);safe->dragTrack=-1;safe->rowSize.setButtonText(safe->rowPixels?"Height: "+juce::String(safe->rowPixels):juce::String("Fit tracks"));safe->clampScroll();safe->updateTrackActions();safe->repaint();});}
  juce::AudioThumbnail* waveFor(const juce::File& file)const{for(const auto& w:waves)if(w.file==file)return w.thumbnail.get();return nullptr;}
  void prepareVisibleWaveforms(){
   if(clipRegion().isEmpty())return;juce::Array<juce::File> wanted;
@@ -43,7 +106,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  float xAt(pulse::Frame frames,juce::Rectangle<int> lane)const{return lane.getX()+lane.getWidth()*(float)((frames/pulse::timelineRate)/seconds);}
  bool editable()const{return e.canEditInserts();}
  void warn(const juce::String& title,const juce::String& message){juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,title,message);}
- void updateActions(){const bool hasClip=selectedTrack>=0&&selectedTrack<(int)model.tracks.size()&&selectedClip>=0&&selectedClip<(int)model.tracks[(size_t)selectedTrack].clips.size();split.setEnabled(hasClip&&editable());erase.setEnabled(hasClip&&editable());snapButton.setButtonText(snap?"SNAP ON":"SNAP OFF");}
+ void updateActions(){const bool hasClip=selectedTrack>=0&&selectedTrack<(int)model.tracks.size()&&selectedClip>=0&&selectedClip<(int)model.tracks[(size_t)selectedTrack].clips.size();split.setEnabled(hasClip&&editable());erase.setEnabled(hasClip&&editable());snapButton.setButtonText(snap?"SNAP ON":"SNAP OFF");updateTrackActions();}
  void timerCallback()override{if(isShowing()){refresh();prepareVisibleWaveforms();}else if(!waves.empty())waves.clear();}
  void splitAtPlayhead(){
   if(!editable()||selectedTrack<0||selectedClip<0)return;
@@ -97,6 +160,21 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  }
 public:
  std::function<void()> onOpenEditor;
+ bool exerciseHeaderActions(){
+  if(!e.timeline||trackActions.empty())return false;
+  auto& actions=*trackActions.front();
+  const int track=actions.track;
+  if(track<0||!actions.mute.isVisible()||!actions.solo.isVisible())return false;
+  const auto before=e.timeline->trackMix((std::size_t)track);
+  actions.mute.onClick();
+  actions.solo.onClick();
+  const auto after=e.timeline->trackMix((std::size_t)track);
+  const bool updated=before.mute!=after.mute&&before.solo!=after.solo
+      &&actions.mute.getToggleState()==after.mute&&actions.solo.getToggleState()==after.solo;
+  actions.mute.onClick();
+  actions.solo.onClick();
+  return updated;
+ }
  int mixerSelection()const{return selectedTrack;}
  juce::Colour mixerTrackColour(std::size_t track)const{return palette[track%palette.size()];}
  void selectFromMixer(int track){
@@ -143,7 +221,7 @@ public:
   place(add,top,82);place(split,top,52);place(erase,top,57);place(edit,top,94);
   auto options=narrow?bounds.removeFromTop(30):top;
   place(rowSize,options,88);place(snapButton,options,83);place(zoomOut,options,27);place(zoomIn,options,27);
-  bounds.removeFromTop(2);lanes=bounds;clampScroll();
+  bounds.removeFromTop(2);lanes=bounds;clampScroll();updateTrackActions();
  }
  void paint(juce::Graphics& g)override{
   g.fillAll(juce::Colour(0xff191b1f));auto body=lanes;if(body.isEmpty())return;
@@ -160,7 +238,7 @@ public:
    auto head=row.removeFromLeft(headingWidth());g.setColour(selectedTrack==index?PulseTheme::selectedTrack:PulseTheme::trackSurface);g.fillRect(head);g.setColour(juce::Colour(0xff373e46));g.drawRect(head);
    g.setColour(index<(int)model.tracks.size()?palette[(size_t)index%palette.size()]:PulseTheme::border);g.fillRect(head.removeFromLeft(3));
    if(index<(int)model.tracks.size()){
-    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(9,1);
+    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(9,1).withTrimmedRight(headingWidth()>=220?66:40);
     auto number=content.removeFromLeft(27);
     auto title=content.removeFromTop(std::min(content.getHeight(),std::max(14,rowHeight/2)));
     g.setFont(9.f);g.setColour(PulseTheme::railCaption);
@@ -215,10 +293,10 @@ public:
   updateActions();repaint();
  }
  void mouseMove(const juce::MouseEvent& ev)override{const auto header=lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth());setMouseCursor(header.contains(ev.getPosition())&&trackAt(ev.y,true)>=0?juce::MouseCursor::UpDownResizeCursor:juce::MouseCursor::NormalCursor);}
- void mouseDrag(const juce::MouseEvent& ev)override{if(juce::isPositiveAndBelow(dragTrack,(int)individualHeights.size())){individualHeights[(size_t)dragTrack]=juce::jlimit(30,180,dragHeight+ev.getDistanceFromDragStartY());repaint();}}
- void mouseUp(const juce::MouseEvent&)override{if(dragTrack>=0){dragTrack=-1;clampScroll();repaint();}}
+ void mouseDrag(const juce::MouseEvent& ev)override{if(juce::isPositiveAndBelow(dragTrack,(int)individualHeights.size())){individualHeights[(size_t)dragTrack]=juce::jlimit(30,180,dragHeight+ev.getDistanceFromDragStartY());updateTrackActions();repaint();}}
+ void mouseUp(const juce::MouseEvent&)override{if(dragTrack>=0){dragTrack=-1;clampScroll();updateTrackActions();repaint();}}
  void mouseWheelMove(const juce::MouseEvent& ev,const juce::MouseWheelDetails& wheel)override{
   if(!lanes.withTrimmedTop(rulerHeight).contains(ev.getPosition())||maxFirstTrack()==0)return;
-  int maximum=maxFirstTrack();firstVisibleTrack=juce::jlimit(0,maximum,firstVisibleTrack+(wheel.deltaY<0?3:-3));repaint();
+  int maximum=maxFirstTrack();firstVisibleTrack=juce::jlimit(0,maximum,firstVisibleTrack+(wheel.deltaY<0?3:-3));updateTrackActions();repaint();
  }
 };

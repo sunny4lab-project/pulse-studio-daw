@@ -21,7 +21,7 @@ class HeaderBar : public juce::Component {
  std::array<juce::TextButton*,7> controls{};
  IconButton logo{IconButton::home,"Application and device menu"},reset{IconButton::reset,"Return to start"},stop{IconButton::stop,"Stop"},play{IconButton::play,"Play"},record{IconButton::record,"Record stereo WAV / stop recording"};
  juce::TextButton loop{"Loop"},click{"CLICK"},arr{"Arrangement"},mix{"Mixer"},stage{"Live"},ai{"AI Engineer"},files{"Files"},liveState{"LIVE OFF"};
- juce::ComboBox meter;juce::TextEditor tempo;juce::Label bpmLabel,tcLabel,beatLabel,beat;
+ juce::ComboBox meter;juce::TextEditor tempo;juce::Label bpmLabel,tcLabel,beatLabel,beat,sessionName,sessionCaption;
  juce::Rectangle<int> lcd,deck,outputMeter;float outputPeak=0.f;int currentWorkspace=0,sidebarMode=1,monitorMode=1;bool fileOpen=false;
  static void invoke(juce::TextButton* b){if(b&&b->onClick)b->onClick();}
  void menu(){
@@ -37,6 +37,7 @@ public:
  void setSidebarMode(int m){sidebarMode=m;}
  void setWorkspace(int w){currentWorkspace=w;arr.setToggleState(w==7,juce::dontSendNotification);mix.setToggleState(w==2,juce::dontSendNotification);stage.setToggleState(w==1,juce::dontSendNotification);ai.setToggleState(w==8,juce::dontSendNotification);}
  void updateTransport(bool playing,bool recording,bool looping,bool clicking,bool live,double seconds,int bpm,int beats,float peak=0.f){
+  if(subtitle)sessionName.setText(subtitle->getText().upToFirstOccurrenceOf(" | ",false,false),juce::dontSendNotification);
   const float safePeak=std::isfinite(peak)?std::max(0.f,peak):0.f;if(std::abs(safePeak-outputPeak)>.001f){outputPeak=safePeak;repaint(outputMeter);}
   play.setToggleState(playing,juce::dontSendNotification);record.setToggleState(recording,juce::dontSendNotification);loop.setToggleState(looping,juce::dontSendNotification);click.setToggleState(clicking,juce::dontSendNotification);liveState.setToggleState(live,juce::dontSendNotification);liveState.setButtonText(live?"LIVE ON":"LIVE OFF");
   if(!tempo.hasKeyboardFocus(true))tempo.setText(juce::String(bpm),false);if(!meter.isPopupActive())meter.setSelectedId(beats,juce::dontSendNotification);
@@ -46,6 +47,10 @@ public:
  }
  void bind(juce::Label& t,juce::Label& sub,juce::Label& m,juce::Label& clock,std::array<juce::TextButton*,7> buttons){
   title=&t;subtitle=&sub;metrics=&m;time=&clock;controls=buttons;
+  for(auto* label:{&sessionName,&sessionCaption})addChildComponent(*label);
+  PulseTheme::style(sessionName,17,true);
+  PulseTheme::style(sessionCaption,9,false,PulseTheme::railCaption);
+  sessionCaption.setText("PROJECT",juce::dontSendNotification);
   for(auto* l:{title,subtitle,time})addAndMakeVisible(l);addChildComponent(*metrics);metrics->setVisible(false);for(auto* b:controls){addChildComponent(*b);b->setVisible(false);}
   for(auto* c:std::array<juce::Component*,20>{&logo,&reset,&stop,&play,&record,&loop,&click,&arr,&mix,&stage,&ai,&files,&liveState,&meter,&tempo,&bpmLabel,&tcLabel,&beatLabel,&beat,metrics})addAndMakeVisible(c);metrics->setVisible(false);
   PulseTheme::style(t,16,true);PulseTheme::style(sub,10,false,PulseTheme::muted);PulseTheme::style(clock,14,true);
@@ -77,9 +82,16 @@ public:
   auto shortcuts=first.removeFromRight(std::min(398,first.getWidth()));place(liveState,shortcuts,82);place(files,shortcuts,42);place(arr,shortcuts,86);place(mix,shortcuts,48);place(stage,shortcuts,43);place(ai,shortcuts,76);
   subtitle->setBounds(first.reduced(4,0));
   auto second=r;
+  sessionName.setVisible(wide);sessionCaption.setVisible(wide);
+  if(wide){
+   auto project=second.removeFromLeft(194).reduced(0,3);
+   sessionCaption.setBounds(project.removeFromTop(14));
+   sessionName.setBounds(project.removeFromTop(24));
+  }
+  beat.setFont(PulseTheme::font(wide?29.f:14.f));
   deck=second.removeFromLeft(std::min(wide?216:184,second.getWidth()/3)).reduced(1,2);auto controlsArea=deck.reduced(5,1);for(auto* b:{&reset,&stop,&play,&record})place(*b,controlsArea,wide?36:30,wide?34:28);place(loop,controlsArea,wide?60:48);
   second.removeFromLeft(8);lcd=second.removeFromLeft(std::min(218,second.getWidth()/3)).reduced(1,1);auto inner=lcd.reduced(6,3);auto tc=inner.removeFromLeft(std::min(112,inner.getWidth()*3/5));tcLabel.setBounds(tc.removeFromTop(12));time->setBounds(tc);beatLabel.setBounds(inner.removeFromTop(12));beat.setBounds(inner);
-  second.removeFromLeft(8);place(tempo,second,50);place(bpmLabel,second,30);place(meter,second,55);place(click,second,52);outputMeter=second.reduced(2,0);
+  second.removeFromLeft(8);place(tempo,second,50);place(bpmLabel,second,30);place(meter,second,68);place(click,second,52);outputMeter=second.reduced(2,0);
   repaint();
  }
 };

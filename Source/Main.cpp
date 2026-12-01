@@ -150,7 +150,7 @@ public:
   if(!prepareArrangementSampleForCapture())return pulse::testFailure(__FILE__,__LINE__);
   workspaces.select(Workspace::Recording);
   resized();
-  if(!arrangementMix.isVisible()||!arrangementMix.exerciseTrackControls())
+  if(!timelineArrangement.exerciseHeaderActions()||!arrangementMix.isVisible()||!arrangementMix.exerciseTrackControls())
    return pulse::testFailure(__FILE__,__LINE__);
   workspaces.select(Workspace::Mixer);
   resized();
