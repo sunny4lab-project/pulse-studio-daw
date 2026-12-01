@@ -22,6 +22,13 @@ public:
   if(v>0)verbInput.addFrom(channel,0,data,n,v);
   if(d>0)delayInput.addFrom(channel,0,data,n,d);
  }
+ void addTrackSends(const juce::AudioBuffer<float>& playback,int first,int n){
+  if(!renderActive||playback.getNumChannels()<first+4)return;
+  for(int channel=0;channel<2;++channel){
+   verbInput.addFrom(channel,0,playback,first+channel,0,n);
+   delayInput.addFrom(channel,0,playback,first+2+channel,0,n);
+  }
+ }
  void render(float* l,float* r,int n){
   if(!renderActive)return;
   juce::Reverb::Parameters p;p.roomSize=room.load();p.damping=.55f;p.wetLevel=1;p.dryLevel=0;p.width=1;p.freezeMode=0;verb.setParameters(p);

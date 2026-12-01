@@ -6,7 +6,7 @@
 class ArrangementMixer final : public juce::Component {
  class Strip final : public juce::Component {
  public:
-  juce::TextButton name, mute{"M"}, solo{"S"}, effects;
+  juce::TextButton name, mute{"M"}, solo{"S"}, send{"Snd"}, effects;
   juce::Slider gain, pan;
   std::array<float,2> peak{};
   juce::Colour trackColour=PulseTheme::muted;
@@ -15,7 +15,7 @@ class ArrangementMixer final : public juce::Component {
   bool selected=false;
 
   Strip(){
-   for(auto* child:std::array<juce::Component*,6>{&name,&mute,&solo,&effects,&gain,&pan})
+   for(auto* child:std::array<juce::Component*,7>{&name,&mute,&solo,&send,&effects,&gain,&pan})
     addAndMakeVisible(child);
    gain.setSliderStyle(juce::Slider::LinearVertical);
    gain.setRange(-60,juce::Decibels::gainToDecibels(4.0),.01);
@@ -30,12 +30,14 @@ class ArrangementMixer final : public juce::Component {
    pan.setTooltip("Track pan");
    mute.setTooltip("Mute arrangement track");
    solo.setTooltip("Solo arrangement track");
+   send.setTooltip("Open this track's reverb and delay sends");
   }
   void resized()override{
    auto area=getLocalBounds().reduced(4);
    name.setBounds(area.removeFromTop(23));
    effects.setBounds(area.removeFromTop(22));
    auto switches=area.removeFromBottom(23);
+   send.setBounds(switches.removeFromRight(switches.getWidth()/3).reduced(1));
    mute.setBounds(switches.removeFromLeft(switches.getWidth()/2).reduced(1));
    solo.setBounds(switches.reduced(1));
    pan.setBounds(area.removeFromTop(std::min(27,area.getHeight()/3)));
@@ -51,6 +53,47 @@ class ArrangementMixer final : public juce::Component {
    g.fillRect(getLocalBounds().reduced(5,1).removeFromTop(2));
    PulseMeter::drawStereo(g,{getWidth()-18,gain.getY()+2,13,std::max(0,gain.getHeight()-18)},peak[0],peak[1]);
   }
+ };
+
+ class SendControls final : public juce::Component {
+  std::array<juce::Label,2> labels;
+  std::array<juce::Slider,2> sliders;
+ public:
+  SendControls(std::array<float,2> values,bool returnsEnabled,std::function<void(int,float)> change){
+   const char* names[]={"Reverb send","Delay send"};
+   for(int i=0;i<2;++i){
+    auto& slider=sliders[i];
+    labels[i].setText(names[i],juce::dontSendNotification);
+    slider.setRange(0.,100.,1.);
+    slider.setTextValueSuffix("%");
+    slider.setSliderStyle(juce::Slider::LinearHorizontal);
+    slider.setTextBoxStyle(juce::Slider::TextBoxRight,false,54,22);
+    slider.setTitle(names[i]);
+    slider.setValue(values[i]*100,juce::dontSendNotification);
+    slider.onValueChange=[this,i,change]{change(i,(float)(sliders[i].getValue()/100.0));};
+    addAndMakeVisible(labels[i]);
+    addAndMakeVisible(slider);
+   }
+   setTitle(returnsEnabled?"Track effect sends":"Track effect sends · returns off");
+   setSize(245,returnsEnabled?105:132);
+   enabled=returnsEnabled;
+  }
+  void resized()override{
+   auto bounds=getLocalBounds().reduced(8);
+   for(int i=0;i<2;++i){
+    labels[i].setBounds(bounds.removeFromTop(20));
+    sliders[i].setBounds(bounds.removeFromTop(25));
+   }
+  }
+  void paint(juce::Graphics& g)override{
+   if(enabled)return;
+   g.setColour(PulseTheme::muted);
+   g.setFont(PulseTheme::font(11));
+   g.drawFittedText("Enable sends in Mastering to hear the returns.",
+    getLocalBounds().reduced(8).removeFromBottom(25),juce::Justification::centredLeft,1);
+  }
+ private:
+  bool enabled=true;
  };
 
  Engine& engine;
@@ -79,11 +122,18 @@ class ArrangementMixer final : public juce::Component {
     if(!source||source!=expected||source!=engine.timeline.get())return;
     const auto value=(float)control->getValue();
     const auto current=source->trackMix((std::size_t)track);
+    const auto& model=source->session().tracks[(std::size_t)track];
     if(isGain){
-     if(std::abs(juce::Decibels::gainToDecibels(current.gain,-60.f)-value)<.009f)return;
-     edit(track,[value](auto& t){t.gain=juce::Decibels::decibelsToGain(value,-60.f);});
-    }else if(std::abs(current.pan-value)>=.009f){
-     edit(track,[value](auto& t){t.pan=value;});
+     const bool automated=!model.gainAutomation.empty();
+     const auto gain=automated?current.automationGainTrim:current.gain;
+     if(std::abs(juce::Decibels::gainToDecibels(gain,-60.f)-value)<.009f)return;
+     edit(track,[value,automated](auto& t){
+      (automated?t.automationGainTrim:t.gain)=juce::Decibels::decibelsToGain(value,-60.f);
+     });
+    }else{
+     const bool automated=!model.panAutomation.empty();
+     if(std::abs((automated?current.automationPanOffset:current.pan)-value)<.009f)return;
+     edit(track,[value,automated](auto& t){(automated?t.automationPanOffset:t.pan)=value;});
     }
    };
    slider.onDragStart=[this,&dragSource]{dragSource=source;};
@@ -97,6 +147,17 @@ class ArrangementMixer final : public juce::Component {
   bindSlider(strip->pan,strip->panDragSource,false);
   strip->mute.onClick=[this,track]{edit(track,[](auto& t){t.mute=!t.mute;});};
   strip->solo.onClick=[this,track]{edit(track,[](auto& t){t.solo=!t.solo;});};
+  strip->send.onClick=[this,track,strip]{
+   if(!source||source!=engine.timeline.get())return;
+   const auto* expected=source;
+   juce::Component::SafePointer<ArrangementMixer> self(this);
+   auto controls=std::make_unique<SendControls>(source->trackMix((std::size_t)track).sends,
+    engine.sends.enabled.load(),[self,expected,track](int send,float level){
+     if(self&&self->engine.timeline.get()==expected)
+      self->edit(track,[send,level](auto& mix){mix.sends[send]=level;});
+    });
+   juce::CallOutBox::launchAsynchronously(std::move(controls),strip->send.getScreenBounds(),nullptr);
+  };
   strip->effects.onClick=[this,track]{
    if(source&&source==engine.timeline.get()&&onEffects){
     arrangement.selectFromMixer(track);
@@ -149,17 +210,17 @@ public:
    if(firstInsert.plugin)
     description+="\nSlot 1: "+firstInsert.plugin->getName()+(firstInsert.bypass.load()?" (bypassed)":"");
    strip.effects.setTooltip(description);
-   const bool gainEditable=editable&&track.gainAutomation.empty();
-   const bool panEditable=editable&&track.panAutomation.empty();
-   strip.gain.setEnabled(gainEditable);
-   strip.pan.setEnabled(panEditable);
+   const bool gainAutomated=!track.gainAutomation.empty();
+   const bool panAutomated=!track.panAutomation.empty();
+   strip.gain.setEnabled(editable);
+   strip.pan.setEnabled(editable);
    strip.mute.setEnabled(editable);
    strip.solo.setEnabled(editable);
-   strip.gain.setTooltip(track.gainAutomation.empty()?"Track gain":"Gain follows track automation");
-   strip.pan.setTooltip(track.panAutomation.empty()?"Track pan":"Pan follows track automation");
+   strip.gain.setTooltip(gainAutomated?"Gain trim over the track's automation envelope":"Track gain");
+   strip.pan.setTooltip(panAutomated?"Pan offset over the track's automation envelope":"Track pan");
    if(!strip.gain.isMouseButtonDown())
-    strip.gain.setValue(juce::Decibels::gainToDecibels(mix.gain,-60.f),juce::dontSendNotification);
-   if(!strip.pan.isMouseButtonDown())strip.pan.setValue(mix.pan,juce::dontSendNotification);
+    strip.gain.setValue(juce::Decibels::gainToDecibels(gainAutomated?mix.automationGainTrim:mix.gain,-60.f),juce::dontSendNotification);
+   if(!strip.pan.isMouseButtonDown())strip.pan.setValue(panAutomated?mix.automationPanOffset:mix.pan,juce::dontSendNotification);
    strip.mute.setToggleState(mix.mute,juce::dontSendNotification);
    strip.solo.setToggleState(mix.solo,juce::dontSendNotification);
    strip.peak=engine.transport.isPlaying()&&!engine.clipLoop?source->trackPeak((std::size_t)i):std::array<float,2>{};
