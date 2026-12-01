@@ -17,7 +17,23 @@ class NavigationRail : public juce::Component {
    g.drawFittedText(first,b.removeFromTop(19),juce::Justification::centred,1);
    g.setFont(PulseTheme::font(9));g.drawFittedText(second,b.removeFromTop(14),juce::Justification::centred,1);
   }
- } compactLook;
+  } compactLook;
+ class FullRailLook final : public juce::LookAndFeel_V4 {
+ public:
+  void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour&,bool hover,bool down)override{
+   auto b=button.getLocalBounds().toFloat().reduced(.5f);const bool active=button.getToggleState();
+   g.setColour(active?juce::Colour(0xff2b3828):hover||down?juce::Colour(0xff1f252a):juce::Colour(0xff101316));g.fillRoundedRectangle(b,5.f);
+   if(active){g.setColour(juce::Colour(0xffc4f58a));g.fillRoundedRectangle(b.getX(),b.getCentreY()-9,2.f,18.f,1.f);}
+  }
+  void drawButtonText(juce::Graphics& g,juce::TextButton& b,bool,bool)override{
+   auto r=b.getLocalBounds().reduced(10,0);auto caption=b.getButtonText();auto number=caption.upToFirstOccurrenceOf("\n",false,false);auto label=caption.fromFirstOccurrenceOf("\n",false,false);bool active=b.getToggleState();
+   g.setFont(PulseTheme::font(10));g.setColour(juce::Colour(active?0xffc4f58a:0xff718490));g.drawFittedText(number,r.removeFromLeft(26),juce::Justification::centredLeft,1);
+   g.setColour(juce::Colour(active?0xffd1f5ad:0xffa1aeb9));g.setFont(PulseTheme::font(12,active));g.drawFittedText(label,r,juce::Justification::centredLeft,1);
+  }
+ } fullLook;
+ inline static constexpr std::array<int,WorkspaceManager::count> order{7,1,13,8,6,3,4,5,9,10,15,11,0,2,14,12};
+ static int displayNumber(int i){for(int n=0;n<WorkspaceManager::count;++n)if(order[(size_t)n]==i)return n+1;return i+1;}
+ juce::String sessionName{"Untitled project"};
  std::array<juce::TextButton*,WorkspaceManager::count> items{};
  std::array<juce::TextButton*,4> actions{};
  int selected=0;juce::Component content;juce::Viewport scroll;
@@ -28,17 +44,22 @@ public:
  NavigationRail(){scroll.setViewedComponent(&content,false);scroll.setScrollBarsShown(true,false);scroll.setScrollBarThickness(7);addAndMakeVisible(scroll);}
  ~NavigationRail()override{for(auto* item:items)if(item)item->setLookAndFeel(nullptr);}
  void setDisplayMode(int mode){displayMode=juce::jlimit(0,2,mode);for(int i=0;i<WorkspaceManager::count;++i)if(items[i]){
-  items[i]->setButtonText(displayMode==1?juce::String(codes[i])+"\n"+subtitles[i]:WorkspaceManager::names[i]);
-  items[i]->setLookAndFeel(displayMode==1?&compactLook:nullptr);items[i]->setTooltip(WorkspaceManager::names[i]);}
+  items[i]->setButtonText(displayMode==1?juce::String(codes[i])+"\n"+subtitles[i]:juce::String(displayNumber(i)).paddedLeft('0',2)+"\n"+WorkspaceManager::names[i]);
+  items[i]->setLookAndFeel(displayMode==1?static_cast<juce::LookAndFeel*>(&compactLook):static_cast<juce::LookAndFeel*>(&fullLook));items[i]->setTooltip(WorkspaceManager::names[i]);}
   for(auto* action:actions)if(action)action->setVisible(displayMode==0);
   resized();repaint();}
  void bind(std::array<juce::TextButton,WorkspaceManager::count>& buttons,std::array<juce::TextButton*,4> extras){
   actions=extras;for(int i=0;i<WorkspaceManager::count;++i){items[i]=&buttons[i];items[i]->setButtonText(WorkspaceManager::names[i]);content.addAndMakeVisible(items[i]);}for(auto* b:actions)content.addAndMakeVisible(b);setDisplayMode(displayMode);setSelected(0);
  }
+ void setSession(const juce::String& name){if(sessionName!=name){sessionName=name;repaint();}}
  void setSelected(int i){selected=i;for(int j=0;j<WorkspaceManager::count;++j)if(items[j]){items[j]->setToggleState(i==j,juce::dontSendNotification);items[j]->setColour(juce::TextButton::buttonColourId,i==j?PulseTheme::active:PulseTheme::panel);items[j]->setColour(juce::TextButton::textColourOffId,i==j?PulseTheme::cyan:PulseTheme::text);}repaint();}
  void paint(juce::Graphics& g) override {
-  g.fillAll(PulseTheme::header);g.setColour(PulseTheme::border);g.drawVerticalLine(getWidth()-1,0,(float)getHeight());g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(10,true));if(displayMode==0)g.drawText("WORKSPACES",12,4,getWidth()-24,19,juce::Justification::centredLeft);
+  g.fillAll(juce::Colour(0xff101316));g.setColour(juce::Colour(0xff2c343b));g.drawVerticalLine(getWidth()-1,0,(float)getHeight());if(displayMode==0){
+   auto r=getLocalBounds().reduced(12,7);g.setColour(juce::Colour(0xffc4f58a));g.setFont(PulseTheme::font(10,true));g.drawText("STUDIO",r.removeFromTop(18),juce::Justification::centredLeft);
+   auto card=r.removeFromTop(40);g.setColour(juce::Colour(0xff1f252a));g.fillRoundedRectangle(card.toFloat(),5);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));g.drawFittedText(sessionName,card.reduced(9,4),juce::Justification::centredLeft,1);
+   g.setColour(juce::Colour(0xff81919e));g.setFont(PulseTheme::font(10,true));g.drawText("WORKSPACES",r.removeFromTop(24),juce::Justification::centredLeft);
+  }
 
  }
- void resized()override{if(!items[0])return;auto r=getLocalBounds();if(displayMode==0)r.removeFromTop(23);scroll.setBounds(r);const int h=displayMode==1?43:29;content.setSize(std::max(1,r.getWidth()-7),WorkspaceManager::count*h+(displayMode==0?4*23+14:10));auto a=content.getLocalBounds().reduced(4,5);for(int i:std::array<int,WorkspaceManager::count>{0,7,2,1,13,14,8,6,3,4,5,9,10,15,12,11})items[i]->setBounds(a.removeFromTop(h).reduced(1,2));a.removeFromTop(4);for(int i=0;i<4;++i){actions[i]->setButtonText(displayMode==1?std::array<const char*,4>{"Save","Load","FX","Byp"}[i]:std::array<const char*,4>{"Save","Load","Load FX","Bypass M1"}[i]);actions[i]->setBounds(a.removeFromTop(23).reduced(1));}}
+ void resized()override{if(!items[0])return;auto r=getLocalBounds();if(displayMode==0)r.removeFromTop(93);scroll.setBounds(r);const int h=displayMode==1?43:36;content.setSize(std::max(1,r.getWidth()-7),WorkspaceManager::count*h+(displayMode==0?4*23+14:10));auto a=content.getLocalBounds().reduced(4,5);for(int i:order)items[i]->setBounds(a.removeFromTop(h).reduced(1,2));a.removeFromTop(4);for(int i=0;i<4;++i){actions[i]->setButtonText(displayMode==1?std::array<const char*,4>{"Save","Load","FX","Byp"}[i]:std::array<const char*,4>{"Save","Load","Load FX","Bypass M1"}[i]);actions[i]->setBounds(a.removeFromTop(23).reduced(1));}}
 };

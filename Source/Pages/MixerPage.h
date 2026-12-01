@@ -7,8 +7,8 @@ public:
  void paint(juce::Graphics& g) override {
   auto r=getLocalBounds().toFloat().reduced(0.5f);if(r.isEmpty())return;
   if(PulseTheme::lowGraphics)g.setColour(PulseTheme::panel);
-  else g.setGradientFill(juce::ColourGradient(juce::Colour(0xff192535),r.getCentreX(),r.getY(),
-                                           PulseTheme::panel.darker(0.3f),r.getCentreX(),r.getBottom(),false));
+  else g.setGradientFill(juce::ColourGradient(juce::Colour(0xff24272c),r.getCentreX(),r.getY(),
+                                           juce::Colour(0xff1b2025),r.getCentreX(),r.getBottom(),false));
   g.fillRoundedRectangle(r,5.f);
   g.setColour(PulseTheme::border);g.drawRoundedRectangle(r,5.f,1.f);
   if(!PulseTheme::lowGraphics&&r.getWidth()>12.f){
