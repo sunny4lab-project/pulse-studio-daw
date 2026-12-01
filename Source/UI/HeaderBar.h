@@ -33,6 +33,7 @@ public:
  std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset;
  std::function<void(int)> onWorkspace,onTempo,onMeter;
  std::function<void(bool)> onLoop,onClick;
+ void setFilesOpen(bool open){files.setToggleState(open,juce::dontSendNotification);}
  void setMonitorMode(int m){monitorMode=m;}
  void setSidebarMode(int m){sidebarMode=m;}
  void setWorkspace(int w){currentWorkspace=w;arr.setToggleState(w==7,juce::dontSendNotification);mix.setToggleState(w==2,juce::dontSendNotification);stage.setToggleState(w==1,juce::dontSendNotification);ai.setToggleState(w==8,juce::dontSendNotification);}
