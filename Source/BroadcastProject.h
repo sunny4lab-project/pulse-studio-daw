@@ -5,12 +5,15 @@ namespace pulse {
 class BroadcastProject {
  pulse::StableList<BroadcastChannel> staged;
  bool returnsOn=false;
+ float autoCutDb=6.f,autoBoostDb=3.f;
  float reverbLevel=.25f,delayLevel=.25f;
  std::array<float,B> reverb{},delay{};
 public:
  int trackCount()const noexcept{return staged.size();}
  static void save(const Engine& engine,juce::XmlElement& root){
   const auto& effects=engine.broadcastSends;
+  root.setAttribute("broadcastAutoCutDb",(double)engine.broadcastAutoCutDb);
+  root.setAttribute("broadcastAutoBoostDb",(double)engine.broadcastAutoBoostDb);
   root.setAttribute("broadcastReturns",effects.enabled.load());
   root.setAttribute("broadcastReverbReturn",(double)effects.reverbReturn.load());
   root.setAttribute("broadcastDelayReturn",(double)effects.delayReturn.load());
@@ -76,6 +79,12 @@ public:
    const double value=root.getDoubleAttribute(attr,fallback);
    return std::isfinite(value)?(float)juce::jlimit(0.0,1.0,value):fallback;
   };
+  const auto limit=[&](const juce::String& attr,float fallback,float max){
+   const double value=root.getDoubleAttribute(attr,fallback);
+   return std::isfinite(value)?(float)juce::jlimit(0.0,(double)max,value):fallback;
+  };
+  autoCutDb=limit("broadcastAutoCutDb",6.f,12.f);
+  autoBoostDb=limit("broadcastAutoBoostDb",3.f,6.f);
   returnsOn=root.getBoolAttribute("broadcastReturns",false);
   reverbLevel=gain("broadcastReverbReturn",.25f);
   delayLevel=gain("broadcastDelayReturn",.25f);
@@ -89,6 +98,8 @@ public:
  // Project restore calls this while the audio callback is detached.
  void apply(Engine& engine)noexcept{
   engine.independentBroadcast.swap(staged);
+  engine.broadcastAutoCutDb=autoCutDb;
+  engine.broadcastAutoBoostDb=autoBoostDb;
   auto& effects=engine.broadcastSends;
   effects.enabled=returnsOn;
   effects.reverbReturn=reverbLevel;

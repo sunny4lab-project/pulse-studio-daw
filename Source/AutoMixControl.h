@@ -21,10 +21,11 @@ struct AutoMixControl {
   return db;
  }
  static float gainForDb(float db) noexcept {return std::pow(10.f,db/20.f);}
- static float propose(float anchor,float inputEnvelope,int role,int profile,bool speechActive) noexcept {
+ static float propose(float anchor,float inputEnvelope,int role,int profile,bool speechActive,
+                      float cutDb=6.f,float boostDb=3.f) noexcept {
   if(!std::isfinite(anchor)||anchor<.001f||!std::isfinite(inputEnvelope)||inputEnvelope<=.0032f)return anchor;
   const float desired=gainForDb(targetDb(role,profile,speechActive))/inputEnvelope;
-  const float low=anchor*gainForDb(-6.f),high=std::min(1.5f,anchor*gainForDb(3.f));
+  const float low=anchor*gainForDb(-std::clamp(cutDb,0.f,12.f)),high=std::min(1.5f,anchor*gainForDb(std::clamp(boostDb,0.f,6.f)));
   return std::clamp(desired,low,std::max(low,high));
  }
  static float ride(float current,float target,bool reductionsOnly) noexcept {

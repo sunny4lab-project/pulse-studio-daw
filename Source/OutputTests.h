@@ -155,6 +155,7 @@ inline bool testOutputMixes(){
  dual.broadcastSends.delaySend[4]=.5f;
  juce::XmlElement project("PulseProject");
  project.setAttribute("version",12);
+ dual.broadcastAutoCutDb=4.f;dual.broadcastAutoBoostDb=1.5f;
  BroadcastProject::save(dual,project);
  dual.enabled=false;
  if(PluginProject::save(dual,project).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
@@ -170,6 +171,7 @@ inline bool testOutputMixes(){
  const auto* savedTrackEffect=dynamic_cast<TestDelayEffect*>(saved.inserts->slots[0].plugin.get());
  const auto* savedBusEffect=dynamic_cast<TestDelayEffect*>(restored.broadcastBusInserts[4].slots[0].plugin.get());
  return savedTrackEffect&&savedBusEffect&&close(savedTrackEffect->testGain(),.5f)&&close(savedBusEffect->testGain(),.5f)
+     &&restored.broadcastAutoCutDb==4.f&&restored.broadcastAutoBoostDb==1.5f
      &&restored.broadcastSends.enabled.load()&&restored.broadcastSends.delayReturn.load()==1.f
      &&restored.broadcastSends.delaySend[4].load()==.5f&&!restored.sends.enabled.load()
      &&saved.broadcastName==track.broadcastName&&saved.broadcastSource.load()==1
