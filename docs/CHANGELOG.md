@@ -5,6 +5,7 @@
 - Add the Arrangement audio-device summary and real post-master spectrum.
 - Open Routing Matrix from Broadcast Patch / I/O and keep the Arrangement timeline visible in mixer Details mode.
 - Restore expanded, compact, and hidden monitor modes in monitoring workspaces.
+- Add Mute and Solo actions to committed Arrangement track headers while audio is idle.
 
 - Preserve the selected clip when confirming Arrangement deletion and cancel if the underlying arrangement changes.
 - Require 1700 px native UI captures alongside the two existing sizes.

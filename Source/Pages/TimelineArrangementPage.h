@@ -68,6 +68,46 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    auto error=safe->e.setTimeline(std::move(next),safe->e.transport.getCurrentPosition());if(error.isNotEmpty())safe->warn("Delete failed",error);else safe->refresh(true);
   }));
  }
+ void showTrackMenu(int track){
+  refresh();
+  if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return;
+  const auto revision=modelRevision;
+  const auto& original=model.tracks[(size_t)track];
+  const bool canChange=e.timeline!=nullptr&&editable();
+  juce::PopupMenu menu;
+  menu.addItem(1,"Mute track",canChange,original.mute);
+  menu.addItem(2,"Solo track",canChange,original.solo);
+  menu.addSeparator();
+  menu.addItem(3,"Open Timeline editor",onOpenEditor!=nullptr);
+  juce::Component::SafePointer<TimelineArrangementPage> safe(this);
+  menu.showMenuAsync({},[safe,revision,track](int choice){
+   if(!safe)return;
+   if(choice==3){
+    if(safe->onOpenEditor)safe->onOpenEditor();
+    return;
+   }
+   if(choice!=1&&choice!=2)return;
+   safe->refresh();
+   if(safe->modelRevision!=revision||!safe->e.timeline||!safe->editable())return;
+   auto next=safe->model;
+   auto& updated=next.tracks[(size_t)track];
+   if(choice==1)updated.mute=!updated.mute;
+   else updated.solo=!updated.solo;
+   const auto heights=safe->individualHeights;
+   const auto first=safe->firstVisibleTrack;
+   auto error=safe->e.setTimeline(std::move(next),safe->e.transport.getCurrentPosition());
+   if(error.isNotEmpty()){
+    safe->warn("Track mix unchanged",error);
+    return;
+   }
+   safe->refresh(true);
+   safe->individualHeights=heights;
+   safe->firstVisibleTrack=first;
+   safe->selectedTrack=track;
+   safe->clampScroll();
+   safe->repaint();
+  });
+ }
 public:
  std::function<void()> onOpenEditor;
  explicit TimelineArrangementPage(Engine& engine):e(engine){
@@ -144,6 +184,11 @@ public:
   if(model.tracks.empty()){g.setColour(PulseTheme::muted);g.setFont(12.f);g.drawFittedText("No arrangement tracks yet. Open the editor to add audio clips or MIDI parts.",clipRegion().reduced(12),juce::Justification::centred,2);}
  }
  void mouseDown(const juce::MouseEvent& ev)override{
+  if(ev.mods.isPopupMenu()){
+   if(lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth()).contains(ev.getPosition()))
+    showTrackMenu(trackAt(ev.y));
+   return;
+  }
   auto area=clipRegion();auto header=lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth());dragTrack=-1;if(header.contains(ev.getPosition())){int i=trackAt(ev.y,true);if(i>=0){dragTrack=i;dragHeight=heightFor(i);return;}selectedTrack=trackAt(ev.y);selectedClip=-1;updateActions();repaint();return;}if(!area.contains(ev.getPosition()))return;
   int row=trackAt(ev.y);selectedTrack=juce::isPositiveAndBelow(row,(int)model.tracks.size())?row:-1;selectedClip=-1;
   double sec=(double)(ev.x-area.getX())/std::max(1,area.getWidth())*seconds;
