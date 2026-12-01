@@ -56,6 +56,9 @@ struct BroadcastTruePeakLimiter {
 
  void prepare(){detector.prepare();postMeter.prepare();prepared=true;reset();}
  void reset(){detector.reset();postMeter.reset();delayL.fill(0);delayR.fill(0);delayCursor=hold=0;gain=1.f;reduction=heldPostPeak=0.f;}
+ void measureOutput(const float* l,const float* r,int n){
+  for(int i=0;i<n;++i)heldPostPeak=std::max(heldPostPeak,postMeter.process(l[i],r[i]));
+ }
  void process(float* l,float* r,int n,double rate,float ceilingDb,float releaseMs,bool enabled){
   if(!l||!r||n<=0)return;
   if(!enabled){reset();return;}
@@ -76,7 +79,6 @@ struct BroadcastTruePeakLimiter {
    delayL[(size_t)delayCursor]=a;delayR[(size_t)delayCursor]=b;
    delayCursor=(delayCursor+1)%latencySamples;
    l[i]=delayedL*gain;r[i]=delayedR*gain;
-   heldPostPeak=std::max(heldPostPeak,postMeter.process(l[i],r[i]));
    lowest=std::min(lowest,gain);
   }
   reduction=-20.f*std::log10(std::max(lowest,1.e-9f));

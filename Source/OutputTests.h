@@ -57,6 +57,17 @@ inline bool testOutputMixes(){
   if(!close(separated.getSample(2,i),0.f)||!close(separated.getSample(3,i),0.f))return pulse::testFailure(__FILE__,__LINE__);
  auto settle=[&]{for(int k=0;k<32;++k)dual.audioDeviceIOCallbackWithContext(inputs,2,separateOut,defaultOutputChannels,samples,context);};
  settle();if(!close(separated.getSample(0,samples-1),.1f)||!close(separated.getSample(2,samples-1),.025f))return pulse::testFailure(__FILE__,__LINE__);
+ // True peak is held from the physical output, after the master fader and A/V delay.
+ dual.disarmAux();settle();
+ if(dual.broadcastTruePeakEstimate.load()!=0.f)return pulse::testFailure(__FILE__,__LINE__);
+ dual.broadcastAVDelay.prepare(24001);
+ dual.broadcastDelayMs=100;dual.auxArmed[0]=true;
+ dual.audioDeviceIOCallbackWithContext(inputs,2,separateOut,defaultOutputChannels,samples,context);
+ if(dual.broadcastTruePeakEstimate.load()!=0.f)return pulse::testFailure(__FILE__,__LINE__);
+ settle();
+ if(!close(dual.broadcastTruePeakEstimate.load(),.05f))return pulse::testFailure(__FILE__,__LINE__);
+ dual.disarmAux();settle();
+ dual.broadcastDelayMs=0;dual.auxArmed[0]=true;
  d.gain=.2f;settle();if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(2,samples-1),.025f))return pulse::testFailure(__FILE__,__LINE__);
  d.broadcastGain=.2f;settle();if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(2,samples-1),.01f))return pulse::testFailure(__FILE__,__LINE__);
  d.mute=true;settle();if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.01f))return pulse::testFailure(__FILE__,__LINE__);

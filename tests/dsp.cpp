@@ -80,6 +80,7 @@ static void testBroadcastTruePeakLimiter(){
   for(int i=0;i<128;++i){int n=block*128+i;l[(size_t)i]=1.2f*std::sin(2*pi*12000*n/rate+pi/4);r[(size_t)i]=0.f;
    measuredInput=std::max(measuredInput,detector.process(l[(size_t)i],0.f));}
   limiter.process(l.data(),r.data(),128,rate,-1.f,100.f,true);
+  limiter.measureOutput(l.data(),r.data(),128);
   for(int i=0;i<128;++i){assert(std::isfinite(l[(size_t)i])&&r[(size_t)i]==0.f);measuredOutput=std::max(measuredOutput,(double)std::abs(l[(size_t)i]));}
  }
  // Discrete samples are < -1 dBFS, but reconstructed intersample peaks exceed 0 dBFS.
@@ -94,6 +95,7 @@ static void testBroadcastTruePeakLimiter(){
   for(int i=0;i<128;++i){seed=seed*1664525u+1013904223u;l[(size_t)i]=1.7f*((seed>>8)&0xffff)/65535.f-.85f;
    seed=seed*1664525u+1013904223u;r[(size_t)i]=1.7f*((seed>>8)&0xffff)/65535.f-.85f;}
   limiter.process(l.data(),r.data(),128,rate,-1.f,100.f,true);
+  limiter.measureOutput(l.data(),r.data(),128);
  }
  assert(limiter.heldPostPeak<.92f);
 }

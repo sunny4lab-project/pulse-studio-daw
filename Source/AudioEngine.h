@@ -42,7 +42,7 @@ public:
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};std::atomic<bool> playbackClick{false},stereoRecording{false};
  std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;
  std::atomic<float> broadcastLeftPeak{0},broadcastRightPeak{0},broadcastShortLufs{-100},broadcastIntegratedLufs{-100},broadcastTruePeakEstimate{0};
- std::array<AudioBuffer<float>,B> broadcastBuses;std::array<std::atomic<float>,B> broadcastBusGain{},broadcastBusL{},broadcastBusR{};std::array<std::atomic<bool>,B> broadcastBusMute{},broadcastBusSolo{};pulse::LoudnessMeter broadcastLoudness; bool broadcastMeterActive=false;
+ std::array<AudioBuffer<float>,B> broadcastBuses;std::array<std::atomic<float>,B> broadcastBusGain{},broadcastBusL{},broadcastBusR{};std::array<std::atomic<bool>,B> broadcastBusMute{},broadcastBusSolo{};pulse::LoudnessMeter broadcastLoudness{false}; bool broadcastMeterActive=false;
  pulse::StereoAlignDelay broadcastAVDelay;int broadcastDelayLastSamples=-1;bool broadcastDelayWasActive=false;
  pulse::SendEffects broadcastSends{true};
  AudioDeviceManager devices; AudioFormatManager formats; AudioTransportSource transport; TimeSliceThread disk{"Recording disk"}, stemDisk{"Stem read ahead"};
@@ -408,7 +408,7 @@ public:
   }else if(broadcastDelayWasActive){
    broadcastAVDelay.configure(0);broadcastDelayLastSamples=-1;broadcastDelayWasActive=false;
   }
-  if(broadcastActive){if(!broadcastMeterActive){broadcastLoudness.reset(rate.load());broadcastMeterActive=true;}broadcastLeftPeak=FloatVectorOperations::findMaximum(broadcastL,n);broadcastRightPeak=FloatVectorOperations::findMaximum(broadcastR,n);broadcastLeftPeak=std::max(broadcastLeftPeak.load(),-FloatVectorOperations::findMinimum(broadcastL,n));broadcastRightPeak=std::max(broadcastRightPeak.load(),-FloatVectorOperations::findMinimum(broadcastR,n));broadcastLoudness.process(broadcastL,broadcastR,n);broadcastShortLufs=broadcastLoudness.getShortTerm();broadcastIntegratedLufs=broadcastLoudness.getIntegrated();broadcastTruePeakEstimate=broadcastLimiter.heldPostPeak;}
+  if(broadcastActive){if(!broadcastMeterActive){broadcastLoudness.reset(rate.load());broadcastMeterActive=true;}broadcastLeftPeak=FloatVectorOperations::findMaximum(broadcastL,n);broadcastRightPeak=FloatVectorOperations::findMaximum(broadcastR,n);broadcastLeftPeak=std::max(broadcastLeftPeak.load(),-FloatVectorOperations::findMinimum(broadcastL,n));broadcastRightPeak=std::max(broadcastRightPeak.load(),-FloatVectorOperations::findMinimum(broadcastR,n));broadcastLoudness.process(broadcastL,broadcastR,n);broadcastShortLufs=broadcastLoudness.getShortTerm();broadcastIntegratedLufs=broadcastLoudness.getIntegrated();broadcastLimiter.measureOutput(broadcastL,broadcastR,n);broadcastTruePeakEstimate=broadcastLimiter.heldPostPeak;}
  }
  void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&) override {
   ScopedNoDenormals noDenormals;

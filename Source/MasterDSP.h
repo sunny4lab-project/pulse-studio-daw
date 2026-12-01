@@ -28,6 +28,7 @@ struct MeterBiquad {
 };
 class LoudnessMeter {
  static constexpr int bins=801;
+ const bool estimatePeak;
  std::array<double,bins> power{};std::array<unsigned long long,bins> counts{};
  std::array<MeterBiquad,2> shelf,hp;
  std::array<double,30> chunks{};int cursor=0,filled=0,samples=0,hop=4800;
@@ -50,10 +51,11 @@ class LoudnessMeter {
   integrated=num?lufs(total/num):-100.f;
  }
 public:
+ explicit LoudnessMeter(bool estimatePeakIn=true):estimatePeak(estimatePeakIn){}
  void reset(double rate){rate=std::max(8000.,rate);for(int c=0;c<2;++c){shelf[c].shelf(rate);hp[c].highpass(rate);}power.fill(0);counts.fill(0);chunks.fill(0);prev={};cursor=filled=samples=0;hop=std::max(1,(int)std::round(rate*.1));energy=0;momentary=shortTerm=integrated=-100;peakEstimate=heldPeak=0;}
  void process(const float* l,const float* r,int n){
   peakEstimate=0;
-  for(int i=0;i<n;++i){for(int c=0;c<2;++c){float x=c?r[i]:l[i];if(!std::isfinite(x))x=0;double y=hp[c].process(shelf[c].process(x));energy+=y*y;
+  for(int i=0;i<n;++i){for(int c=0;c<2;++c){float x=c?r[i]:l[i];if(!std::isfinite(x))x=0;double y=hp[c].process(shelf[c].process(x));energy+=y*y;if(!estimatePeak)continue;
    auto& p=prev[c];p[0]=p[1];p[1]=p[2];p[2]=p[3];p[3]=x;
    peakEstimate=std::max(peakEstimate,std::abs(x));for(float t:{.25f,.5f,.75f}){float v=.5f*((2*p[1])+(-p[0]+p[2])*t+(2*p[0]-5*p[1]+4*p[2]-p[3])*t*t+(-p[0]+3*p[1]-3*p[2]+p[3])*t*t*t);peakEstimate=std::max(peakEstimate,std::abs(v));}}
    if(++samples>=hop)step();
