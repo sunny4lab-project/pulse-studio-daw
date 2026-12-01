@@ -40,6 +40,12 @@ inline bool testOutputMixes(){
  dual.auxSend[3*auxMixCount]=.8f; // Direct mode must not double the legacy bus send.
  juce::AudioBuffer<float> separated(defaultOutputChannels,samples);
  float* separateOut[defaultOutputChannels];for(int c=0;c<defaultOutputChannels;++c)separateOut[c]=separated.getWritePointer(c);
+ // The unit test drives the callback directly without audioDeviceAboutToStart.
+ // Prepare the broadcast true-peak guard as a real device start would do.
+ dual.broadcastLimiter.prepare();
+ dual.audioDeviceIOCallbackWithContext(inputs,2,separateOut,defaultOutputChannels,samples,context);
+ for(int i=0;i<pulse::BroadcastTruePeakLimiter::latencySamples;++i)
+  if(!close(separated.getSample(2,i),0.f)||!close(separated.getSample(3,i),0.f))return pulse::testFailure(__FILE__,__LINE__);
  auto settle=[&]{for(int k=0;k<32;++k)dual.audioDeviceIOCallbackWithContext(inputs,2,separateOut,defaultOutputChannels,samples,context);};
  settle();if(!close(separated.getSample(0,samples-1),.1f)||!close(separated.getSample(2,samples-1),.025f))return pulse::testFailure(__FILE__,__LINE__);
  d.gain=.2f;settle();if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(2,samples-1),.025f))return pulse::testFailure(__FILE__,__LINE__);
