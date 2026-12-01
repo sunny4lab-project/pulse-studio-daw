@@ -1,6 +1,6 @@
 # Project handoff
 
-Pulse Studio is a native C++17 JUCE DAW. Continue from `feature/exact-ui-broadcast-console`, whose audited starting point was `0d28fb1806ed113b2662c7edf62a19c69cf7f90d`. The default branch contains the initial repository files.
+Pulse Studio is a native C++17 JUCE DAW. Continue on `corrective-audit`. The original audited starting point on `feature/exact-ui-broadcast-console` was `0d28fb1806ed113b2662c7edf62a19c69cf7f90d`. The default branch contains the initial repository files.
 
 ## Current priorities
 
@@ -8,7 +8,7 @@ Pulse Studio is a native C++17 JUCE DAW. Continue from `feature/exact-ui-broadca
 2. Complete source and native interaction checks for the approved workspace and control inventory.
 3. Validate real-device broadcast routing, signal isolation, plugin stability, and performance.
 
-The current environment lacks the Windows C++ toolchain. The installed 0.28.0 binary has a different capture shape and no established source SHA. See [development status](DEVELOPMENT_STATUS.md) for actual results and [the roadmap](ROADMAP.md) for acceptance criteria.
+Use GitHub Actions for exact-source Windows, macOS and Ubuntu builds and native tests. The current environment lacks the Windows C++ toolchain. The installed 0.28.0 binary has a different capture shape and no established source SHA. See [development status](DEVELOPMENT_STATUS.md) for actual results and [the roadmap](ROADMAP.md) for acceptance criteria.
 
 ## Feature classifications
 
