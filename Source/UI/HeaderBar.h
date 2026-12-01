@@ -57,20 +57,27 @@ public:
   loop.setClickingTogglesState(true);loop.setTooltip("Repeat loaded arrangement or audio at end of playback");loop.onClick=[this]{if(onLoop)onLoop(loop.getToggleState());};click.setClickingTogglesState(true);click.setTooltip("Playback metronome on main master, not broadcast");click.onClick=[this]{if(onClick)onClick(click.getToggleState());};
   arr.onClick=[this]{if(onWorkspace)onWorkspace(7);};mix.onClick=[this]{if(onWorkspace)onWorkspace(2);};stage.onClick=[this]{if(onWorkspace)onWorkspace(1);};ai.onClick=[this]{if(onWorkspace)onWorkspace(8);};files.onClick=[this]{if(onFilesToggle)onFilesToggle();};liveState.onClick=[this]{if(controls[6]){controls[6]->setToggleState(!controls[6]->getToggleState(),juce::dontSendNotification);invoke(controls[6]);}};liveState.setTooltip("Enable or disable live hardware input monitoring");
  }
- static int preferredHeight(int width){return width<1000?92:106;}
+ static int preferredHeight(int width){return width<1000?92:PulseTheme::studioBarHeight+PulseTheme::transportHeight;}
  void paint(juce::Graphics& g)override{
-  g.fillAll(juce::Colour(0xff191b1f));g.setColour(juce::Colour(0xff202226));g.fillRect(0,0,getWidth(),43);
-  g.setColour(juce::Colour(0xff34383f));g.drawHorizontalLine(42,0,(float)getWidth());g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
-  g.setColour(juce::Colour(0xff101215));g.fillRoundedRectangle(deck.toFloat(),7);g.fillRoundedRectangle(lcd.toFloat(),5);
+  const int split=getWidth()<1000?43:PulseTheme::studioBarHeight;
+  g.fillAll(PulseTheme::bgPrimary);g.setColour(PulseTheme::header);g.fillRect(0,0,getWidth(),split);
+  g.setColour(juce::Colour(0xff34383f));g.drawHorizontalLine(split-1,0,(float)getWidth());g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
+  g.setColour(PulseTheme::transportDeck);g.fillRoundedRectangle(deck.toFloat(),7);
+  if(getWidth()<1000)g.fillRoundedRectangle(lcd.toFloat(),5);
   if(!outputMeter.isEmpty()){auto a=outputMeter.reduced(3,5);auto label=a.removeFromRight(std::min(56,a.getWidth()/2));g.setFont(10.f);g.setColour(PulseTheme::text);g.drawFittedText(juce::String(juce::Decibels::gainToDecibels(outputPeak,-60.f),1)+" dBFS",label,juce::Justification::centredRight,1);const float db=juce::Decibels::gainToDecibels(outputPeak,-60.f);int count=std::min(28,a.getWidth()/4);for(int i=0;i<count;++i){float threshold=-60.f+60.f*(i+1)/std::max(1,count);g.setColour(db>=threshold?juce::Colour(i>=count-2?0xffefb379:0xffc4f58a):juce::Colour(0xff343a36));g.fillRoundedRectangle((float)a.getX()+i*4,(float)a.getCentreY()-6,3.f,12.f,1.f);}}
  }
  void resized()override{
-  if(!title)return;auto r=getLocalBounds().reduced(8,4);auto first=r.removeFromTop(38);
+  if(!title)return;
+  const bool wide=getWidth()>=1000;
+  auto r=getLocalBounds();
+  auto first=r.removeFromTop(wide?PulseTheme::studioBarHeight:43).reduced(wide?24:8,4);
+  r=r.reduced(wide?24:8,wide?16:4);
   auto place=[&](juce::Component& c,juce::Rectangle<int>& a,int w,int h=28){auto q=a.removeFromLeft(std::min(w,a.getWidth()));if(q.getWidth()<5||q.getHeight()<5){c.setBounds(0,0,0,0);return;}c.setBounds(q.reduced(2,0).withSizeKeepingCentre(q.getWidth()-4,std::min(h,q.getHeight())));};
   auto brand=first.removeFromLeft(std::min(218,first.getWidth()/3));logo.setBounds(brand.removeFromLeft(35).withSizeKeepingCentre(32,32));brand.removeFromLeft(7);title->setBounds(brand.withSizeKeepingCentre(brand.getWidth(),30));
   auto shortcuts=first.removeFromRight(std::min(398,first.getWidth()));place(liveState,shortcuts,82);place(files,shortcuts,42);place(arr,shortcuts,86);place(mix,shortcuts,48);place(stage,shortcuts,43);place(ai,shortcuts,76);
   subtitle->setBounds(first.reduced(4,0));
-  r.removeFromTop(5);auto second=r;deck=second.removeFromLeft(std::min(184,second.getWidth()/3)).reduced(1,2);auto controlsArea=deck.reduced(5,1);for(auto* b:{&reset,&stop,&play,&record})place(*b,controlsArea,30);place(loop,controlsArea,48);
+  auto second=r;
+  deck=second.removeFromLeft(std::min(wide?216:184,second.getWidth()/3)).reduced(1,2);auto controlsArea=deck.reduced(5,1);for(auto* b:{&reset,&stop,&play,&record})place(*b,controlsArea,wide?36:30,wide?34:28);place(loop,controlsArea,wide?60:48);
   second.removeFromLeft(8);lcd=second.removeFromLeft(std::min(218,second.getWidth()/3)).reduced(1,1);auto inner=lcd.reduced(6,3);auto tc=inner.removeFromLeft(std::min(112,inner.getWidth()*3/5));tcLabel.setBounds(tc.removeFromTop(12));time->setBounds(tc);beatLabel.setBounds(inner.removeFromTop(12));beat.setBounds(inner);
   second.removeFromLeft(8);place(tempo,second,50);place(bpmLabel,second,30);place(meter,second,55);place(click,second,52);outputMeter=second.reduced(2,0);
   repaint();

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apply the approved Figma charcoal and lime tokens, flat controls, and wide studio shell dimensions across JUCE workspaces.
 - Configure Broadcast automatic gain cut and boost limits per project and undo the last Assisted gain change on a track.
 - Measure Broadcast true peak after the output fader and A/V delay.
 - Added independent Broadcast track reverb and delay sends with smoothing, project recall and scene recall.

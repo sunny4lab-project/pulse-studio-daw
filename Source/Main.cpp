@@ -117,6 +117,10 @@ public:
    setSize(size.x,size.y);
    for(int sidebar=0;sidebar<3;++sidebar){
     setSidebarMode(sidebar,false);
+    if(size.x==1700&&sidebar==0&&(navigationRail.getWidth()!=220
+       ||headerBar.getBounds()!=Rectangle<int>(220,0,1480,136)
+       ||statusBar.getBounds()!=Rectangle<int>(220,968,1480,32)))
+     return pulse::testFailure(__FILE__,__LINE__);
     for(int workspace=0;workspace<WorkspaceManager::count;++workspace){
      tabs[workspace].onClick();
      if(workspaces.index()!=workspace||workspaceInfo.getText()!=WorkspaceManager::names[workspace])
@@ -244,7 +248,7 @@ public:
    };
    arrangementDevicePanel.setOpenAction([this]{workspaces.select(Workspace::AudioDevices);resized();});
    addAndMakeVisible(timelineArrangement);addAndMakeVisible(arrangementToggle);addAndMakeVisible(arrangementMixerToggle);addAndMakeVisible(arrangementDivider);arrangementDivider.begin=[this]{arrangementDragStart=arrangementShare;};arrangementDivider.drag=[this](int delta){arrangementShare=jlimit(.20,.85,arrangementDragStart+(double)delta/std::max(1,arrangementAvailable));resized();};arrangementMixerToggle.onClick=[this]{arrangementMixerHidden=!arrangementMixerHidden;resized();};timelineArrangement.onOpenEditor=[this]{timelineButton.triggerClick();};arrangementToggle.onClick=[this]{showAlignedStems=!showAlignedStems;resized();};}
-  auto r=getLocalBounds();if(sidebarMode!=2)navigationRail.setBounds(r.removeFromLeft(sidebarMode==1?56:getWidth()>=1600?220:getWidth()>=1200?182:150));else navigationRail.setBounds(0,0,0,0);headerBar.setBounds(r.removeFromTop(HeaderBar::preferredHeight(r.getWidth())));statusBar.setBounds(r.removeFromBottom(StatusBar::preferredHeight(r.getWidth())));const int workspace=workspaces.index();navigationRail.setSelected(workspace);headerBar.setWorkspace(workspace);
+  auto r=getLocalBounds();if(sidebarMode!=2)navigationRail.setBounds(r.removeFromLeft(sidebarMode==1?56:getWidth()>=1600?PulseTheme::wideRailWidth:getWidth()>=1200?182:150));else navigationRail.setBounds(0,0,0,0);headerBar.setBounds(r.removeFromTop(HeaderBar::preferredHeight(r.getWidth())));statusBar.setBounds(r.removeFromBottom(StatusBar::preferredHeight(r.getWidth())));const int workspace=workspaces.index();navigationRail.setSelected(workspace);headerBar.setWorkspace(workspace);
   const bool showAssets=assetsShown&&(getWidth()>=1050||assetsExplicit);browser.setVisible(showAssets);
   arrangementDevicePanel.setVisible(showAssets&&workspace==7);
   if(showAssets){

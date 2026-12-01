@@ -22,13 +22,13 @@ class NavigationRail : public juce::Component {
  public:
   void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour&,bool hover,bool down)override{
    auto b=button.getLocalBounds().toFloat().reduced(.5f);const bool active=button.getToggleState();
-   g.setColour(active?juce::Colour(0xff2b3828):hover||down?juce::Colour(0xff1f252a):juce::Colour(0xff101316));g.fillRoundedRectangle(b,5.f);
-   if(active){g.setColour(juce::Colour(0xffc4f58a));g.fillRoundedRectangle(b.getX(),b.getCentreY()-9,2.f,18.f,1.f);}
+   g.setColour(active?PulseTheme::active:hover||down?PulseTheme::railCard:PulseTheme::rail);g.fillRoundedRectangle(b,5.f);
+   if(active){g.setColour(PulseTheme::accent);g.fillRoundedRectangle(b.getX(),b.getCentreY()-9,2.f,18.f,1.f);}
   }
   void drawButtonText(juce::Graphics& g,juce::TextButton& b,bool,bool)override{
    auto r=b.getLocalBounds().reduced(10,0);auto caption=b.getButtonText();auto number=caption.upToFirstOccurrenceOf("\n",false,false);auto label=caption.fromFirstOccurrenceOf("\n",false,false);bool active=b.getToggleState();
-   g.setFont(PulseTheme::font(10));g.setColour(juce::Colour(active?0xffc4f58a:0xff718490));g.drawFittedText(number,r.removeFromLeft(26),juce::Justification::centredLeft,1);
-   g.setColour(juce::Colour(active?0xffd1f5ad:0xffa1aeb9));g.setFont(PulseTheme::font(12,active));g.drawFittedText(label,r,juce::Justification::centredLeft,1);
+   g.setFont(PulseTheme::font(10));g.setColour(active?PulseTheme::accent:PulseTheme::railNumber);g.drawFittedText(number,r.removeFromLeft(26),juce::Justification::centredLeft,1);
+   g.setColour(active?PulseTheme::railSelection:PulseTheme::muted);g.setFont(PulseTheme::font(12,active));g.drawFittedText(label,r,juce::Justification::centredLeft,1);
   }
  } fullLook;
  inline static constexpr std::array<int,WorkspaceManager::count> order{7,1,13,8,6,3,4,5,9,10,15,11,0,2,14,12};
@@ -54,12 +54,15 @@ public:
  void setSession(const juce::String& name){if(sessionName!=name){sessionName=name;repaint();}}
  void setSelected(int i){selected=i;for(int j=0;j<WorkspaceManager::count;++j)if(items[j]){items[j]->setToggleState(i==j,juce::dontSendNotification);items[j]->setColour(juce::TextButton::buttonColourId,i==j?PulseTheme::active:PulseTheme::panel);items[j]->setColour(juce::TextButton::textColourOffId,i==j?PulseTheme::cyan:PulseTheme::text);}repaint();}
  void paint(juce::Graphics& g) override {
-  g.fillAll(juce::Colour(0xff101316));g.setColour(juce::Colour(0xff2c343b));g.drawVerticalLine(getWidth()-1,0,(float)getHeight());if(displayMode==0){
-   auto r=getLocalBounds().reduced(12,7);g.setColour(juce::Colour(0xffc4f58a));g.setFont(PulseTheme::font(10,true));g.drawText("STUDIO",r.removeFromTop(18),juce::Justification::centredLeft);
-   auto card=r.removeFromTop(40);g.setColour(juce::Colour(0xff1f252a));g.fillRoundedRectangle(card.toFloat(),5);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));g.drawFittedText(sessionName,card.reduced(9,4),juce::Justification::centredLeft,1);
-   g.setColour(juce::Colour(0xff81919e));g.setFont(PulseTheme::font(10,true));g.drawText("WORKSPACES",r.removeFromTop(24),juce::Justification::centredLeft);
+  g.fillAll(PulseTheme::rail);g.setColour(PulseTheme::railDivider);g.drawVerticalLine(getWidth()-1,0,(float)getHeight());if(displayMode==0){
+   const bool wide=getWidth()>=PulseTheme::wideRailWidth;
+   auto r=getLocalBounds().reduced(wide?20:12,wide?24:7);g.setColour(PulseTheme::accent);g.setFont(PulseTheme::font(10,true));g.drawText("STUDIO",r.removeFromTop(18),juce::Justification::centredLeft);
+   if(wide){r.removeFromTop(41);g.setColour(PulseTheme::railDivider);g.drawHorizontalLine(r.getY(),(float)r.getX(),(float)r.getRight());r.removeFromTop(19);}
+   auto card=r.removeFromTop(wide?52:40);g.setColour(PulseTheme::railCard);g.fillRoundedRectangle(card.toFloat(),5);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));g.drawFittedText(sessionName,card.reduced(9,4),juce::Justification::centredLeft,1);
+   if(wide)r.removeFromTop(17);
+   g.setColour(PulseTheme::railCaption);g.setFont(PulseTheme::font(10,true));g.drawText("WORKSPACES",r.removeFromTop(24),juce::Justification::centredLeft);
   }
 
  }
- void resized()override{if(!items[0])return;auto r=getLocalBounds();if(displayMode==0)r.removeFromTop(93);scroll.setBounds(r);const int h=displayMode==1?43:36;content.setSize(std::max(1,r.getWidth()-7),WorkspaceManager::count*h+(displayMode==0?4*23+14:10));auto a=content.getLocalBounds().reduced(4,5);for(int i:order)items[i]->setBounds(a.removeFromTop(h).reduced(1,2));a.removeFromTop(4);for(int i=0;i<4;++i){actions[i]->setButtonText(displayMode==1?std::array<const char*,4>{"Save","Load","FX","Byp"}[i]:std::array<const char*,4>{"Save","Load","Load FX","Bypass M1"}[i]);actions[i]->setBounds(a.removeFromTop(23).reduced(1));}}
+ void resized()override{if(!items[0])return;auto r=getLocalBounds();const bool wide=displayMode==0&&getWidth()>=PulseTheme::wideRailWidth;if(displayMode==0)r.removeFromTop(wide?195:93);scroll.setBounds(r);const int h=displayMode==1?43:wide?44:36;content.setSize(std::max(1,r.getWidth()-7),WorkspaceManager::count*h+(displayMode==0?4*23+14:10));auto a=content.getLocalBounds().reduced(wide?10:4,5);for(int i:order)items[i]->setBounds(a.removeFromTop(h).reduced(1,2));a.removeFromTop(4);for(int i=0;i<4;++i){actions[i]->setButtonText(displayMode==1?std::array<const char*,4>{"Save","Load","FX","Byp"}[i]:std::array<const char*,4>{"Save","Load","Load FX","Bypass M1"}[i]);actions[i]->setBounds(a.removeFromTop(23).reduced(1));}}
 };

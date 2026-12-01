@@ -4,7 +4,21 @@ namespace PulseTheme {
  // Read and updated on the JUCE message thread only. This controls paint style,
  // never audio processing or meter data.
  inline bool lowGraphics=false;
- inline const juce::Colour bgPrimary{0xff080c11},cyan{0xff14e8c6},panel{0xff0e151e},header{0xff0b1118},border{0xff233447},text{0xffe2e8f0},muted{0xff94a3b8},active{0xff0c3638},button{0xff131d29};
+ // Approved Figma shell and shared workspace surfaces.
+ inline constexpr int studioBarHeight=58,transportHeight=78,statusHeight=32,wideRailWidth=220;
+ inline const juce::Colour bgPrimary{0xff191b1f},accent{0xffc4f58a},cyan=accent,
+  panel{0xff20262b},header{0xff202226},border{0xff34383f},text{0xffe2e9ef},
+  muted{0xffa1aeb9},active{0xff2b3828},button{0xff2b2e34},
+  rail{0xff101316},railDivider{0xff2c343b},railCard{0xff1f252a},
+  railNumber{0xff546775},railSelection{0xffd1f5ad},railCaption{0xff81919e},
+  transportDeck{0xff101215},statusSurface{0xff141619};
+ inline void controlSurface(juce::Graphics& g,juce::Rectangle<float> bounds,
+                            juce::Colour fill,bool outlined){
+  if(bounds.isEmpty())return;
+  g.setColour(fill);
+  g.fillRoundedRectangle(bounds,5.f);
+  if(outlined){g.setColour(border);g.drawRoundedRectangle(bounds,5.f,1.f);}
+ }
  inline juce::Font font(float size,bool bold=false){return juce::Font(size,bold?juce::Font::bold:juce::Font::plain);}
  inline void style(juce::Label& l,float size,bool bold=false,juce::Colour c=text){l.setFont(font(size,bold));l.setColour(juce::Label::textColourId,c);}
  inline void apply(juce::LookAndFeel& l){l.setColour(juce::Slider::thumbColourId,cyan);l.setColour(juce::TextButton::buttonColourId,button);l.setColour(juce::TextButton::textColourOffId,text);l.setColour(juce::TextButton::textColourOnId,text);l.setColour(juce::ComboBox::backgroundColourId,panel);l.setColour(juce::ComboBox::outlineColourId,border);l.setColour(juce::Label::textColourId,text);l.setColour(juce::ListBox::backgroundColourId,panel);l.setColour(juce::TextButton::buttonOnColourId,active);l.setColour(juce::TextButton::textColourOnId,cyan);l.setColour(juce::ComboBox::textColourId,text);l.setColour(juce::TextEditor::backgroundColourId,bgPrimary);l.setColour(juce::TextEditor::textColourId,text);l.setColour(juce::TextEditor::outlineColourId,border);l.setColour(juce::Slider::textBoxBackgroundColourId,bgPrimary);l.setColour(juce::Slider::textBoxTextColourId,text);l.setColour(juce::Slider::textBoxOutlineColourId,border);l.setColour(juce::Slider::trackColourId,cyan);l.setColour(juce::PopupMenu::backgroundColourId,panel);l.setColour(juce::PopupMenu::textColourId,text);}

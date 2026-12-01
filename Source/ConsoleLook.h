@@ -6,28 +6,10 @@ class ConsoleLook : public LookAndFeel_V4 {
 public:
  Font getTextButtonFont(TextButton&,int height) override {return Font(jlimit(10.f,12.f,height*0.43f));}
  void drawButtonText(Graphics& g,TextButton& b,bool over,bool down) override {auto text=b.getButtonText();if(!text.containsChar('\n')){LookAndFeel_V4::drawButtonText(g,b,over,down);return;}auto a=b.getLocalBounds().reduced(1,3);g.setColour(b.getToggleState()?PulseTheme::cyan:PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::bold));g.drawFittedText(text.upToFirstOccurrenceOf("\n",false,false),a.removeFromTop(a.getHeight()/2),Justification::centred,1);g.setFont(9.f);g.drawFittedText(text.fromFirstOccurrenceOf("\n",false,false),a,Justification::centred,1);}
- // A shallow, painted bevel gives the console depth without textures, a 3D renderer,
- // frame-by-frame animation, or any extra work on the audio thread.
+ // Flat studio controls use the same surface as the workspace chrome.
  void drawButtonBackground(Graphics& g,Button& b,const Colour& base,bool over,bool down) override {
-  auto q=b.getLocalBounds().toFloat().reduced(0.8f);if(q.isEmpty())return;
-  const bool active=b.getToggleState();
-  if(PulseTheme::lowGraphics){
-   g.setColour(down?base.brighter(0.08f):over?base.brighter(0.04f):base);g.fillRoundedRectangle(q,4.f);
-   g.setColour(active?PulseTheme::cyan:PulseTheme::border);g.drawRoundedRectangle(q,4.f,0.9f);return;
-  }
-  auto top=base.brighter(down?0.04f:over?0.25f:0.16f);
-  auto bottom=base.darker(down?0.10f:0.31f);
-  g.setGradientFill(ColourGradient(top,q.getCentreX(),q.getY(),bottom,q.getCentreX(),q.getBottom(),false));
-  g.fillRoundedRectangle(q,4.f);
-  g.setColour(active?PulseTheme::cyan:over?PulseTheme::border.brighter(0.4f):PulseTheme::border);
-  g.drawRoundedRectangle(q,4.f,0.9f);
-  auto inset=q.reduced(2.f);
-  if(inset.getWidth()>4.f && inset.getHeight()>4.f){
-   g.setColour(Colours::white.withAlpha(down?0.035f:0.10f));
-   g.drawHorizontalLine((int)inset.getY(),inset.getX()+2.f,inset.getRight()-2.f);
-   g.setColour(Colours::black.withAlpha(down?0.14f:0.32f));
-   g.drawHorizontalLine((int)inset.getBottom(),inset.getX()+2.f,inset.getRight()-2.f);
-  }
+  const auto fill=base.brighter(down?.12f:over?.06f:0.f);
+  PulseTheme::controlSurface(g,b.getLocalBounds().toFloat().reduced(.7f),fill,over||b.hasKeyboardFocus(false));
  }
  void drawLinearSlider(Graphics& g,int x,int y,int w,int h,float pos,float minPos,float maxPos,const Slider::SliderStyle style,Slider& slider) override {
   if(style!=Slider::LinearVertical){LookAndFeel_V4::drawLinearSlider(g,x,y,w,h,pos,minPos,maxPos,style,slider);return;}
