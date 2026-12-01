@@ -36,6 +36,7 @@
 #include "Pages/AudioDevicePage.h"
 #include "UI/ArrangementDevicePanel.h"
 #include "UI/MasterSpectrum.h"
+#include "Pages/ArrangementMixer.h"
 #include "Pages/DeviceConnectPanel.h"
 #include "Pages/BroadcastPage.h"
 #include "Pages/AIEngineerPage.h"
@@ -102,7 +103,11 @@ public:
  struct ArrangementDivider final:Component{std::function<void()> begin;std::function<void(int)> drag;ArrangementDivider(){setMouseCursor(MouseCursor::UpDownResizeCursor);}void paint(Graphics& g)override{g.fillAll(Colour(0xff202328));g.setColour(Colour(0xff718490));g.fillRoundedRectangle(getLocalBounds().toFloat().withSizeKeepingCentre(42.f,2.f),1.f);}void mouseDown(const MouseEvent&)override{if(begin)begin();}void mouseDrag(const MouseEvent& ev)override{if(drag)drag(ev.getDistanceFromDragStartY());}} arrangementDivider;double arrangementShare=.54,arrangementDragStart=.54;int arrangementAvailable=1;
  ArrangementDevicePanel arrangementDevicePanel;
  MasterSpectrum masterSpectrum{e.masterSpectrum};
- TimelineArrangementPage timelineArrangement{e};TextButton arrangementToggle{"Stem playback"},arrangementMixerToggle{"Hide mixer"};bool arrangementUiConnected=false,showAlignedStems=false,arrangementMixerHidden=false;
+ TimelineArrangementPage timelineArrangement{e};
+ ArrangementMixer arrangementMix{e,timelineArrangement};
+ TextButton timelineMixToggle{"Timeline tracks"};
+ bool mixerShowsTimeline=false,arrangementShowsTimeline=true;
+ TextButton arrangementToggle{"Stem playback"},arrangementMixerToggle{"Hide mixer"};bool arrangementUiConnected=false,showAlignedStems=false,arrangementMixerHidden=false;
  ~Main()override{stopTimer();if(timelineDialog!=nullptr){if(auto* p=dynamic_cast<TimelineEditor*>(timelineDialog->getContentComponent()))p->shutdown();timelineDialog->exitModalState(0);}if(trackDialog!=nullptr){if(auto* p=dynamic_cast<TrackControlPanel*>(trackDialog->getContentComponent()))p->shutdown();trackDialog->exitModalState(0);}e.trackRecorder.stop();}
  void selectWorkspaceForCapture(int i){rackButton.setToggleState(false,dontSendNotification);masteringButton.setToggleState(false,dontSendNotification);workspaces.select(i==WorkspaceManager::count?13:i==WorkspaceManager::count+1?15:i);resized();timerCallback();}
  bool testWorkspaceNavigation(){
@@ -137,7 +142,32 @@ public:
      return pulse::testFailure(__FILE__,__LINE__);
    }
   }
+  if(!prepareArrangementSampleForCapture())return pulse::testFailure(__FILE__,__LINE__);
+  workspaces.select(Workspace::Recording);
+  resized();
+  if(!arrangementMix.isVisible()||!arrangementMix.exerciseTrackControls())
+   return pulse::testFailure(__FILE__,__LINE__);
+  workspaces.select(Workspace::Mixer);
+  resized();
+  timelineMixToggle.onClick();
+  if(!arrangementMix.isVisible()||timelineArrangement.mixerSelection()!=1)
+   return pulse::testFailure(__FILE__,__LINE__);
   return true;
+ }
+ bool prepareArrangementSampleForCapture(){
+  if(watchDevices)return false;
+  pulse::TimelineSession sample;
+  const char* names[]={"Keys","Bass","Lead","Harmony","Pad","Arpeggio"};
+  for(int i=0;i<6;++i){
+   pulse::TimelineTrack track;
+   track.name=names[i];
+   track.instrument=i%4;
+   track.pan=(i-2)*.15f;
+   for(int n=0;n<12;++n)
+    track.notes.push_back({(pulse::Frame)(n*48000+i*6000),24000,48+i*3+n%5,.65f});
+   sample.tracks.push_back(std::move(track));
+  }
+  return e.setTimeline(std::move(sample),0).isEmpty();
  }
  // Synthetic preview only. Never called from the normal application startup.
  bool prepareMixerSampleForCapture(){
@@ -193,6 +223,18 @@ public:
   if(!arrangementUiConnected){arrangementUiConnected=true;
    addChildComponent(arrangementDevicePanel);
    mixerPage.addChildComponent(masterSpectrum);
+   mixerPage.addChildComponent(arrangementMix);
+   addChildComponent(timelineMixToggle);
+   timelineMixToggle.onClick=[this]{
+    auto& show=workspaces.is(Workspace::Recording)?arrangementShowsTimeline:mixerShowsTimeline;
+    show=!show;resized();
+   };
+   arrangementMix.onEffects=[this](int bus){
+    workspaces.select(Workspace::Plugins);
+    rackButton.setToggleState(false,dontSendNotification);
+    rackPanel.selectRack(bus<0?e.rackCount():e.channelCount()+bus);
+    resized();
+   };
    arrangementDevicePanel.setOpenAction([this]{workspaces.select(Workspace::AudioDevices);resized();});
    addAndMakeVisible(timelineArrangement);addAndMakeVisible(arrangementToggle);addAndMakeVisible(arrangementMixerToggle);addAndMakeVisible(arrangementDivider);arrangementDivider.begin=[this]{arrangementDragStart=arrangementShare;};arrangementDivider.drag=[this](int delta){arrangementShare=jlimit(.20,.85,arrangementDragStart+(double)delta/std::max(1,arrangementAvailable));resized();};arrangementMixerToggle.onClick=[this]{arrangementMixerHidden=!arrangementMixerHidden;resized();};timelineArrangement.onOpenEditor=[this]{timelineButton.triggerClick();};arrangementToggle.onClick=[this]{showAlignedStems=!showAlignedStems;resized();};}
   auto r=getLocalBounds();if(sidebarMode!=2)navigationRail.setBounds(r.removeFromLeft(sidebarMode==1?56:getWidth()>=1600?220:getWidth()>=1200?182:150));else navigationRail.setBounds(0,0,0,0);headerBar.setBounds(r.removeFromTop(HeaderBar::preferredHeight(r.getWidth())));statusBar.setBounds(r.removeFromBottom(StatusBar::preferredHeight(r.getWidth())));const int workspace=workspaces.index();navigationRail.setSelected(workspace);headerBar.setWorkspace(workspace);
@@ -203,7 +245,15 @@ public:
    if(arrangementDevicePanel.isVisible())arrangementDevicePanel.setBounds(rail.removeFromBottom(103).reduced(2));
    browser.setBounds(rail);
   }r=r.reduced(4);const bool monitorWorkspace=workspaces.is(Workspace::Dashboard)||workspaces.is(Workspace::Live)||workspaces.is(Workspace::Mixer)||workspaces.is(Workspace::Broadcast)||workspaces.is(Workspace::Recording)||workspaces.is(Workspace::AI);monitor.setVisible(monitorWorkspace&&monitorMode!=2);if(monitor.isVisible()){monitor.setBounds(r.removeFromRight(monitorMode==0?210:48));r.removeFromRight(6);}else monitor.setBounds(0,0,0,0);
-  const bool pluginView=workspace==13||(workspace==2&&rackButton.getToggleState());auto pageHeader=r.removeFromTop(workspace==7?24:35);backToMixer.setVisible(pluginView);if(pluginView){backToMixer.setBounds(pageHeader.removeFromLeft(std::min(128,pageHeader.getWidth())).reduced(1));pageHeader.removeFromLeft(8);}workspaceInfo.setText(pluginView?String("Plugin Manager"):String(WorkspaceManager::names[workspace]),dontSendNotification);workspaceInfo.setBounds(pageHeader.reduced(4,0));r.removeFromTop(3);
+  const bool pluginView=workspace==13||(workspace==2&&rackButton.getToggleState());auto pageHeader=r.removeFromTop(workspace==7?24:35);backToMixer.setVisible(pluginView);
+  const bool canSwitchMix=!pluginView&&(workspace==2||(workspace==7&&!arrangementMixerHidden));
+  const bool showsTimeline=canSwitchMix&&e.timeline&&(workspace==7?arrangementShowsTimeline:mixerShowsTimeline);
+  timelineMixToggle.setVisible(canSwitchMix&&e.timeline!=nullptr);
+  if(timelineMixToggle.isVisible()){
+   timelineMixToggle.setButtonText(showsTimeline?"Hardware mixer":"Timeline mixer");
+   timelineMixToggle.setBounds(pageHeader.removeFromRight(std::min(122,pageHeader.getWidth())).reduced(1));
+  }
+  if(pluginView){backToMixer.setBounds(pageHeader.removeFromLeft(std::min(128,pageHeader.getWidth())).reduced(1));pageHeader.removeFromLeft(8);}workspaceInfo.setText(pluginView?String("Plugin Manager"):String(WorkspaceManager::names[workspace]),dontSendNotification);workspaceInfo.setBounds(pageHeader.reduced(4,0));r.removeFromTop(3);
   dashboard.setVisible(workspace==0);if(workspace==0)dashboard.setBounds(r);
   bool mixing=workspace==2||(workspace==7&&!arrangementMixerHidden);bool showRacks=workspace==13||(workspace==2&&rackButton.getToggleState());bool showMastering=workspace==15;masteringButton.setVisible(false);mastering.setVisible(showMastering);rackButton.setVisible(workspace==2&&!showRacks);rackPanel.setVisible(showRacks);
   for(auto* x:std::array<Component*,14>{&view,&sectionTitle,&modeLabel,&mode,&details,&master,&masterLabel,&prevBus,&nextBus,&busChoice,&renameBus,&busPageLabel,&firstBank,&nextBank})x->setVisible(mixing&&!showRacks);
@@ -230,16 +280,23 @@ public:
   if(showBuses){auto nav=r.removeFromTop(25);prevBus.setBounds(nav.removeFromLeft(52));busPageLabel.setBounds(nav.removeFromLeft(80));nextBus.setBounds(nav.removeFromLeft(52));busChoice.setBounds(nav.removeFromLeft(std::min(92,nav.getWidth()/2)));renameBus.setBounds(nav.removeFromLeft(std::min(90,nav.getWidth())).reduced(1));busPageLabel.setText("Buses "+String(busPage*4+1)+"-"+String(std::min(B,busPage*4+4))+"/"+String(B),dontSendNotification);prevBus.setEnabled(busPage>0);nextBus.setEnabled(busPage<(B-1)/4);}
   auto busRow=showBuses?r.removeFromTop(38):juce::Rectangle<int>();for(int b=0;b<B;++b){bool visible=showBuses&&b/4==busPage;busLabels[b].setVisible(visible);busSliders[b].setVisible(visible);if(visible){auto cell=busRow.removeFromLeft(busRow.getWidth()/(std::min(B,busPage*4+4)-b)).reduced(2);busLabels[b].setBounds(cell.removeFromTop(16));busSliders[b].setBounds(cell);}}
   inspectorScroll.setVisible(mixing&&inspectorShown&&!showRacks&&r.getWidth()>=(workspace==2?410:690));if(inspectorScroll.isVisible()){inspectorScroll.setBounds(r.removeFromRight(std::min(286,r.getWidth()*2/5)).reduced(2));inspector.setSize(std::max(1,inspectorScroll.getWidth()-12),std::max(570,inspectorScroll.getHeight()));}
-  if(showRacks)rackPanel.setBounds(r);if(showMastering)mastering.setBounds(r);mixerPage.setVisible(mixing&&!showRacks&&!showMastering);masterSpectrum.setVisible(false);if(mixing&&!showRacks&&!showMastering){mixerPage.setBounds(r);r=mixerPage.getLocalBounds().reduced(3);
+  if(showRacks)rackPanel.setBounds(r);if(showMastering)mastering.setBounds(r);mixerPage.setVisible(mixing&&!showRacks&&!showMastering);masterSpectrum.setVisible(false);arrangementMix.setVisible(false);if(mixing&&!showRacks&&!showMastering){mixerPage.setBounds(r);r=mixerPage.getLocalBounds().reduced(3);
    if(r.getWidth()>=380&&r.getHeight()>=100){
     masterSpectrum.setBounds(r.removeFromRight(std::min(150,r.getWidth()/4)).reduced(2,0));
     masterSpectrum.setVisible(true);
    }
-   auto* masterStrip=outputStrips[B];auto pinned=r.removeFromRight(std::min(144,std::max(76,r.getWidth()/3)));masterStrip->setBounds(pinned.reduced(2,0));r.removeFromRight(std::min(4,r.getWidth()));view.setBounds(r);const bool showInputs=workspace!=2||mixerBank!=1,showBusStrips=workspace==2&&mixerBank!=0;int width=detailMode?118:workspace==7?(getWidth()>=1600?136:getWidth()>=1200?108:86):70;int x=5;const int height=std::max(detailMode?375:230,r.getHeight()-20);for(auto* s:strips){s->setVisible(showInputs);if(showInputs){s->setBounds(x,3,width-4,height);x+=width;}}for(int i=0;i<outputStrips.size();++i){auto* s=outputStrips[i];bool visible=i==B||showBusStrips;s->setVisible(visible);if(visible){if(i==B){master.setVisible(true);s->update("Master");}else{busSliders[i].setVisible(true);s->setBounds(x,3,66,height);s->update(customNames[i]);x+=70;}}}bank.setSize(std::max(view.getWidth()-14,x+3),height+6);}
+   auto* masterStrip=outputStrips[B];auto pinned=r.removeFromRight(std::min(144,std::max(76,r.getWidth()/3)));masterStrip->setBounds(pinned.reduced(2,0));r.removeFromRight(std::min(4,r.getWidth()));view.setVisible(!showsTimeline);view.setBounds(r);
+   arrangementMix.setVisible(showsTimeline);
+   if(showsTimeline){timelineArrangement.refresh();arrangementMix.setBounds(r);arrangementMix.refresh();}
+   const bool showInputs=workspace!=2||mixerBank!=1,showBusStrips=workspace==2&&mixerBank!=0;int width=detailMode?118:workspace==7?(getWidth()>=1600?136:getWidth()>=1200?108:86):70;int x=5;const int height=std::max(detailMode?375:230,r.getHeight()-20);for(auto* s:strips){s->setVisible(showInputs);if(showInputs){s->setBounds(x,3,width-4,height);x+=width;}}for(int i=0;i<outputStrips.size();++i){auto* s=outputStrips[i];bool visible=i==B||showBusStrips;s->setVisible(visible);if(visible){if(i==B){master.setVisible(true);s->update("Master");}else{busSliders[i].setVisible(true);s->setBounds(x,3,66,height);s->update(customNames[i]);x+=70;}}}bank.setSize(std::max(view.getWidth()-14,x+3),height+6);}
   repaint();
  }
  void timerCallback() override {if(watchDevices)deviceMonitor.tick(deviceDialog!=nullptr);if(e.clipLoop&&!e.transport.isPlaying())e.stopClipLoop();bool edit=e.canEditInserts();if(watchDevices&&edit&&autosave.getToggleState()&&deviceDialog==nullptr&&timelineDialog==nullptr&&Time::getMillisecondCounterHiRes()-lastSnapshot>=120000){lastSnapshot=Time::getMillisecondCounterHiRes();auto error=saveProjectTo(recoveryFile());recoveryStatus.setText(error.isEmpty()?"Recovery snapshot saved.":error,dontSendNotification);}addTrack.setEnabled(edit);deleteTrack.setEnabled(edit&&!strips.isEmpty());auto inputs=activeInputs();for(auto* s:strips)s->refreshInputs(inputs);if(live.getToggleState()!=e.enabled.load()){live.setToggleState(e.enabled.load(),dontSendNotification);live.setButtonText(e.enabled.load()?"LIVE ON":"LIVE OFF");}if(dashboard.isVisible()){dashboard.setSession(projectName,mode.getText(),customNames);dashboard.refresh();}if(setlist.isVisible())setlist.refresh();if(matrix.isVisible())matrix.refresh();if(scenes.isVisible())scenes.refresh(e.enabled.load(),autosave.getToggleState(),recoveryStatus.getText());if(audioDevicePage.isVisible())audioDevicePage.refresh();if(externalPage.isVisible())externalPage.refresh();if(inspectorScroll.isShowing())inspector.refresh();if(bypassEffect.getToggleState()!=e.pluginBypass.load())bypassEffect.setToggleState(e.pluginBypass.load(),dontSendNotification);if(rackPanel.isVisible())rackPanel.refresh();if(mastering.isVisible())mastering.refresh();if(recordInfo.isVisible()){recordInfo.setText((e.trackRecorder.active()?String("Recording armed tracks"):e.multitrack.active()?String("Recording raw inputs"):String("Input capture idle"))+" | errors "+String((int)e.multitrack.missedBlocks.load()),dontSendNotification);recordInputs.setEnabled(!e.multitrack.active()&&!e.trackRecorder.active());}broadcastPage.tick();if(broadcastPage.isVisible())broadcastPage.refresh();if(aiPage.isVisible())aiPage.refresh(mode.getSelectedId());if(analyticsPage.isVisible())analyticsPage.refresh();monitor.mixMode=mode.getSelectedId();for(int b=0;b<B;++b)monitor.names[b]=customNames[b];if(monitor.isVisible())monitor.repaint();auto* device=e.devices.getCurrentAudioDevice();
   if(arrangementDevicePanel.isVisible())arrangementDevicePanel.refresh(device);
+  if(arrangementMix.isVisible()){
+   if(!e.timeline)resized();
+   else{timelineArrangement.refresh();arrangementMix.refresh();}
+  }else if(timelineMixToggle.isVisible()!=(e.timeline!=nullptr&&(workspaces.is(Workspace::Mixer)&&!rackButton.getToggleState()||(workspaces.is(Workspace::Recording)&&!arrangementMixerHidden))))resized();
   masterSpectrum.setDeviceRate(device&&device->isPlaying()&&!e.deviceFault.load()?device->getCurrentSampleRate():0.0);
   deviceMetrics.setText(device?String(device->getCurrentSampleRate()/1000,1)+" kHz | CPU "+String(e.devices.getCpuUsage()*100,0)+"%":"Audio offline",dontSendNotification);if(repeatPlayback&&repeatStarted&&!e.clipLoop&&e.transport.hasStreamFinished()&&device&&device->isPlaying()){e.transport.setPosition(0);e.transport.start();}if(e.transport.isPlaying())repeatStarted=true;subtitle.setText(projectName+" | "+(device?String(device->getCurrentSampleRate()/1000,1)+" kHz":"Audio offline"),dontSendNotification);headerBar.updateTransport(e.transport.isPlaying(),e.stereoRecording.load(),repeatPlayback||e.clipLoop!=nullptr,e.playbackClick.load(),e.enabled.load(),e.transport.getCurrentPosition(),e.projectBpm.load(),e.projectBeats.load(),e.peak.load());navigationRail.setSession(projectName);if(arrangement.isVisible())arrangement.refreshMode();bool active=e.enabled.load() && e.devices.getCurrentAudioDevice()!=nullptr && !e.deviceFault.load() && !e.alignmentFault.load() && e.peak.load()<0.9f && e.callbackDeadline.latestPermille.load()<900; bool anySolo=false; for(auto& c:e.ch) anySolo|=c.solo.load(); for(int i=0;i<outputStrips.size();++i)if(outputStrips[i]->isShowing()&&(i==B||outputStrips[i]->getBounds().intersects(view.getViewArea())))outputStrips[i]->update(i==B?String("Master"):customNames[i]);for(int b=0;b<B;++b)if(busLabels[b].isVisible())busLabels[b].setText(customNames[b]+"  "+String(Decibels::gainToDecibels(e.busPeak[b].load()),1)+" dBFS",dontSendNotification);bool speechNow=false;for(auto* s:strips)if(s->role.getSelectedId()==3&&!s->c.mute.load()&&s->c.peak.load()>.015f)speechNow=true;speechHoldTicks=active&&!anySolo?(speechNow?30:std::max(0,speechHoldTicks-1)):0;for(auto* s:strips){s->updateAuto(mode.getSelectedId(),active&&!anySolo,aiPage.getMixProfile(),speechHoldTicks>0);if(view.isShowing()&&s->getBounds().intersects(view.getViewArea())){s->refreshInserts();s->repaint();}}int unmuted=0; for(auto& c:e.ch) if(!c.mute.load()) ++unmuted; routeStatus.setText(!e.started?"Offline setup - connect to monitor":!e.enabled.load()?"Live inputs OFF":unmuted==0?"All channels muted - unmute one input":anySolo?"Auto paused: solo active":e.peak.load()>=0.9f?"Auto paused: high master peak":mode.getSelectedId()==1?"Manual mixing":"Auto ready | Stereo meter: post fader",dontSendNotification);statusBar.setDriver(device?device->getTypeName():String("Audio offline"));status.setText((device&&device->isPlaying()?String("Connected | ")+String(device->getCurrentSampleRate()/1000,1)+" kHz / "+String(device->getCurrentBufferSizeSamples()):String("Audio offline"))+" | CPU "+String(e.devices.getCpuUsage()*100,1)+"% | Peak "+String(Decibels::gainToDecibels(e.peak.load(),-100.f),1)+" dBFS | Write errors "+String((int)e.missedWrites.load()),dontSendNotification);}
 };
@@ -249,6 +306,17 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
 #endif
  setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--capture-ui")){MessageManager::callAsync([this]{Main preview(false);PNGImageFormat png;bool ok=true;for(auto size:std::array<Point<int>,3>{Point<int>(864,648),Point<int>(1360,800),Point<int>(1700,1000)}){preview.setSize(size.x,size.y);preview.selectSidebarForCapture(size.x>=1360?0:1);for(int w=0;w<=WorkspaceManager::count+1;++w){preview.selectWorkspaceForCapture(w);auto img=preview.createComponentSnapshot(preview.getLocalBounds());auto f=File::getCurrentWorkingDirectory().getChildFile("PulseStudio-UI-"+String(size.x)+(w==0?String():String("-")+String(w))+".png");f.deleteFile();auto stream=f.createOutputStream();ok=stream!=nullptr && png.writeImageToStream(img,*stream) && ok;}}
  if(preview.prepareMixerSampleForCapture()){preview.setSize(1360,800);preview.selectWorkspaceForCapture(2);for(int state=0;state<3;++state){preview.selectMonitorForCapture(state);auto img=preview.createComponentSnapshot(preview.getLocalBounds());auto f=File::getCurrentWorkingDirectory().getChildFile("PulseStudio-UI-Mixer-Sample-"+String(state==0?"expanded":state==1?"compact":"hidden")+".png");f.deleteFile();auto stream=f.createOutputStream();ok=stream!=nullptr&&png.writeImageToStream(img,*stream)&&ok;}}else ok=false;
+ if(preview.prepareArrangementSampleForCapture()){
+  for(auto size:std::array<Point<int>,3>{Point<int>(864,648),Point<int>(1360,800),Point<int>(1700,1000)}){
+   preview.setSize(size.x,size.y);preview.selectSidebarForCapture(size.x>=1360?0:1);
+   preview.selectWorkspaceForCapture(7);
+   const auto img=preview.createComponentSnapshot(preview.getLocalBounds());
+   auto file=File::getCurrentWorkingDirectory().getChildFile("PulseStudio-UI-Arrangement-Sample-"+String(size.x)+".png");
+   file.deleteFile();
+   auto stream=file.createOutputStream();
+   ok=stream!=nullptr&&png.writeImageToStream(img,*stream)&&ok;
+  }
+ }else ok=false;
  setApplicationReturnValue(ok?0:1);quit();});return;}struct W:DocumentWindow{W():DocumentWindow("Pulse Studio",Colour(0xff131a22),allButtons){setUsingNativeTitleBar(true);
   // Start as a normal, centred, resizable window. Leave room for the OS frame and taskbar even on small / high-DPI displays.
   auto* display=Desktop::getInstance().getDisplays().getPrimaryDisplay();

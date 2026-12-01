@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share an Arrangement track mixer between Arrangement and Mixer, with track selection, gain, pan, mute, solo, signal meters, and shortcuts to the assigned output rack.
+
 - Add the Arrangement audio-device summary and real post-master spectrum.
 - Open Routing Matrix from Broadcast Patch / I/O and keep the Arrangement timeline visible in mixer Details mode.
 - Restore expanded, compact, and hidden monitor modes in monitoring workspaces.

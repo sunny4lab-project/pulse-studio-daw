@@ -110,6 +110,38 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  }
 public:
  std::function<void()> onOpenEditor;
+ int mixerSelection()const{return selectedTrack;}
+ void selectFromMixer(int track){
+  refresh();
+  if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return;
+  if(selectedTrack!=track){selectedTrack=track;selectedClip=-1;}
+  if(track<firstVisibleTrack||track>=firstVisibleTrack+visibleRows()){
+   firstVisibleTrack=track;
+   clampScroll();
+  }
+  updateActions();
+  repaint();
+ }
+ bool updateTrackMix(const pulse::TimelineSource* source,int track,
+                     const std::function<void(pulse::TimelineTrack&)>& update){
+  if(!source||source!=e.timeline.get()||!editable())return false;
+  refresh();
+  if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return false;
+  auto next=model;
+  update(next.tracks[(size_t)track]);
+  auto error=e.setTimeline(std::move(next),e.transport.getCurrentPosition());
+  if(error.isNotEmpty()){
+   warn("Track mix unchanged",error);
+   return false;
+  }
+  const auto heights=individualHeights;
+  const int first=firstVisibleTrack;
+  refresh(true);
+  individualHeights=heights;
+  firstVisibleTrack=first;
+  selectFromMixer(track);
+  return true;
+ }
  explicit TimelineArrangementPage(Engine& engine):e(engine){
   for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize})addAndMakeVisible(b);
   rowSize.setTooltip("Set arrangement track height: compact, standard, expanded, large or fit");rowSize.onClick=[this]{chooseTrackHeight();};

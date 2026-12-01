@@ -19,6 +19,9 @@ inline bool testTimeline(){
  String error;auto source=TimelineSource::create(e.formats,model,error);if(!source||source->getTotalLength()!=96)return pulse::testFailure(__FILE__,__LINE__);
  AudioBuffer<float> data(2,96);AudioSourceChannelInfo info(&data,0,96);source->getNextAudioBlock(info);
  auto close=[](float a,float b){return std::abs(a-b)<.0001f;};
+ const auto keysPeak=source->trackPeak(1);
+ if(!close(keysPeak[0],.1f)||!close(keysPeak[1],.3f)||source->trackPeak(2)!=std::array<float,2>{})
+  return pulse::testFailure(__FILE__,__LINE__);
  if(!close(data.getSample(0,0),0)||!close(data.getSample(0,16),0)||!close(data.getSample(0,20),.1f)||!close(data.getSample(0,40),.3f)||!close(data.getSample(1,40),.5f)||!close(data.getSample(0,90),.1f))return pulse::testFailure(__FILE__,__LINE__);
  auto faster=model;faster.tracks.resize(1);auto& fc=faster.tracks[0].clips[0];fc.start=0;fc.offset=80;fc.length=24;fc.playbackRate=2;fc.fadeIn=fc.fadeOut=0;auto fast=TimelineSource::create(e.formats,faster,error);if(!fast)return pulse::testFailure(__FILE__,__LINE__);fast->getNextAudioBlock(info);if(fast->failed()||!close(data.getSample(0,0),.2f)||!close(data.getSample(0,23),.2f)||!close(data.getSample(0,24),0))return pulse::testFailure(__FILE__,__LINE__);
  if(!model.split(0,0,48)||model.tracks[0].clips.size()!=2||model.tracks[0].clips[1].offset!=40||model.tracks[0].clips[1].start!=48)return pulse::testFailure(__FILE__,__LINE__);

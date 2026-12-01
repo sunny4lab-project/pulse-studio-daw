@@ -34,9 +34,20 @@ inline bool validClip(const AudioClip& c,Frame available){
 class TimelineSource final : public juce::PositionableAudioSource {
  struct Item {const TimelineTrack* track;const AudioClip* clip;std::unique_ptr<juce::AudioFormatReader> reader;};
  TimelineSession model;std::vector<Item> items;
+ std::vector<std::array<float,2>> blockPeaks;
+ std::vector<std::array<std::atomic<float>,2>> trackPeaks;
  juce::AudioBuffer<float> scratch{2,8194};std::atomic<Frame> position{0};Frame total=0;bool anySolo=false;bool routed=false,loop=false;unsigned routeMask=0;
  std::atomic<bool> readError{false};
- explicit TimelineSource(TimelineSession s):model(std::move(s)){}
+ explicit TimelineSource(TimelineSession s):model(std::move(s)),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
+  for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
+ }
+ void mixSample(const juce::AudioSourceChannelInfo& info,const TimelineTrack& track,int channel,int frame,float sample){
+  const int output=outputStart(track)+channel;
+  if(output>=info.buffer->getNumChannels()||!std::isfinite(sample))return;
+  info.buffer->addSample(output,frame,sample);
+  auto& peak=blockPeaks[static_cast<std::size_t>(&track-model.tracks.data())][channel];
+  peak=std::max(peak,std::abs(sample));
+ }
 public:
  static std::unique_ptr<TimelineSource> create(juce::AudioFormatManager& formats,TimelineSession s,juce::String& error){
   auto src=std::unique_ptr<TimelineSource>(new TimelineSource(std::move(s)));
@@ -60,6 +71,10 @@ public:
  unsigned busMask()const{return routeMask;}
  int outputStart(const TimelineTrack& t)const{return routed&&t.bus>=0?2*(t.bus+1):0;}
  const TimelineSession& session()const{return model;}
+ std::array<float,2> trackPeak(std::size_t track)const noexcept{
+  if(track>=trackPeaks.size())return {};
+  return {trackPeaks[track][0].load(std::memory_order_relaxed),trackPeaks[track][1].load(std::memory_order_relaxed)};
+ }
  bool failed()const{return readError.load();}
  void prepareToPlay(int,double)override{}
  void releaseResources()override{}
@@ -72,6 +87,7 @@ public:
  }
 private:
  void renderBlock(const juce::AudioSourceChannelInfo& info,Frame pos){info.clearActiveBufferRegion();
+  std::fill(blockPeaks.begin(),blockPeaks.end(),std::array<float,2>{});
   for(auto& item:items){
    auto& t=*item.track;auto& c=*item.clip;auto& r=*item.reader;
    if(t.mute||(anySolo&&!t.solo)||(t.gain==0&&t.gainAutomation.empty())||c.gain==0)continue;
@@ -89,11 +105,14 @@ private:
      float env=1.f;if(c.fadeIn>0)env=std::min(env,(float)local/(float)c.fadeIn);
      if(c.fadeOut>0)env=std::min(env,(float)(c.length-1-local)/(float)c.fadeOut);
      float gain=automationAt(t.gainAutomation,p+i,t.gain),pan=automationAt(t.panAutomation,p+i,t.pan);float panL=std::min(1.f,1.f-pan),panR=std::min(1.f,1.f+pan);
-     for(int k=0;k<std::min(2,info.buffer->getNumChannels());++k){auto* data=scratch.getReadPointer(r.numChannels==1?0:k);float v=data[j]+f*(data[j+1]-data[j]);if(std::isfinite(v)&&outputStart(t)+k<info.buffer->getNumChannels())info.buffer->addSample(outputStart(t)+k,info.startSample+(int)(p-pos)+i,v*g*gain*env*(k?panR:panL));}
+     for(int k=0;k<std::min(2,info.buffer->getNumChannels());++k){auto* data=scratch.getReadPointer(r.numChannels==1?0:k);float v=data[j]+f*(data[j+1]-data[j]);mixSample(info,t,k,info.startSample+(int)(p-pos)+i,v*g*gain*env*(k?panR:panL));}
     }p+=n;
    }
   }
-  for(auto& t:model.tracks){if(t.mute||(anySolo&&!t.solo))continue;for(auto& note:t.notes){Frame begin=std::max(pos,note.start),end=std::min(pos+info.numSamples,note.start+note.length);for(Frame p=begin;p<end;++p){float value=instrumentSample(t.instrument,note.pitch,p-note.start,note.length,note.velocity,timelineRate)*automationAt(t.gainAutomation,p,t.gain);float pan=automationAt(t.panAutomation,p,t.pan);for(int k=0;k<std::min(2,info.buffer->getNumChannels());++k)if(outputStart(t)+k<info.buffer->getNumChannels())info.buffer->addSample(outputStart(t)+k,info.startSample+(int)(p-pos),value*std::min(1.f,1.f+(k?pan:-pan)));}}}
+  for(auto& t:model.tracks){if(t.mute||(anySolo&&!t.solo))continue;for(auto& note:t.notes){Frame begin=std::max(pos,note.start),end=std::min(pos+info.numSamples,note.start+note.length);for(Frame p=begin;p<end;++p){float value=instrumentSample(t.instrument,note.pitch,p-note.start,note.length,note.velocity,timelineRate)*automationAt(t.gainAutomation,p,t.gain);float pan=automationAt(t.panAutomation,p,t.pan);for(int k=0;k<std::min(2,info.buffer->getNumChannels());++k)mixSample(info,t,k,info.startSample+(int)(p-pos),value*std::min(1.f,1.f+(k?pan:-pan)));}}}
+  for(std::size_t i=0;i<trackPeaks.size();++i)
+   for(int channel=0;channel<2;++channel)
+    trackPeaks[i][channel].store(blockPeaks[i][channel],std::memory_order_relaxed);
  }
 };
 }
