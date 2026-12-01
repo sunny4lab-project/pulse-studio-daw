@@ -6,7 +6,8 @@
 class ArrangementMixer final : public juce::Component {
  class Strip final : public juce::Component {
  public:
-  juce::TextButton name, mute{"M"}, solo{"S"}, send{"Snd"}, effects;
+  juce::TextButton name, mute{"M"}, solo{"S"}, send{"Snd"}, effects, secondInsert;
+  juce::Rectangle<int> faderBed,meterBounds;
   juce::Slider gain, pan;
   std::array<float,2> peak{};
   juce::Colour trackColour=PulseTheme::muted;
@@ -15,7 +16,7 @@ class ArrangementMixer final : public juce::Component {
   bool selected=false;
 
   Strip(){
-   for(auto* child:std::array<juce::Component*,7>{&name,&mute,&solo,&send,&effects,&gain,&pan})
+   for(auto* child:std::array<juce::Component*,8>{&name,&mute,&solo,&send,&effects,&secondInsert,&gain,&pan})
     addAndMakeVisible(child);
    gain.setSliderStyle(juce::Slider::LinearVertical);
    gain.setRange(-60,juce::Decibels::gainToDecibels(4.0),.01);
@@ -34,25 +35,52 @@ class ArrangementMixer final : public juce::Component {
   }
   void resized()override{
    auto area=getLocalBounds().reduced(4);
-   name.setBounds(area.removeFromTop(23));
-   effects.setBounds(area.removeFromTop(22));
+   const bool full=getWidth()>=120&&getHeight()>=270;
+   auto title=area.removeFromTop(full?39:23);
+   name.setBounds(title.withTrimmedTop(full?10:0));
+   effects.setBounds(area.removeFromTop(full?20:22).reduced(full?5:0,1));
+   secondInsert.setVisible(full);
+   if(full)secondInsert.setBounds(area.removeFromTop(20).reduced(5,1));
    auto switches=area.removeFromBottom(23);
    send.setButtonText(getWidth()<94?juce::String::fromUTF8("\xe2\x86\x97"):juce::String("Snd"));
    send.setBounds(switches.removeFromRight(switches.getWidth()/3).reduced(1));
    mute.setBounds(switches.removeFromLeft(switches.getWidth()/2).reduced(1));
    solo.setBounds(switches.reduced(1));
-   pan.setBounds(area.removeFromTop(std::min(27,area.getHeight()/3)));
-   area.removeFromRight(16);
-   gain.setBounds(area);
+   if(full){
+    auto dial=area.removeFromTop(std::min(79,std::max(34,area.getHeight()-105)));
+    pan.setBounds(dial.withSizeKeepingCentre(48,std::min(48,dial.getHeight())));
+    const int bedHeight=std::min(125,std::max(0,area.getHeight()-16));
+    faderBed=area.withSizeKeepingCentre(std::min(92,area.getWidth()),bedHeight+16);
+    gain.setBounds(faderBed.withTrimmedRight(18).withTrimmedLeft(4));
+    meterBounds={faderBed.getRight()-15,faderBed.getY()+7,9,std::max(0,bedHeight-15)};
+    faderBed=faderBed.withTrimmedBottom(16);
+   }else{
+    pan.setBounds(area.removeFromTop(std::min(27,area.getHeight()/3)));
+    area.removeFromRight(16);
+    gain.setBounds(area);
+    faderBed={};
+    meterBounds={getWidth()-18,gain.getY()+2,13,std::max(0,gain.getHeight()-18)};
+   }
   }
   void paint(juce::Graphics& g)override{
-   g.setColour(selected?PulseTheme::active:PulseTheme::panel);
-   g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),4.f);
+   const auto bounds=getLocalBounds().toFloat().reduced(.5f);
+   if(PulseTheme::lowGraphics)g.setColour(selected?PulseTheme::active:juce::Colour(0xff2b3036));
+   else g.setGradientFill(juce::ColourGradient(selected?juce::Colour(0xff343c40):juce::Colour(0xff2b3036),
+       0.f,0.f,juce::Colour(0xff1e2227),0.f,bounds.getBottom(),false));
+   g.fillRoundedRectangle(bounds,5.f);
    g.setColour(selected?PulseTheme::cyan:PulseTheme::border);
    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),4.f,1.f);
    g.setColour(trackColour);
-   g.fillRect(getLocalBounds().reduced(5,1).removeFromTop(2));
-   PulseMeter::drawStereo(g,{getWidth()-18,gain.getY()+2,13,std::max(0,gain.getHeight()-18)},peak[0],peak[1]);
+   const bool full=!faderBed.isEmpty();
+   auto accent=getLocalBounds().reduced(full?9:5,1).withTrimmedTop(full?7:0);
+   g.fillRect(accent.removeFromTop(full?3:2));
+   if(full){
+    g.setColour(juce::Colour(0xff171b20));
+    g.fillRoundedRectangle(faderBed.toFloat(),5.f);
+    g.setColour(juce::Colour(0xff3d454e));
+    g.drawRoundedRectangle(faderBed.toFloat().reduced(.5f),5.f,1.f);
+   }
+   PulseMeter::drawStereo(g,meterBounds,peak[0],peak[1]);
   }
  };
 
@@ -159,6 +187,7 @@ class ArrangementMixer final : public juce::Component {
     });
    juce::CallOutBox::launchAsynchronously(std::move(controls),strip->send.getScreenBounds(),nullptr);
   };
+  strip->secondInsert.onClick=[this,track]{if(source&&source==engine.timeline.get()&&onEffects)onEffects(track);};
   strip->effects.onClick=[this,track]{
    if(source&&source==engine.timeline.get()&&onEffects){
     arrangement.selectFromMixer(track);
@@ -204,12 +233,17 @@ public:
    const auto mix=source->trackMix((std::size_t)i);
    strip.name.setButtonText(track.name);
    strip.trackColour=arrangement.mixerTrackColour((std::size_t)i);
-   strip.effects.setButtonText("Track FX");
-   const auto& firstInsert=track.inserts->slots[0];
-   juce::String description="Open this track's insert rack";
-   if(firstInsert.plugin)
-    description+="\nSlot 1: "+firstInsert.plugin->getName()+(firstInsert.bypass.load()?" (bypassed)":"");
-   strip.effects.setTooltip(description);
+   auto describeInsert=[&](juce::TextButton& button,int index,const juce::String& emptyLabel){
+    const auto& insert=track.inserts->slots[(std::size_t)index];
+    const bool bypassed=insert.plugin&&insert.bypass.load();
+    const auto name=insert.plugin?insert.plugin->getName():emptyLabel;
+    button.setButtonText(name);
+    button.setToggleState(insert.plugin&&!bypassed,juce::dontSendNotification);
+    button.setTooltip("Open this track's insert rack · slot "+juce::String(index+1)
+        +(insert.plugin?": "+name+(bypassed?" (bypassed)":""):" (empty)"));
+   };
+   describeInsert(strip.effects,0,"Track FX");
+   describeInsert(strip.secondInsert,1,"+ Insert");
    const bool gainAutomated=!track.gainAutomation.empty();
    const bool panAutomated=!track.panAutomation.empty();
    strip.gain.setEnabled(editable);
@@ -223,9 +257,14 @@ public:
    if(!strip.pan.isMouseButtonDown())strip.pan.setValue(panAutomated?mix.automationPanOffset:mix.pan,juce::dontSendNotification);
    strip.mute.setToggleState(mix.mute,juce::dontSendNotification);
    strip.solo.setToggleState(mix.solo,juce::dontSendNotification);
-   strip.peak=engine.transport.isPlaying()&&!engine.clipLoop?source->trackPeak((std::size_t)i):std::array<float,2>{};
-   strip.selected=i==selection;
-   strip.repaint();
+   const auto peak=engine.transport.isPlaying()&&!engine.clipLoop?source->trackPeak((std::size_t)i):std::array<float,2>{};
+   const bool selected=i==selection;
+   const bool selectionChanged=strip.selected!=selected;
+   const bool meterChanged=strip.peak!=peak;
+   strip.selected=selected;
+   strip.peak=peak;
+   if(selectionChanged)strip.repaint();
+   else if(meterChanged)strip.repaint(strip.meterBounds);
   }
  }
 
@@ -233,9 +272,9 @@ public:
   viewport.setBounds(getLocalBounds());
   empty.setBounds(getLocalBounds().reduced(8).removeFromTop(32));
   const int height=std::max(0,getHeight()-viewport.getScrollBarThickness());
-  pitch=juce::jlimit(78,146,getWidth()/std::max(1,strips.size()));
+  pitch=juce::jlimit(78,140,getWidth()/std::max(1,strips.size()));
   deck.setSize(std::max(getWidth(),strips.size()*pitch),height);
-  for(int i=0;i<strips.size();++i)strips[i]->setBounds(i*pitch+1,1,pitch-3,std::max(0,height-2));
+  for(int i=0;i<strips.size();++i)strips[i]->setBounds(i*pitch+1,1,pitch-4,std::max(0,height-2));
  }
 
  bool exerciseTrackControls(){
@@ -261,7 +300,8 @@ public:
  bool exerciseSelectedEffects(){
   const int track=arrangement.mixerSelection();
   if(!juce::isPositiveAndBelow(track,strips.size()))return false;
-  strips[track]->effects.onClick();
+  auto& strip=*strips[track];
+  (strip.secondInsert.isVisible()?strip.secondInsert:strip.effects).onClick();
   return true;
  }
 };
