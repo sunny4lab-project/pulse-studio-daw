@@ -1,10 +1,13 @@
 name: Pulse Studio build
 on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
 concurrency:
   group: pulse-studio-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   build:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -12,6 +15,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Record and verify build revision
+        shell: pwsh
+        run: |
+          $sha = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA) { throw "Unexpected checkout revision: $sha" }
+          New-Item -ItemType Directory -Force verification | Out-Null
+          [ordered]@{
+            source_sha = $sha
+            ref = $env:GITHUB_REF
+            workflow_run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            workflow_attempt = $env:GITHUB_RUN_ATTEMPT
+            platform = $env:RUNNER_OS
+            architecture = $env:RUNNER_ARCH
+            runner_image = $env:ImageVersion
+          } | ConvertTo-Json | Set-Content verification/build.json
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libgl1-mesa-dev
       - if: runner.os != 'Windows'
@@ -19,7 +37,9 @@ jobs:
       - if: runner.os == 'Windows'
         run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - run: cmake --build build --config Release --parallel 2
-      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Run CTest and preserve results
+        shell: pwsh
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --output-junit (Join-Path $env:GITHUB_WORKSPACE 'verification/ctest.xml')
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -37,7 +57,7 @@ jobs:
           if ($stemTest.ExitCode -ne 0) { throw "Native regression suite failed (exit $($stemTest.ExitCode)); see named checks above." }
           $preview = Start-Process -FilePath $exe.FullName -ArgumentList '--capture-ui' -WorkingDirectory $PWD.Path -Wait -PassThru
           if ($preview.ExitCode -ne 0) { throw 'UI snapshot failed' }
-          foreach ($width in @(864,1360)) { foreach ($workspace in (0..17)) { $suffix = if ($workspace -eq 0) { "" } else { "-$workspace" }; if (!(Test-Path "PulseStudio-UI-$width$suffix.png")) { throw "Missing UI snapshot $width/$workspace" } } }
+          foreach ($width in @(864,1360,1700)) { foreach ($workspace in (0..17)) { $suffix = if ($workspace -eq 0) { "" } else { "-$workspace" }; if (!(Test-Path "PulseStudio-UI-$width$suffix.png")) { throw "Missing UI snapshot $width/$workspace" } } }
           foreach ($mode in @("expanded","compact","hidden")) { if (!(Test-Path "PulseStudio-UI-Mixer-Sample-$mode.png")) { throw "Missing mixer layout sample $mode" } }
           choco install innosetup --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
@@ -45,6 +65,40 @@ jobs:
           New-Item -ItemType Directory -Force installer-output | Out-Null
           & $iscc "/DAppExe=$($exe.FullName)" "/O$($PWD.Path)\installer-output" packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $installer = Get-Item installer-output/PulseStudio-Setup.exe
+          $installDir = Join-Path $env:RUNNER_TEMP "PulseStudio-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $installedExe = Join-Path $installDir $exe.Name
+          $uninstaller = Join-Path $installDir 'unins000.exe'
+          $executableHash = (Get-FileHash -LiteralPath $exe.FullName).Hash
+          try {
+            $installation = Start-Process -FilePath $installer.FullName -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`""
+            ) -Wait -PassThru
+            if ($installation.ExitCode -ne 0) { throw "Installer smoke test exited $($installation.ExitCode)" }
+            if ((Get-FileHash -LiteralPath $installedExe -ErrorAction Stop).Hash -ne $executableHash) {
+              throw 'Installer payload differs from the verified executable'
+            }
+          } finally {
+            if (Test-Path -LiteralPath $uninstaller) {
+              $removal = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+              if ($removal.ExitCode -ne 0 -or (Test-Path -LiteralPath $installedExe)) { throw 'Uninstall smoke test failed' }
+            } else {
+              throw 'Uninstaller missing after installer smoke test'
+            }
+          }
+          $manifest = Get-Content verification/build.json -Raw | ConvertFrom-Json -AsHashtable
+          $manifest.product_version = $exe.VersionInfo.ProductVersion
+          $manifest.executable_sha256 = $executableHash
+          $manifest.installer_sha256 = (Get-FileHash -LiteralPath $installer.FullName).Hash
+          $manifest.install_payload_and_uninstall = 'passed'
+          $manifest | ConvertTo-Json | Set-Content verification/build.json
+          Copy-Item verification/build.json installer-output/build.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseStudio-Verification-${{ matrix.os }}-${{ github.sha }}
+          path: verification/
+          if-no-files-found: warn
       - if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
@@ -54,8 +108,8 @@ jobs:
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: PulseStudio-Windows-Installer
-          path: installer-output/PulseStudio-Setup.exe
+          name: PulseStudio-Windows-Installer-${{ github.sha }}
+          path: installer-output/
           if-no-files-found: error
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

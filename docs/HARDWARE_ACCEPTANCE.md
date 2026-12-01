@@ -150,6 +150,11 @@ sharing it.
 
 ## Evidence to attach to the acceptance result
 
+Record the source SHA, CI run and attempt, installer SHA-256, Windows edition
+and build or other OS version, machine and driver versions, and plugin versions.
+Attach the diagnostic output, external loopback or return measurements, and
+process CPU and memory traces. Use a separate row for each tested configuration.
+
 | Scenario | Device/backend | Rate | Buffer | Inputs/outputs | Result |
 | --- | --- | --- | --- | --- | --- |
 | WING USB | | | | | Pending physical test |

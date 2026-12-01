@@ -1,0 +1,34 @@
+# Development status
+
+## Audit baseline · 2026-11-30
+
+Source reviewed at `0d28fb1806ed113b2662c7edf62a19c69cf7f90d` on `feature/exact-ui-broadcast-console`. This checkout has no tracked `AGENTS.md` or `PROJECT_HANDOFF.md`. The project-specific handoff is distributed across the README files, [native overhaul status](../design/NATIVE_OVERHAUL_STATUS.md), [UI parity contract](../design/UI_PARITY.md), and [arrangement and mixer refinement](ARRANGEMENT_MIXER_REFINEMENT.md).
+
+## Verification
+
+| Check | Actual result |
+| --- | --- |
+| Windows x64 CMake configure and Release build | Blocked. The fallback NMake generator rejected `-A x64` and CMake found no Visual Studio 2022 instance when explicitly selecting that generator. Compilation never started. |
+| CTest against this checkout | Attempted after configure failed. No tests were registered in the build tree. |
+| Installed Pulse Studio 0.28.0, `--test-asio` | Exit 0. Verifies backend registration in that binary. |
+| Installed Pulse Studio 0.28.0, `--test-stems` | Exit 0. All 12 reported groups passed, covering stems, output mixes, production, project recall, mixer topology, device policy, consolidated behavior, track recording, timeline, music, production upgrades and plugin scanning. |
+| Installed Pulse Studio 0.28.0, `--capture-ui` | Exit 0. Generated 18 images at 864 px, 18 at 1360 px, and three mixer samples. Generated zero at 1700 px. Visual design approval remains pending. |
+| Hosted Actions, macOS/Linux, Windows installer | Unverified for this revision. The PR-triggered workflow lookup returned no runs for the baseline SHA. |
+
+The installed executable has no confirmed source SHA. Its results apply only to that executable. No feature is marked complete against the checkout.
+
+## Source findings
+
+- The native C++17 app uses JUCE 8.0.11, with device, mixer, arrangement, recording, plugin and project paths in `Source/`. CMake defines the DSP test executable. The Windows Actions job also checks startup, ASIO registration, the application’s native regression groups, UI capture, and Inno Setup compilation.
+- Source contains a pinned master strip, insert names and bypass indicators, adjustable arrangement lanes, broadcast processing and physical output controls. These need current-build verification. Mixer insert shortcuts open the rack. Dedicated arrangement-track strips and deeper browser and inspector integration remain pending.
+- File-backed timeline thumbnails are bounded and processed asynchronously. Third-party effects run inside the live process and callback, so their CPU, memory and timing impact remains unmeasured. The app has deadline counters for those measurements.
+- CI references actions by major-version tags and has no explicit workflow token permissions. Dependencies and plugin/project input handling still need a full defensive review. No vulnerability is confirmed by these observations.
+- The Windows installer script requires an elevated install and contains no signing configuration. Build output, clean install, launch, upgrade, uninstall, and compatibility checks remain pending.
+- Hardware acceptance is pending for WING USB, Dante DVS, a reference interface, FOH and broadcast isolation, physical stereo return and A/V sync, licensed plugin chains, true-peak measurement, and CPU/RAM and callback deadline testing. Use the [hardware checklist](HARDWARE_ACCEPTANCE.md).
+
+## Changes under verification
+
+- The arrangement Delete dialog retains the original track and clip and cancels if the arrangement model is replaced while confirmation is pending. Native GUI regression is pending.
+- Windows CI now requires all 18 UI captures at 1700 px as well as the existing two widths. Hosted verification is pending.
+- CI now writes revision and workflow provenance, retains CTest JUnit output, and checks the installed Windows executable hash and uninstall before uploading the installer. The hosted workflow has yet to run with these changes.
+- Comparing the installed binary’s Arrangement capture against Figma frame 2:2 showed a different shell and mixer layout, with no separate device panel or master spectrum. The HTML reference marks simulated actions and audio data as design-only. Exact-revision visual comparison and per-control acceptance remain open. See [the issue register](KNOWN_ISSUES.md).

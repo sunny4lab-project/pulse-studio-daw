@@ -7,6 +7,7 @@
 class TimelineArrangementPage final : public juce::Component, private juce::Timer {
  Engine& e;
  pulse::TimelineSession model;
+ std::size_t modelRevision=0;
  const pulse::TimelineSource* lastSource=nullptr;
  juce::Array<juce::File> lastStems;
  juce::TextButton add{"+ Add clip"},split{"Split"},erase{"Delete"},edit{"Open editor"},snapButton{"SNAP ON"},zoomIn{"+"},zoomOut{"-"},rowSize{"Height: 55"};
@@ -52,12 +53,18 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  }
  void deleteSelected(){
   if(!editable()||selectedTrack<0||selectedClip<0)return;
+  const auto revision=modelRevision;
+  const int track=selectedTrack,clip=selectedClip;
   juce::Component::SafePointer<TimelineArrangementPage> safe(this);
-  juce::AlertWindow::showOkCancelBox(juce::AlertWindow::QuestionIcon,"Delete audio clip?","Remove this clip from the current arrangement? Save your project first if you need to keep it.","Delete","Cancel",this,juce::ModalCallbackFunction::create([safe](int answer){
+  juce::AlertWindow::showOkCancelBox(juce::AlertWindow::QuestionIcon,"Delete audio clip?","Remove this clip from the current arrangement? Save your project first if you need to keep it.","Delete","Cancel",this,juce::ModalCallbackFunction::create([safe,revision,track,clip](int answer){
    if(!safe||!answer||!safe->editable())return;
+   safe->refresh();
+   if(safe->modelRevision!=revision)return;
    auto next=safe->model;
-   if(!juce::isPositiveAndBelow(safe->selectedTrack,(int)next.tracks.size())||!juce::isPositiveAndBelow(safe->selectedClip,(int)next.tracks[(size_t)safe->selectedTrack].clips.size()))return;
-   auto& clips=next.tracks[(size_t)safe->selectedTrack].clips;clips.erase(clips.begin()+safe->selectedClip);
+   if(!juce::isPositiveAndBelow(track,(int)next.tracks.size()))return;
+   auto& clips=next.tracks[(size_t)track].clips;
+   if(!juce::isPositiveAndBelow(clip,(int)clips.size()))return;
+   clips.erase(clips.begin()+clip);
    auto error=safe->e.setTimeline(std::move(next),safe->e.transport.getCurrentPosition());if(error.isNotEmpty())safe->warn("Delete failed",error);else safe->refresh(true);
   }));
  }
@@ -74,6 +81,7 @@ public:
  }
  void refresh(bool force=false){
   if(force||lastSource!=e.timeline.get()||lastStems!=e.stemFiles){
+   ++modelRevision;
    lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();individualHeights.assign(model.tracks.size(),0);dragTrack=-1;selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
   }else{updateActions();repaint();}
  }
