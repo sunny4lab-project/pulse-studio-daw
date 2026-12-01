@@ -187,13 +187,13 @@ class ArrangementMixer final : public juce::Component {
     });
    juce::CallOutBox::launchAsynchronously(std::move(controls),strip->send.getScreenBounds(),nullptr);
   };
-  strip->secondInsert.onClick=[this,track]{if(source&&source==engine.timeline.get()&&onEffects)onEffects(track);};
   strip->effects.onClick=[this,track]{
    if(source&&source==engine.timeline.get()&&onEffects){
     arrangement.selectFromMixer(track);
     onEffects(engine.timelineRackIndex(track));
    }
   };
+  strip->secondInsert.onClick=strip->effects.onClick;
  }
 
 public:
