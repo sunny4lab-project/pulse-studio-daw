@@ -61,7 +61,7 @@ class ArrangementMixer final : public juce::Component {
  juce::Label empty;
  const pulse::TimelineSource* source=nullptr;
  int selection=-1;
- static constexpr int pitch=91;
+ int pitch=91;
 
  void edit(int track,const std::function<void(pulse::TimelineTrack&)>& update){
   if(arrangement.updateTrackMix(source,track,update))
@@ -171,6 +171,7 @@ public:
   viewport.setBounds(getLocalBounds());
   empty.setBounds(getLocalBounds().reduced(8).removeFromTop(32));
   const int height=std::max(0,getHeight()-viewport.getScrollBarThickness());
+  pitch=juce::jlimit(78,146,getWidth()/std::max(1,strips.size()));
   deck.setSize(std::max(getWidth(),strips.size()*pitch),height);
   for(int i=0;i<strips.size();++i)strips[i]->setBounds(i*pitch+1,1,pitch-3,std::max(0,height-2));
  }
