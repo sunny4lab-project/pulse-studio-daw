@@ -16,8 +16,14 @@ inline bool testOutputMixes(){
  const float* inputs[]={input.getReadPointer(0),input.getReadPointer(1)};
  float* outputs[defaultOutputChannels];for(int c=0;c<defaultOutputChannels;++c)outputs[c]=output.getWritePointer(c);
  juce::AudioIODeviceCallbackContext context{};
+ engine.masterSpectrum.request();
  engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);
  auto close=[](float a,float b){return std::abs(a-b)<.001f;};
+ pulse::SpectrumCapture::Frame spectrum;
+ if(!engine.masterSpectrum.read(spectrum)||spectrum.rate!=48000)return pulse::testFailure(__FILE__,__LINE__);
+ for(int i=0;i<(int)pulse::SpectrumCapture::frameSize;++i)
+  if(!close(spectrum.channels[0][i],output.getSample(0,i))||!close(spectrum.channels[1][i],output.getSample(1,i)))
+   return pulse::testFailure(__FILE__,__LINE__);
  if(!engine.auxAvailable[0].load()||!close(output.getSample(0,samples-1),.1f)||!close(output.getSample(1,samples-1),.2f)||!close(output.getSample(2,samples-1),.025f)||!close(output.getSample(3,samples-1),.05f)||!close(output.getSample(4,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);
  if(!close(ch.postL.load(),.2f)||!close(ch.postR.load(),.4f)||!close(engine.busLeft[3].load(),.2f)||!close(engine.busRight[3].load(),.4f)||!close(engine.masterLeft.load(),.1f)||!close(engine.masterRight.load(),.2f))return pulse::testFailure(__FILE__,__LINE__);
  engine.busPan[3]=1.f;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);if(!close(output.getSample(0,samples-1),0.f)||!close(output.getSample(1,samples-1),.2f))return pulse::testFailure(__FILE__,__LINE__);engine.busPan[3]=0.f;engine.busMute[3]=true;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);if(!close(output.getSample(1,samples-1),0.f)||!close(output.getSample(3,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);engine.busMute[3]=false;engine.masterMute=true;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);if(!close(output.getSample(1,samples-1),0.f)||!close(output.getSample(3,samples-1),.05f))return pulse::testFailure(__FILE__,__LINE__);engine.masterMute=false;

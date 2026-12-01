@@ -37,6 +37,7 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 - Added a live Audio Devices summary below the Arrangement asset browser and a post-master spectrum in the mixer at wider layouts. The audio callback only copies an on-demand stereo frame. FFT processing runs on the UI thread.
 - Routed Broadcast Patch / I/O to Routing Matrix, which contains input patch and output tabs, and kept the Arrangement timeline visible when mixer Details is enabled.
 - Added a CTest regression for frame assembly, sample-rate changes, stereo preservation, and consumer handoff.
+- Added native regression checks for all 16 workspace navigation handlers across three capture sizes and three sidebar modes, the Broadcast routing shortcut, Arrangement Details, and stereo spectrum capture from the actual master output. Wide captures now use expanded navigation for design comparison.
 
 - The arrangement Delete dialog retains the original track and clip and cancels if the arrangement model is replaced while confirmation is pending. Native GUI regression is pending.
 - Windows CI now requires all 18 UI captures at 1700 px as well as the existing two widths. Hosted verification is pending.
