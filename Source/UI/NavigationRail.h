@@ -20,7 +20,7 @@ class NavigationRail : public juce::Component {
  public:
   void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour&,bool hover,bool down)override{
    auto b=button.getLocalBounds().toFloat().reduced(.5f);const bool active=button.getToggleState();
-   g.setColour(active?PulseTheme::active:hover||down?PulseTheme::railCard:PulseTheme::rail);g.fillRoundedRectangle(b,5.f);
+   g.setColour(active?PulseTheme::active:hover||down?juce::Colour(0xff293137):juce::Colour(0xff1b2025));g.fillRoundedRectangle(b,5.f);
    if(active){g.setColour(PulseTheme::accent);g.fillRoundedRectangle(b.getRight()-3.f,b.getCentreY()-8,2.f,16.f,1.f);}
    if(button.hasKeyboardFocus(false)){g.setColour(PulseTheme::railCaption);g.drawRoundedRectangle(b.reduced(1.f),5.f,.8f);}
   }
@@ -41,7 +41,7 @@ class NavigationRail : public juce::Component {
    if(b.hasKeyboardFocus(false)){g.setColour(PulseTheme::railCaption);g.drawRoundedRectangle(area,4.f,.8f);}
   }
   void drawButtonText(juce::Graphics& g,juce::TextButton& b,bool,bool)override{
-   auto r=b.getLocalBounds().reduced(9,0);auto arrow=r.removeFromRight(12).toFloat().getCentre();
+   auto r=b.getLocalBounds().reduced(7,0);auto arrow=r.removeFromRight(12).toFloat().getCentre();const int group=(int)b.getProperties().getWithDefault("groupId",0);const Workspace icons[]={Workspace::Recording,Workspace::Broadcast,Workspace::Mixer,Workspace::Settings};auto icon=r.removeFromLeft(15).toFloat().withSizeKeepingCentre(12.f,12.f);pulseui::drawWorkspaceIcon(g,icon,icons[juce::jlimit(0,3,group)],PulseTheme::railCaption);r.removeFromLeft(3);
    const bool expanded=b.getToggleState();const bool containsActive=(bool)b.getProperties().getWithDefault("containsActive",false);
    g.setColour(containsActive?PulseTheme::railSelection:PulseTheme::railCaption);g.setFont(PulseTheme::font(10,true));
    g.drawFittedText(b.getButtonText(),r,juce::Justification::centredLeft,1);
@@ -61,7 +61,13 @@ class NavigationRail : public juce::Component {
  juce::String sessionName{"Untitled project"};
  std::array<juce::TextButton*,WorkspaceManager::count> items{};
  std::array<juce::TextButton*,4> actions{};
- int selected=0;juce::Component content;juce::Viewport scroll;
+ int selected=0;
+ struct GroupDeck final:juce::Component{
+  std::array<juce::Rectangle<int>,4> cards{};
+  void paint(juce::Graphics& g)override{g.setColour(juce::Colour(0xff1b2025));for(auto b:cards)if(!b.isEmpty())g.fillRoundedRectangle(b.toFloat(),6.f);}
+ } content;
+ juce::Viewport scroll;
+ bool audioOnline=false;
  int displayMode=1; // 0 = full, 1 = compact icon rail, 2 = hidden
 public:
  std::function<void(unsigned)> onGroupsChanged;
@@ -71,7 +77,7 @@ public:
   scroll.setViewedComponent(&content,false);scroll.setScrollBarsShown(true,false);scroll.setScrollBarThickness(5);
   scroll.getVerticalScrollBar().setColour(juce::ScrollBar::thumbColourId,juce::Colour(0xff505962));
   scroll.getVerticalScrollBar().setColour(juce::ScrollBar::backgroundColourId,PulseTheme::rail);
-  for(size_t i=0;i<groupHeadings.size();++i){auto& heading=groupHeadings[i];heading.setButtonText(groupNames[i]);heading.setLookAndFeel(&groupLook);heading.setWantsKeyboardFocus(true);
+  for(size_t i=0;i<groupHeadings.size();++i){auto& heading=groupHeadings[i];heading.setButtonText(groupNames[i]);heading.getProperties().set("groupId",(int)i);heading.setLookAndFeel(&groupLook);heading.setWantsKeyboardFocus(true);
    heading.onClick=[this,i]{expandedMask^=1u<<i;resized();repaint();if(onGroupsChanged)onGroupsChanged(expandedMask);};content.addAndMakeVisible(heading);}
   addAndMakeVisible(scroll);
  }
@@ -85,16 +91,19 @@ public:
  void bind(std::array<juce::TextButton,WorkspaceManager::count>& buttons,std::array<juce::TextButton*,4> extras){
   actions=extras;for(int i=0;i<WorkspaceManager::count;++i){items[i]=&buttons[i];items[i]->getProperties().set("workspaceId",i);items[i]->setTitle(WorkspaceManager::names[i]);items[i]->setButtonText(WorkspaceManager::names[i]);content.addAndMakeVisible(items[i]);}for(auto* b:actions)content.addAndMakeVisible(b);setDisplayMode(displayMode);setSelected(0);
  }
- void setSession(const juce::String& name){if(sessionName!=name){sessionName=name;repaint();}}
+ void setSession(const juce::String& name,bool online){if(sessionName!=name||audioOnline!=online){sessionName=name;audioOnline=online;repaint();}}
  void revealSelection(){if(displayMode==2||selected<0||selected>=WorkspaceManager::count||!items[selected]||!items[selected]->isVisible())return;const auto b=items[selected]->getBounds();const int top=scroll.getViewPositionY(),height=scroll.getViewHeight();if(height<=0)return;if(b.getY()<top)scroll.setViewPosition(0,b.getY());else if(b.getBottom()>top+height)scroll.setViewPosition(0,b.getBottom()-height);}
  void setSelected(int i){const bool changed=selected!=i;selected=i;for(int j=0;j<WorkspaceManager::count;++j)if(items[j]){items[j]->setToggleState(i==j,juce::dontSendNotification);items[j]->setColour(juce::TextButton::buttonColourId,i==j?PulseTheme::active:PulseTheme::panel);items[j]->setColour(juce::TextButton::textColourOffId,i==j?PulseTheme::cyan:PulseTheme::text);}if(changed){const int group=groupFor(i);if(displayMode==0&&group>=0&&!expanded((size_t)group)){expandedMask|=1u<<group;resized();if(onGroupsChanged)onGroupsChanged(expandedMask);}revealSelection();}for(size_t g=0;g<groupHeadings.size();++g){groupHeadings[g].getProperties().set("containsActive",groupFor(i)==(int)g);groupHeadings[g].repaint();}repaint();}
  void paint(juce::Graphics& g) override {
   g.fillAll(PulseTheme::rail);g.setColour(PulseTheme::railDivider);g.drawVerticalLine(getWidth()-1,0,(float)getHeight());if(displayMode==0){
    const bool wide=getWidth()>=PulseTheme::wideRailWidth;
-   auto r=getLocalBounds().reduced(wide?16:10,10);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(13,true));g.drawText("PULSE STUDIO",r.removeFromTop(21),juce::Justification::centredLeft);
-   r.removeFromTop(5);
-   auto card=r.removeFromTop(36);g.setColour(PulseTheme::railCard);g.fillRoundedRectangle(card.toFloat(),5);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12));g.drawFittedText(sessionName,card.reduced(9,4),juce::Justification::centredLeft,1);
-   r.removeFromTop(10);g.setColour(PulseTheme::railDivider);g.drawHorizontalLine(r.getY(),(float)r.getX(),(float)r.getRight());
+   auto r=getLocalBounds().reduced(wide?12:8,10);auto brand=r.removeFromTop(24);pulseui::drawWorkspaceIcon(g,brand.removeFromLeft(22).toFloat().withSizeKeepingCentre(18.f,18.f),Workspace::Recording,PulseTheme::accent);brand.removeFromLeft(4);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(13,true));g.drawFittedText("PULSE STUDIO",brand,juce::Justification::centredLeft,1);
+   r.removeFromTop(8);
+   auto card=r.removeFromTop(66);g.setColour(PulseTheme::railCard);g.fillRoundedRectangle(card.toFloat(),6);auto body=card.reduced(9,6);
+   g.setColour(PulseTheme::railCaption);g.setFont(PulseTheme::font(9,true));g.drawFittedText("ACTIVE SESSION",body.removeFromTop(14),juce::Justification::centredLeft,1);
+   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));g.drawFittedText(sessionName,body.removeFromTop(21),juce::Justification::centredLeft,1);
+   auto dot=body.removeFromLeft(12).toFloat().withSizeKeepingCentre(5.f,5.f);g.setColour(audioOnline?PulseTheme::accent:PulseTheme::muted);g.fillEllipse(dot);
+   g.setFont(PulseTheme::font(10));g.drawFittedText(audioOnline?"Audio engine online":"Audio engine offline",body,juce::Justification::centredLeft,1);
   }
 
  }
@@ -119,19 +128,21 @@ public:
  }
  void resized()override{
   if(!items[0])return;auto r=getLocalBounds();const bool full=displayMode==0,wide=full&&getWidth()>=PulseTheme::wideRailWidth;
-  if(full)r.removeFromTop(89);scroll.setBounds(r);
-  const int h=full?(wide?32:29):40,headingHeight=22;
+  if(full)r.removeFromTop(118);scroll.setBounds(r);
+  const int h=full?(wide?32:29):40,headingHeight=26,groupGap=6;
   int visibleCount=0;for(size_t g=0;g<groupSizes.size();++g)if(!full||expanded(g))visibleCount+=groupSizes[g];
-  const int contentHeight=visibleCount*h+(full?(int)groupSizes.size()*headingHeight+4*23+18:10);
+  const int contentHeight=visibleCount*h+(full?(int)groupSizes.size()*(headingHeight+groupGap+4)+4*23+18:10);
   content.setSize(std::max(1,r.getWidth()-5),contentHeight);
   auto a=content.getLocalBounds().reduced(wide?10:4,5);int position=0;
   for(size_t group=0;group<groupSizes.size();++group){
+   const int groupTop=a.getY();if(full)a.removeFromTop(2);
    auto& heading=groupHeadings[group];heading.setToggleState(expanded(group),juce::dontSendNotification);heading.setTooltip(juce::String(expanded(group)?"Collapse ":"Expand ")+groupNames[group]);heading.setVisible(full);
    if(full)heading.setBounds(a.removeFromTop(headingHeight));else heading.setBounds(0,0,0,0);
    const bool show=!full||expanded(group);
-   for(int n=0;n<groupSizes[group];++n){auto* item=items[order[(size_t)position++]];item->setVisible(show);item->setBounds(show?a.removeFromTop(h).reduced(1,1):juce::Rectangle<int>());}
-
+   for(int n=0;n<groupSizes[group];++n){auto* item=items[order[(size_t)position++]];item->setVisible(show);item->setBounds(show?a.removeFromTop(h).reduced(full?4:1,1):juce::Rectangle<int>());}
+   if(full){a.removeFromTop(2);content.cards[group]={a.getX(),groupTop,a.getWidth(),a.getY()-groupTop};a.removeFromTop(groupGap);}else content.cards[group]={};
   }
+  content.repaint();
   if(full){a.removeFromTop(4);for(int i=0;i<4;++i)if(actions[i]){actions[i]->setButtonText(std::array<const char*,4>{"Save","Load","Load FX","Bypass M1"}[i]);actions[i]->setBounds(a.removeFromTop(23).reduced(1));}}
  }
 };
