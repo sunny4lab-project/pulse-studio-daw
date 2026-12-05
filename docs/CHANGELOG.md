@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Make all four navigation groups independently collapsible with remembered state and selection-aware expansion. Keep compact shortcuts accessible.
+
 - Replace numbered workspace navigation with compact, task-grouped labels, restrained selection and neutral scrolling; keep all native workspace actions.
 
 - Add live Mute and Solo controls directly to Arrangement track headers, and align the wide transport deck and project identifier with Figma.

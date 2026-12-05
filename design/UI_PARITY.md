@@ -9,7 +9,7 @@ Apply the approved charcoal and lime design tokens, transport/header, navigation
 
 ## Operator-approved navigation override (2026-12-05)
 
-The original numbered Figma sidebar is superseded by the operator's request for a professional, unnumbered navigation. Use plain workspace names, logical Studio / Live & Broadcast / Tools / System groups, restrained active states, compact spacing and a neutral scrollbar. Keep all 16 workspace IDs and actions, plus full, compact and hidden modes. Do not reintroduce decorative sequence numbers or placeholder UI. Preserve the original Figma file as a reference, but this override takes priority for navigation.
+The original numbered Figma sidebar is superseded by the operator's request for a professional, unnumbered navigation. Use plain workspace names, logical Studio / Live & Broadcast / Tools / System groups, restrained active states, compact spacing and a neutral scrollbar. Each group is independently collapsible using its heading and subtle chevron; remember its state locally. A newly selected workspace from another navigation control reveals its group, while collapsing a group does not close the active workspace. Compact navigation always exposes all workspace shortcuts. Keep all 16 workspace IDs and actions, plus full, compact and hidden modes. Do not reintroduce decorative sequence numbers or placeholder UI. Preserve the original Figma file as a reference, but this override takes priority for navigation.
 
 ## Broadcast must be a dedicated mixer, not a stage view
 - Dedicated input device selection and input patch per channel (mono/stereo, shared bus when explicitly selected); add channels; separate input and ten-bus banks; channel color/name, gain, pan, mute, solo, channel selection and insert slots.

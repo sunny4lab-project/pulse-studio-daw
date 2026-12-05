@@ -96,3 +96,5 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 
 - Removed numeric workspace prefixes in the full native rail, grouped all 16 existing workspaces by task, moved Dashboard and Mixer into Studio, reduced vertical spacing, and muted the scrollbar. Added selected-item reveal and keyboard-focus styling. Workspace dispatch IDs and audio paths remain unchanged.
 - Extended the native navigation test to require exact unnumbered names, nonempty bounds and active state. Source review only; compilation, native tests, screenshots and operator approval remain pending. Hosted CI is intentionally skipped to avoid unauthorized compute while Codex may have local changes.
+
+- Follow-up: implemented independently collapsible navigation groups, keyboard-accessible headings, chevron states, active-group indication, compact-mode access to every shortcut, and local group-state persistence. Extended native navigation coverage to exercise the actual group callbacks at all three window sizes. No DSP changes. Exact-revision build, runtime regression and visual acceptance remain pending; hosted CI skipped.
