@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replace numbered workspace navigation with compact, task-grouped labels, restrained selection and neutral scrolling; keep all native workspace actions.
+
 - Add live Mute and Solo controls directly to Arrangement track headers, and align the wide transport deck and project identifier with Figma.
 
 - Apply the approved Figma charcoal and lime tokens, flat controls, and wide studio shell dimensions across JUCE workspaces.

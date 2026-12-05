@@ -7,6 +7,10 @@ Dashboard; Arrangement; Mixer; Live Performance; Plugin Manager; Instruments; AI
 
 Apply the approved charcoal and lime design tokens, transport/header, navigation rail, collapsible searchable sound/asset browser, status bar, inspector, timeline, channel colors, fader geometry, banks and scrollable content. Retain existing native workflows and test small and large desktop layouts against the HTML.
 
+## Operator-approved navigation override (2026-12-05)
+
+The original numbered Figma sidebar is superseded by the operator's request for a professional, unnumbered navigation. Use plain workspace names, logical Studio / Live & Broadcast / Tools / System groups, restrained active states, compact spacing and a neutral scrollbar. Keep all 16 workspace IDs and actions, plus full, compact and hidden modes. Do not reintroduce decorative sequence numbers or placeholder UI. Preserve the original Figma file as a reference, but this override takes priority for navigation.
+
 ## Broadcast must be a dedicated mixer, not a stage view
 - Dedicated input device selection and input patch per channel (mono/stereo, shared bus when explicitly selected); add channels; separate input and ten-bus banks; channel color/name, gain, pan, mute, solo, channel selection and insert slots.
 - Ten broadcast buses: Drums, Instruments, Vocals, Pastor, FX Reverb, FX Delay, Music, Speech, Ambience, Other. Keep bus routing and processing independent of FOH.

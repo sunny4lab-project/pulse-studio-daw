@@ -124,6 +124,8 @@ public:
      return pulse::testFailure(__FILE__,__LINE__);
     for(int workspace=0;workspace<WorkspaceManager::count;++workspace){
      tabs[workspace].onClick();
+     if(sidebar==0&&(tabs[workspace].getButtonText()!=WorkspaceManager::names[workspace]||tabs[workspace].getBounds().isEmpty()||!tabs[workspace].getToggleState()))
+      return pulse::testFailure(__FILE__,__LINE__);
      if(workspaces.index()!=workspace||workspaceInfo.getText()!=WorkspaceManager::names[workspace]
         ||browser.isVisible()!=(workspace==7&&size.x>=1050))
       return pulse::testFailure(__FILE__,__LINE__);

@@ -91,3 +91,8 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 - Windows CI now requires all 18 UI captures at 1700 px as well as the existing two widths. Hosted verification is pending.
 - CI now writes revision and workflow provenance, retains CTest JUnit output, and checks the installed Windows executable hash and uninstall before uploading the installer. The hosted workflow has yet to run with these changes.
 - Comparing the installed binary’s Arrangement capture against Figma frame 2:2 showed a different shell and mixer layout, with no separate device panel or master spectrum. The HTML reference marks simulated actions and audio data as design-only. Exact-revision visual comparison and per-control acceptance remain open. See [the issue register](KNOWN_ISSUES.md).
+
+### Navigation correction · 2026-12-05
+
+- Removed numeric workspace prefixes in the full native rail, grouped all 16 existing workspaces by task, moved Dashboard and Mixer into Studio, reduced vertical spacing, and muted the scrollbar. Added selected-item reveal and keyboard-focus styling. Workspace dispatch IDs and audio paths remain unchanged.
+- Extended the native navigation test to require exact unnumbered names, nonempty bounds and active state. Source review only; compilation, native tests, screenshots and operator approval remain pending. Hosted CI is intentionally skipped to avoid unauthorized compute while Codex may have local changes.
