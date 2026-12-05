@@ -24,3 +24,6 @@ Initial change in BroadcastPage.h converts existing independent broadcast gain c
 
 ## Acceptance
 Compare screenshots of all 16 workspaces against the reference at desktop resolutions. Verify no controls disappear when resizing (scroll/collapse instead). Test independent broadcast vs stage gain, pan, mute, solo, patch, bus and output isolation, real stereo meters, routing/arming safety, device disconnect, plugin scanning cancellation, recording and scene/project recall. Preserve low-latency realtime constraints: no UI allocations or blocking in audio callback, no automatic output arming, and safe migration of old sessions. Run Windows/macOS/Linux builds and native regression tests before distributing an installer.
+
+### Broadcast strip footer correction (operator feedback)
+Use legible, aligned Mute / Solo / Lock controls with distinct active states, not identical green pill buttons. Keep the post-fader peak readout numeric even during manual hold; indicate lock via its own control. Select and Inserts remain available without truncated labels. Avoid changes outside the rejected channel controls. Native screenshot approval remains required.

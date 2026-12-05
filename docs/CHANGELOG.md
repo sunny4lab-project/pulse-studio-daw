@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refine Broadcast strip controls with legible Mute, Solo, Lock, Select and Inserts labels, distinct active states and uninterrupted numeric peak readout.
+
 - Supersede Option B with approved Option C Control Room navigation and revise Broadcast input channel strip spacing, faders, pan and routing readability.
 
 - Adopt operator-approved Option B navigation: consistent workspace outline icons, Engineering grouping and icon-only compact rail with full tooltips.
