@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Adopt operator-approved Option B navigation: consistent workspace outline icons, Engineering grouping and icon-only compact rail with full tooltips.
+
 - Make all four navigation groups independently collapsible with remembered state and selection-aware expansion. Keep compact shortcuts accessible.
 
 - Replace numbered workspace navigation with compact, task-grouped labels, restrained selection and neutral scrolling; keep all native workspace actions.

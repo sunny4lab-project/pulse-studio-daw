@@ -1,21 +1,19 @@
 #pragma once
 #include "EnterpriseTheme.h"
 #include "WorkspaceManager.h"
+#include "WorkspaceIcons.h"
 class NavigationRail : public juce::Component {
  class CompactRailLook final : public juce::LookAndFeel_V4 {
  public:
   void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour&,bool hover,bool down)override{
    auto b=button.getLocalBounds().toFloat().reduced(.5f);const bool active=button.getToggleState();
-   g.setColour(active?PulseTheme::active:PulseTheme::button);g.fillRoundedRectangle(b,4.f);
-   g.setColour(active||hover||down?PulseTheme::cyan:PulseTheme::border);g.drawRoundedRectangle(b,4.f,1.f);
+   g.setColour(active?PulseTheme::active:hover||down?PulseTheme::railCard:PulseTheme::rail);g.fillRoundedRectangle(b,5.f);
+   if(active){g.setColour(PulseTheme::accent);g.fillRoundedRectangle(b.getRight()-3.f,b.getCentreY()-8.f,2.f,16.f,1.f);}
+   if(button.hasKeyboardFocus(false)){g.setColour(PulseTheme::railCaption);g.drawRoundedRectangle(b.reduced(1.f),5.f,.8f);}
   }
   void drawButtonText(juce::Graphics& g,juce::TextButton& button,bool,bool)override{
-   const auto caption=button.getButtonText();const auto first=caption.upToFirstOccurrenceOf("\n",false,false);
-   const auto second=caption.fromFirstOccurrenceOf("\n",false,false);const bool active=button.getToggleState();
-   auto b=button.getLocalBounds();g.setColour(active?PulseTheme::cyan:PulseTheme::muted);
-   g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),11.f,juce::Font::bold));
-   g.drawFittedText(first,b.removeFromTop(19),juce::Justification::centred,1);
-   g.setFont(PulseTheme::font(9));g.drawFittedText(second,b.removeFromTop(14),juce::Justification::centred,1);
+   const int id=(int)button.getProperties().getWithDefault("workspaceId",-1);
+   if(id>=0&&id<WorkspaceManager::count)pulseui::drawWorkspaceIcon(g,button.getLocalBounds().toFloat().withSizeKeepingCentre(19.f,19.f),static_cast<Workspace>(id),button.getToggleState()?PulseTheme::accent:PulseTheme::muted);
   }
   } compactLook;
  class FullRailLook final : public juce::LookAndFeel_V4 {
@@ -23,12 +21,15 @@ class NavigationRail : public juce::Component {
   void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour&,bool hover,bool down)override{
    auto b=button.getLocalBounds().toFloat().reduced(.5f);const bool active=button.getToggleState();
    g.setColour(active?PulseTheme::active:hover||down?PulseTheme::railCard:PulseTheme::rail);g.fillRoundedRectangle(b,5.f);
-   if(active){g.setColour(PulseTheme::accent);g.fillRoundedRectangle(b.getX()+1.f,b.getCentreY()-8,2.f,16.f,1.f);}
+   if(active){g.setColour(PulseTheme::accent);g.fillRoundedRectangle(b.getRight()-3.f,b.getCentreY()-8,2.f,16.f,1.f);}
    if(button.hasKeyboardFocus(false)){g.setColour(PulseTheme::railCaption);g.drawRoundedRectangle(b.reduced(1.f),5.f,.8f);}
   }
   void drawButtonText(juce::Graphics& g,juce::TextButton& b,bool,bool)override{
-   auto r=b.getLocalBounds().reduced(11,0);const bool active=b.getToggleState();
-   g.setColour(active?PulseTheme::railSelection:PulseTheme::muted);
+   auto r=b.getLocalBounds().reduced(10,0);const bool active=b.getToggleState();
+   const int id=(int)b.getProperties().getWithDefault("workspaceId",-1);
+   auto icon=r.removeFromLeft(18).toFloat().withSizeKeepingCentre(15.f,15.f);
+   if(id>=0&&id<WorkspaceManager::count)pulseui::drawWorkspaceIcon(g,icon,static_cast<Workspace>(id),active?PulseTheme::accent:PulseTheme::muted);
+   r.removeFromLeft(7);g.setColour(active?PulseTheme::railSelection:PulseTheme::text);
    g.setFont(PulseTheme::font(12,active));g.drawFittedText(b.getButtonText(),r,juce::Justification::centredLeft,1);
   }
  } fullLook;
@@ -51,8 +52,8 @@ class NavigationRail : public juce::Component {
  } groupLook;
  // Visual grouping only: workspace IDs, routing and callbacks remain unchanged.
  inline static constexpr std::array<int,WorkspaceManager::count> order{0,7,2,14,15,1,6,9,10,13,8,3,4,5,12,11};
- inline static constexpr std::array<int,4> groupSizes{5,4,2,5};
- inline static constexpr std::array<const char*,4> groupNames{"STUDIO","LIVE & BROADCAST","TOOLS","SYSTEM"};
+ inline static constexpr std::array<int,4> groupSizes{5,4,3,4};
+ inline static constexpr std::array<const char*,4> groupNames{"STUDIO","LIVE & BROADCAST","ENGINEERING","SYSTEM"};
  std::array<juce::TextButton,4> groupHeadings;
  unsigned expandedMask=15u;
  static int groupFor(int workspace){int index=0;for(size_t g=0;g<groupSizes.size();++g)for(int n=0;n<groupSizes[g];++n)if(order[(size_t)index++]==workspace)return (int)g;return -1;}
@@ -62,8 +63,6 @@ class NavigationRail : public juce::Component {
  std::array<juce::TextButton*,4> actions{};
  int selected=0;juce::Component content;juce::Viewport scroll;
  int displayMode=1; // 0 = full, 1 = compact icon rail, 2 = hidden
-inline static constexpr std::array<const char*,WorkspaceManager::count> codes{"Home","Live","Mix","Route","I/O","Ext","BC","Arr","AI","Set","Scene","Cfg","Stats","FX","Inst","Mstr"};
-inline static constexpr std::array<const char*,WorkspaceManager::count> subtitles{"Overview","Session","Console","Patch","Device","External","Cast","Timeline","Engineer","Songs","Recall","Prefs","Stats","Plugin","MIDI","Master"};
 public:
  std::function<void(unsigned)> onGroupsChanged;
  unsigned getExpandedGroups()const{return expandedMask;}
@@ -78,13 +77,13 @@ public:
  }
  ~NavigationRail()override{for(auto& heading:groupHeadings)heading.setLookAndFeel(nullptr);for(auto* item:items)if(item)item->setLookAndFeel(nullptr);}
  void setDisplayMode(int mode){displayMode=juce::jlimit(0,2,mode);for(int i=0;i<WorkspaceManager::count;++i)if(items[i]){
-  items[i]->setButtonText(displayMode==1?juce::String(codes[i])+"\n"+subtitles[i]:juce::String(WorkspaceManager::names[i]));
+  items[i]->setButtonText(WorkspaceManager::names[i]);
   items[i]->setLookAndFeel(displayMode==1?static_cast<juce::LookAndFeel*>(&compactLook):static_cast<juce::LookAndFeel*>(&fullLook));items[i]->setTooltip(WorkspaceManager::names[i]);}
   for(auto* action:actions)if(action)action->setVisible(displayMode==0);
   for(auto& heading:groupHeadings)heading.setVisible(displayMode==0);
   resized();revealSelection();repaint();}
  void bind(std::array<juce::TextButton,WorkspaceManager::count>& buttons,std::array<juce::TextButton*,4> extras){
-  actions=extras;for(int i=0;i<WorkspaceManager::count;++i){items[i]=&buttons[i];items[i]->setButtonText(WorkspaceManager::names[i]);content.addAndMakeVisible(items[i]);}for(auto* b:actions)content.addAndMakeVisible(b);setDisplayMode(displayMode);setSelected(0);
+  actions=extras;for(int i=0;i<WorkspaceManager::count;++i){items[i]=&buttons[i];items[i]->getProperties().set("workspaceId",i);items[i]->setTitle(WorkspaceManager::names[i]);items[i]->setButtonText(WorkspaceManager::names[i]);content.addAndMakeVisible(items[i]);}for(auto* b:actions)content.addAndMakeVisible(b);setDisplayMode(displayMode);setSelected(0);
  }
  void setSession(const juce::String& name){if(sessionName!=name){sessionName=name;repaint();}}
  void revealSelection(){if(displayMode==2||selected<0||selected>=WorkspaceManager::count||!items[selected]||!items[selected]->isVisible())return;const auto b=items[selected]->getBounds();const int top=scroll.getViewPositionY(),height=scroll.getViewHeight();if(height<=0)return;if(b.getY()<top)scroll.setViewPosition(0,b.getY());else if(b.getBottom()>top+height)scroll.setViewPosition(0,b.getBottom()-height);}
@@ -114,7 +113,7 @@ public:
    for(int n=0;n<groupSizes[g];++n){auto* item=items[order[(size_t)(offset+n)]];ok=ok&&item->isVisible()&&!item->getBounds().isEmpty();}
    offset+=groupSizes[g];
   }
-  setExpandedGroups(0);setDisplayMode(1);for(auto* item:items)ok=ok&&item->isVisible();
+  setExpandedGroups(0);setDisplayMode(1);for(int i=0;i<WorkspaceManager::count;++i)ok=ok&&items[i]->isVisible()&&items[i]->getButtonText()==WorkspaceManager::names[i]&&(int)items[i]->getProperties().getWithDefault("workspaceId",-1)==i;
   setDisplayMode(0);for(auto* item:items)ok=ok&&!item->isVisible();
   setExpandedGroups(original);onGroupsChanged=std::move(callback);return ok;
  }
