@@ -38,7 +38,8 @@ public:
  bool open(const std::string& name);
  void ring(std::atomic<std::uint32_t>& word);
  // Waits while word==seen, up to timeoutSec. Returns true once it differs.
- bool waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec);
+ // precise: must not overrun the timeout (audio thread). Relaxed waits may overrun but never spin.
+ bool waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec,bool precise=true);
 private:
  void* event=nullptr;
 };

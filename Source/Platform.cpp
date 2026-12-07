@@ -134,7 +134,7 @@ void Doorbell::ring(std::atomic<std::uint32_t>& word){
  (void)word;
 #endif
 }
-bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec){
+bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec,bool precise){
  const auto start=std::chrono::steady_clock::now();
  auto left=[&]{return timeoutSec-std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();};
  for(int i=0;i<64;++i)if(word.load(std::memory_order_acquire)!=seen)return true;   // brief spin
@@ -147,7 +147,8 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
   // A timed wait is rounded to the system timer tick (up to 15.6 ms), far longer than an audio
   // budget. Signals wake immediately, so use the event only when there is time to spare and
   // yield-spin through the last stretch before the deadline.
-  if(remaining>0.020)WaitForSingleObject((HANDLE)event,(DWORD)((remaining-0.017)*1000.0));
+  if(!precise)WaitForSingleObject((HANDLE)event,(DWORD)std::max(1.0,std::ceil(remaining*1000.0)));
+  else if(remaining>0.020)WaitForSingleObject((HANDLE)event,(DWORD)((remaining-0.017)*1000.0));
   else SwitchToThread();
 #else
  #if defined(PULSE_HAS_OS_SYNC)
@@ -157,7 +158,7 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
   }
  #endif
   // Fallback: sleeps that can oversleep are kept to a quarter of the time left; near the deadline, yield-spin.
-  if(remaining>0.001)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
+  if(!precise||remaining>0.001)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
   else std::this_thread::yield();
 #endif
  }

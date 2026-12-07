@@ -136,7 +136,7 @@ private:
   std::uint32_t seen=shared->request.load(std::memory_order_acquire);
   juce::MidiBuffer midi;
   while(!threadShouldExit()){
-   if(!requestBell.waitChange(shared->request,seen,.1))continue;
+   if(!requestBell.waitChange(shared->request,seen,.1,false))continue;   // idle wait: block, never spin
    const std::uint32_t req=shared->request.load(std::memory_order_acquire);seen=req;
    const int n=juce::jlimit(0,maxFrames,(int)shared->frames.load(std::memory_order_relaxed));
    {const juce::ScopedLock l(lock);
