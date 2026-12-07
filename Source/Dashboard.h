@@ -1,5 +1,6 @@
 #pragma once
 #include "AudioEngine.h"
+#include "SessionMarkers.h"
 #include "UI/EnterpriseTheme.h"
 #include "UI/RepaintGate.h"
 #include "UI/ChromeCache.h"
@@ -17,6 +18,7 @@ class Dashboard : public Component {
  }
 public:
  std::function<void()> onArrangement,onMixer,onOpenAudio;
+ std::function<void(double)> onLocate; // jump the transport to a session marker
  explicit Dashboard(Engine& engine):e(engine){setOpaque(true);addAndMakeVisible(arrangement);addAndMakeVisible(mixer);arrangement.setColour(TextButton::buttonColourId,PulseTheme::active);arrangement.onClick=[this]{if(onArrangement)onArrangement();};mixer.onClick=[this]{if(onMixer)onMixer();};
   // Getting started: connect -> create inputs -> mix. Both set-up steps live in Settings > Audio devices.
   for(auto* b:{&stepAudio,&stepInputs,&stepMixer})addAndMakeVisible(b);stepAudio.onClick=[this]{if(onOpenAudio)onOpenAudio();};stepInputs.onClick=stepAudio.onClick;stepMixer.onClick=[this]{if(onMixer)onMixer();};}
@@ -25,7 +27,7 @@ public:
   // Lean UI: repaint only when a displayed value changes.
   // Layout and labels repaint the page; live levels repaint only the output card or the bus row that changed.
   auto* d=e.devices.getCurrentAudioDevice();const bool ready=d&&d->isPlaying();pulse::DisplaySignature s;
-  s.flag(ready).integer(e.channelCount()).text(project).text(mixMode).integer(e.projectBpm.load()).flag(e.enabled.load()).integer(getWidth()).integer(getHeight());
+  s.flag(ready).integer(e.channelCount()).integer((long long)e.markers.revision()).integer(e.markers.sectionAt(e.transport.getCurrentPosition())).num(e.transport.getLengthInSeconds(),.5).text(project).text(mixMode).integer(e.projectBpm.load()).flag(e.enabled.load()).integer(getWidth()).integer(getHeight());
   for(auto& n:busNames)s.text(n);
   if(gate.changed(s)){repaint();outputGate.invalidate();for(auto& g:busGates)g.invalidate();outputGate.changed(outputSignature(ready));for(int b=0;b<B;++b)busGates[(size_t)b].changed(busSignature(ready,b));return;}
   outputGate.repaintIfChanged(*this,outputSignature(ready),output);
@@ -44,6 +46,13 @@ public:
   {auto a=steps.reduced(10).withTrimmedTop(34);const int w=a.getWidth()/3;for(auto* b:{&stepAudio,&stepInputs,&stepMixer}){auto c=a.removeFromLeft(w).reduced(6,0);b->setBounds(c.removeFromBottom(30).removeFromLeft(std::min(170,c.getWidth())));}}
   auto buttons=session.reduced(10).removeFromBottom(32);arrangement.setBounds(buttons.removeFromLeft(std::min(132,buttons.getWidth()/2)).reduced(1));mixer.setBounds(buttons.removeFromLeft(std::min(95,buttons.getWidth())).reduced(1));
  }
+ static constexpr int markerRowHeight=26;
+ juce::Rectangle<int> markerRows()const{return markers.reduced(10).withTrimmedTop(32).withTrimmedTop(29);}
+ void mouseUp(const MouseEvent& ev)override{
+  if(!markerRows().contains(ev.getPosition())||!onLocate)return;
+  const int i=(ev.y-markerRows().getY())/markerRowHeight;if(const auto* m=e.markers.at(i))onLocate(m->seconds);
+ }
+ void mouseMove(const MouseEvent& ev)override{const auto r=markerRows();const bool over=r.contains(ev.getPosition())&&e.markers.at((ev.y-r.getY())/markerRowHeight)!=nullptr;setMouseCursor(over?MouseCursor::PointingHandCursor:MouseCursor::NormalCursor);}
  void paint(Graphics& g) override {
   g.fillAll(PulseTheme::bgPrimary);auto* d=e.devices.getCurrentAudioDevice();bool ready=d&&d->isPlaying();
   panel(g,session,"Session overview");auto a=session.reduced(10).withTrimmedTop(31);kv(g,a.removeFromTop(27),"Project",project);kv(g,a.removeFromTop(27),"Workspace","Dashboard");kv(g,a.removeFromTop(27),"Audio engine",ready?"Connected":"Offline");kv(g,a.removeFromTop(27),"Tempo",String(e.projectBpm.load())+" BPM");
@@ -57,6 +66,16 @@ public:
     if(done[i]){g.setColour(PulseTheme::cyan);g.fillEllipse(top.removeFromLeft(14).toFloat().withSizeKeepingCentre(10.f,10.f));top.removeFromLeft(4);}
     g.setColour(done[i]?PulseTheme::cyan:PulseTheme::text);g.setFont(PulseTheme::font(12.5f,true));g.drawFittedText(titles[i],top,Justification::centredLeft,1);
     g.setColour(juce::Colour(0xffa3aeb8));g.setFont(PulseTheme::font(11.f));g.drawFittedText(notes[i],c.removeFromTop(32),Justification::topLeft,2);}}
-  g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(11));g.drawFittedText("No session markers yet. Song sections can be added when the arrangement marker editor is available.",a.removeFromTop(45).reduced(6,3),Justification::centredLeft,2);
+  if(e.markers.empty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(11));g.drawFittedText("No session markers yet. In the Arrangement, press M or double-click the ruler to mark song sections.",a.removeFromTop(45).reduced(6,3),Justification::centredLeft,2);}
+  else{const int current=e.markers.sectionAt(e.transport.getCurrentPosition());const double end=e.transport.getLengthInSeconds();const int bpm=e.projectBpm.load(),beats=e.projectBeats.load();
+   const int rows=std::max(0,a.getHeight()/markerRowHeight);const int shown=std::min(e.markers.size(),rows-(e.markers.size()>rows?1:0));
+   for(int i=0;i<shown;++i){auto row=a.removeFromTop(markerRowHeight);const auto& m=*e.markers.at(i);
+    if(i==current){g.setColour(PulseTheme::active);g.fillRect(row);g.setColour(PulseTheme::cyan);g.fillRect(row.withWidth(2));}
+    g.setColour(juce::Colour(0xff1a2636));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
+    auto c1=row.removeFromLeft(row.getWidth()/2),c2=row.removeFromLeft(row.getWidth()*2/3);
+    g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11.5f,i==current));g.drawFittedText(m.name,c1.reduced(8,0),Justification::centredLeft,1);
+    g.setColour(PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.drawText(pulse::barBeatAt(m.seconds,bpm,beats),c2.reduced(6,0),Justification::centredLeft);
+    const double len=e.markers.sectionLength(i,end);g.drawText(len>0?String(pulse::barsIn(len,bpm,beats),1):String("--"),row.reduced(6,0),Justification::centredLeft);}
+   if(shown<e.markers.size()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(10.5f));g.drawText("+ "+String(e.markers.size()-shown)+" more in the Arrangement",a.removeFromTop(markerRowHeight).reduced(8,0),Justification::centredLeft);}}
  }
 };

@@ -19,6 +19,7 @@
 #include "BroadcastTruePeakLimiter.h"
 #include "SendEffects.h"
 #include "MixerTopology.h"
+#include "SessionMarkers.h"
 #include "ChannelColours.h"
 #include <atomic>
 #include <cmath>
@@ -40,6 +41,7 @@ public:
  pulse::CallbackDeadline callbackDeadline;
  pulse::SpectrumCapture masterSpectrum;
  float broadcastAutoCutDb=6.f,broadcastAutoBoostDb=3.f; // Message-thread settings.
+ pulse::SessionMarkers markers; // session markers (message thread only; no audio impact)
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};std::atomic<bool> playbackClick{false},stereoRecording{false};
  std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;
  std::atomic<float> broadcastLeftPeak{0},broadcastRightPeak{0},broadcastShortLufs{-100},broadcastIntegratedLufs{-100},broadcastTruePeakEstimate{0};

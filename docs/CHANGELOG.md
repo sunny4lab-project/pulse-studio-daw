@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add session markers: add with M, + Marker or a ruler double-click; drag to move, right-click to rename or delete; [ and ] jump between markers. The Dashboard lists sections with start bar and length and locates on click. Project format 13 stores markers; formats 1-12 still load.
+
+- Lean 3D console UI (PR #2): gated repaints, cached chrome, new channel strips, Settings tabs, one-row header, collapsible left panels and page polish.
+
 - Refine Broadcast strip controls with legible Mute, Solo, Lock, Select and Inserts labels, distinct active states and uninterrupted numeric peak readout.
 
 - Supersede Option B with approved Option C Control Room navigation and revise Broadcast input channel strip spacing, faders, pan and routing readability.

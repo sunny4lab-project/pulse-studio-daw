@@ -12,6 +12,9 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  const pulse::TimelineSource* lastSource=nullptr;
  juce::Array<juce::File> lastStems;
  juce::TextButton add{"+ Add clip"},split{"Split"},erase{"Delete"},edit{"Open editor"},snapButton{"SNAP ON"},zoomIn{"+"},zoomOut{"-"},rowSize{"Height: 55"};
+ juce::TextButton markerAdd{"+ Marker"},markerPrev,markerNext;
+ int dragMarker=-1;bool markerMoved=false;
+ static constexpr int markerBand=13; // top strip of the ruler where marker flags sit
  bool snap=true;int zoom=1,selectedTrack=-1,selectedClip=-1,firstVisibleTrack=0;
  double seconds=120;
  int rowPixels=55; // zero means fit tracks to available height
@@ -161,7 +164,51 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    });
   });
  }
+// ---- Session markers (see SessionMarkers.h) ----
+ juce::Rectangle<int> rulerArea()const{return lanes.withHeight(rulerHeight).withTrimmedLeft(headingWidth());}
+ double secondsAtX(int x)const{auto r=rulerArea();return juce::jlimit(0.0,std::max(0.0,seconds),(double)(x-r.getX())/std::max(1,r.getWidth())*seconds);}
+ int xAtSeconds(double s)const{auto r=rulerArea();return r.getX()+(int)std::lround(r.getWidth()*s/std::max(1e-9,seconds));}
+ double barSeconds()const{return 60.0/std::max(1,e.projectBpm.load())*std::max(1,e.projectBeats.load());}
+ double snapped(double s)const{return snap?std::floor(s/barSeconds()+.5)*barSeconds():s;}
+ juce::Rectangle<int> markerFlag(int i)const{
+  const auto* m=e.markers.at(i);if(!m)return {};auto r=rulerArea();const int x=xAtSeconds(m->seconds);
+  const int w=juce::jlimit(18,120,juce::GlyphArrangement::getStringWidthInt(juce::Font(10.f,juce::Font::bold),m->name)+12);
+  return {x,r.getY()+1,w,markerBand};
+ }
+ int markerAt(juce::Point<int> p)const{
+  for(int i=e.markers.size()-1;i>=0;--i){auto f=markerFlag(i);if(f.expanded(3,1).contains(p)||(std::abs(p.x-f.getX())<=4&&rulerArea().contains(p)))return i;}
+  return -1;
+ }
+ void locate(double s){if(e.transport.getLengthInSeconds()>0)e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),s));repaint();}
+ void renameMarker(int i){
+  const auto* m=e.markers.at(i);if(!m)return;
+  auto* w=new juce::AlertWindow("Rename marker","Marker name",juce::MessageBoxIconType::NoIcon,this);
+  w->addTextEditor("name",m->name);w->addButton("Rename",1,juce::KeyPress(juce::KeyPress::returnKey));w->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+  juce::Component::SafePointer<TimelineArrangementPage> self(this);const auto original=*m;
+  w->enterModalState(true,juce::ModalCallbackFunction::create([self,w,original](int result){
+   if(!self||result!=1)return;
+   // The list may have changed while the dialog was open: rename the marker that is still at that spot.
+   const int now=self->e.markers.indexNear(original.seconds);
+   if(now>=0)self->e.markers.rename(now,w->getTextEditorContents("name"));self->repaint();}),true);
+ }
+ void showMarkerMenu(int i,double at){
+  juce::PopupMenu m;juce::Component::SafePointer<TimelineArrangementPage> self(this);
+  if(const auto* marker=e.markers.at(i)){
+   m.addSectionHeader(marker->name);m.addItem(1,"Go to marker");m.addItem(2,"Rename...");m.addItem(3,"Delete marker");
+   const double spot=marker->seconds;
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,spot](int id){if(!self)return;const int now=self->e.markers.indexNear(spot);if(now<0)return;
+    if(id==1)self->locate(spot);else if(id==2)self->renameMarker(now);else if(id==3){self->e.markers.remove(now);self->repaint();}});
+  }else{
+   m.addItem(1,"Add marker here");m.addItem(2,"Add marker at playhead");
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,at](int id){if(!self)return;if(id==1)self->addMarkerAt(at);else if(id==2)self->addMarkerAtPlayhead();});
+  }
+ }
 public:
+ // Adds a marker (snapped to the bar grid when Snap is on) and returns its index, or -1.
+ int addMarkerAt(double s){const int i=e.markers.add(snapped(s));repaint();return i;}
+ int addMarkerAtPlayhead(){const int i=e.markers.add(e.transport.getCurrentPosition());repaint();return i;}
+ bool gotoPreviousMarker(){const int i=e.markers.previous(e.transport.getCurrentPosition(),e.transport.isPlaying());if(i<0)return false;locate(e.markers.at(i)->seconds);return true;}
+ bool gotoNextMarker(){const int i=e.markers.next(e.transport.getCurrentPosition());if(i<0)return false;locate(e.markers.at(i)->seconds);return true;}
  std::function<void()> onOpenEditor;
  bool exerciseHeaderActions(){
   if(!e.timeline||trackActions.empty())return false;
@@ -201,7 +248,11 @@ public:
   return true;
  }
  explicit TimelineArrangementPage(Engine& engine):e(engine){setOpaque(true);
-  for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize})addAndMakeVisible(b);
+  for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize,&markerAdd,&markerPrev,&markerNext})addAndMakeVisible(b);
+  markerPrev.setButtonText(juce::String::fromUTF8("\xe2\x97\x80"));markerNext.setButtonText(juce::String::fromUTF8("\xe2\x96\xb6"));
+  markerAdd.setTooltip("Add a session marker at the playhead (M). Double-click the ruler to add one there; drag a marker to move it; right-click to rename or delete.");
+  markerPrev.setTooltip("Go to the previous marker ([)");markerNext.setTooltip("Go to the next marker (])");
+  markerAdd.onClick=[this]{addMarkerAtPlayhead();};markerPrev.onClick=[this]{gotoPreviousMarker();};markerNext.onClick=[this]{gotoNextMarker();};
   rowSize.setTooltip("Set arrangement track height: compact, standard, expanded, large or fit");rowSize.onClick=[this]{chooseTrackHeight();};
   add.onClick=[this]{if(onOpenEditor)onOpenEditor();};edit.onClick=add.onClick;
   split.onClick=[this]{splitAtPlayhead();};erase.onClick=[this]{deleteSelected();};
@@ -226,7 +277,7 @@ public:
   pulse::DisplaySignature s;
   s.integer((long long)modelRevision).integer(e.projectBpm.load()).integer(e.projectBeats.load()).num(seconds,1e-6).integer(zoom)
    .integer(firstVisibleTrack).integer(rowPixels).integer(selectedTrack).integer(selectedClip).integer(dragTrack).flag(snap)
-   .integer(lanes.getWidth()).integer(lanes.getHeight());
+   .integer(lanes.getWidth()).integer(lanes.getHeight()).integer((long long)e.markers.revision()).integer(dragMarker);
   for(int h:individualHeights)s.integer(h);
   for(const auto& t:model.tracks)s.text(t.name).db(t.gain,.1f,-60.f).flag(t.mute).flag(t.solo);
   for(const auto& w:waves)s.integer((long long)w.thumbnail->getNumSamplesFinished()).flag(w.thumbnail->isFullyLoaded());
@@ -240,7 +291,7 @@ public:
   auto place=[](juce::TextButton& b,juce::Rectangle<int>& r,int width){b.setBounds(r.removeFromLeft(std::min(width,r.getWidth())).reduced(1));};
   place(add,top,82);place(split,top,52);place(erase,top,57);place(edit,top,94);
   auto options=narrow?bounds.removeFromTop(30):top;
-  place(rowSize,options,88);place(snapButton,options,83);place(zoomOut,options,27);place(zoomIn,options,27);
+  place(rowSize,options,88);place(snapButton,options,83);place(zoomOut,options,27);place(zoomIn,options,27);options.removeFromLeft(8);place(markerAdd,options,82);place(markerPrev,options,27);place(markerNext,options,27);
   bounds.removeFromTop(2);lanes=bounds;clampScroll();updateTrackActions();
  }
  void paint(juce::Graphics& g)override{
@@ -295,11 +346,25 @@ public:
     g.setColour(colour);g.fillRoundedRectangle(juce::Rectangle<float>((float)left,(float)noteY,(float)std::max(3,right-left),4.f).getIntersection(row.toFloat()),1);
    }
   }
+  for(int i=0;i<e.markers.size();++i){// session markers: flag in the ruler, faint line through the lanes
+   const int x=xAtSeconds(e.markers.at(i)->seconds);if(x<ruler.getX()||x>ruler.getRight())continue;
+   const bool active=i==dragMarker;const auto colour=juce::Colour(active?0xfff6c98d:0xffefb379);
+   g.setColour(colour.withAlpha(.30f));g.drawVerticalLine(x,(float)ruler.getBottom(),(float)lanes.getBottom());
+   auto flag=markerFlag(i).getIntersection(ruler);if(flag.isEmpty())continue;
+   g.setColour(juce::Colour(0xff2a2318));g.fillRect(flag);g.setColour(colour);g.fillRect(flag.removeFromLeft(2));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());
+   g.setFont(juce::Font(10.f,juce::Font::bold));g.drawFittedText(e.markers.at(i)->name,flag.reduced(3,0),juce::Justification::centredLeft,1);
+  }
   const int playhead=ruler.getX()+(int)std::lround(ruler.getWidth()*e.transport.getCurrentPosition()/seconds);
   if(playhead>=ruler.getX()&&playhead<=ruler.getRight()){g.setColour(PulseTheme::playhead);g.drawVerticalLine(playhead,(float)lanes.getY(),(float)lanes.getBottom());}
   if(model.tracks.empty()){g.setColour(PulseTheme::muted);g.setFont(12.f);g.drawFittedText("No arrangement tracks yet. Open the editor to add audio clips or MIDI parts.",clipRegion().reduced(12),juce::Justification::centred,2);}
  }
  void mouseDown(const juce::MouseEvent& ev)override{
+  if(rulerArea().contains(ev.getPosition())){// ruler: markers and click-to-locate
+   const int hit=markerAt(ev.getPosition());
+   if(ev.mods.isPopupMenu()){showMarkerMenu(hit,snapped(secondsAtX(ev.x)));return;}
+   if(hit>=0){dragMarker=hit;markerMoved=false;locate(e.markers.at(hit)->seconds);return;}
+   locate(snapped(secondsAtX(ev.x)));return;
+  }
   if(ev.mods.isPopupMenu()){
    if(lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth()).contains(ev.getPosition()))
     showTrackMenu(trackAt(ev.y));
@@ -313,8 +378,15 @@ public:
   updateActions();repaint();
  }
  void mouseMove(const juce::MouseEvent& ev)override{const auto header=lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth());setMouseCursor(header.contains(ev.getPosition())&&trackAt(ev.y,true)>=0?juce::MouseCursor::UpDownResizeCursor:juce::MouseCursor::NormalCursor);}
- void mouseDrag(const juce::MouseEvent& ev)override{if(juce::isPositiveAndBelow(dragTrack,(int)individualHeights.size())){individualHeights[(size_t)dragTrack]=juce::jlimit(30,180,dragHeight+ev.getDistanceFromDragStartY());updateTrackActions();repaint();}}
- void mouseUp(const juce::MouseEvent&)override{if(dragTrack>=0){dragTrack=-1;clampScroll();updateTrackActions();repaint();}}
+ void mouseDoubleClick(const juce::MouseEvent& ev)override{
+  if(rulerArea().contains(ev.getPosition())&&markerAt(ev.getPosition())<0)addMarkerAt(secondsAtX(ev.x));
+  else if(const int hit=markerAt(ev.getPosition());hit>=0)renameMarker(hit);
+ }
+ void mouseDrag(const juce::MouseEvent& ev)override{
+  if(dragMarker>=0){if(ev.getDistanceFromDragStart()<3&&!markerMoved)return;
+   const int moved=e.markers.move(dragMarker,snapped(secondsAtX(ev.x)));if(moved>=0){dragMarker=moved;markerMoved=true;}repaint();return;}
+  if(juce::isPositiveAndBelow(dragTrack,(int)individualHeights.size())){individualHeights[(size_t)dragTrack]=juce::jlimit(30,180,dragHeight+ev.getDistanceFromDragStartY());updateTrackActions();repaint();}}
+ void mouseUp(const juce::MouseEvent&)override{if(dragMarker>=0){if(markerMoved)if(const auto* m=e.markers.at(dragMarker))locate(m->seconds);dragMarker=-1;repaint();return;}if(dragTrack>=0){dragTrack=-1;clampScroll();updateTrackActions();repaint();}}
  void mouseWheelMove(const juce::MouseEvent& ev,const juce::MouseWheelDetails& wheel)override{
   if(!lanes.withTrimmedTop(rulerHeight).contains(ev.getPosition())||maxFirstTrack()==0)return;
   int maximum=maxFirstTrack();firstVisibleTrack=juce::jlimit(0,maximum,firstVisibleTrack+(wheel.deltaY<0?3:-3));updateTrackActions();repaint();
