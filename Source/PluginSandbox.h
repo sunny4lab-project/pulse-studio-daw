@@ -5,26 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <thread>
-#include <csignal>
-#if JUCE_WINDOWS
- #ifndef NOMINMAX
-  #define NOMINMAX
- #endif
- #ifndef WIN32_LEAN_AND_MEAN
-  #define WIN32_LEAN_AND_MEAN
- #endif
- #include <windows.h>
-#else
- #include <fcntl.h>
- #include <sys/mman.h>
- #include <sys/stat.h>
- #include <unistd.h>
- #include <ctime>
- #if JUCE_LINUX
-  #include <linux/futex.h>
-  #include <sys/syscall.h>
- #endif
-#endif
+#include "Platform.h"
 // Out-of-process plugin hosting ("sandbox"). A sandboxed effect runs in a helper copy of Pulse
 // Studio started with JUCE's child-process channel. If the plugin crashes or hangs, only the helper
 // is affected: the slot passes its input through (dry), is flagged, and the show keeps running.
@@ -63,90 +44,7 @@ struct CallbackBudget {
  CallbackBudget(const CallbackBudget&)=delete;CallbackBudget& operator=(const CallbackBudget&)=delete;
 };
 
-// ---- Shared memory -------------------------------------------------------------------------
-class SharedMemory {
-public:
- ~SharedMemory(){close();}
- bool create(const juce::String& name,size_t bytes){return map(name,bytes,true);}
- bool open(const juce::String& name,size_t bytes){return map(name,bytes,false);}
- void* data()const{return ptr;}
- void close(){
-#if JUCE_WINDOWS
-  if(ptr)UnmapViewOfFile(ptr);if(handle)CloseHandle(handle);handle=nullptr;
-#else
-  if(ptr)munmap(ptr,size);if(fd>=0)::close(fd);fd=-1;if(owner&&key.isNotEmpty())shm_unlink(key.toRawUTF8());
-#endif
-  ptr=nullptr;owner=false;
- }
-private:
- void* ptr=nullptr;size_t size=0;bool owner=false;juce::String key;
-#if JUCE_WINDOWS
- HANDLE handle=nullptr;
- bool map(const juce::String& name,size_t bytes,bool make){
-  close();key="Local\\"+name;size=bytes;
-  handle=make?CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,(DWORD)bytes,key.toWideCharPointer())
-             :OpenFileMappingW(FILE_MAP_ALL_ACCESS,FALSE,key.toWideCharPointer());
-  if(!handle)return false;ptr=MapViewOfFile(handle,FILE_MAP_ALL_ACCESS,0,0,bytes);owner=make;return ptr!=nullptr;
- }
-#else
- int fd=-1;
- bool map(const juce::String& name,size_t bytes,bool make){
-  close();key="/"+name;size=bytes;
-  fd=shm_open(key.toRawUTF8(),make?(O_CREAT|O_EXCL|O_RDWR):O_RDWR,0600);if(fd<0)return false;owner=make;
-  if(make&&ftruncate(fd,(off_t)bytes)!=0){close();return false;}
-  void* p=mmap(nullptr,bytes,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);if(p==MAP_FAILED){close();return false;}
-  ptr=p;return true;
- }
-#endif
-};
-
-// ---- Cross-process wake-up ------------------------------------------------------------------
-// Wakes a waiter blocked until `word` differs from the value it last saw.
-class Doorbell {
-public:
- bool create(const juce::String& name){return init(name,true);}
- bool open(const juce::String& name){return init(name,false);}
- ~Doorbell(){
-#if JUCE_WINDOWS
-  if(event)CloseHandle(event);
-#endif
- }
- void ring(std::atomic<std::uint32_t>& word){
-#if JUCE_LINUX
-  syscall(SYS_futex,reinterpret_cast<std::uint32_t*>(&word),FUTEX_WAKE,1,nullptr,nullptr,0);
-#elif JUCE_WINDOWS
-  juce::ignoreUnused(word);SetEvent(event);
-#else
-  juce::ignoreUnused(word);
-#endif
- }
- // Waits while word==seen, up to timeoutSec. Returns true once it differs.
- bool waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec){
-  const auto start=std::chrono::steady_clock::now();
-  auto left=[&]{return timeoutSec-std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();};
-  for(int i=0;i<64;++i)if(word.load(std::memory_order_acquire)!=seen)return true;   // brief spin
-  while(word.load(std::memory_order_acquire)==seen){
-   const double remaining=left();if(remaining<=0)return false;
-#if JUCE_LINUX
-   timespec ts{(time_t)remaining,(long)((remaining-(double)(time_t)remaining)*1e9)};
-   syscall(SYS_futex,reinterpret_cast<std::uint32_t*>(&word),FUTEX_WAIT,seen,&ts,nullptr,0);
-#elif JUCE_WINDOWS
-   WaitForSingleObject(event,(DWORD)std::max(1.0,std::ceil(remaining*1000.0)));
-#else
-   std::this_thread::sleep_for(std::chrono::microseconds(remaining>0.002?50:10));
-#endif
-  }
-  return true;
- }
-private:
-#if JUCE_WINDOWS
- HANDLE event=nullptr;
- bool init(const juce::String& name,bool make){auto n=("Local\\"+name).toWideCharPointer();
-  event=make?CreateEventW(nullptr,FALSE,FALSE,n):OpenEventW(EVENT_ALL_ACCESS|SYNCHRONIZE,FALSE,n);return event!=nullptr;}
-#else
- bool init(const juce::String&,bool){return true;}
-#endif
-};
+using platform::SharedMemory;using platform::Doorbell;
 
 // ---- Control messages (XML in a MemoryBlock) -------------------------------------------------
 inline juce::MemoryBlock pack(const juce::XmlElement& x){const auto s=x.toString(juce::XmlElement::TextFormat().singleLine().withoutHeader());return {s.toRawUTF8(),s.getNumBytesAsUTF8()};}
@@ -220,7 +118,7 @@ private:
   if(auto* dx=x.getChildByName("PLUGIN"))d.loadFromXml(*dx);
   rate=x.getDoubleAttribute("rate",48000);block=x.getIntAttribute("block",512);
   const auto name=x.getStringAttribute("shm");
-  if(!memory.open(name,sizeof(Shared))||!requestBell.open(name+"q")||!responseBell.open(name+"r")){reply.setAttribute("error","Sandbox could not open shared audio memory.");return;}
+  if(!memory.open(name.toStdString(),sizeof(Shared))||!requestBell.open((name+"q").toStdString())||!responseBell.open((name+"r").toStdString())){reply.setAttribute("error","Sandbox could not open shared audio memory.");return;}
   shared=static_cast<Shared*>(memory.data());
   if(d.pluginFormatName==TestSandboxEffect::formatName())plugin=std::make_unique<TestSandboxEffect>(d.fileOrIdentifier);
   else plugin=formats.createPluginInstance(d,rate,block,error);
@@ -350,13 +248,11 @@ private:
  explicit SandboxedPlugin(const juce::PluginDescription& d):AudioPluginInstance(BusesProperties().withInput("In",juce::AudioChannelSet::stereo()).withOutput("Out",juce::AudioChannelSet::stereo())),description(d){}
  juce::String start(double rate,int block){
   sampleRate=rate>0?rate:48000;
-#if !JUCE_WINDOWS
   // A write to the pipe of a helper that has exited must fail, not terminate Pulse Studio (SIGPIPE).
-  static const bool pipeSignalIgnored=[]{::signal(SIGPIPE,SIG_IGN);return true;}();juce::ignoreUnused(pipeSignalIgnored);
-#endif
+  static const bool pipeSignalIgnored=[]{platform::ignoreBrokenPipeSignal();return true;}();juce::ignoreUnused(pipeSignalIgnored);
   static std::atomic<int> counter{0};
   const auto name="psbx"+juce::String::toHexString(juce::Random::getSystemRandom().nextInt())+"_"+juce::String(++counter); // <= 31 chars (macOS limit)
-  if(!memory.create(name,sizeof(Shared))||!requestBell.create(name+"q")||!responseBell.create(name+"r"))return "Could not create shared audio memory for the sandbox.";
+  if(!memory.create(name.toStdString(),sizeof(Shared))||!requestBell.create((name+"q").toStdString())||!responseBell.create((name+"r").toStdString()))return "Could not create shared audio memory for the sandbox.";
   shared=new(memory.data()) Shared();shared->magic=magicValue;
   coordinator=std::make_unique<Coordinator>(*this);
   if(!coordinator->launchWorkerProcess(juce::File::getSpecialLocation(juce::File::currentExecutableFile),processId,0,0))return "Could not start the plugin sandbox process.";

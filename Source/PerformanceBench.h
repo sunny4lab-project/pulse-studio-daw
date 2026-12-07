@@ -4,22 +4,7 @@
 #include "PluginSandbox.h"
 #include <chrono>
 #include <vector>
-#if JUCE_LINUX
- #include <fstream>
- #include <sys/resource.h>
-#elif JUCE_MAC
- #include <mach/mach.h>
- #include <sys/resource.h>
-#elif JUCE_WINDOWS
- #ifndef NOMINMAX
-  #define NOMINMAX
- #endif
- #ifndef WIN32_LEAN_AND_MEAN
-  #define WIN32_LEAN_AND_MEAN
- #endif
- #include <windows.h>
- #include <psapi.h>
-#endif
+#include "Platform.h"
 // PERF-01 baseline: repeatable, device-free measurement of the real audio callback under a
 // sustained live-mix load. A synthetic device prepares the engine exactly as a hardware start
 // would; the callback is then driven back-to-back (not paced) and every call is timed against
@@ -41,45 +26,7 @@ struct Result {
  juce::StringArray failures;                    // filled only for --gate
 };
 
-inline long long residentKb(){
-#if JUCE_LINUX
- std::ifstream f("/proc/self/status");std::string line;
- while(std::getline(f,line))if(line.rfind("VmRSS:",0)==0)return std::atoll(line.c_str()+6);
- return -1;
-#elif JUCE_MAC
- mach_task_basic_info info{};mach_msg_type_number_t count=MACH_TASK_BASIC_INFO_COUNT;
- return task_info(mach_task_self(),MACH_TASK_BASIC_INFO,(task_info_t)&info,&count)==KERN_SUCCESS?(long long)(info.resident_size/1024):-1;
-#elif JUCE_WINDOWS
- PROCESS_MEMORY_COUNTERS pmc{};return GetProcessMemoryInfo(GetCurrentProcess(),&pmc,sizeof pmc)?(long long)(pmc.WorkingSetSize/1024):-1;
-#else
- return -1;
-#endif
-}
-inline long long peakResidentKb(){
-#if JUCE_LINUX || JUCE_MAC
- rusage u{};getrusage(RUSAGE_SELF,&u);
- #if JUCE_MAC
- return (long long)(u.ru_maxrss/1024);
- #else
- return (long long)u.ru_maxrss;
- #endif
-#elif JUCE_WINDOWS
- PROCESS_MEMORY_COUNTERS pmc{};return GetProcessMemoryInfo(GetCurrentProcess(),&pmc,sizeof pmc)?(long long)(pmc.PeakWorkingSetSize/1024):-1;
-#else
- return -1;
-#endif
-}
-inline double processCpuSeconds(){
-#if JUCE_LINUX || JUCE_MAC
- rusage u{};getrusage(RUSAGE_SELF,&u);
- return u.ru_utime.tv_sec+u.ru_utime.tv_usec*1e-6+u.ru_stime.tv_sec+u.ru_stime.tv_usec*1e-6;
-#elif JUCE_WINDOWS
- FILETIME a,b,k,us;if(!GetProcessTimes(GetCurrentProcess(),&a,&b,&k,&us))return -1;
- auto t=[](FILETIME f){return (double)(((unsigned long long)f.dwHighDateTime<<32)|f.dwLowDateTime)*1e-7;};return t(k)+t(us);
-#else
- return -1;
-#endif
-}
+using platform::residentKb;using platform::peakResidentKb;using platform::processCpuSeconds;
 
 // Minimal device so Engine::audioDeviceAboutToStart prepares everything as for real hardware.
 class SyntheticDevice final : public juce::AudioIODevice {
