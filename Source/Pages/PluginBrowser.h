@@ -1,4 +1,5 @@
 #pragma once
+#include "../UI/EmptyState.h"
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
 #include "../PluginScanHelper.h"
@@ -13,6 +14,15 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  juce::TextEditor search;
  juce::ComboBox manufacturer,category;
  juce::ListBox list{"Installed effects",this};
+ EmptyState emptyList;
+ void updateEmpty(){
+  bool any=false;for(auto& p:known.getTypes())if(p.isInstrument==instruments){any=true;break;}
+  const juce::String kind=instruments?"instruments":"effects";
+  if(scanning)emptyList.set("Scanning plugins...","Plugins appear here as the scan finds them.");
+  else if(!any)emptyList.set("No plugins scanned yet","Scan your installed "+kind+" to build the library. Each plugin is checked in a separate helper, so a faulty one can't crash the app.","Scan installed");
+  else emptyList.set("No matches","Nothing matches the current search or filters.","Clear filters");
+  emptyList.setVisible(filtered.isEmpty());emptyList.setBounds(list.getBounds().withTrimmedTop(4));emptyList.toFront(false);
+ }
  juce::TextButton scan{"Scan installed"},file{"Scan file"},cancel{"Stop scan"},load{"Load selected"},favorite{"Favorite"},onlyFavorites{"Favorites only"},clearBlacklist{"Retry skipped"};
  std::unique_ptr<juce::FileChooser> chooser;
  struct Candidate{juce::String format,path;};
@@ -55,7 +65,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
    filtered.add(p);
   }
   struct Compare{int compareElements(const juce::PluginDescription& a,const juce::PluginDescription& b)const{return (a.manufacturerName+" "+a.name).compareNatural(b.manufacturerName+" "+b.name);}} compare;
-  filtered.sort(compare);list.updateContent();list.repaint();updateButtons();
+  filtered.sort(compare);list.updateContent();list.repaint();updateButtons();updateEmpty();
  }
  void updateButtons(){bool idle=!scanning&&scanOwner==nullptr&&e.canEditInserts(),selected=juce::isPositiveAndBelow(list.getSelectedRow(),filtered.size());scan.setEnabled(idle);file.setEnabled(idle);clearBlacklist.setEnabled(idle);cancel.setEnabled(scanning);load.setEnabled(idle&&selected);favorite.setEnabled(selected);}
  int getNumRows() override{return filtered.size();}
@@ -142,7 +152,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  bool beginScan(){
   if(scanning||scanOwner!=nullptr||!e.canEditInserts())return false;
   if(!directory().createDirectory().wasOk())return false;
-  scanOwner=this;scanning=true;discovering=false;nextCandidate=0;queue.clear();failures.clear();currentPath.clear();updateButtons();startTimer(100);return true;
+  scanOwner=this;scanning=true;discovering=false;nextCandidate=0;queue.clear();failures.clear();currentPath.clear();updateButtons();updateEmpty();startTimer(100);return true;
  }
  void startDefaultScan(){
   if(!beginScan())return;discovering=true;status.setText("Finding installed plugins in isolated helper...",juce::dontSendNotification);
@@ -169,7 +179,7 @@ public:
   favorite.onClick=[this]{int row=list.getSelectedRow();if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto id=filtered[row].createIdentifierString();if(favorites.contains(id))favorites.removeString(id);else favorites.add(id);persist();updateList();};
   onlyFavorites.setClickingTogglesState(true);onlyFavorites.onClick=[this]{updateList();};
   clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pedal().deleteFile();persist();startDefaultScan();};
-  restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle. Double-click to load.",juce::dontSendNotification);setSize(740,520);
+  restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle. Double-click to load.",juce::dontSendNotification);addChildComponent(emptyList);emptyList.onAction=[this]{bool any=false;for(auto& p:known.getTypes())if(p.isInstrument==instruments){any=true;break;}if(!any){if(scan.onClick&&scan.isEnabled())scan.onClick();}else{search.clear();manufacturer.setSelectedId(1,juce::dontSendNotification);category.setSelectedId(1,juce::dontSendNotification);onlyFavorites.setToggleState(false,juce::dontSendNotification);updateList();}};setSize(740,520);
  }
  void refreshAvailability(){updateButtons();}
  void focusLibrary(){search.grabKeyboardFocus();}
@@ -184,6 +194,6 @@ public:
  void resized()override{
   auto r=getLocalBounds().reduced(8);heading.setBounds(r.removeFromTop(26));r.removeFromTop(6);auto row=r.removeFromTop(30);int n=4;for(auto* b:{&scan,&file,&cancel,&clearBlacklist})b->setBounds(row.removeFromLeft(std::min(96,row.getWidth()/n--)).reduced(2));
   search.setBounds(r.removeFromTop(31).reduced(2));row=r.removeFromTop(27);manufacturer.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));category.setBounds(row.reduced(2));r.removeFromTop(4);
-  status.setBounds(r.removeFromBottom(36));row=r.removeFromBottom(28);n=3;for(auto* b:{&onlyFavorites,&favorite,&load})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));columns.setBounds(r.removeFromTop(27));list.setBounds(r);repaint();
+  status.setBounds(r.removeFromBottom(36));row=r.removeFromBottom(28);n=3;for(auto* b:{&onlyFavorites,&favorite,&load})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));columns.setBounds(r.removeFromTop(27));list.setBounds(r);updateEmpty();repaint();
  }
 };

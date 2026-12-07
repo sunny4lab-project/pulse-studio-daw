@@ -21,11 +21,11 @@ public:
  SettingsPage(){
   for(auto* c:std::array<juce::Component*,11>{&appearance,&navigation,&density,&inspector,&browser,&mixMode,&toggleBrowser,&toggleInspector,&autosave,&recover,&save})addAndMakeVisible(c);
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);
-  choices(appearance,{{"3D-inspired studio",1},{"Low graphics (flat)",2}});
+  choices(appearance,{{"3D console",1},{"Flat",2}});
   appearance.setSelectedId(1,juce::dontSendNotification);
-  appearance.setTooltip("Low graphics removes decorative gradients and bevels. Audio and metering stay unchanged.");
+  appearance.setTooltip("3D console draws bevels, shadows and knob/fader bodies from cached images, so it costs about the same CPU as Flat. Audio and metering are unchanged.");
   choices(navigation,{{"Compact - 56 px",1},{"Full labels",2},{"Hidden - Ctrl/Cmd+B",3}});
-  choices(density,{{"Compact - 70 px",1},{"Detailed - 118 px",2}});
+  choices(density,{{"Narrow - 58 px",3},{"Standard - 84 px",1},{"Detailed - 118 px",2}});
   choices(inspector,{{"Docked",1},{"Hidden",2}});
   choices(browser,{{"Expanded",1},{"Hidden",2}});
   choices(mixMode,{{"Manual",1},{"Assisted",2},{"Autonomous",3},{"Hybrid",4}});
@@ -43,11 +43,11 @@ public:
   save.setColour(juce::TextButton::buttonColourId,PulseTheme::active);
   save.onClick=[this]{status.setText(onSave?onSave():"Preferences are not connected.",juce::dontSendNotification);};
  }
- void refresh(int rail,bool detailed,bool inspectorVisible,bool browserVisible,bool autosaveEnabled,int engineMode,bool lowGraphics){
+ void refresh(int rail,bool detailed,bool inspectorVisible,bool browserVisible,bool autosaveEnabled,int engineMode,bool lowGraphics,bool narrow=false){
   syncing=true;
   appearance.setSelectedId(lowGraphics?2:1,juce::dontSendNotification);
   navigation.setSelectedId(rail==1?1:rail==0?2:3,juce::dontSendNotification);
-  density.setSelectedId(detailed?2:1,juce::dontSendNotification);
+  density.setSelectedId(detailed?2:narrow?3:1,juce::dontSendNotification);
   inspector.setSelectedId(inspectorVisible?1:2,juce::dontSendNotification);
   browser.setSelectedId(browserVisible?1:2,juce::dontSendNotification);
   mixMode.setSelectedId(engineMode,juce::dontSendNotification);

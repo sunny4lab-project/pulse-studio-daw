@@ -12,6 +12,7 @@ public:
   startTimerHz(12);
  }
 
+ bool isOnline() const { return deviceRate > 0; }
  void setDeviceRate(double rate) {
   if (deviceRate == rate)
    return;
@@ -31,7 +32,7 @@ public:
   g.drawFittedText("OUTPUT SPECTRUM", area.removeFromTop(18), juce::Justification::centredLeft, 1);
   g.setFont(PulseTheme::font(9));
   g.setColour(PulseTheme::muted);
-  g.drawFittedText(deviceRate > 0 ? "Post-master · dBFS" : "Audio offline",
+  g.drawFittedText(deviceRate > 0 ? juce::String::fromUTF8("Post-master \xc2\xb7 dBFS") : juce::String("Audio offline"),
                    area.removeFromBottom(16), juce::Justification::centredLeft, 1);
   if (!hasFrame || area.isEmpty())
    return;

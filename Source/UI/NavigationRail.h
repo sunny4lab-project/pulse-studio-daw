@@ -2,12 +2,14 @@
 #include "EnterpriseTheme.h"
 #include "WorkspaceManager.h"
 #include "WorkspaceIcons.h"
+#include "ChromeCache.h"
 class NavigationRail : public juce::Component {
  class CompactRailLook final : public juce::LookAndFeel_V4 {
  public:
   void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour&,bool hover,bool down)override{
    auto b=button.getLocalBounds().toFloat().reduced(.5f);const bool active=button.getToggleState();
-   g.setColour(active?PulseTheme::active:hover||down?PulseTheme::railCard:PulseTheme::rail);g.fillRoundedRectangle(b,5.f);
+   if(active&&!PulseTheme::lowGraphics)pulse::chrome::button(g,button.getLocalBounds(),PulseTheme::active,false,false,PulseTheme::active,5.f);// 3D: active item raised
+   else{g.setColour(active?PulseTheme::active:hover||down?PulseTheme::railCard:PulseTheme::rail);g.fillRoundedRectangle(b,5.f);}
    if(active){g.setColour(PulseTheme::accent);g.fillRoundedRectangle(b.getRight()-3.f,b.getCentreY()-8.f,2.f,16.f,1.f);}
    if(button.hasKeyboardFocus(false)){g.setColour(PulseTheme::railCaption);g.drawRoundedRectangle(b.reduced(1.f),5.f,.8f);}
   }
@@ -20,7 +22,8 @@ class NavigationRail : public juce::Component {
  public:
   void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour&,bool hover,bool down)override{
    auto b=button.getLocalBounds().toFloat().reduced(.5f);const bool active=button.getToggleState();
-   g.setColour(active?PulseTheme::active:hover||down?juce::Colour(0xff293137):juce::Colour(0xff1b2025));g.fillRoundedRectangle(b,5.f);
+   if(active&&!PulseTheme::lowGraphics)pulse::chrome::button(g,button.getLocalBounds(),PulseTheme::active,false,false,PulseTheme::active,5.f);// 3D: active item raised
+   else{g.setColour(active?PulseTheme::active:hover||down?juce::Colour(0xff293137):juce::Colour(0xff1b2025));g.fillRoundedRectangle(b,5.f);}
    if(active){g.setColour(PulseTheme::accent);g.fillRoundedRectangle(b.getRight()-3.f,b.getCentreY()-8,2.f,16.f,1.f);}
    if(button.hasKeyboardFocus(false)){g.setColour(PulseTheme::railCaption);g.drawRoundedRectangle(b.reduced(1.f),5.f,.8f);}
   }
@@ -51,9 +54,10 @@ class NavigationRail : public juce::Component {
   }
  } groupLook;
  // Visual grouping only: workspace IDs, routing and callbacks remain unchanged.
- inline static constexpr std::array<int,WorkspaceManager::count> order{0,7,2,14,15,1,6,9,10,13,8,3,4,5,12,11};
- inline static constexpr std::array<int,4> groupSizes{5,4,3,4};
- inline static constexpr std::array<const char*,4> groupNames{"STUDIO","LIVE & BROADCAST","ENGINEERING","SYSTEM"};
+ // Entries after the grouped ones (Audio Devices, External Audio) are not shown on the rail;
+ // they are reached from the Settings tabs and light the Settings entry when active.
+ inline static constexpr std::array<int,WorkspaceManager::count> order{0,7,2,14,15,1,6,9,10,13,8,3,12,11,4,5};
+ inline static constexpr std::array<int,4> groupSizes{5,4,3,2}; inline static constexpr std::array<const char*,4> groupNames{"STUDIO","LIVE & BROADCAST","ENGINEERING","SYSTEM"};
  std::array<juce::TextButton,4> groupHeadings;
  unsigned expandedMask=15u;
  static int groupFor(int workspace){int index=0;for(size_t g=0;g<groupSizes.size();++g)for(int n=0;n<groupSizes[g];++n)if(order[(size_t)index++]==workspace)return (int)g;return -1;}
@@ -64,12 +68,17 @@ class NavigationRail : public juce::Component {
  int selected=0;
  struct GroupDeck final:juce::Component{
   std::array<juce::Rectangle<int>,4> cards{};
-  void paint(juce::Graphics& g)override{g.setColour(juce::Colour(0xff1b2025));for(auto b:cards)if(!b.isEmpty())g.fillRoundedRectangle(b.toFloat(),6.f);}
+  void paint(juce::Graphics& g)override{for(auto b:cards)if(!b.isEmpty()){if(PulseTheme::lowGraphics){g.setColour(juce::Colour(0xff1b2025));g.fillRoundedRectangle(b.toFloat(),6.f);}
+   else pulse::chrome::panel(g,b,juce::Colour(0xff20262c),juce::Colour(0xff181c21),juce::Colour(0xff0c0e10),6.f);}}// 3D: raised category cards
  } content;
  juce::Viewport scroll;
  bool audioOnline=false;
  int displayMode=1; // 0 = full, 1 = compact icon rail, 2 = hidden
+ // Footer controls: collapse the expanded rail to icons, expand the icon rail, or hide it (Ctrl/Cmd+B).
+ juce::TextButton collapseButton,expandButton,hideButton;
+ static constexpr int footerFull=36,footerCompact=72;
 public:
+ std::function<void(int)> onModeRequest;
  std::function<void(unsigned)> onGroupsChanged;
  unsigned getExpandedGroups()const{return expandedMask;}
  void setExpandedGroups(unsigned mask){expandedMask=mask&15u;resized();repaint();}
@@ -80,22 +89,29 @@ public:
   for(size_t i=0;i<groupHeadings.size();++i){auto& heading=groupHeadings[i];heading.setButtonText(groupNames[i]);heading.getProperties().set("groupId",(int)i);heading.setLookAndFeel(&groupLook);heading.setWantsKeyboardFocus(true);
    heading.onClick=[this,i]{expandedMask^=1u<<i;resized();repaint();if(onGroupsChanged)onGroupsChanged(expandedMask);};content.addAndMakeVisible(heading);}
   addAndMakeVisible(scroll);
+  collapseButton.setButtonText(juce::String::fromUTF8("\xc2\xab  Collapse"));collapseButton.setTooltip("Collapse navigation to icons");
+  expandButton.setButtonText(juce::String::fromUTF8("\xc2\xbb"));expandButton.setTooltip("Expand navigation");
+  hideButton.setButtonText(juce::String::fromUTF8("\xc2\xab"));hideButton.setTooltip("Hide navigation (Ctrl/Cmd+B). Click the tab at the window edge to show it again.");
+  collapseButton.onClick=[this]{if(onModeRequest)onModeRequest(1);};expandButton.onClick=[this]{if(onModeRequest)onModeRequest(0);};hideButton.onClick=[this]{if(onModeRequest)onModeRequest(2);};
+  for(auto* b:{&collapseButton,&expandButton,&hideButton}){b->setColour(juce::TextButton::buttonColourId,PulseTheme::rail);b->setColour(juce::TextButton::textColourOffId,PulseTheme::muted);b->setWantsKeyboardFocus(true);addChildComponent(b);}
  }
  ~NavigationRail()override{for(auto& heading:groupHeadings)heading.setLookAndFeel(nullptr);for(auto* item:items)if(item)item->setLookAndFeel(nullptr);}
  void setDisplayMode(int mode){displayMode=juce::jlimit(0,2,mode);for(int i=0;i<WorkspaceManager::count;++i)if(items[i]){
   items[i]->setButtonText(WorkspaceManager::names[i]);
   items[i]->setLookAndFeel(displayMode==1?static_cast<juce::LookAndFeel*>(&compactLook):static_cast<juce::LookAndFeel*>(&fullLook));items[i]->setTooltip(WorkspaceManager::names[i]);}
-  for(auto* action:actions)if(action)action->setVisible(displayMode==0);
+  for(auto* action:actions)if(action)action->setVisible(false);// project actions live in the header's Project menu
   for(auto& heading:groupHeadings)heading.setVisible(displayMode==0);
   resized();revealSelection();repaint();}
  void bind(std::array<juce::TextButton,WorkspaceManager::count>& buttons,std::array<juce::TextButton*,4> extras){
-  actions=extras;for(int i=0;i<WorkspaceManager::count;++i){items[i]=&buttons[i];items[i]->getProperties().set("workspaceId",i);items[i]->setTitle(WorkspaceManager::names[i]);items[i]->setButtonText(WorkspaceManager::names[i]);content.addAndMakeVisible(items[i]);}for(auto* b:actions)content.addAndMakeVisible(b);setDisplayMode(displayMode);setSelected(0);
+  actions=extras;for(int i=0;i<WorkspaceManager::count;++i){items[i]=&buttons[i];items[i]->getProperties().set("workspaceId",i);items[i]->setTitle(WorkspaceManager::names[i]);items[i]->setButtonText(WorkspaceManager::names[i]);content.addAndMakeVisible(items[i]);}for(auto* b:actions)if(b)content.addChildComponent(b);setDisplayMode(displayMode);setSelected(0);
  }
  void setSession(const juce::String& name,bool online){if(sessionName!=name||audioOnline!=online){sessionName=name;audioOnline=online;repaint();}}
  void revealSelection(){if(displayMode==2||selected<0||selected>=WorkspaceManager::count||!items[selected]||!items[selected]->isVisible())return;const auto b=items[selected]->getBounds();const int top=scroll.getViewPositionY(),height=scroll.getViewHeight();if(height<=0)return;if(b.getY()<top)scroll.setViewPosition(0,b.getY());else if(b.getBottom()>top+height)scroll.setViewPosition(0,b.getBottom()-height);}
- void setSelected(int i){const bool changed=selected!=i;selected=i;for(int j=0;j<WorkspaceManager::count;++j)if(items[j]){items[j]->setToggleState(i==j,juce::dontSendNotification);items[j]->setColour(juce::TextButton::buttonColourId,i==j?PulseTheme::active:PulseTheme::panel);items[j]->setColour(juce::TextButton::textColourOffId,i==j?PulseTheme::cyan:PulseTheme::text);}if(changed){const int group=groupFor(i);if(displayMode==0&&group>=0&&!expanded((size_t)group)){expandedMask|=1u<<group;resized();if(onGroupsChanged)onGroupsChanged(expandedMask);}revealSelection();}for(size_t g=0;g<groupHeadings.size();++g){groupHeadings[g].getProperties().set("containsActive",groupFor(i)==(int)g);groupHeadings[g].repaint();}repaint();}
+ void setSelected(int workspace){const int i=WorkspaceManager::railEntry(workspace);const bool changed=selected!=i;selected=i;for(int j=0;j<WorkspaceManager::count;++j)if(items[j]){items[j]->setToggleState(i==j,juce::dontSendNotification);items[j]->setColour(juce::TextButton::buttonColourId,i==j?PulseTheme::active:PulseTheme::panel);items[j]->setColour(juce::TextButton::textColourOffId,i==j?PulseTheme::cyan:PulseTheme::text);}if(changed){const int group=groupFor(i);if(displayMode==0&&group>=0&&!expanded((size_t)group)){expandedMask|=1u<<group;resized();if(onGroupsChanged)onGroupsChanged(expandedMask);}revealSelection();}for(size_t g=0;g<groupHeadings.size();++g){groupHeadings[g].getProperties().set("containsActive",groupFor(i)==(int)g);groupHeadings[g].repaint();}repaint();}
  void paint(juce::Graphics& g) override {
-  g.fillAll(PulseTheme::rail);g.setColour(PulseTheme::railDivider);g.drawVerticalLine(getWidth()-1,0,(float)getHeight());if(displayMode==0){
+  g.fillAll(PulseTheme::rail);g.setColour(PulseTheme::railDivider);g.drawVerticalLine(getWidth()-1,0,(float)getHeight());
+  if(!PulseTheme::lowGraphics){g.setColour(juce::Colours::black.withAlpha(.45f));g.drawVerticalLine(getWidth()-2,0,(float)getHeight());g.setColour(juce::Colours::white.withAlpha(.04f));g.drawVerticalLine(getWidth()-1,0,(float)getHeight());}// 3D: bevelled edge
+  if(displayMode==0){
    const bool wide=getWidth()>=PulseTheme::wideRailWidth;
    auto r=getLocalBounds().reduced(wide?12:8,10);auto brand=r.removeFromTop(24);pulseui::drawWorkspaceIcon(g,brand.removeFromLeft(22).toFloat().withSizeKeepingCentre(18.f,18.f),Workspace::Recording,PulseTheme::accent);brand.removeFromLeft(4);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(13,true));g.drawFittedText("PULSE STUDIO",brand,juce::Justification::centredLeft,1);
    r.removeFromTop(8);
@@ -122,16 +138,19 @@ public:
    for(int n=0;n<groupSizes[g];++n){auto* item=items[order[(size_t)(offset+n)]];ok=ok&&item->isVisible()&&!item->getBounds().isEmpty();}
    offset+=groupSizes[g];
   }
-  setExpandedGroups(0);setDisplayMode(1);for(int i=0;i<WorkspaceManager::count;++i)ok=ok&&items[i]->isVisible()&&items[i]->getButtonText()==WorkspaceManager::names[i]&&(int)items[i]->getProperties().getWithDefault("workspaceId",-1)==i;
+  setExpandedGroups(0);setDisplayMode(1);for(int i=0;i<WorkspaceManager::count;++i)ok=ok&&items[i]->isVisible()==!WorkspaceManager::isOffRail(i)&&items[i]->getButtonText()==WorkspaceManager::names[i]&&(int)items[i]->getProperties().getWithDefault("workspaceId",-1)==i;
   setDisplayMode(0);for(auto* item:items)ok=ok&&!item->isVisible();
   setExpandedGroups(original);onGroupsChanged=std::move(callback);return ok;
  }
  void resized()override{
   if(!items[0])return;auto r=getLocalBounds();const bool full=displayMode==0,wide=full&&getWidth()>=PulseTheme::wideRailWidth;
+  collapseButton.setVisible(full);expandButton.setVisible(displayMode==1);hideButton.setVisible(displayMode==1);
+  if(full){auto f=r.removeFromBottom(footerFull).reduced(wide?10:6,5);collapseButton.setBounds(f);}
+  else if(displayMode==1){auto f=r.removeFromBottom(footerCompact).reduced(8,4);expandButton.setBounds(f.removeFromTop(f.getHeight()/2).reduced(0,2));hideButton.setBounds(f.reduced(0,2));}
   if(full)r.removeFromTop(118);scroll.setBounds(r);
   const int h=full?(wide?32:29):40,headingHeight=26,groupGap=6;
   int visibleCount=0;for(size_t g=0;g<groupSizes.size();++g)if(!full||expanded(g))visibleCount+=groupSizes[g];
-  const int contentHeight=visibleCount*h+(full?(int)groupSizes.size()*(headingHeight+groupGap+4)+4*23+18:10);
+  const int contentHeight=visibleCount*h+(full?(int)groupSizes.size()*(headingHeight+groupGap+4)+8:10);
   content.setSize(std::max(1,r.getWidth()-5),contentHeight);
   auto a=content.getLocalBounds().reduced(wide?10:4,5);int position=0;
   for(size_t group=0;group<groupSizes.size();++group){
@@ -142,7 +161,8 @@ public:
    for(int n=0;n<groupSizes[group];++n){auto* item=items[order[(size_t)position++]];item->setVisible(show);item->setBounds(show?a.removeFromTop(h).reduced(full?4:1,1):juce::Rectangle<int>());}
    if(full){a.removeFromTop(2);content.cards[group]={a.getX(),groupTop,a.getWidth(),a.getY()-groupTop};a.removeFromTop(groupGap);}else content.cards[group]={};
   }
+  for(;position<WorkspaceManager::count;++position){auto* item=items[order[(size_t)position]];item->setVisible(false);item->setBounds({});}
   content.repaint();
-  if(full){a.removeFromTop(4);for(int i=0;i<4;++i)if(actions[i]){actions[i]->setButtonText(std::array<const char*,4>{"Save","Load","Load FX","Bypass M1"}[i]);actions[i]->setBounds(a.removeFromTop(23).reduced(1));}}
+  for(auto* action:actions)if(action){action->setVisible(false);action->setBounds({});}
  }
 };

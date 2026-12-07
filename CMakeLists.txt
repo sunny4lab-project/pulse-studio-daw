@@ -22,7 +22,13 @@ if(WIN32)
  endif()
  message(STATUS "Pulse Studio Windows: ASIO driver backend ENABLED")
 endif()
-target_link_libraries(PulseStudio PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp juce::juce_gui_extra juce::juce_recommended_config_flags)
+# Bundled UI fonts (subsets, SIL OFL 1.1; licences in Resources/Fonts).
+juce_add_binary_data(PulseFonts SOURCES
+ Resources/Fonts/Inter-Regular-subset.otf
+ Resources/Fonts/Inter-SemiBold-subset.otf
+ Resources/Fonts/JetBrainsMono-Medium-subset.ttf
+ Resources/Fonts/JetBrainsMono-Bold-subset.ttf)
+target_link_libraries(PulseStudio PRIVATE PulseFonts juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp juce::juce_gui_extra juce::juce_recommended_config_flags)
 include(CTest)
 if(BUILD_TESTING)
  add_executable(pulse_dsp_tests tests/dsp.cpp)
