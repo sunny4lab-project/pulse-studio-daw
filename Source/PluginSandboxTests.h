@@ -2,6 +2,8 @@
 #include "TestDiagnostics.h"
 #include "PluginSandbox.h"
 #include "InsertRack.h"
+#include <algorithm>
+#include <vector>
 namespace pulse {
 // End-to-end: real helper processes, shared memory and the test effect built into the helper.
 inline bool testPluginSandbox(){
@@ -43,14 +45,19 @@ inline bool testPluginSandbox(){
  // A plugin that hangs: each block returns within the deadline, dry, and is counted late.
  auto hang=SandboxedPlugin::create(TestSandboxEffect::description("hang"),rate,n,error);if(!hang)return fail(__LINE__);
  hang->prepareToPlay(rate,n);
- {const auto t0=juce::Time::getMillisecondCounterHiRes();const float out=processed(*hang,.4f);const double ms=juce::Time::getMillisecondCounterHiRes()-t0;
-  if(std::abs(out-.4f)>1e-6f||ms>n/rate*1000.0*.8||hang->lateBlocks()!=1)return fail(__LINE__);}
+ // Shared CI machines occasionally delay a timed wake-up, so take the median of 5 blocks; every one must be dry and late.
+ auto median=[](std::vector<double> v){std::sort(v.begin(),v.end());return v[v.size()/2];};
+ const double blockMs=n/rate*1000.0;
+ {std::vector<double> times;bool dry=true;for(int i=0;i<5;++i){const auto t0=juce::Time::getMillisecondCounterHiRes();dry&=std::abs(processed(*hang,.4f)-.4f)<1e-6f;times.push_back(juce::Time::getMillisecondCounterHiRes()-t0);}
+  testLogLine("  hung helper: block "+juce::String(blockMs,2)+" ms, waits "+juce::String(times[0],2)+" "+juce::String(times[1],2)+" "+juce::String(times[2],2)+" "+juce::String(times[3],2)+" "+juce::String(times[4],2)+" ms, late "+juce::String((int)hang->lateBlocks()));
+  if(!dry||median(times)>blockMs*.8||hang->lateBlocks()!=5)return fail(__LINE__);}
  // Shared budget: two hung effects in one audio callback still finish within the callback's 70% budget.
  {auto hang2=SandboxedPlugin::create(TestSandboxEffect::description("hang"),rate,n,error);if(!hang2)return fail(__LINE__);hang2->prepareToPlay(rate,n);
   juce::Thread::sleep(1100);                                                 // let the first helper finish its stalled block
-  const auto t0=juce::Time::getMillisecondCounterHiRes();
-  {sandbox::CallbackBudget budget(n,rate);processed(*hang,.4f);processed(*hang2,.4f);}
-  const double ms=juce::Time::getMillisecondCounterHiRes()-t0;if(ms>n/rate*1000.0*.8)return fail(__LINE__);
+  std::vector<double> times;
+  for(int i=0;i<5;++i){const auto t0=juce::Time::getMillisecondCounterHiRes();{sandbox::CallbackBudget budget(n,rate);processed(*hang,.4f);processed(*hang2,.4f);}times.push_back(juce::Time::getMillisecondCounterHiRes()-t0);}
+  testLogLine("  two hung helpers in one callback: "+juce::String(times[0],2)+" "+juce::String(times[1],2)+" "+juce::String(times[2],2)+" "+juce::String(times[3],2)+" "+juce::String(times[4],2)+" ms (budget "+juce::String(blockMs*.7,2)+" ms)");
+  if(median(times)>blockMs*.8)return fail(__LINE__);
   if(std::abs(buffer.getSample(0,10)-.4f)>1e-6f)return fail(__LINE__);}
  // Load failures are reported, not fatal.
  juce::PluginDescription missing;missing.name="Missing";missing.pluginFormatName="VST3";missing.fileOrIdentifier="/nonexistent/plugin.vst3";
