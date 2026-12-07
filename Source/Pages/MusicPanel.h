@@ -23,7 +23,30 @@ class MusicPanel final : public juce::Component,private juce::MidiInputCallback,
  } canvas{*this};
  int bottomNote()const{return juce::jlimit(0,92,(octave.getSelectedId()-1)*12);}
  bool automation()const{return mode.getSelectedId()>1;}
- std::vector<pulse::AutomationPoint>& points(){return mode.getSelectedId()==2?track.gainAutomation:track.panAutomation;}
+ // Lane modes: 2 = gain, 3 = pan, >= 1000 = plugin parameter (1000 + slot*4096 + parameter index).
+ bool pluginMode()const{return mode.getSelectedId()>=1000;}
+ int laneSlot()const{return (mode.getSelectedId()-1000)/4096;}
+ int laneParameter()const{return (mode.getSelectedId()-1000)%4096;}
+ juce::AudioProcessorParameter* parameter()const{
+  if(!pluginMode()||!track.inserts)return nullptr;const auto& slot=track.inserts->slots[(size_t)juce::jlimit(0,pulse::insertsPerRack-1,laneSlot())];
+  if(!slot.plugin)return nullptr;const auto& ps=slot.plugin->getParameters();return juce::isPositiveAndBelow(laneParameter(),ps.size())?ps[laneParameter()]:nullptr;}
+ std::vector<pulse::AutomationPoint>& points(){
+  if(pluginMode()){for(auto& l:track.pluginAutomation)if(l.slot==laneSlot()&&l.parameter==laneParameter())return l.points;
+   pulse::PluginAutomation lane;lane.slot=laneSlot();lane.parameter=laneParameter();if(auto* p=parameter())lane.name=p->getName(64);
+   track.pluginAutomation.push_back(std::move(lane));return track.pluginAutomation.back().points;}
+  return mode.getSelectedId()==2?track.gainAutomation:track.panAutomation;}
+ float low()const{return pluginMode()?0.f:mode.getSelectedId()==2?0.f:-1.f;}
+ float high()const{return pluginMode()?1.f:mode.getSelectedId()==2?4.f:1.f;}
+ float fallback()const{if(pluginMode())if(auto* p=parameter())return p->getValue();return mode.getSelectedId()==2?track.gain:track.pan;}
+ // Offers every automatable parameter of the track's loaded effects (first 128 per effect).
+ void addPluginModes(){
+  if(!track.inserts)return;bool header=false;
+  for(int slot=0;slot<pulse::insertsPerRack;++slot){const auto& fx=track.inserts->slots[(size_t)slot];if(!fx.plugin)continue;
+   const auto& ps=fx.plugin->getParameters();
+   for(int i=0;i<std::min(ps.size(),128);++i){if(!ps[i]->isAutomatable())continue;
+    if(!header){mode.addSeparator();mode.addSectionHeading("Effect parameters");header=true;}
+    mode.addItem("FX "+juce::String(slot+1)+" "+fx.plugin->getName()+": "+ps[i]->getName(40),1000+slot*4096+i);}}
+ }
  void message(juce::String s){status.setText(s,juce::dontSendNotification);}
  void draw(juce::Graphics& g,juce::Rectangle<int> r){
   g.fillAll(PulseTheme::bgPrimary);auto plot=r.withTrimmedLeft(52).reduced(1);
@@ -31,11 +54,11 @@ class MusicPanel final : public juce::Component,private juce::MidiInputCallback,
   if(!automation()){for(int i=0;i<rows;++i){int pitch=bottomNote()+rows-1-i;float y=plot.getY()+i*plot.getHeight()/(float)rows,h=plot.getHeight()/(float)rows;
    bool black=pitch%12==1||pitch%12==3||pitch%12==6||pitch%12==8||pitch%12==10;g.setColour(black?juce::Colour(0xff192733):juce::Colour(0xff263747));g.fillRect(juce::Rectangle<float>(0,y,51,h-1));g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::MidiMessage::getMidiNoteName(pitch,true,true,3),2,(int)y,49,(int)h,juce::Justification::centredLeft);g.setColour(PulseTheme::border);g.drawHorizontalLine((int)y,(float)plot.getX(),(float)plot.getRight());}}
   for(int i=0;i<=16;++i){float x=plot.getX()+plot.getWidth()*i/16.f;g.setColour(PulseTheme::border);g.drawVerticalLine((int)x,(float)plot.getY(),(float)plot.getBottom());}
-  if(automation()){auto& list=points();float low=mode.getSelectedId()==2?0.f:-1.f,high=mode.getSelectedId()==2?4.f:1.f;
+  if(automation()){auto& list=points();const float low=this->low(),high=this->high();
    auto yAt=[&](float v){return plot.getBottom()-(v-low)/(high-low)*plot.getHeight();};
-   g.setColour(PulseTheme::cyan);float y=yAt(pulse::automationAt(list,pageStart,mode.getSelectedId()==2?track.gain:track.pan));float x=(float)plot.getX();
+   g.setColour(PulseTheme::cyan);float y=yAt(pulse::automationAt(list,pageStart,fallback()));float x=(float)plot.getX();
    for(auto& a:list)if(a.frame>=pageStart&&a.frame<=pageStart+pageFrames){float xx=xAt(a.frame),yy=yAt(a.value);g.drawLine(x,y,xx,yy,2);g.fillEllipse(xx-3,yy-3,6,6);x=xx;y=yy;}
-   g.drawLine(x,y,(float)plot.getRight(),yAt(pulse::automationAt(list,pageStart+pageFrames,mode.getSelectedId()==2?track.gain:track.pan)),2);
+   g.drawLine(x,y,(float)plot.getRight(),yAt(pulse::automationAt(list,pageStart+pageFrames,fallback())),2);
    g.setColour(PulseTheme::muted);g.drawText(juce::String(high,0),2,0,48,20,juce::Justification::centred);g.drawText(juce::String(low,0),2,r.getBottom()-20,48,20,juce::Justification::centred);
   }else{g.setColour(PulseTheme::cyan);for(auto& n:track.notes){if(n.pitch<bottomNote()||n.pitch>=bottomNote()+rows||n.start+n.length<=pageStart||n.start>=pageStart+pageFrames)continue;
    float y=plot.getY()+(bottomNote()+rows-1-n.pitch)*plot.getHeight()/(float)rows,h=plot.getHeight()/(float)rows;
@@ -45,7 +68,7 @@ class MusicPanel final : public juce::Component,private juce::MidiInputCallback,
   if(capturing)return;auto plot=r.withTrimmedLeft(52).reduced(1);if(!plot.contains(ev.getPosition()))return;
   Frame at=pageStart+(Frame)((double)(ev.x-plot.getX())/plot.getWidth()*pageFrames);
   Frame step=(Frame)std::llround(grid.getValue()*48000);if(step>0)at=(at/step)*step;
-  if(automation()){auto& a=points();if(ev.mods.isRightButtonDown()){auto it=std::min_element(a.begin(),a.end(),[&](auto& x,auto& y){return std::abs(x.frame-at)<std::abs(y.frame-at);});if(it!=a.end())a.erase(it);}else{float v=1.f-(float)(ev.y-plot.getY())/plot.getHeight();pulse::putAutomation(a,at,mode.getSelectedId()==2?v*4.f:2*v-1);}}
+  if(automation()){auto& a=points();if(ev.mods.isRightButtonDown()){auto it=std::min_element(a.begin(),a.end(),[&](auto& x,auto& y){return std::abs(x.frame-at)<std::abs(y.frame-at);});if(it!=a.end())a.erase(it);}else{float v=1.f-(float)(ev.y-plot.getY())/plot.getHeight();pulse::putAutomation(a,at,juce::jlimit(low(),high(),low()+v*(high()-low())));}}
   else{int pitch=bottomNote()+rows-1-juce::jlimit(0,rows-1,(ev.y-plot.getY())*rows/plot.getHeight());auto& notes=track.notes;
    if(ev.mods.isRightButtonDown()){auto it=std::find_if(notes.begin(),notes.end(),[&](auto& n){return n.pitch==pitch&&n.start<=at&&at<n.start+n.length;});if(it!=notes.end())notes.erase(it);}
    else if(at<pulse::timelineLimit){Frame n=std::min((Frame)(length.getValue()*48000),pulse::timelineLimit-at);if(n>0)notes.push_back({at,n,pitch,(float)velocity.getValue()});}}
@@ -77,7 +100,7 @@ public:
   for(auto* c:std::array<juce::Component*,17>{&instrument,&mode,&device,&octave,&length,&velocity,&grid,&apply,&clear,&record,&stop,&title,&status,&prev,&next,&importMidi,&fromCursor})addAndMakeVisible(c);addAndMakeVisible(canvas);
   title.setText("PIANO ROLL / TRACK AUTOMATION",juce::dontSendNotification);PulseTheme::style(title,17,true);PulseTheme::style(status,12,false,PulseTheme::muted);
   int id=1;for(auto* s:{"Sine","Electric keys","Organ","Pluck"})instrument.addItem(s,id++);instrument.setSelectedId(track.instrument+1,juce::dontSendNotification);instrument.onChange=[this]{track.instrument=instrument.getSelectedId()-1;};
-  mode.addItem("Piano roll",1);mode.addItem("Gain automation",2);mode.addItem("Pan automation",3);mode.setSelectedId(1,juce::dontSendNotification);mode.onChange=[this]{canvas.repaint();};
+  mode.addItem("Piano roll",1);mode.addItem("Gain automation",2);mode.addItem("Pan automation",3);addPluginModes();mode.setSelectedId(1,juce::dontSendNotification);mode.onChange=[this]{canvas.repaint();};
   for(int i=0;i<=8;++i){int base=std::min(92,i*12);octave.addItem("Pitch "+juce::String(base)+"–"+juce::String(base+35),i+1);}octave.setSelectedId(5,juce::dontSendNotification);octave.onChange=[this]{canvas.repaint();};
   devices=juce::MidiInput::getAvailableDevices();for(int i=0;i<devices.size();++i)device.addItem(devices[i].name,i+1);device.setTextWhenNothingSelected("MIDI input");if(!devices.isEmpty())device.setSelectedId(1,juce::dontSendNotification);
   auto setup=[](juce::Slider& s,double lo,double hi,double step,double value,const char* suffix){s.setSliderStyle(juce::Slider::LinearHorizontal);s.setRange(lo,hi,step);s.setValue(value);s.setTextValueSuffix(suffix);s.setTextBoxStyle(juce::Slider::TextBoxRight,false,75,22);};
@@ -85,7 +108,8 @@ public:
   prev.onClick=[this]{pageStart=std::max<Frame>(0,pageStart-pageFrames);canvas.repaint();message("Page starts at "+juce::String(pageStart/48000)+" s");};
   next.onClick=[this]{pageStart=std::min(pulse::timelineLimit-pageFrames,pageStart+pageFrames);canvas.repaint();message("Page starts at "+juce::String(pageStart/48000)+" s");};
   clear.onClick=[this]{if(automation())points().clear();else track.notes.clear();canvas.repaint();};
-  apply.onClick=[this]{if(applyTrack&&applyTrack(track))message("Applied to arrangement. Play in Timeline.");else message("Stop audio before applying changes.");};
+  apply.onClick=[this]{track.pluginAutomation.erase(std::remove_if(track.pluginAutomation.begin(),track.pluginAutomation.end(),[](const pulse::PluginAutomation& l){return l.points.empty();}),track.pluginAutomation.end());// an emptied lane is removed
+   if(applyTrack&&applyTrack(track))message("Applied to arrangement. Play in Timeline.");else message("Stop audio before applying changes.");};
   importMidi.onClick=[this]{importFile();};record.onClick=[this]{beginCapture();};stop.onClick=[this]{finishCapture();};
   message("Left-click add; right-click remove. Apply changes, then play. 8-second pages.");setSize(850,650);startTimerHz(5);
  }

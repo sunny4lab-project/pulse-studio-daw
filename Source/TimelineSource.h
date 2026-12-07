@@ -14,12 +14,20 @@ inline constexpr Frame timelineLimit=48LL*60*60*48000;
 struct AudioClip {
  juce::File file;Frame start=0,offset=0,length=0,fadeIn=0,fadeOut=0;float gain=1.f;double playbackRate=1.0;
 };
+// Automation of one plugin parameter in a track's insert rack. Values are the plugin's normalised
+// 0..1 range. `name` records the parameter's name when it was written, so a project can check it
+// still matches after a plugin update. Applied once per render block, before that slot processes.
+struct PluginAutomation {
+ int slot=0,parameter=0;juce::String name;std::vector<AutomationPoint> points;
+};
+inline constexpr int maxPluginLanes=64;
 struct TimelineTrack {
  juce::String name;float gain=1.f,pan=0.f;bool mute=false,solo=false;
  std::vector<AudioClip> clips;std::vector<MidiNote> notes;std::vector<AutomationPoint> gainAutomation,panAutomation;int instrument=0,bus=-1;
  std::array<float,2> sends{};
  float automationGainTrim=1.f,automationPanOffset=0.f;
  std::shared_ptr<InsertRack> inserts;
+ std::vector<PluginAutomation> pluginAutomation;
 };
 struct TimelineTrackMix {
  float gain=1.f,pan=0.f;
@@ -64,6 +72,7 @@ class TimelineSource final : public juce::PositionableAudioSource {
   std::array<juce::SmoothedValue<float>,insertsPerRack> insertWet;
   StereoAlignDelay alignment;
   int plannedLatency=0, appliedDelay=-1;
+  std::vector<float> laneLast; // last value sent per plugin automation lane (render thread)
  };
  static_assert(std::atomic<float>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
  TimelineSession model;std::vector<Item> items;
@@ -82,6 +91,7 @@ class TimelineSource final : public juce::PositionableAudioSource {
  std::atomic<int>* reportedLatency=nullptr;
  juce::MidiBuffer trackMidi;
  explicit TimelineSource(TimelineSession s):model(std::move(s)),mixes(model.tracks.size()),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
+  for(std::size_t i=0;i<model.tracks.size();++i)mixes[i].laneLast.assign(model.tracks[i].pluginAutomation.size(),-1.f);
   for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
  }
 public:
@@ -93,6 +103,10 @@ public:
    if(t.bus<-1||t.bus>=10){error="Invalid arrangement bus.";return {};}
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
    if(t.instrument<0||t.instrument>3||!validAutomation(t.gainAutomation,timelineLimit,0,4)||!validAutomation(t.panAutomation,timelineLimit,-1,1)){error="Invalid instrument or automation.";return {};}
+   if((int)t.pluginAutomation.size()>maxPluginLanes){error="Too many plugin automation lanes.";return {};}
+   for(std::size_t a=0;a<t.pluginAutomation.size();++a){const auto& lane=t.pluginAutomation[a];
+    if(lane.slot<0||lane.slot>=insertsPerRack||lane.parameter<0||lane.parameter>=4096||lane.points.empty()||!validAutomation(lane.points,timelineLimit,0,1)){error="Invalid plugin automation.";return {};}
+    for(std::size_t b=0;b<a;++b)if(t.pluginAutomation[b].slot==lane.slot&&t.pluginAutomation[b].parameter==lane.parameter){error="Duplicate plugin automation lane.";return {};}}
    for(auto& n:t.notes)if(n.start<0||n.start>=timelineLimit||n.length<=0||n.length>timelineLimit-n.start||n.pitch<0||n.pitch>127||!std::isfinite(n.velocity)||n.velocity<0||n.velocity>1){error="Invalid MIDI note.";return {};}
    for(auto& c:t.clips){
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(c.file));
@@ -210,7 +224,16 @@ public:
   if(!info.buffer||info.numSamples<=0)return;Frame pos=position.load();if(loop&&total>0){int remaining=info.numSamples,offset=info.startSample;Frame at=pos;while(remaining>0){Frame local=at%total;int n=(int)std::min<Frame>(remaining,total-local);renderBlock({info.buffer,offset,n},local);remaining-=n;offset+=n;at+=n;}}else renderBlock(info,pos);position=pos+info.numSamples;
  }
 private:
- bool processTrackRack(InsertRack& rack,TrackMixState& mix,int frames){
+ // Sends automated parameter values for one slot at the start of a block (only when they change).
+ static void applyPluginAutomation(const TimelineTrack& track,TrackMixState& mix,int slotIndex,juce::AudioPluginInstance& plugin,Frame start){
+  const auto& params=plugin.getParameters();
+  for(std::size_t i=0;i<track.pluginAutomation.size()&&i<mix.laneLast.size();++i){
+   const auto& lane=track.pluginAutomation[i];if(lane.slot!=slotIndex||!juce::isPositiveAndBelow(lane.parameter,params.size()))continue;
+   auto* p=params[lane.parameter];const float v=juce::jlimit(0.f,1.f,automationAt(lane.points,start,p->getValue()));
+   if(std::abs(v-mix.laneLast[i])>1e-5f){p->setValue(v);mix.laneLast[i]=v;}
+  }
+ }
+ bool processTrackRack(InsertRack& rack,TrackMixState& mix,int frames,const TimelineTrack& track,Frame start){
   if(rack.renderFailed.load(std::memory_order_relaxed))return false;
   if(rack.latency(compensateTrackEffects)!=mix.plannedLatency){
    rack.renderFailed.store(true,std::memory_order_relaxed);
@@ -233,6 +256,7 @@ private:
     float* channels[]={trackScratch.getWritePointer(0),trackScratch.getWritePointer(1)};
     juce::AudioBuffer<float> block(channels,2,frames);
     trackMidi.clear();
+    if(!track.pluginAutomation.empty())applyPluginAutomation(track,mix,i,*slot.plugin,start);
     slot.plugin->processBlock(block,trackMidi);
     if(invalidPluginOutput(channels,frames)){// broken plugin: dry signal for this block, then bypass the slot
      for(int channel=0;channel<2;++channel)trackScratch.copyFrom(channel,0,wet.isSmoothing()?slotDry:trackDry,channel,0,frames);
@@ -361,7 +385,7 @@ private:
      }
     }
     auto& inserts=*track.inserts;
-    const int processedLatency=trackEffectsPrepared&&processTrackRack(inserts,mix,frames)?mix.plannedLatency:0;
+    const int processedLatency=trackEffectsPrepared&&processTrackRack(inserts,mix,frames,track,start)?mix.plannedLatency:0;
     const int trackDelay=timelineDelay-processedLatency;
     if(mix.appliedDelay!=trackDelay){
      if(timelineDelay>0)mix.alignment.configure(trackDelay);

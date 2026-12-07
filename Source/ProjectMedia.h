@@ -30,6 +30,21 @@ class ProjectMedia {
   }
   return {};
  }
+ // A plugin update can reorder parameters: keep a lane only if its recorded name still matches,
+ // re-matching by name when the index moved. Lanes on empty slots are kept (the plugin may be missing).
+ static void reconcileLanes(TimelineTrack& t){
+  if(!t.inserts)return;
+  for(auto it=t.pluginAutomation.begin();it!=t.pluginAutomation.end();){
+   const auto& fx=t.inserts->slots[(size_t)juce::jlimit(0,insertsPerRack-1,it->slot)];
+   if(!fx.plugin||it->name.isEmpty()){++it;continue;}
+   const auto& ps=fx.plugin->getParameters();
+   if(juce::isPositiveAndBelow(it->parameter,ps.size())&&ps[it->parameter]->getName(64)==it->name){++it;continue;}
+   int found=-1;for(int i=0;i<ps.size();++i)if(ps[i]->getName(64)==it->name){found=i;break;}
+   if(found>=0){it->parameter=found;++it;continue;}
+   pluginsafety::notices().add("Automation for \""+it->name+"\" on "+t.name+" was removed: "+fx.plugin->getName()+" no longer has that parameter.");
+   it=t.pluginAutomation.erase(it);
+  }
+ }
  static juce::String loadTrackRack(Engine& e,const juce::XmlElement& xml,TimelineTrack& track,std::size_t& total){
   if(track.inserts||xml.getNumChildElements()>insertsPerRack)return "Invalid timeline insert rack.";
   auto rack=std::make_shared<InsertRack>();
@@ -68,6 +83,7 @@ class ProjectMedia {
   return {};
  }
 public:
+ static void reconcileForTest(TimelineTrack& t){reconcileLanes(t);}
  static juce::String save(Engine& e,juce::XmlElement& root){
   root.setAttribute("mediaCount",e.stemFiles.size());
   root.setAttribute("mediaCursor",e.transport.getCurrentPosition());
@@ -87,7 +103,7 @@ public:
     if(error.isNotEmpty())return error;
    }
   for(auto& n:t.notes){auto* y=x->createNewChildElement("Note");y->setAttribute("start",juce::String(n.start));y->setAttribute("length",juce::String(n.length));y->setAttribute("pitch",n.pitch);y->setAttribute("velocity",(double)n.velocity);}
-  auto savePoints=[&](const char* tag,const std::vector<AutomationPoint>& points){for(auto& p:points){auto* y=x->createNewChildElement(tag);y->setAttribute("frame",juce::String(p.frame));y->setAttribute("value",(double)p.value);}};savePoints("GainPoint",t.gainAutomation);savePoints("PanPoint",t.panAutomation);
+  auto savePoints=[&](const char* tag,const std::vector<AutomationPoint>& points){for(auto& p:points){auto* y=x->createNewChildElement(tag);y->setAttribute("frame",juce::String(p.frame));y->setAttribute("value",(double)p.value);}};savePoints("GainPoint",t.gainAutomation);for(const auto& lane:t.pluginAutomation){auto* y=x->createNewChildElement("PluginLane");y->setAttribute("slot",lane.slot);y->setAttribute("parameter",lane.parameter);y->setAttribute("name",lane.name);for(const auto& q:lane.points){auto* z=y->createNewChildElement("Point");z->setAttribute("frame",juce::String(q.frame));z->setAttribute("value",(double)q.value);}}savePoints("PanPoint",t.panAutomation);
   for(auto& c:t.clips){auto* y=x->createNewChildElement("Clip");y->setAttribute("path",c.file.getFullPathName());y->setAttribute("start",juce::String(c.start));y->setAttribute("offset",juce::String(c.offset));y->setAttribute("length",juce::String(c.length));y->setAttribute("fadeIn",juce::String(c.fadeIn));y->setAttribute("fadeOut",juce::String(c.fadeOut));y->setAttribute("gain",(double)c.gain);y->setAttribute("playRate",c.playbackRate);}}return {};}
   for(int i=0;i<e.stemFiles.size();++i){
    root.setAttribute("mediaPath"+juce::String(i),e.stemFiles[i].getFullPathName());
@@ -112,9 +128,16 @@ public:
      if(error.isNotEmpty())return error;
      continue;
     }
+    if(y->hasTagName("PluginLane")){
+     if(root.getIntAttribute("version")<14)return "Plugin automation requires project format 14.";
+     if(y->getNumChildElements()>100000)return "Invalid plugin automation.";
+     PluginAutomation lane;lane.slot=y->getIntAttribute("slot",-1);lane.parameter=y->getIntAttribute("parameter",-1);lane.name=y->getStringAttribute("name");
+     for(auto* z:y->getChildIterator()){if(!z->hasTagName("Point"))return "Invalid plugin automation point.";lane.points.push_back({z->getStringAttribute("frame").getLargeIntValue(),(float)z->getDoubleAttribute("value",-1)});}
+     t.pluginAutomation.push_back(std::move(lane));continue;
+    }
     if(y->hasTagName("Note")){MidiNote n;n.start=y->getStringAttribute("start").getLargeIntValue();n.length=y->getStringAttribute("length").getLargeIntValue();n.pitch=y->getIntAttribute("pitch",-1);n.velocity=(float)y->getDoubleAttribute("velocity",-1);t.notes.push_back(n);continue;}
     if(y->hasTagName("GainPoint")||y->hasTagName("PanPoint")){AutomationPoint p;p.frame=y->getStringAttribute("frame").getLargeIntValue();p.value=(float)y->getDoubleAttribute("value",0);(y->hasTagName("GainPoint")?t.gainAutomation:t.panAutomation).push_back(p);continue;}
-    auto path=y->getStringAttribute("path");if(!y->hasTagName("Clip")||!juce::File::isAbsolutePath(path))return "Invalid timeline clip path.";AudioClip c;c.file=juce::File(path);c.start=y->getStringAttribute("start").getLargeIntValue();c.offset=y->getStringAttribute("offset").getLargeIntValue();c.length=y->getStringAttribute("length").getLargeIntValue();c.fadeIn=y->getStringAttribute("fadeIn").getLargeIntValue();c.fadeOut=y->getStringAttribute("fadeOut").getLargeIntValue();c.gain=(float)y->getDoubleAttribute("gain",1);c.playbackRate=y->getDoubleAttribute("playRate",1);t.clips.push_back(std::move(c));}model.tracks.push_back(std::move(t));}
+    auto path=y->getStringAttribute("path");if(!y->hasTagName("Clip")||!juce::File::isAbsolutePath(path))return "Invalid timeline clip path.";AudioClip c;c.file=juce::File(path);c.start=y->getStringAttribute("start").getLargeIntValue();c.offset=y->getStringAttribute("offset").getLargeIntValue();c.length=y->getStringAttribute("length").getLargeIntValue();c.fadeIn=y->getStringAttribute("fadeIn").getLargeIntValue();c.fadeOut=y->getStringAttribute("fadeOut").getLargeIntValue();c.gain=(float)y->getDoubleAttribute("gain",1);c.playbackRate=y->getDoubleAttribute("playRate",1);t.clips.push_back(std::move(c));}reconcileLanes(t);model.tracks.push_back(std::move(t));}
    juce::String error;timeline=TimelineSource::create(e.formats,std::move(model),error);return timeline?juce::String():error;
   }
   if(!n)return {};
