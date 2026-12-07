@@ -127,6 +127,21 @@ jobs:
           $manifest.install_payload_and_uninstall = 'passed'
           $manifest | ConvertTo-Json | Set-Content verification/build.json
           Copy-Item verification/build.json installer-output/build.json
+      - name: Show-PC check script (report only)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          # Exercises tools/showpc-check.ps1 end to end. A hosted runner has no audio
+          # drivers, so FAIL/WARN rows are expected; this only proves the script runs
+          # and writes its report; its pass/fail verdict is not used here.
+          $exe = Get-ChildItem build/PulseStudio_artefacts/Release -Filter 'Pulse Studio.exe' -Recurse | Select-Object -First 1
+          & ./tools/showpc-check.ps1 -Exe $exe.FullName -Seconds 10 -Channels 16 -Buffers 256
+          $report = Get-ChildItem tools -Directory -Filter 'showpc-report-*' | Sort-Object Name | Select-Object -Last 1
+          if (!$report -or !(Test-Path (Join-Path $report.FullName 'report.md'))) { throw 'Show-PC report was not written' }
+          Get-Content (Join-Path $report.FullName 'report.md')
+          Copy-Item (Join-Path $report.FullName 'report.md') verification/showpc-report-ci.md
+          $global:LASTEXITCODE = 0
       - if: always()
         uses: actions/upload-artifact@v4
         with:

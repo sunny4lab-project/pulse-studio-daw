@@ -4,6 +4,9 @@ This checklist covers the device-dependent checks that CI cannot perform.
 Use a test project and a low monitor level. Do not make routing changes during
 a live service. A screenshot of the Figma prototype is **not** device evidence.
 
+Run `tools/showpc-check.ps1` first and follow the order in
+[SHOW_PC_RUNBOOK.md](SHOW_PC_RUNBOOK.md); this page holds the pass criteria.
+
 ## Equipment and connection
 
 - Windows 11 computer with the Behringer WING and/or Dante Virtual Soundcard

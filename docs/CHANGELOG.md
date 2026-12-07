@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show-PC check: `tools/showpc-check.ps1` records the Windows build, power plan and audio services, lists every audio device each backend can see (new `--list-devices`), runs the self-tests and a synthetic 64-channel load at 128/256/512 samples in-process and with crash-safe hosting, and writes a READY / NOT READY report. It never opens a device or arms LIVE. `docs/SHOW_PC_RUNBOOK.md` gives the order for the hands-on hardware checks. CI runs the script on Windows to keep it working.
+
 - Plugin parameter automation on Arrangement tracks: the MIDI / Automation editor lists every automatable parameter of a track's effects (first 128 per effect) beside Gain and Pan. Draw points as for gain; values are applied at the start of each render block, only when they change. Project format 14 stores the lanes with the parameter name. On load a moved parameter is re-matched by name, and a missing one is dropped with a notice. Formats 1–13 still load.
 
 - Out-of-process plugin hosting: tick "Load in a separate process" in Plugin Manager to run an effect in a helper copy of Pulse Studio. If the effect crashes or hangs, only its slot stops: it passes audio through and turns red, and Pulse Studio keeps running. Right-click the slot and choose Restart separate process to relaunch it with its last state. Editors open in their own window. Projects remember the hosting mode. One audio callback shares a single 70% budget across all sandboxed effects, so slow helpers cannot add up past the device deadline.
