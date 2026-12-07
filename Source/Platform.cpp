@@ -158,7 +158,8 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
   }
  #endif
   // Fallback: sleeps that can oversleep are kept to a quarter of the time left; near the deadline, yield-spin.
-  if(!precise||remaining>0.001)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
+  if(!precise)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(.005,remaining)));
+  else if(remaining>0.001)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
   else std::this_thread::yield();
 #endif
  }
