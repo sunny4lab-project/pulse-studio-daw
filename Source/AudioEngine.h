@@ -20,6 +20,7 @@
 #include "BroadcastTruePeakLimiter.h"
 #include "SendEffects.h"
 #include "MixerTopology.h"
+#include "PluginSandbox.h"
 #include "SessionMarkers.h"
 #include "ChannelColours.h"
 #include <atomic>
@@ -414,7 +415,7 @@ public:
   }
   if(broadcastActive){if(!broadcastMeterActive){broadcastLoudness.reset(rate.load());broadcastMeterActive=true;}broadcastLeftPeak=FloatVectorOperations::findMaximum(broadcastL,n);broadcastRightPeak=FloatVectorOperations::findMaximum(broadcastR,n);broadcastLeftPeak=std::max(broadcastLeftPeak.load(),-FloatVectorOperations::findMinimum(broadcastL,n));broadcastRightPeak=std::max(broadcastRightPeak.load(),-FloatVectorOperations::findMinimum(broadcastR,n));broadcastLoudness.process(broadcastL,broadcastR,n);broadcastShortLufs=broadcastLoudness.getShortTerm();broadcastIntegratedLufs=broadcastLoudness.getIntegrated();broadcastLimiter.measureOutput(broadcastL,broadcastR,n);broadcastTruePeakEstimate=broadcastLimiter.heldPostPeak;}
  }
- void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&) override {
+ void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&) override {pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load());
   ScopedNoDenormals noDenormals;
   pulse::CallbackDeadline::Scope callbackTiming(callbackDeadline,n,rate.load());
   if(n<=0)return;if(deviceFault.load()){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);return;}multitrack.push(in,ni,n);trackRecorder.push(in,ni,n);if(!out)return;
@@ -522,7 +523,8 @@ public:
   });
   return true;
  }
- String changeInsertDescription(int rack,int slot,const PluginDescription* desc){
+ // sandboxed: host the effect in a helper process (live racks only; see PluginSandbox.h).
+ String changeInsertDescription(int rack,int slot,const PluginDescription* desc,bool sandboxed=false){
   if(rack<0||rack>lastRackIndex()||slot<0||slot>=pulse::insertsPerRack)return "Invalid insert slot";
   if(isTimelineRack(rack)&&clipLoop)return "Close the clip loop before changing track inserts.";
   if(!canEditInserts())return "Stop playback and recording and disable live inputs first.";
@@ -532,7 +534,9 @@ public:
   if(desc){
    if(desc->isInstrument)return "Virtual instruments are not yet supported.";
    if(pulse::pluginsafety::isQuarantined(*desc))return pulse::pluginsafety::quarantineMessage(*desc);
-   String error;{pulse::pluginsafety::LoadGuard guard(*desc);instance=pluginFormats.createPluginInstance(*desc,prep.sampleRate,prep.blockSize,error);}
+   String error;
+   if(sandboxed){if(isTimelineRack(rack))return "Separate-process hosting is available for mixer, master and broadcast racks.";instance=pulse::sandbox::SandboxedPlugin::create(*desc,prep.sampleRate,prep.blockSize,error);}
+   else{pulse::pluginsafety::LoadGuard guard(*desc);instance=pluginFormats.createPluginInstance(*desc,prep.sampleRate,prep.blockSize,error);}
    if(!instance)return error.isEmpty()?String("Plugin load failed"):error;
    if(instance->getTotalNumInputChannels()!=2||instance->getTotalNumOutputChannels()!=2)return "Only stereo 2-in/2-out effects are supported";
    instance->prepareToPlay(prep.sampleRate,prep.blockSize);int latency=instance->getLatencySamples();instance->releaseResources();
@@ -544,7 +548,7 @@ public:
   if(!canEditInserts())return "Transport or live state changed. Stop audio first.";
   editInsertGraph(rack,[&]{
    auto& chain=rackAt(rack);
-   auto& target=chain.slots[slot];target.plugin=std::move(instance);target.bypass=false;
+   auto& target=chain.slots[slot];target.plugin=std::move(instance);target.bypass=false;target.fault=pulse::faultNone;
    chain.renderFailed=false;
    chain.visibleSlots=std::max(chain.visibleSlots,slot+1);
   });

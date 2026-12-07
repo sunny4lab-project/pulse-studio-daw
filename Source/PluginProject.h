@@ -1,4 +1,5 @@
 #pragma once
+#include "PluginSandbox.h"
 #include "PluginSafety.h"
 #include "AudioEngine.h"
 
@@ -31,7 +32,7 @@ public:
     juce::MemoryBlock state;p->getStateInformation(state);
     if(state.getSize()>maxStateBytes||total+state.getSize()>maxTotalBytes)return false;
     total+=state.getSize();auto* item=plugins.createNewChildElement("Effect");
-    item->setAttribute("rack",rack);item->setAttribute("slot",slot);item->setAttribute("bypass",bypass);
+    item->setAttribute("rack",rack);item->setAttribute("slot",slot);item->setAttribute("bypass",bypass);if(dynamic_cast<sandbox::SandboxedPlugin*>(p)!=nullptr)item->setAttribute("sandbox",true);
     item->setAttribute("state",state.toBase64Encoding());
     auto desc=p->getPluginDescription().createXml();item->addChildElement(desc.release());return true;
    };
@@ -66,7 +67,9 @@ public:
    juce::MemoryBlock state;auto encoded=x->getStringAttribute("state");
    if(encoded.length()>24*1024*1024||!state.fromBase64Encoding(encoded)||state.getSize()>maxStateBytes||total+state.getSize()>maxTotalBytes)return "Invalid or oversized plugin state.";
    total+=state.getSize();if(pluginsafety::isQuarantined(desc)){pluginsafety::notices().add(pluginsafety::quarantineMessage(desc));continue;}
-   juce::String error;std::unique_ptr<juce::AudioPluginInstance> p;{pluginsafety::LoadGuard guard(desc);p=e.pluginFormats.createPluginInstance(desc,prep.sampleRate,prep.blockSize,error);}
+   juce::String error;std::unique_ptr<juce::AudioPluginInstance> p;
+   if(x->getBoolAttribute("sandbox",false))p=sandbox::SandboxedPlugin::create(desc,prep.sampleRate,prep.blockSize,error);
+   else{pluginsafety::LoadGuard guard(desc);p=e.pluginFormats.createPluginInstance(desc,prep.sampleRate,prep.blockSize,error);}
    if(!p)return "Cannot restore "+desc.name+": "+error;
    if(p->getTotalNumInputChannels()!=2||p->getTotalNumOutputChannels()!=2)return desc.name+" is not a stereo effect.";
    p->prepareToPlay(prep.sampleRate,prep.blockSize);p->setStateInformation(state.getData(),(int)state.getSize());

@@ -1,0 +1,60 @@
+#pragma once
+#include "TestDiagnostics.h"
+#include "PluginSandbox.h"
+#include "InsertRack.h"
+namespace pulse {
+// End-to-end: real helper processes, shared memory and the test effect built into the helper.
+inline bool testPluginSandbox(){
+ using sandbox::SandboxedPlugin;using sandbox::TestSandboxEffect;auto fail=[](int line){return testFailure(__FILE__,line);};
+ constexpr int n=256;constexpr double rate=48000;juce::MidiBuffer midi;
+ juce::AudioBuffer<float> buffer(2,n);auto fill=[&](float v){for(int c=0;c<2;++c)juce::FloatVectorOperations::fill(buffer.getWritePointer(c),c?-v:v,n);};
+ auto processed=[&](SandboxedPlugin& p,float in){fill(in);p.processBlock(buffer,midi);return buffer.getSample(0,10);};
+ juce::String error;
+ // Audio round trip through the helper: default gain 0.25 (normalised) = x0.5.
+ auto gain=SandboxedPlugin::create(TestSandboxEffect::description("gain"),rate,n,error);
+ if(!gain||error.isNotEmpty())return fail(__LINE__);
+ gain->prepareToPlay(rate,n);
+ int ok=0;for(int i=0;i<200;++i)if(std::abs(processed(*gain,.4f)-.2f)<1e-6f&&std::abs(buffer.getSample(1,10)+.2f)<1e-6f)++ok;
+ if(ok<190)return fail(__LINE__);                                          // allows a few late blocks on a busy machine
+ // Parameter proxy: host-side setValue reaches the helper before the next block.
+ if(gain->getParameters().size()!=1||gain->getParameters()[0]->getName(16)!="Gain")return fail(__LINE__);
+ gain->getParameters()[0]->setValue(.5f);
+ bool applied=false;for(int i=0;i<20&&!applied;++i)applied=std::abs(processed(*gain,.4f)-.4f)<1e-6f;
+ if(!applied)return fail(__LINE__);
+ // State round trip into a second sandbox.
+ juce::MemoryBlock state;gain->getStateInformation(state);if(state.getSize()!=sizeof(float))return fail(__LINE__);
+ auto second=SandboxedPlugin::create(TestSandboxEffect::description("gain"),rate,n,error);if(!second)return fail(__LINE__);
+ second->prepareToPlay(rate,n);second->setStateInformation(state.getData(),(int)state.getSize());
+ applied=false;for(int i=0;i<20&&!applied;++i)applied=std::abs(processed(*second,.4f)-.4f)<1e-6f;if(!applied)return fail(__LINE__);
+ // Inside a live insert rack the wrapper is just another plugin.
+ {InsertRack rack;rack.slots[0].plugin=SandboxedPlugin::create(TestSandboxEffect::description("gain"),rate,n,error);if(!rack.slots[0].plugin)return fail(__LINE__);
+  rack.prepare(rate,n);std::array<float,n> l{},r{};bool good=false;
+  for(int i=0;i<20&&!good;++i){l.fill(.4f);r.fill(.4f);rack.process(l.data(),r.data(),n,midi,false);good=std::abs(l[0]-.2f)<1e-6f;}
+  if(!good||rack.slots[0].fault.load()!=faultNone)return fail(__LINE__);}
+ // A plugin that crashes takes down only its helper: the host passes audio through and flags it.
+ auto crash=SandboxedPlugin::create(TestSandboxEffect::description("crash"),rate,n,error);if(!crash)return fail(__LINE__);
+ crash->prepareToPlay(rate,n);
+ if(std::abs(processed(*crash,.4f)-.4f)>1e-6f)return fail(__LINE__);      // dry
+ for(int i=0;i<300&&!crash->crashed();++i){processed(*crash,.4f);juce::Thread::sleep(10);}
+ if(!crash->crashed())return fail(__LINE__);
+ {const auto t0=juce::Time::getMillisecondCounterHiRes();const float out=processed(*crash,.3f);
+  if(std::abs(out-.3f)>1e-6f||juce::Time::getMillisecondCounterHiRes()-t0>1.0)return fail(__LINE__);}  // immediate dry pass-through
+ juce::MemoryBlock none;crash->getStateInformation(none);                  // control calls fail fast, no hang
+ // A plugin that hangs: each block returns within the deadline, dry, and is counted late.
+ auto hang=SandboxedPlugin::create(TestSandboxEffect::description("hang"),rate,n,error);if(!hang)return fail(__LINE__);
+ hang->prepareToPlay(rate,n);
+ {const auto t0=juce::Time::getMillisecondCounterHiRes();const float out=processed(*hang,.4f);const double ms=juce::Time::getMillisecondCounterHiRes()-t0;
+  if(std::abs(out-.4f)>1e-6f||ms>n/rate*1000.0*.8||hang->lateBlocks()!=1)return fail(__LINE__);}
+ // Shared budget: two hung effects in one audio callback still finish within the callback's 70% budget.
+ {auto hang2=SandboxedPlugin::create(TestSandboxEffect::description("hang"),rate,n,error);if(!hang2)return fail(__LINE__);hang2->prepareToPlay(rate,n);
+  juce::Thread::sleep(1100);                                                 // let the first helper finish its stalled block
+  const auto t0=juce::Time::getMillisecondCounterHiRes();
+  {sandbox::CallbackBudget budget(n,rate);processed(*hang,.4f);processed(*hang2,.4f);}
+  const double ms=juce::Time::getMillisecondCounterHiRes()-t0;if(ms>n/rate*1000.0*.8)return fail(__LINE__);
+  if(std::abs(buffer.getSample(0,10)-.4f)>1e-6f)return fail(__LINE__);}
+ // Load failures are reported, not fatal.
+ juce::PluginDescription missing;missing.name="Missing";missing.pluginFormatName="VST3";missing.fileOrIdentifier="/nonexistent/plugin.vst3";
+ if(SandboxedPlugin::create(missing,rate,n,error)||error.isEmpty())return fail(__LINE__);
+ return true;
+}
+}

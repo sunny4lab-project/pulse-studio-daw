@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Out-of-process plugin hosting: tick "Load in a separate process" in Plugin Manager to run an effect in a helper copy of Pulse Studio. If the effect crashes or hangs, only its slot stops: it passes audio through and turns red, and Pulse Studio keeps running. Right-click the slot and choose Restart separate process to relaunch it with its last state. Editors open in their own window. Projects remember the hosting mode. One audio callback shares a single 70% budget across all sandboxed effects, so slow helpers cannot add up past the device deadline.
+
 - Add `--benchmark` (PERF-01): device-free timing of the real audio callback under a 32-channel live-mix load, with percentiles against the deadline, process CPU and memory growth, a JSON report and an optional `--gate`. CI records it per platform (report only).
 
 - Plugin safety: live and Arrangement racks bypass a plugin that outputs invalid or runaway audio (> +24 dBFS), restoring the dry signal for that block. Live racks also bypass a plugin that uses over 70% of the audio block for about 0.35 s. Plugin Manager shows the reason and per-plugin CPU, and mixer inserts turn red. A plugin that stops the app while loading is quarantined and skipped, so projects still open. After an unexpected exit, the next project opens with all plugins bypassed. Retry skipped releases quarantined plugins.
