@@ -144,7 +144,11 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
   timespec ts{(time_t)remaining,(long)((remaining-(double)(time_t)remaining)*1e9)};
   syscall(SYS_futex,reinterpret_cast<std::uint32_t*>(&word),FUTEX_WAIT,seen,&ts,nullptr,0);
 #elif defined(_WIN32)
-  WaitForSingleObject((HANDLE)event,(DWORD)std::max(1.0,std::ceil(remaining*1000.0)));
+  // A timed wait is rounded to the system timer tick (up to 15.6 ms), far longer than an audio
+  // budget. Signals wake immediately, so use the event only when there is time to spare and
+  // yield-spin through the last stretch before the deadline.
+  if(remaining>0.020)WaitForSingleObject((HANDLE)event,(DWORD)((remaining-0.017)*1000.0));
+  else SwitchToThread();
 #else
  #if defined(PULSE_HAS_OS_SYNC)
   if(__builtin_available(macOS 14.4,*)){
