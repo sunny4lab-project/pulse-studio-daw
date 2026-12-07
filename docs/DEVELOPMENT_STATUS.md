@@ -117,3 +117,22 @@ Measured locally on branch `backend-markers` (Linux, Intel Xeon 2.1 GHz, 2 logic
 | 1 synthetic plugin per channel | 6.7% | 6.3% | 9.4% | 10.3% | 38.5% | 62.9% | 0 | 0.09 MB |
 
 Percentages are callback time as a share of the buffer deadline. The engine ran about 11–12× faster than real time. UI main-thread CPU with this branch (Xvfb, 1700×1000): 0.25–1.0% idle on every page; 3.3–3.5% on Mixer and 5.4% on AI Engineer with a live test tone. These are compute costs on one machine. Driver, real-plugin and dropout behaviour still need the hardware checklist.
+
+### Cross-platform CI · 2026-12-07
+
+[Run 47927686472](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/47927686472) at `0ca0d22` (branch `plugin-automation-isolation`) passed Release builds, CTest and all 20 native groups on Windows (AMD EPYC 7763), macOS 26 (Apple M1, virtual) and Ubuntu 24.04. Windows also passed startup, the ASIO check, UI captures and the installer install/uninstall check. Fixes needed on the way:
+
+- Windows build: `<windows.h>` reached `Main.cpp` through the benchmark header (global `Rectangle` and the `min`/`max` macros). OS calls now live only in `Source/Platform.cpp`.
+- Windows sandbox waits: timed `WaitForSingleObject` rounds up to the timer tick (up to 15.6 ms), so the audio side yield-spins through the last 20 ms instead.
+- macOS sandbox waits: `os_sync_wait_on_address` (macOS 14.4+) replaces sleep-based waiting. Older systems use bounded sleeps.
+- Native timing checks use the median of 5 blocks and log the measured waits.
+
+Measured on the hosted runners:
+
+| | Hung sandbox block (budget 2.67 ms, block 5.33 ms) | Two hung in one callback (budget 3.73 ms) | Benchmark 32 ch, 1 plugin/ch: p99 / max / misses / RSS growth |
+| --- | --- | --- | --- |
+| Windows | 2.67–2.68 ms | 3.73–3.74 ms | 12.6% / 14.0% / 0 / +0.02 MB |
+| macOS (virtual M1) | 3.1–4.2 ms | 3.8–4.1 ms | 42.9% / 2181% / 11 of 3750 / −2.3 MB |
+| Linux (local) | 2.74–2.76 ms | 3.82–3.85 ms | 10.3% / 62.9% / 0 / +0.09 MB |
+
+On the macOS VM, timed wake-ups overshoot by up to about 1.5 ms. That stays inside the block deadline, but the benchmark recorded 11 deadline misses from multi-millisecond stalls. These come from the shared virtual machine, where the benchmark thread has no realtime priority, but they must be re-measured on physical Mac hardware before macOS is used live.
