@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Plugin safety: live and Arrangement racks bypass a plugin that outputs invalid or runaway audio (> +24 dBFS), restoring the dry signal for that block. Live racks also bypass a plugin that uses over 70% of the audio block for about 0.35 s. Plugin Manager shows the reason and per-plugin CPU, and mixer inserts turn red. A plugin that stops the app while loading is quarantined and skipped, so projects still open. After an unexpected exit, the next project opens with all plugins bypassed. Retry skipped releases quarantined plugins.
+
 - AI Engineer suggestions: rule-based analysis of existing channel and master measurements flags clipping or very quiet inputs, low-end build-up on voices and keys, sibilant voices, vocal masking, master true peak over -1 dBTP and loudness off target. Each suggestion can be applied (Assisted, Hybrid or Autonomous mode) or dismissed, and the last change can be undone. Nothing changes without operator action. No extra audio-thread work.
 
 - Add session markers: add with M, + Marker or a ruler double-click; drag to move, right-click to rename or delete; [ and ] jump between markers. The Dashboard lists sections with start bar and length and locates on click. Project format 13 stores markers; formats 1-12 still load.

@@ -1,4 +1,5 @@
 #pragma once
+#include "../PluginSafety.h"
 #include "../UI/EmptyState.h"
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
@@ -178,7 +179,7 @@ public:
   scan.onClick=[this]{startDefaultScan();};file.onClick=[this]{chooseFile();};cancel.onClick=[this]{finish(true);};load.onClick=[this]{loadSelected();};
   favorite.onClick=[this]{int row=list.getSelectedRow();if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto id=filtered[row].createIdentifierString();if(favorites.contains(id))favorites.removeString(id);else favorites.add(id);persist();updateList();};
   onlyFavorites.setClickingTogglesState(true);onlyFavorites.onClick=[this]{updateList();};
-  clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pedal().deleteFile();persist();startDefaultScan();};
+  clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pulse::pluginsafety::clearQuarantine();pedal().deleteFile();persist();startDefaultScan();};clearBlacklist.setTooltip("Allow plugins that were skipped after a failed scan or a crash while loading, and scan again");
   restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle. Double-click to load.",juce::dontSendNotification);addChildComponent(emptyList);emptyList.onAction=[this]{bool any=false;for(auto& p:known.getTypes())if(p.isInstrument==instruments){any=true;break;}if(!any){if(scan.onClick&&scan.isEnabled())scan.onClick();}else{search.clear();manufacturer.setSelectedId(1,juce::dontSendNotification);category.setSelectedId(1,juce::dontSendNotification);onlyFavorites.setToggleState(false,juce::dontSendNotification);updateList();}};setSize(740,520);
  }
  void refreshAvailability(){updateButtons();}

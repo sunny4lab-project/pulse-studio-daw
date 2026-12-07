@@ -51,7 +51,7 @@ public:
    if(state==0){if(over||down){g.setColour(Colour(0xff252a30));g.fillRoundedRectangle(r,4.f);}
     Path p;p.addRoundedRectangle(r,4.f);Path d;const float dash[]={3.f,2.f};PathStrokeType(1.f).createDashedStroke(d,p,dash,2);g.setColour(Colour(0xff4a525b));g.fillPath(d);return;}
    if(state==1){g.setColour(Colour(0xff2c3a22).brighter(over?.08f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(PulseTheme::cyan.withAlpha(.8f));g.drawRoundedRectangle(r,4.f,1.f);g.fillRoundedRectangle(r.getX()+2.f,r.getCentreY()-3.f,2.f,6.f,1.f);return;}
-   g.setColour(Colour(0xff1a1d21).brighter(over?.06f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(Colour(0xffb7791f));g.drawRoundedRectangle(r,4.f,1.f);return;
+   g.setColour(Colour(0xff1a1d21).brighter(over?.06f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(state==3?Colour(0xfffb7185):Colour(0xffb7791f));g.drawRoundedRectangle(r,4.f,state==3?1.4f:1.f);return;
   }
   const float radius=b.getProperties().contains("timelineHeaderAction")?3.f:5.f;
   // 3D console: raised button from cached chrome (pressed state inverts the shading).

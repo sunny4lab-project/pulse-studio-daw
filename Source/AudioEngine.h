@@ -1,4 +1,5 @@
 #pragma once
+#include "PluginSafety.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <array>
@@ -530,7 +531,8 @@ public:
   try{
   if(desc){
    if(desc->isInstrument)return "Virtual instruments are not yet supported.";
-   String error;instance=pluginFormats.createPluginInstance(*desc,prep.sampleRate,prep.blockSize,error);
+   if(pulse::pluginsafety::isQuarantined(*desc))return pulse::pluginsafety::quarantineMessage(*desc);
+   String error;{pulse::pluginsafety::LoadGuard guard(*desc);instance=pluginFormats.createPluginInstance(*desc,prep.sampleRate,prep.blockSize,error);}
    if(!instance)return error.isEmpty()?String("Plugin load failed"):error;
    if(instance->getTotalNumInputChannels()!=2||instance->getTotalNumOutputChannels()!=2)return "Only stereo 2-in/2-out effects are supported";
    instance->prepareToPlay(prep.sampleRate,prep.blockSize);int latency=instance->getLatencySamples();instance->releaseResources();

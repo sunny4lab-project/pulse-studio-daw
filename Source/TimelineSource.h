@@ -234,6 +234,10 @@ private:
     juce::AudioBuffer<float> block(channels,2,frames);
     trackMidi.clear();
     slot.plugin->processBlock(block,trackMidi);
+    if(invalidPluginOutput(channels,frames)){// broken plugin: dry signal for this block, then bypass the slot
+     for(int channel=0;channel<2;++channel)trackScratch.copyFrom(channel,0,wet.isSmoothing()?slotDry:trackDry,channel,0,frames);
+     slot.bypass=true;slot.fault=faultInvalidOutput;continue;
+    }
     const bool blend=wet.isSmoothing();
     for(int iFrame=0;iFrame<frames;++iFrame){
      const float level=blend?wet.getNextValue():1.f;
