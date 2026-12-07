@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows installer: installing over an existing copy now closes a running Pulse Studio, keeps its folder and replaces it in place; installing an older version asks first. Requires Windows 10 1809 or later. The installer adds the show-PC check (Start menu: Show-PC check) and the hardware runbook. CI signs the executable, installer and uninstaller when a code-signing certificate is configured as repository secrets, and records whether the build is signed in `build.json`.
+
 - Show-PC check: `tools/showpc-check.ps1` records the Windows build, power plan and audio services, lists every audio device each backend can see (new `--list-devices`), runs the self-tests and a synthetic 64-channel load at 128/256/512 samples in-process and with crash-safe hosting, and writes a READY / NOT READY report. It never opens a device or arms LIVE. `docs/SHOW_PC_RUNBOOK.md` gives the order for the hands-on hardware checks. CI runs the script on Windows to keep it working.
 
 - Plugin parameter automation on Arrangement tracks: the MIDI / Automation editor lists every automatable parameter of a track's effects (first 128 per effect) beside Gain and Pan. Draw points as for gain; values are applied at the start of each render block, only when they change. Project format 14 stores the lanes with the parameter name. On load a moved parameter is re-matched by name, and a missing one is dropped with a notice. Formats 1–13 still load.
