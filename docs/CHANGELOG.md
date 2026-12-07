@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- AI Engineer suggestions: rule-based analysis of existing channel and master measurements flags clipping or very quiet inputs, low-end build-up on voices and keys, sibilant voices, vocal masking, master true peak over -1 dBTP and loudness off target. Each suggestion can be applied (Assisted, Hybrid or Autonomous mode) or dismissed, and the last change can be undone. Nothing changes without operator action. No extra audio-thread work.
+
 - Add session markers: add with M, + Marker or a ruler double-click; drag to move, right-click to rename or delete; [ and ] jump between markers. The Dashboard lists sections with start bar and length and locates on click. Project format 13 stores markers; formats 1-12 still load.
 
 - Lean 3D console UI (PR #2): gated repaints, cached chrome, new channel strips, Settings tabs, one-row header, collapsible left panels and page polish.

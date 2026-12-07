@@ -9,6 +9,7 @@
 #include "ChannelColours.h"
 #include "InputAutoPatch.h"
 #include "SpectrumCapture.h"
+#include "MixAnalysis.h"
 #undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -174,4 +175,44 @@ static void testSpectrumCapture(){
  assert(frame.channels[0].front()==.25f&&frame.channels[1].back()==-.5f);
  assert(!capture.read(frame));
 }
-int main(){testTone();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+
+static void testMixAnalysis(){
+ using namespace pulse::mixai;
+ auto ch=[](int role,float peakDb,std::array<float,3> band){ChannelMetrics c;c.name="Ch";c.role=role;c.peak=std::pow(10.f,peakDb/20.f);c.meanSquare=c.peak*c.peak*.1f;c.band=band;return c;};
+ MasterMetrics quiet;
+ auto has=[](const std::vector<Suggestion>& v,Action a,int channel){for(auto& s:v)if(s.action==a&&s.channel==channel)return &s;return (const Suggestion*)nullptr;};
+ // Clipping input: trim down to leave 6 dB headroom, rounded to 0.5 dB, highest priority.
+ {auto v=evaluate({ch(general,-.3f,{1,1,1})},quiet);auto* s=has(v,Action::setTrim,0);assert(s&&s->priority==0&&std::abs(s->value+5.5f)<.01f&&s->previous==0.f);}
+ // Silent, muted and locked channels produce nothing.
+ {auto a=ch(general,-60.f,{1,1,1});auto b=ch(general,-.1f,{1,1,1});b.muted=true;auto c=ch(general,-.1f,{1,1,1});c.locked=true;assert(evaluate({a,b,c},quiet).empty());}
+ // Quiet input: raise trim, capped at +12 dB.
+ {auto v=evaluate({ch(general,-45.f,{1,1,1})},quiet);auto* s=has(v,Action::setTrim,0);assert(s&&std::abs(s->value-12.f)<.01f&&s->priority==2);}
+ // Voice with low-end build-up and no HPF: speech 120 Hz, vocal 100 Hz; not when HPF is already on.
+ {auto sp=ch(speech,-12.f,{6,3,1});auto vo=ch(leadVocal,-12.f,{6,3,1});auto on=ch(leadVocal,-12.f,{6,3,1});on.highPassHz=90;
+  auto v=evaluate({sp,vo,on},quiet);assert(has(v,Action::setHighPass,0)->value==120.f&&has(v,Action::setHighPass,1)->value==100.f&&!has(v,Action::setHighPass,2));}
+ // Keys need a stronger low share than voices; bass and drums are never high-passed.
+ {auto v=evaluate({ch(keysGuitar,-12.f,{5,4,1}),ch(keysGuitar,-12.f,{7,2,1}),ch(bass,-12.f,{9,1,0}),ch(drums,-12.f,{9,1,0})},quiet);
+  assert(!has(v,Action::setHighPass,0)&&has(v,Action::setHighPass,1)&&!has(v,Action::setHighPass,2)&&!has(v,Action::setHighPass,3));}
+ // Bright voice: de-esser suggested only when it is off and the tone section is active.
+ {auto a=ch(leadVocal,-12.f,{1,4,6});auto b=a;b.deEssDb=-30;auto c=a;c.toneBypass=true;auto v=evaluate({a,b,c},quiet);
+  assert(has(v,Action::setDeEss,0)&&has(v,Action::setDeEss,0)->value==-30.f&&!has(v,Action::setDeEss,1)&&!has(v,Action::setDeEss,2));}
+ // Masking: loud keys midrange against a quieter vocal gives a bounded presence cut on EQ band 7.
+ {auto vo=ch(leadVocal,-12.f,{.1f,.1f,.05f});auto k=ch(keysGuitar,-12.f,{.2f,4.f,.2f});auto v=evaluate({vo,k},quiet);auto* s=has(v,Action::setPresenceCut,1);
+  assert(s&&s->value<0.f&&s->value>=-3.f);k.presenceGainDb=-1.f;assert(!has(evaluate({vo,k},quiet),Action::setPresenceCut,1));}
+ // Master: true peak over -1 dBTP with the limiter off; loudness outside +-3 LU is advisory only.
+ {MasterMetrics m;m.active=true;m.truePeakDb=-.2f;m.shortLufs=-12.f;m.targetLufs=-18.f;auto v=evaluate({},m);
+  assert(has(v,Action::enableLimiter,-1)&&v.front().priority==0);bool info=false;for(auto& s:v)info|=s.key=="m:lufs"&&!s.canApply();assert(info);
+  m.limiterOn=true;m.shortLufs=-19.f;assert(evaluate({},m).empty());m.active=false;m.limiterOn=false;m.truePeakDb=3.f;assert(evaluate({},m).empty());}
+ // Sorted by priority: protection first.
+ {auto v=evaluate({ch(general,-45.f,{1,1,1}),ch(general,-.1f,{1,1,1})},quiet);assert(v.size()==2&&v[0].priority==0&&v[1].priority==2);}
+ // Analyzer timing: shown after 1.5 s, held 3 s after clearing, dismiss and apply hide it.
+ {Analyzer a;std::vector<ChannelMetrics> hot{ch(general,-.1f,{1,1,1})},calm{ch(general,-12.f,{1,1,1})};
+  assert(a.update(hot,quiet,1.0).empty());assert(a.update(hot,quiet,.6).size()==1);
+  assert(a.update(calm,quiet,2.0).size()==1);assert(a.update(calm,quiet,1.1).empty());
+  a.update(hot,quiet,2.0);assert(a.current().size()==1);a.dismiss(a.current()[0].key);assert(a.update(hot,quiet,1.0).empty());
+  a.update(calm,quiet,2.0);assert(a.update(calm,quiet,2.0).empty());assert(a.update(hot,quiet,1.0).empty()&&a.update(hot,quiet,1.0).size()==1); // steps are capped at 2 s // dismissal ends when the condition clears
+  a.applied(a.current()[0].key);assert(a.current().empty());assert(a.update(hot,quiet,1.0).empty());
+  // a brief blip never reaches the screen
+  Analyzer b;assert(b.update(hot,quiet,.5).empty()&&b.update(calm,quiet,.5).empty()&&b.update(hot,quiet,.5).empty()&&b.update(calm,quiet,2).empty()&&b.update(hot,quiet,.5).empty());}
+}
+int main(){testTone();testMixAnalysis();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
