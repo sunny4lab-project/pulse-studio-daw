@@ -304,6 +304,29 @@ static void testBroadcastAutomation(){
  // Reconcile keeps lanes with their channel names across reordering.
  L.reconcile({"Choir","Pastor","New"});assert(L.size()==3&&!L.has(0)&&L.has(1)&&!L.has(2)&&L.lane(1)->name=="Pastor");
  L.clear(1);assert(!L.has(1));
+ {// Pan: written, interpolated, thinned with gain, encoded only when non-zero, decodes old 3-field points.
+  Lanes P;P.resize(1);float pdb,pan;bool pm;
+  for(int k=0;k<=30;++k){double t=k/30.0;assert(P.write(0,t,-6.f,false,-1.f+2.f*(float)(k/30.0),"Vox"));}
+  P.endPass(0);assert(P.lane(0)->points.size()<=3);
+  assert(P.valueAt(0,.5,pdb,pm,pan)&&std::abs(pan)<.02f&&std::abs(pdb+6.f)<1e-3f);
+  assert(P.valueAt(0,1.0,pdb,pm,pan)&&std::abs(pan-1.f)<1e-4f);
+  assert(!P.write(0,2.0,0.f,false,std::nanf(""),"Vox"));
+  std::vector<Point> q;assert(Lanes::decode(Lanes::encode(P.lane(0)->points),q)&&q.size()==P.lane(0)->points.size()&&std::abs(q.back().pan-1.f)<1e-3f);
+  assert(Lanes::decode("1.0:-3.00:0 2.0:-3.00:1:-0.500",q)&&q.size()==2&&q[0].pan==0.f&&std::abs(q[1].pan+.5f)<1e-6f);
+  assert(!Lanes::decode("1:0:0:2",q)&&!Lanes::decode("1:0:0:0.5x",q)&&!Lanes::decode("1:0:0:0.5:1",q));
+  assert(Lanes::encode({{1.0,-3.f,false,0.f}})=="1.000000:-3.00:0");                // unchanged format without pan
+  // Editing: add, replace, move between neighbours, remove, clear a range, find.
+  Lanes E;E.resize(1);
+  assert(E.setPoint(0,{1.0,-10.f,false,0.f})&&E.setPoint(0,{3.0,-20.f,false,.5f})&&E.setPoint(0,{2.0,-15.f,true,0.f}));
+  assert(E.lane(0)->points.size()==3&&E.lane(0)->points[1].t==2.0);
+  assert(E.setPoint(0,{2.0,-12.f,false,0.f})&&E.lane(0)->points.size()==3&&E.lane(0)->points[1].db==-12.f);
+  assert(E.setPoint(0,{4.0,99.f,false,9.f})&&E.lane(0)->points.back().db==maxDb&&E.lane(0)->points.back().pan==1.f);
+  assert(E.movePoint(0,1,9.0,-30.f,0.f)&&E.lane(0)->points[1].t<3.0&&E.lane(0)->points[1].t>2.99&&E.lane(0)->points[1].db==-30.f);  // stays before its neighbour
+  assert(E.pointNear(0,1.02,.05)==0&&E.pointNear(0,1.2,.05)==-1);
+  assert(E.removePoint(0,0)&&E.lane(0)->points.size()==3&&!E.removePoint(0,7));
+  assert(E.clearRange(0,2.5,3.5)==2&&E.lane(0)->points.size()==1);
+  E.write(0,10.0,0.f,false);assert(!E.setPoint(0,{11.0,0.f,false,0.f}));E.endAllPasses();   // not while a pass is recording
+ }
  // Ride journal: one snapshot a second; "before riding" and N seconds ago.
  RideJournal J;assert(!J.at(10,30));
  J.record(0,{1.f});assert(!J.active()&&!J.at(0,-1));
