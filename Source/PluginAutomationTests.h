@@ -21,12 +21,15 @@ inline bool testPluginAutomation(){
  auto& rack=*source->session().tracks[0].inserts;rack.slots[0].plugin=std::make_unique<sandbox::TestSandboxEffect>("gain");
  auto* param=rack.slots[0].plugin->getParameters()[0];
  source->prepareToPlay(512,timelineRate);AudioBuffer<float> out(source->playbackChannelCount(),512);
+ // A lane moving inside the block is applied every 64 frames: after the block the parameter
+ // holds the value at the last sub-block (frame 448), not the block start.
  source->setNextReadPosition(0);out.clear();source->getNextAudioBlock({&out,0,512});
- if(std::abs(param->getValue())>1e-4f||out.getMagnitude(0,0,512)>1e-4f)return fail(__LINE__);
+ if(std::abs(param->getValue()-.5f*448/48000.f)>1e-5f||out.getMagnitude(0,0,64)>1e-4f)return fail(__LINE__);
+ if(out.getMagnitude(0,448,64)<=out.getMagnitude(0,64,64))return fail(__LINE__);   // rises within the block
  source->setNextReadPosition(48000);out.clear();source->getNextAudioBlock({&out,0,512});
  if(std::abs(param->getValue()-.5f)>1e-4f||out.getMagnitude(0,0,512)<.01f)return fail(__LINE__);
  source->setNextReadPosition(24000);out.clear();source->getNextAudioBlock({&out,0,512});
- if(std::abs(param->getValue()-.25f)>1e-3f)return fail(__LINE__);              // linear between points
+ if(std::abs(param->getValue()-.5f*(24000+448)/48000.f)>1e-5f)return fail(__LINE__);   // linear between points
  source->releaseResources();
  // Project round trip (format 14) and refusal in older formats.
  if(e.setTimeline(makeModel(),0).isNotEmpty()||!e.timeline)return fail(__LINE__);

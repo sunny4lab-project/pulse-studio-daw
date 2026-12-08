@@ -168,8 +168,12 @@ class LiveInstrument {
 
     // Arrangement notes: stop what is sounding on stop or jump, then schedule this window.
     // A transport waiting for its read-ahead does not advance: hold, don't treat it as a jump.
+    // If it advanced less than a block (catching up), schedule only the part not yet covered.
     const bool stalled = playing && wasPlaying && start == lastStart;
-    const bool jumped = playing && wasPlaying && !stalled && std::llabs(start - expectedStart) > 2;
+    const Frame behind = expectedStart - start;
+    const bool lagging = playing && wasPlaying && !stalled && behind > 2 && behind <= end - start;
+    const bool jumped = playing && wasPlaying && !stalled && !lagging && std::llabs(behind) > 2;
+    const Frame from = lagging ? expectedStart : start;
     if (resetPlayback || (wasPlaying && !playing) || jumped) {
       for (int p = 0; p < 128; ++p) if (sounding[(std::size_t)p]) midi.addEvent(juce::MidiMessage::noteOff(1, p), 0);
       sounding.reset();
@@ -181,20 +185,20 @@ class LiveInstrument {
       auto first = std::lower_bound(v.begin(), v.end(), start - playbackNotes->maxLength, [](const MidiNote& a, Frame f) { return a.start < f; });
       for (auto it = first; it != v.end() && it->start < end; ++it) {   // note-offs first
         const Frame stop = it->start + it->length;
-        if (stop >= start && stop < end && sounding[(std::size_t)it->pitch]) {
+        if (stop >= from && stop < end && sounding[(std::size_t)it->pitch]) {
           midi.addEvent(juce::MidiMessage::noteOff(1, it->pitch), offset(stop));
           sounding[(std::size_t)it->pitch] = false;
         }
       }
       for (auto it = first; it != v.end() && it->start < end; ++it) {
-        if (it->start >= start) {
+        if (it->start >= from) {
           midi.addEvent(juce::MidiMessage::noteOn(1, it->pitch, std::clamp(it->velocity, 0.f, 1.f)), offset(it->start));
           sounding[(std::size_t)it->pitch] = it->start + it->length >= end;
           if (!sounding[(std::size_t)it->pitch]) midi.addEvent(juce::MidiMessage::noteOff(1, it->pitch), offset(it->start + it->length));
         }
       }
     }
-    if (!stalled) expectedStart = end;
+    if (!stalled) expectedStart = lagging ? std::max(expectedStart, end) : end;
     lastStart = start;
     wasPlaying = playing;
 

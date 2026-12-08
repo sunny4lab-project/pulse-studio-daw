@@ -233,6 +233,12 @@ private:
    if(std::abs(v-mix.laneLast[i])>1e-5f){p->setValue(v);mix.laneLast[i]=v;}
   }
  }
+ static constexpr int automationStep=64;
+ static bool laneMovesWithin(const TimelineTrack& track,int slotIndex,Frame start,int frames){
+  for(const auto& lane:track.pluginAutomation){if(lane.slot!=slotIndex||lane.points.empty())continue;
+   if(std::abs(automationAt(lane.points,start,0.f)-automationAt(lane.points,start+frames,0.f))>1e-5f)return true;}
+  return false;
+ }
  bool processTrackRack(InsertRack& rack,TrackMixState& mix,int frames,const TimelineTrack& track,Frame start){
   if(rack.renderFailed.load(std::memory_order_relaxed))return false;
   if(rack.latency(compensateTrackEffects)!=mix.plannedLatency){
@@ -254,10 +260,16 @@ private:
     if(wet.isSmoothing())
      for(int channel=0;channel<2;++channel)slotDry.copyFrom(channel,0,trackScratch,channel,0,frames);
     float* channels[]={trackScratch.getWritePointer(0),trackScratch.getWritePointer(1)};
-    juce::AudioBuffer<float> block(channels,2,frames);
-    trackMidi.clear();
-    if(!track.pluginAutomation.empty())applyPluginAutomation(track,mix,i,*slot.plugin,start);
-    slot.plugin->processBlock(block,trackMidi);
+    // Automation that moves inside this block is applied every 64 frames (sub-blocks),
+    // so parameter ramps are smooth rather than stepping once per render block.
+    const int step=!track.pluginAutomation.empty()&&laneMovesWithin(track,i,start,frames)?automationStep:frames;
+    for(int done=0;done<frames;done+=step){
+     const int count=std::min(step,frames-done);
+     float* part[]={channels[0]+done,channels[1]+done};juce::AudioBuffer<float> block(part,2,count);
+     trackMidi.clear();
+     if(!track.pluginAutomation.empty())applyPluginAutomation(track,mix,i,*slot.plugin,start+done);
+     slot.plugin->processBlock(block,trackMidi);
+    }
     if(invalidPluginOutput(channels,frames)){// broken plugin: dry signal for this block, then bypass the slot
      for(int channel=0;channel<2;++channel)trackScratch.copyFrom(channel,0,wet.isSmoothing()?slotDry:trackDry,channel,0,frames);
      slot.bypass=true;slot.fault=faultInvalidOutput;continue;

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Plugin automation is smoother: while a lane is moving, the effect is processed in 64-frame steps with the parameter updated for each, instead of once per render block.
+- Live instrument scheduling holds steady when playback is briefly waiting for disk read-ahead, instead of cutting held notes.
+
 - Live virtual instruments: the Instruments page can load a VST3/AU instrument. It plays from your MIDI keyboard (every enabled MIDI input) and from Arrangement tracks set to the new **Live instrument (plugin)** voice, on the exact sample. In the mixer, choose the input **Live instrument L/R** on a channel to hear it with EQ, inserts, buses and broadcast. The editor opens from the Instruments page.
 - MIDI overdub: choose a track, press **Overdub**, and play while the transport runs; the notes are added to the track when the transport stops (existing notes are kept), placed where you heard them (output latency compensated). **Undo overdub** removes the last take.
 
