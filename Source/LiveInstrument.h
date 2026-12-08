@@ -155,7 +155,9 @@ class LiveInstrument {
   // ---------------------------------------------------------------- audio thread
   // Renders n samples into left()/right(). `seconds` is the transport position of
   // the first sample of this block.
-  void render(int n, bool playing, double seconds) {
+  // held: the transport is not expected to advance this block (its read-ahead is not ready),
+  // so Arrangement notes wait with it instead of running ahead of the audio.
+  void render(int n, bool playing, double seconds, bool held = false) {
     if (n <= 0 || n > maxBlock) return;
     std::fill(left.begin(), left.begin() + n, 0.f);
     std::fill(right.begin(), right.begin() + n, 0.f);
@@ -181,9 +183,14 @@ class LiveInstrument {
     // Arrangement notes: stop what is sounding on stop or jump, then schedule this window.
     // A transport waiting for its read-ahead does not advance: hold, don't treat it as a jump.
     // If it advanced less than a block (catching up), schedule only the part not yet covered.
-    const bool stalled = playing && wasPlaying && start == lastStart;
+    // A held block is predicted; a block whose start did not move after an unpredicted hold
+    // is detected afterwards (the position repeats).
+    const bool stalled = playing && wasPlaying && (held || (start == lastStart && !heldLast));
     const Frame behind = expectedStart - start;
-    const bool lagging = playing && wasPlaying && !stalled && behind > 2 && behind <= end - start;
+    // Lagging: advanced less than a block (catching up). Resumed: the previous block was held
+    // but the transport did move (partial read-ahead); cover the part skipped from where we held.
+    const bool lagging = playing && wasPlaying && !stalled
+                         && ((behind > 2 && behind <= end - start) || (heldLast && behind < -2 && -behind <= heldFrames + (end - start)));
     const bool jumped = playing && wasPlaying && !stalled && !lagging && std::llabs(behind) > 2;
     const Frame from = lagging ? expectedStart : start;
     if (resetPlayback || (wasPlaying && !playing) || jumped) {
@@ -208,7 +215,7 @@ class LiveInstrument {
     if (playing && !stalled && playbackNotes && !playbackNotes->notes.empty()) {
       const auto& v = playbackNotes->notes;
       auto offset = [&](Frame f) { return std::clamp((int)((f - start) * rate / clock), 0, n - 1); };
-      auto first = std::lower_bound(v.begin(), v.end(), start - playbackNotes->maxLength, [](const MidiNote& a, Frame f) { return a.start < f; });
+      auto first = std::lower_bound(v.begin(), v.end(), from - playbackNotes->maxLength, [](const MidiNote& a, Frame f) { return a.start < f; });
       for (auto it = first; it != v.end() && it->start < end; ++it) {   // note-offs first
         const Frame stop = it->start + it->length;
         if (stop >= from && stop < end && sounding[(std::size_t)it->pitch]) {
@@ -226,6 +233,8 @@ class LiveInstrument {
     }
     if (!stalled) expectedStart = lagging ? std::max(expectedStart, end) : end;
     lastStart = start;
+    heldLast = playing && held;
+    heldFrames = stalled && held ? heldFrames + (end - start) : 0;
     wasPlaying = playing;
 
     juce::AudioBuffer<float> view(work.getArrayOfWritePointers(), work.getNumChannels(), n);
@@ -266,6 +275,8 @@ class LiveInstrument {
   juce::MidiBuffer midi;
   std::bitset<128> sounding;
   Frame expectedStart = 0, lastStart = -1;
+  bool heldLast = false;
+  Frame heldFrames = 0;
   bool wasPlaying = false, resetPlayback = true;
   juce::AbstractFifo fifo{4096};
   std::array<RecordedMidiEvent, 4096> events{};

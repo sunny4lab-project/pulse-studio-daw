@@ -1,14 +1,16 @@
 # Project handoff
 
-Pulse Studio is a native C++17 JUCE DAW. Continue on `corrective-audit`. The original audited starting point on `feature/exact-ui-broadcast-console` was `0d28fb1806ed113b2662c7edf62a19c69cf7f90d`. The default branch contains the initial repository files.
+Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the consolidated branch that integrates `corrective-audit` → `lean-ui-perf` (PR #2) → `backend-foundations` (PR #3) → `plugin-automation-isolation` (PR #4) → `show-readiness` (PR #5). PR #1 (`feature/pulse-studio-v0.2-alpha` → `main`) is the older v0.2 alpha line and is not part of this integration. Development branches are kept until the integration is verified. The original audited starting point was `0d28fb1806ed113b2662c7edf62a19c69cf7f90d`.
 
 ## Current priorities
 
-1. Build and run the corrective changes from their exact source SHA.
-2. Complete source and native interaction checks for the approved workspace and control inventory.
-3. Validate real-device broadcast routing, signal isolation, plugin stability, and performance.
+The authoritative list of open work is [OUTSTANDING.md](OUTSTANDING.md).
 
-Use GitHub Actions for exact-source Windows, macOS and Ubuntu builds and native tests. The current environment lacks the Windows C++ toolchain. The installed 0.28.0 binary has a different capture shape and no established source SHA. See [development status](DEVELOPMENT_STATUS.md) for actual results and [the roadmap](ROADMAP.md) for acceptance criteria.
+1. Keep CI green on Windows, macOS and Ubuntu at the exact SHA being shipped.
+2. Hardware, real-plugin and instrument acceptance on the show PC with any compatible interface ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md); reference devices optional).
+3. Signing when credentials are available. Do not publish a production release before then.
+
+Preserve the approved Option C navigation, independent Broadcast processing, project compatibility (format 15 loads every earlier format) and universal audio-interface support. Native tests: `"Pulse Studio" --test-stems` (filter with `PULSE_TEST_ONLY=group1,group2`), CTest `pulse_dsp_tests`, `--benchmark [--gate]`. See [development status](DEVELOPMENT_STATUS.md) for run IDs and [the roadmap](ROADMAP.md) for order.
 
 ## Feature classifications
 
@@ -28,4 +30,5 @@ CI records its source SHA, workflow run and attempt, runner platform, and CTest 
 - [Approved HTML reference](../design/Pulse_Studio_UI_Broadcast_Console.html)
 - [Approved Arrangement frame](https://www.figma.com/design/iv9yuqKYCgO6PBKiqD4iVv?node-id=2-2)
 - [Issue and feature register](KNOWN_ISSUES.md)
+- [Outstanding checklist](OUTSTANDING.md)
 - [Hardware acceptance](HARDWARE_ACCEPTANCE.md)

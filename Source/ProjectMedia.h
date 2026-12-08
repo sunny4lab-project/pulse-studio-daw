@@ -160,10 +160,10 @@ public:
  }
  void apply(Engine& e){
   if(timeline){e.applyTimeline(std::move(timeline),cursor);return;}
-  e.transport.stop();e.transport.setSource(nullptr);e.clipLoop.reset();e.timeline.reset();e.arrangementMask=0;
+  e.transport.stop();e.setTransportSource(nullptr);e.clipLoop.reset();e.timeline.reset();e.arrangementMask=0;
   for(int i=0;i<stemCount;++i){e.stemTrims[i]=trims[i];e.stemMutes[i]=mutes[i];}
   e.reader=std::move(source);e.stemFiles=files;
-  if(e.reader){e.transport.setSource(e.reader.get(),16384,&e.stemDisk,e.reader->getRate());e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),cursor));}
+  if(e.reader){e.setTransportSource(e.reader.get(),e.reader->getRate());e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),cursor));}
  }
 };
 }

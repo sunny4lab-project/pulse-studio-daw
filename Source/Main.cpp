@@ -338,7 +338,7 @@ public:
    launcher.setQuantize(Quantize::Immediate);setlist.selectSongForTest(0,0);setlist.startCueForTest();
    if(launcher.isPending()||e.transport.getCurrentPosition()>0.01)return (void)done(__LINE__);
   }();
-  launcher.cancel();e.transport.stop();e.transport.setSource(nullptr);e.audioDeviceStopped();e.launchQuantize=0;file.deleteFile();
+  launcher.cancel();e.transport.stop();e.setTransportSource(nullptr);e.audioDeviceStopped();e.launchQuantize=0;file.deleteFile();
   return ok;
  }
  // Broadcast timeline automation: Write/Touch/Read through the page tick, project
@@ -392,7 +392,7 @@ public:
    if(!broadcastPage.undoRidesForTest(5.0,1012.0))return (void)done(__LINE__);                  // 1007 s -> the start snapshot
    e.broadcastChannel(1).broadcastLock=false;
   }();
-  e.transport.stop();e.transport.setSource(nullptr);e.broadcastAutomation.clearAll();e.broadcastAutomationMode=0;wavFile.deleteFile();project.deleteFile();project.getSiblingFile(project.getFileName()+".bak").deleteFile();
+  e.transport.stop();e.setTransportSource(nullptr);e.broadcastAutomation.clearAll();e.broadcastAutomationMode=0;wavFile.deleteFile();project.deleteFile();project.getSiblingFile(project.getFileName()+".bak").deleteFile();
   return ok;
  }
  // Live instrument: MIDI input, the virtual mixer input, Arrangement notes at the
@@ -433,9 +433,9 @@ public:
     block();if(e.transport.getCurrentPosition()==p)continue;
     if(expectedOn<0&&p<1.0&&p+256/48000.0>1.0)expectedOn=clock+(juce::int64)((1.0-p)*48000);
     if(expectedOff<0&&p<1.5&&p+256/48000.0>1.5)expectedOff=clock+(juce::int64)((1.5-p)*48000);}
+   {String log;for(auto& ev:synth->events)log<<(ev.on?" on ":" off ")<<ev.pitch<<"@"<<String(ev.sample);pulse::testLogLine("live events:"+log+" expected "+String(expectedOn)+"/"+String(expectedOff));}
    if(synth->events.size()<2||!synth->events[0].on||synth->events[0].pitch!=67||synth->events[1].on)return (void)done(__LINE__);
    if(std::llabs(synth->events[0].sample-expectedOn)>1)return (void)done(__LINE__);
-   {String log;for(auto& ev:synth->events)log<<(ev.on?" on ":" off ")<<ev.pitch<<"@"<<String(ev.sample);pulse::testLogLine("live events:"+log+" expected "+String(expectedOn)+"/"+String(expectedOff));}
    if(std::llabs(synth->events[1].sample-expectedOff)>256)return (void)done(__LINE__);   // within one block (read-ahead timing in this headless test)
    // Stopping during a note releases it.
    e.transport.setPosition(1.1);synth->events.clear();block();synth->held.set(67);
@@ -488,10 +488,10 @@ public:
    // Invalid output is muted and flagged.
    synth->broken=true;block();if(!e.instrument.fault.load()||e.instrument.leftChannel()[0]!=0.f)return (void)done(__LINE__);synth->broken=false;block();if(e.instrument.fault.load())return (void)done(__LINE__);
   }();
-  e.transport.stop();e.instrument.unload();e.transport.setSource(nullptr);e.audioDeviceStopped();wavFile.deleteFile();
+  e.transport.stop();e.instrument.unload();e.setTransportSource(nullptr);e.audioDeviceStopped();wavFile.deleteFile();
   return ok&&!e.instrument.loaded();
  }
- bool testArrangementSends(const File& dir){const bool r=pulse::testArrangementSendCompensation(e,dir);e.transport.setSource(nullptr);return r;}
+ bool testArrangementSends(const File& dir){const bool r=pulse::testArrangementSendCompensation(e,dir);e.setTransportSource(nullptr);return r;}
  // Recording round trip: record through the device callback (per-track takes and the raw
  // multichannel file), place the takes in the Arrangement, save, reopen, and check that the
  // reopened project plays back exactly what was recorded.

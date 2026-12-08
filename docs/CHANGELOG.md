@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.29.0 release candidate (unreleased)
+
+- Packaging: Ubuntu `.deb` (installs to /opt/pulse-studio with a `pulse-studio` launcher) and a macOS drag-to-install disk image, alongside the Windows installer. Every package carries the hardware checklist, the show-PC runbook and check script, and the known limitations. CI installs, upgrades, rolls back and uninstalls each package and records the package and executable SHA-256. All packages are unsigned until credentials are supplied.
+- Version 0.29.0, so it installs as an upgrade over 0.28.0.
+- Fix: Arrangement notes on the live instrument could sound up to a few blocks early, or a note-off could be lost, when the transport waited for its read-ahead (seen on a hosted Windows run). The engine now owns the read-ahead buffer and tells the instrument before it renders whether the transport will hold this block, and notes that end inside a catch-up window are found correctly. Under heavy CPU load locally, `testLiveInstrument` went from 10 failures in 12 runs to none in 40.
+- Status documents: one outstanding-requirements checklist (`docs/OUTSTANDING.md`); the issue register now reflects crash-safe Arrangement effects and instruments, quantized transitions, recording round trip, scene persistence and the latest exact-revision CI.
 
 - Arrangement: MIDI is drawn as labelled, track-coloured parts like audio clips (matching the approved frame), and track headers show the track kind (instrument or Audio) next to the level.
 

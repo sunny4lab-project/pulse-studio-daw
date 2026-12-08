@@ -117,7 +117,7 @@ inline bool testLiveAutomationEdit() {
     if (e.timelineSession().tracks[0].gainAutomation.size() != 1 || std::abs(e.timelineSession().tracks[0].gainAutomation[0].value - .1f) > 1e-6f) return fail(__LINE__);
     e.transport.stop();
     e.audioDeviceStopped();
-    e.transport.setSource(nullptr);
+    e.setTransportSource(nullptr);
   }
   return true;
 }

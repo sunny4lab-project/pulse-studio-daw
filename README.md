@@ -1,4 +1,4 @@
-# Pulse Studio Enterprise 0.28.0
+# Pulse Studio Enterprise 0.29.0 (release candidate)
 Experimental native C++17 / JUCE 8.0.11 application. Not production-ready.
 
 ## Expand, compact or hide the navigation sidebar (0.28.0)
