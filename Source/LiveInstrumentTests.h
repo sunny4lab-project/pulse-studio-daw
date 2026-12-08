@@ -100,7 +100,9 @@ inline bool testSandboxInstrument() {
     explicit AudioPriorityRunner(std::function<void()> f) : Thread("Test audio callback"), fn(std::move(f)) {}
     void run() override { fn(); }
   } runner([&] { play(true); for (k = 0; k < 200 && !e.instrument.stopped(); ++k) block(); });
-  const bool realtime = runner.startRealtimeThread(Thread::RealtimeOptions{}.withPriority(9));
+  // Scheduled like a device callback thread: one period per block, at most the block to run.
+  const bool realtime = runner.startRealtimeThread(Thread::RealtimeOptions{}.withPriority(9).withPeriodMs(256 / 48.0)
+                                                     .withProcessingTimeMs(256 / 48.0 * .5).withMaximumProcessingTimeMs(256 / 48.0));
   if (!realtime) runner.startThread(Thread::Priority::highest);
   runner.waitForThreadToExit(-1);
   testLogLine("crashing instrument: stopped after " + String(k) + " blocks, worst callback " + String(worstMs, 2) + " ms (helper wait " + String(worstWaitMs, 2) + " ms)"
