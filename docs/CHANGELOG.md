@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Additional broadcast destinations: **Routing → Output patch** has Broadcast 2 and Broadcast 3. Each copies the finished broadcast output (AUX 1, after A/V delay and limiter) to another hardware pair, for example a stream encoder or a recorder, with its own level and arming. They never carry FOH, are disarmed with the auxiliaries, refuse a pair that is already in use, and are saved with the project (always disarmed on load).
+- Scenes are saved with the project and now hold the full FOH mix: levels, pan, every channel process, DCA, bus routing and levels, and the master. Recall still needs LIVE off and does not touch broadcast settings.
+- Recording round trip verified: a native test records per-track takes and the raw multichannel file through the audio callback, saves, reopens and checks every sample.
+
 - Hardware acceptance is device-neutral: the checklist, runbook and show-PC check qualify whatever interface and driver the show uses. Behringer WING, Dante Virtual Soundcard and Focusrite are listed only as optional reference devices. The show-PC check now passes on any low-latency output device, warns when only shared-mode devices exist, fails only when there is no output device, and confirms named devices only when you pass `-ExpectDevice`. Its OS check matches the installer (Windows 10 1809 or later).
 
 - AI Engineer per-channel frequency analysis: while analysis is on and the AI Engineer page is open, channels with signal are measured one at a time with an FFT (nine bands from 20 Hz to 20 kHz) and the results are cached and reused. Suggestions now name the actual range (below 80/160 Hz, 5-10 kHz, 1.25-5 kHz) and no longer mistake a bright but non-sibilant voice for sibilance. The audio callback copies one channel's samples at a time instead of filtering every channel on every block. The page's Analysis line shows how many channels have a current measurement.

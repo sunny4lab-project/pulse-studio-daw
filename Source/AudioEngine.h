@@ -63,7 +63,7 @@ public:
  std::atomic<bool> limiterEnabled{false},resetLoudness{false};std::atomic<float> limiterCeiling{-1.f},limiterRelease{100.f},limiterReduction{0.f},momentaryLufs{-100.f},shortLufs{-100.f},integratedLufs{-100.f},estimatedTruePeak{0.f};
  std::unique_ptr<pulse::StemSource> reader;std::unique_ptr<pulse::TimelineSource> timeline,clipLoop;double loopReturnCursor=0;std::atomic<unsigned> arrangementMask{0};std::atomic<bool> analyzeMix{false};std::array<pulse::StereoAlignDelay,B> arrangementAlign;std::array<int,B> arrangementDelay{},arrangementLast{}; std::array<std::atomic<float>,pulse::stemCount> stemTrims{}; std::array<std::atomic<bool>,pulse::stemCount> stemMutes{}; Array<File> stemFiles; std::atomic<float> rms{0}; std::atomic<unsigned> clippedBlocks{0}; std::unique_ptr<AudioFormatWriter::ThreadedWriter> writer; CriticalSection recordLock; std::atomic<unsigned> missedWrites{0}; std::atomic<double> rate{48000}; AudioBuffer<float> playback; std::array<AudioBuffer<float>,B> buses; std::array<std::atomic<float>,B> busGain{}, busPeak{},busLeft{},busRight{},busPan{};std::array<std::atomic<bool>,B> busMute{},busSolo{};std::atomic<float> masterLeft{0},masterRight{0};std::atomic<bool> masterMute{false};
  std::array<std::atomic<float>,B*pulse::auxMixCount> auxSend{}; std::array<std::atomic<float>,pulse::auxMixCount> auxGain{},auxPeak{}; std::array<std::atomic<bool>,pulse::auxMixCount> auxArmed{},auxAvailable{};
- void disarmAux() noexcept {for(auto& a:auxArmed)a=false;}
+ void disarmAux() noexcept {for(auto& a:auxArmed)a=false;for(auto& c:broadcastCopyArmed)c=false;}
  float getAuxSend(int bus,int mix) const noexcept {return auxSend[bus*pulse::auxMixCount+mix].load();}
  AudioPluginFormatManager pluginFormats; pulse::StableList<pulse::InsertRack> channelInserts;std::array<pulse::InsertRack,B> busInserts,broadcastBusInserts;pulse::InsertRack masterInserts,broadcastInserts;
  int channelCount()const{return ch.size();}
@@ -152,8 +152,35 @@ public:
  bool setOutputPair(int mix,int pair){
   if(!canEditInserts()||mix<0||mix>pulse::auxMixCount||pair<-1||pair>=pulse::maxOutputChannels/2||(mix==0&&pair<0))return false;
   auto* d=devices.getCurrentAudioDevice();if(pair>=0&&(!d||pair>=d->getActiveOutputChannels().countNumberOfSetBits()/2))return false;
-  if(pair>=0){if(mix!=0&&masterPair.load()==pair)return false;for(int a=0;a<pulse::auxMixCount;++a)if(mix!=a+1&&auxPair[a].load()==pair)return false;}
+  if(pair>=0){if(mix!=0&&masterPair.load()==pair)return false;for(int a=0;a<pulse::auxMixCount;++a)if(mix!=a+1&&auxPair[a].load()==pair)return false;for(auto& c:broadcastCopyPair)if(c.load()==pair)return false;}
   disarmAux();if(mix==0)masterPair=pair;else auxPair[mix-1]=pair;return true;
+ }
+ // Additional broadcast destinations: copies of the finished broadcast output (AUX 1, after
+ // A/V delay and the broadcast limiter) on further hardware pairs, each with its own level and
+ // arming. They never carry FOH and are disarmed with the auxiliaries.
+ static constexpr int broadcastCopyCount=2;
+ std::array<std::atomic<int>,broadcastCopyCount> broadcastCopyPair{{-1,-1}};
+ std::array<std::atomic<bool>,broadcastCopyCount> broadcastCopyArmed{},broadcastCopyAvailable{};
+ std::array<std::atomic<float>,broadcastCopyCount> broadcastCopyGain{{1.f,1.f}},broadcastCopyPeak{};
+ std::array<float,broadcastCopyCount> broadcastCopyApplied{{0.f,0.f}};   // audio thread: last applied gain (ramped)
+ bool setBroadcastCopyPair(int copy,int pair){
+  if(!canEditInserts()||copy<0||copy>=broadcastCopyCount||pair<-1||pair>=pulse::maxOutputChannels/2)return false;
+  auto* d=devices.getCurrentAudioDevice();if(pair>=0&&(!d||pair>=d->getActiveOutputChannels().countNumberOfSetBits()/2))return false;
+  if(pair>=0){if(masterPair.load()==pair)return false;for(auto& a:auxPair)if(a.load()==pair)return false;for(int c=0;c<broadcastCopyCount;++c)if(c!=copy&&broadcastCopyPair[(size_t)c].load()==pair)return false;}
+  disarmAux();broadcastCopyPair[(size_t)copy]=pair;return true;}
+ void renderBroadcastCopies(float* const* out,int no,int n,int mPair,const std::array<int,pulse::auxMixCount>& pair,bool feed){
+  for(int c=0;c<broadcastCopyCount;++c){
+   const int p=broadcastCopyPair[(size_t)c].load();bool available=p>=0&&p!=mPair&&pulse::outputPairAvailable(out,no,p);
+   for(int a=0;a<pulse::auxMixCount;++a)if(pair[(size_t)a]==p)available=false;
+   for(int o=0;o<c;++o)if(broadcastCopyPair[(size_t)o].load()==p)available=false;
+   broadcastCopyAvailable[(size_t)c]=available;
+   const bool active=available&&feed&&broadcastCopyArmed[(size_t)c].load()&&enabled.load();
+   if(!active){broadcastCopyPeak[(size_t)c]=0.f;broadcastCopyApplied[(size_t)c]=0.f;continue;}
+   const float target=std::clamp(broadcastCopyGain[(size_t)c].load(),0.f,1.f),from=broadcastCopyApplied[(size_t)c];float peak=0.f;
+   for(int k=0;k<2;++k){const float* src=out[2*pair[0]+k];float* dst=out[2*p+k];
+    for(int i=0;i<n;++i){const float g=from+(target-from)*(float)(i+1)/(float)n;dst[i]=src[i]*g;peak=std::max(peak,std::abs(dst[i]));}}
+   broadcastCopyApplied[(size_t)c]=target;broadcastCopyPeak[(size_t)c]=peak;
+  }
  }
  bool setBroadcastDelayMs(int milliseconds){if(!canEditInserts())return false;broadcastDelayMs=std::clamp(milliseconds,0,maxBroadcastDelayMs);return true;}
  bool setBroadcastSendsEnabled(bool enabled){
@@ -471,6 +498,7 @@ public:
   for(int a=0;a<pulse::auxMixCount;++a)
    if(auxActive[a])applyAuxLevel(out[2*pair[a]],out[2*pair[a]+1],a,n);
   finishBroadcastOutput(auxActive[0]?out[2*pair[0]]:nullptr,auxActive[0]?out[2*pair[0]+1]:nullptr,n,auxActive[0],broadcastActive);
+  renderBroadcastCopies(out,no,n,mPair,pair,auxActive[0]);
   const int sendBase=routed?2*(B+1):2;
   if(pdc&&playback.getNumChannels()>=sendBase+4){
    const int delay=alignmentSamples.load()-timelineLatency;
