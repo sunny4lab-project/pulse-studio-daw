@@ -44,7 +44,7 @@ public:
    e.instrument.recording=on;if(!on&&!e.transport.isPlaying())finishTake();updateLive();};
   undoOverdub.setTooltip("Remove the last overdub take");undoOverdub.onClick=[this]{undoLastOverdub();};
   target.setTextWhenNothingSelected("Record into track...");target.setTooltip("Arrangement track that overdubs are added to");
-  startTimerHz(15);
+  startTimerHz(15);liveStatus.setText("Load a VST3/AU instrument to play it from a MIDI keyboard.",juce::dontSendNotification);updateLive();
   midiInput.setText("MIDI editor / imported notes",juce::dontSendNotification);grid.setText("1/4 - timeline grid",juce::dontSendNotification);voice.setText("Choose a voice in the timeline editor",juce::dontSendNotification);
   refresh();
  }
