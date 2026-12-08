@@ -104,3 +104,16 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 - Operator corrected the sidebar approval to Option C (Control Room); supersedes Option B. Native grouped card surfaces, category icons and active-session card with real audio-engine status added. Broadcast input strips revised to wider 133px controls, minimum 420px height, rotary pan, relocated FX access, tall fader bed and stereo meters. Existing audio callbacks and independent routing remain unchanged. Added geometry assertions to Broadcast native regression. Compilation and visual acceptance pending; hosted CI skipped.
 
 - Broadcast strip footer correction: removed ambiguous one-letter captions, adopted a scoped compact rectangular control style, differentiated muted/solo/lock states, kept the peak readout independent of manual hold and retained Select and Inserts above the fader. Extended native geometry assertions for the five controls. Source review only; compile, interaction and native visual checks pending. Hosted CI skipped to conserve compute.
+
+### Performance baseline · 2026-12-07 (PERF-01)
+
+Run with `"Pulse Studio" --benchmark [--seconds=60] [--channels=32] [--block=256] [--rate=48000] [--plugins=N] [--gate]`. It writes `PulseStudio-benchmark.json`. `--gate` exits 1 if p99 is above 50% of the deadline, any callback is over the deadline, resident memory grows more than 4 MB, or output is non-finite.
+
+Measured locally on branch `backend-markers` (Linux, Intel Xeon 2.1 GHz, 2 logical cores, Release, 256 samples at 48 kHz, 30 s of audio, 32 channels with HPF, EQ, dynamics, de-esser, bus sends, limiter and mix analysis):
+
+| Load | mean | p50 | p95 | p99 | p99.9 | max | over deadline | RSS growth |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| No plugins | 6.2% | 5.9% | 8.4% | 9.2% | 10.1% | 15.2% | 0 | 0.09 MB |
+| 1 synthetic plugin per channel | 6.7% | 6.3% | 9.4% | 10.3% | 38.5% | 62.9% | 0 | 0.09 MB |
+
+Percentages are callback time as a share of the buffer deadline. The engine ran about 11–12× faster than real time. UI main-thread CPU with this branch (Xvfb, 1700×1000): 0.25–1.0% idle on every page; 3.3–3.5% on Mixer and 5.4% on AI Engineer with a live test tone. These are compute costs on one machine. Driver, real-plugin and dropout behaviour still need the hardware checklist.

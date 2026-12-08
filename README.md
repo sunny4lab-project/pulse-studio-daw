@@ -180,6 +180,10 @@ Open Mixer > Inserts, select a channel, bus or master, then Load effect. Alterna
 
 Low-latency mode is the default: channel/bus effects reporting nonzero latency are skipped. Enable Compensated mode while stopped to align channel paths at their buses and bus paths with playback at the master. Limits: 4096 samples cumulative per channel/bus rack, 8192 samples alignment. Over-budget active paths silence the output and disarm live processing. Master insert latency is additional, and aux mixes exclude master processing. Runtime plugin latency changes can reset delay buffers; do not change latency-affecting settings during production. No external hardware latency compensation or complete DAW timeline yet. Test with real plugins and hardware.
 
+## Session markers
+
+In the Arrangement, press **M** or click **+ Marker** to mark the playhead position, or double-click the ruler to add a marker there. With Snap on, markers land on bar lines. Drag a marker flag to move it. Right-click it to rename or delete it, or double-click it to rename. Press **[** and **]**, or use the ◀ ▶ buttons, to jump between markers. The Dashboard's Session markers card lists each section with its start (bar.beat) and length in bars, and clicking a row jumps there. Markers are saved in project format 13. Older projects load without markers, and builds before format 13 cannot open format 13 projects.
+
 ## Projects
 Version 8 .pulse projects store the variable channel count, routing, ten bus settings, expanded insert slots, compensation mode, output pair assignments, effects, stem paths and plugin state. Version 1–7 projects remain readable; version 8 additionally stores arrangement bus destinations. Older builds cannot read version 8. Older 32-channel projects can be migrated; routes to buses 11–32 are assigned to bus 10, and removed bus settings are not recalled. Projects containing plugins on removed buses are rejected until those plugins are moved or removed in an older version. Save a copy of the original project before migration. Original media and compatible plugins must remain available.
 

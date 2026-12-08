@@ -9,7 +9,8 @@ inline void pulseRefreshInsertButton(juce::TextButton& button,const pulse::Inser
  const bool active=effect.plugin&&!effect.bypass.load();
  button.setToggleState(active,juce::dontSendNotification);
  // 0 = empty, 1 = loaded and active, 2 = loaded but bypassed. ConsoleLook draws each state differently.
- const int state=effect.plugin?(active?1:2):0;
+ const int state=effect.plugin?(active?1:effect.fault.load()!=pulse::faultNone?3:2):0; // 3 = bypassed automatically by the plugin guard
  if((int)button.getProperties().getWithDefault("insertState",-1)!=state){button.getProperties().set("insertState",state);
-  if(state==2)button.setTooltip(label+" (bypassed) — open insert rack");button.repaint();}
+  if(state==2)button.setTooltip(label+" (bypassed) — open insert rack");
+  if(state==3)button.setTooltip(label+" was bypassed automatically (invalid output or CPU overload) — open insert rack");button.repaint();}
 }

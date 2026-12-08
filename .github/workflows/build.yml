@@ -63,6 +63,15 @@ jobs:
           cp PulseStudio-native-tests.log verification/
           cat verification/PulseStudio-native-tests.log
           exit "$result"
+      - name: Performance baseline (report only, PERF-01)
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: bash
+        run: |
+          exe="$(find build/PulseStudio_artefacts/Release -type f \( -name 'Pulse Studio' -o -name 'Pulse Studio.exe' \) -print -quit)"
+          args=(--benchmark --seconds=20 --channels=32 --plugins=1)
+          if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "$exe" "${args[@]}"; else "$exe" "${args[@]}"; fi
+          if [[ -s PulseStudio-benchmark.json ]]; then cp PulseStudio-benchmark.json "verification/benchmark-${RUNNER_OS}.json"; cat PulseStudio-benchmark.json; fi
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |

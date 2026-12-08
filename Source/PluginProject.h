@@ -1,4 +1,5 @@
 #pragma once
+#include "PluginSafety.h"
 #include "AudioEngine.h"
 
 namespace pulse {
@@ -64,14 +65,15 @@ public:
    juce::PluginDescription desc;if(!desc.loadFromXml(*x->getChildElement(0))||desc.isInstrument)return "Invalid or unsupported effect description.";
    juce::MemoryBlock state;auto encoded=x->getStringAttribute("state");
    if(encoded.length()>24*1024*1024||!state.fromBase64Encoding(encoded)||state.getSize()>maxStateBytes||total+state.getSize()>maxTotalBytes)return "Invalid or oversized plugin state.";
-   total+=state.getSize();juce::String error;auto p=e.pluginFormats.createPluginInstance(desc,prep.sampleRate,prep.blockSize,error);
+   total+=state.getSize();if(pluginsafety::isQuarantined(desc)){pluginsafety::notices().add(pluginsafety::quarantineMessage(desc));continue;}
+   juce::String error;std::unique_ptr<juce::AudioPluginInstance> p;{pluginsafety::LoadGuard guard(desc);p=e.pluginFormats.createPluginInstance(desc,prep.sampleRate,prep.blockSize,error);}
    if(!p)return "Cannot restore "+desc.name+": "+error;
    if(p->getTotalNumInputChannels()!=2||p->getTotalNumOutputChannels()!=2)return desc.name+" is not a stereo effect.";
    p->prepareToPlay(prep.sampleRate,prep.blockSize);p->setStateInformation(state.getData(),(int)state.getSize());
    int latency=p->getLatencySamples();p->releaseResources();
    if(rack>=broadcastRack&&latency!=0)return desc.name+" reports latency and cannot run in a live broadcast rack.";
    if(rack!=masterRack){if(latency<0||latency>maxRackLatency-rackLatency[rack])return desc.name+" exceeds the per-rack latency budget.";rackLatency[rack]+=latency;}visible[rack]=std::max(visible[rack],slot+1);
-   pending[i].plugin=std::move(p);pending[i].bypass=x->getBoolAttribute("bypass",false);
+   pending[i].plugin=std::move(p);pending[i].bypass=x->getBoolAttribute("bypass",false)||pluginsafety::bypassOnNextLoad().load();
   }
   pulse::StableList<Channel> newChannels;pulse::StableList<InsertRack> newRacks;newChannels.reserve(targetCount);newRacks.reserve(targetCount);for(int i=0;i<targetCount;++i){newChannels.append().source=-1;newRacks.append();}
   if(!e.canEditInserts())return "Audio state changed; project was not restored.";

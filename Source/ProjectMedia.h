@@ -1,4 +1,5 @@
 #pragma once
+#include "PluginSafety.h"
 #include "AudioEngine.h"
 #include <optional>
 namespace pulse {
@@ -45,9 +46,10 @@ class ProjectMedia {
    if(encoded.length()>static_cast<int>(trackStateLimit*2)||!state.fromBase64Encoding(encoded)||state.getSize()>trackStateLimit-total)
     return "Invalid or oversized timeline effect state.";
    total+=state.getSize();
+   if(pluginsafety::isQuarantined(description)){pluginsafety::notices().add(pluginsafety::quarantineMessage(description));continue;}
    try{
     juce::String error;
-    auto plugin=e.pluginFormats.createPluginInstance(description,timelineRate,512,error);
+    std::unique_ptr<juce::AudioPluginInstance> plugin;{pluginsafety::LoadGuard guard(description);plugin=e.pluginFormats.createPluginInstance(description,timelineRate,512,error);}
     if(!plugin)return "Cannot restore "+description.name+": "+error;
     if(plugin->getTotalNumInputChannels()!=2||plugin->getTotalNumOutputChannels()!=2)
      return description.name+" is not a stereo effect.";
@@ -58,7 +60,7 @@ class ProjectMedia {
     if(latency<0||latency>maxRackLatency-rackLatency)return description.name+" exceeds the timeline rack latency budget.";
     rackLatency+=latency;
     rack->slots[slot].plugin=std::move(plugin);
-    rack->slots[slot].bypass=node->getBoolAttribute("bypass",false);
+    rack->slots[slot].bypass=node->getBoolAttribute("bypass",false)||pluginsafety::bypassOnNextLoad().load();
     rack->visibleSlots=std::max(rack->visibleSlots,slot+1);
    }catch(...){return "Unable to restore timeline effect "+description.name+".";}
   }
