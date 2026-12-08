@@ -458,6 +458,29 @@ public:
     const double slack=256/48000.0+1e-6;
     if(startS<2.0-1e-6||startS>pressed+slack||endS>released+slack||endS<pressed+.2)return (void)done(__LINE__);}
    if(!instrumentsPage.undoOverdubForTest()||e.timelineSession().tracks[(size_t)keys].notes.size()!=1)return (void)done(__LINE__);
+   // Controllers: sustain pedal and pitch bend are recorded with the take, saved, reopened and played back.
+   {e.transport.setPosition(3.0);e.transport.start();block();
+    e.instrument.collector.addMessageToQueue(MidiMessage::controllerEvent(1,64,127).withTimeStamp(now()));block();const double pedalDown=e.transport.getCurrentPosition();
+    e.instrument.collector.addMessageToQueue(MidiMessage::pitchWheel(1,12000).withTimeStamp(now()));block();
+    e.instrument.collector.addMessageToQueue(MidiMessage::controllerEvent(1,64,0).withTimeStamp(now()));block();instrumentsPage.pollForTest();
+    e.transport.stop();instrumentsPage.pollForTest();
+    auto c=e.timelineSession().tracks[(size_t)keys].controls;
+    if(c.size()!=3||c[0].type!=0||c[0].number!=64||c[0].value!=127||c[1].type!=1||c[1].value!=12000||c[2].type!=0||c[2].value!=0)return (void)done(__LINE__);
+    const double slack=256/48000.0+1e-6;
+    if(c[0].frame/48000.0<3.0-1e-6||c[0].frame/48000.0>pedalDown+slack||c[1].frame<c[0].frame||c[2].frame<c[1].frame)return (void)done(__LINE__);
+    if(e.timelineSession().tracks[(size_t)keys].notes.size()!=1)return (void)done(__LINE__);
+    auto file=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-controls-test.pulse");file.deleteFile();
+    if(saveProjectTo(file).isNotEmpty())return (void)done(__LINE__);
+    {pulse::TimelineSession empty;e.setTimeline(empty,0);}lastLoadError.clear();loadProjectFrom(file);file.deleteFile();file.getSiblingFile(file.getFileName()+".bak").deleteFile();
+    if(lastLoadError.isNotEmpty()||(int)e.timelineSession().tracks.size()<=keys)return (void)done(__LINE__);
+    auto reopened=e.timelineSession().tracks[(size_t)keys].controls;
+    if(reopened.size()!=3||reopened[1].value!=12000||reopened[0].frame!=c[0].frame)return (void)done(__LINE__);
+    if(e.instrument.playbackControlCount()!=3)return (void)done(__LINE__);
+    synth->controls.clear();e.transport.setPosition(2.95);e.transport.start();playUntil(c[2].frame/48000.0+.05);e.transport.stop();block();
+    String got;for(auto& x:synth->controls)got<<" "<<x.type<<"/"<<x.number<<"/"<<x.value;pulse::testLogLine("controller playback:"+got);
+    auto has=[&](int type,int number,int value){return std::any_of(synth->controls.begin(),synth->controls.end(),[&](const pulse::TestSynth::Control& x){return x.type==type&&x.number==number&&x.value==value;});};
+    if(!has(0,64,127)||!has(1,0,12000)||!has(0,64,0)||!has(1,0,8192))return (void)done(__LINE__);   // the last: pitch re-centred on stop
+    if(!instrumentsPage.undoOverdubForTest())return (void)done(__LINE__);}
    instrumentsPage.armOverdubForTest(false);
    // Not armed: nothing is recorded.
    e.transport.start();e.instrument.collector.addMessageToQueue(MidiMessage::noteOn(1,65,.5f).withTimeStamp(now()));block();instrumentsPage.pollForTest();

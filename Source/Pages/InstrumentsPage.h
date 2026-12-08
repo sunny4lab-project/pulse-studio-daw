@@ -13,8 +13,8 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  juce::Label status,midiInput,grid,voice;
  // Live instrument (VSTi) and transport-locked MIDI overdub.
  juce::Label liveName,liveStatus,overdubStatus;juce::ToggleButton liveSandbox{"Load in a separate process (crash-safe)"};juce::TextButton loadLive{"Load instrument..."},editorLive{"Editor"},unloadLive{"Unload"},overdub{"Overdub"},undoOverdub{"Undo overdub"};juce::ComboBox target;
- pulse::MidiOverdub recorder;std::vector<pulse::RecordedMidiEvent> incoming;bool wasPlaying=false;double lastPosition=0;std::vector<pulse::MidiNote> pendingTake;int pendingTrack=-1;
- struct UndoOverdub{int track;std::vector<pulse::MidiNote> notes;int instrument;};std::optional<UndoOverdub> undoState;
+ pulse::MidiOverdub recorder;std::vector<pulse::RecordedMidiEvent> incoming;bool wasPlaying=false;double lastPosition=0;std::vector<pulse::MidiNote> pendingTake;std::vector<pulse::MidiControl> pendingControls;int pendingTrack=-1;
+ struct UndoOverdub{int track;std::vector<pulse::MidiNote> notes;int instrument;std::vector<pulse::MidiControl> controls;};std::optional<UndoOverdub> undoState;
  std::unique_ptr<juce::DocumentWindow> editorWindow;juce::Component::SafePointer<juce::DialogWindow> browserDialog;juce::StringArray trackNames;
  struct Note {float start=0,length=0;int pitch=60;};
  std::vector<Note> notes;
@@ -106,23 +106,25 @@ public:
   if(names==trackNames)return;trackNames=names;const int keep=target.getSelectedId();target.clear(juce::dontSendNotification);
   for(int i=0;i<names.size();++i)target.addItem(juce::String(i+1)+". "+names[i],i+1);if(keep>0&&keep<=names.size())target.setSelectedId(keep,juce::dontSendNotification);}
  void finishTake(){
-  auto take=recorder.finish((pulse::Frame)std::llround(lastPosition*pulse::LiveInstrument::clock));
-  if(take.empty())return;pendingTake.insert(pendingTake.end(),take.begin(),take.end());pendingTrack=target.getSelectedId()-1;commitPending();}
+  auto take=recorder.finish((pulse::Frame)std::llround(lastPosition*pulse::LiveInstrument::clock));auto controls=recorder.takeControls();
+  if(take.empty()&&controls.empty())return;pendingTake.insert(pendingTake.end(),take.begin(),take.end());pendingControls.insert(pendingControls.end(),controls.begin(),controls.end());pendingTrack=target.getSelectedId()-1;commitPending();}
  // Adds the take to the track once the session can be edited (transport stopped, LIVE off).
  void commitPending(){
-  if(pendingTake.empty())return;
+  if(pendingTake.empty()&&pendingControls.empty())return;
   if(!e.canEditInserts()){overdubStatus.setText(juce::String(pendingTake.size())+" recorded notes waiting - turn LIVE off to add them",juce::dontSendNotification);return;}
-  auto session=e.timelineSession();if(!juce::isPositiveAndBelow(pendingTrack,(int)session.tracks.size())){overdubStatus.setText("The overdub track no longer exists; take discarded.",juce::dontSendNotification);pendingTake.clear();return;}
-  auto& t=session.tracks[(size_t)pendingTrack];UndoOverdub undo{pendingTrack,t.notes,t.instrument};
+  auto session=e.timelineSession();if(!juce::isPositiveAndBelow(pendingTrack,(int)session.tracks.size())){overdubStatus.setText("The overdub track no longer exists; take discarded.",juce::dontSendNotification);pendingTake.clear();pendingControls.clear();return;}
+  auto& t=session.tracks[(size_t)pendingTrack];UndoOverdub undo{pendingTrack,t.notes,t.instrument,t.controls};
   for(auto n:pendingTake){n.start=std::clamp<pulse::Frame>(n.start,0,pulse::timelineLimit-1);n.length=std::clamp<pulse::Frame>(n.length,1,pulse::timelineLimit-n.start);t.notes.push_back(n);}
   std::sort(t.notes.begin(),t.notes.end(),[](auto& a,auto& b){return a.start<b.start;});t.instrument=pulse::liveInstrumentVoice;
+  for(auto c:pendingControls){c.frame=std::clamp<pulse::Frame>(c.frame,0,pulse::timelineLimit-1);t.controls.push_back(c);}
+  std::stable_sort(t.controls.begin(),t.controls.end(),[](auto& a,auto& b){return a.frame<b.frame;});const auto controlCount=pendingControls.size();
   const auto count=pendingTake.size();const auto error=e.setTimeline(std::move(session),e.transport.getCurrentPosition());
   if(error.isNotEmpty()){overdubStatus.setText("Overdub not added: "+error,juce::dontSendNotification);return;}
-  pendingTake.clear();undoState=std::move(undo);trackNames.clear();refresh();
-  overdubStatus.setText("Added "+juce::String(count)+" notes to track "+juce::String(undoState->track+1),juce::dontSendNotification);updateLive();}
+  pendingTake.clear();pendingControls.clear();undoState=std::move(undo);trackNames.clear();refresh();
+  overdubStatus.setText("Added "+juce::String(count)+" notes"+(controlCount?" and "+juce::String(controlCount)+" controller events":juce::String())+" to track "+juce::String(undoState->track+1),juce::dontSendNotification);updateLive();}
  bool undoLastOverdub(){
   if(!undoState||!e.canEditInserts())return false;auto session=e.timelineSession();if(!juce::isPositiveAndBelow(undoState->track,(int)session.tracks.size()))return false;
-  auto& t=session.tracks[(size_t)undoState->track];t.notes=undoState->notes;t.instrument=undoState->instrument;
+  auto& t=session.tracks[(size_t)undoState->track];t.notes=undoState->notes;t.instrument=undoState->instrument;t.controls=undoState->controls;
   if(e.setTimeline(std::move(session),e.transport.getCurrentPosition()).isNotEmpty())return false;
   overdubStatus.setText("Removed the last overdub take",juce::dontSendNotification);undoState.reset();refresh();updateLive();return true;}
  void updateLive(){

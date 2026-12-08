@@ -14,7 +14,7 @@ namespace pulse {
 class TestSynth final : public juce::AudioPluginInstance {
  public:
   struct Event { juce::int64 sample; int pitch; bool on; };
-  TestSynth() : AudioPluginInstance(BusesProperties().withOutput("Out", juce::AudioChannelSet::stereo())) { events.reserve(4096); }
+  TestSynth() : AudioPluginInstance(BusesProperties().withOutput("Out", juce::AudioChannelSet::stereo())) { events.reserve(4096); controls.reserve(4096); }
   const juce::String getName() const override { return "Test synth"; }
   void prepareToPlay(double, int) override {}
   void releaseResources() override {}
@@ -22,6 +22,8 @@ class TestSynth final : public juce::AudioPluginInstance {
     for (const auto meta : m) {
       const auto msg = meta.getMessage();
       if (msg.isNoteOnOrOff() && events.size() < events.capacity()) events.push_back({clock + meta.samplePosition, msg.getNoteNumber(), msg.isNoteOn()});
+      if (msg.isController() && controls.size() < 4096) controls.push_back({clock + meta.samplePosition, 0, msg.getControllerNumber(), msg.getControllerValue()});
+      if (msg.isPitchWheel() && controls.size() < 4096) controls.push_back({clock + meta.samplePosition, 1, 0, msg.getPitchWheelValue()});
       if (msg.isNoteOn()) held[(size_t)msg.getNoteNumber()] = true;
       else if (msg.isNoteOff()) held[(size_t)msg.getNoteNumber()] = false;
       else if (msg.isAllNotesOff()) held.reset();
@@ -46,6 +48,8 @@ class TestSynth final : public juce::AudioPluginInstance {
   void fillInPluginDescription(juce::PluginDescription& d) const override { d.name = getName(); d.isInstrument = true; d.pluginFormatName = "Test"; d.fileOrIdentifier = "test-synth"; }
 
   std::vector<Event> events;
+  struct Control { juce::int64 sample; int type, number, value; };
+  std::vector<Control> controls;
   std::bitset<128> held;
   juce::int64 clock = 0;
   std::atomic<bool> broken{false};

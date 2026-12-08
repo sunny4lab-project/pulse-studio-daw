@@ -31,6 +31,8 @@ struct RecordedMidiEvent {
   int pitch = 60;
   float velocity = 0.f;
   bool on = false;
+  int control = -1;   // -1 note; 0 controller (pitch = CC number, value); 1 pitch bend (value)
+  int value = 0;
 };
 
 class LiveInstrument {
@@ -119,11 +121,13 @@ class LiveInstrument {
   }
 
   // Notes the Arrangement plays through this instrument (all tracks set to it).
-  void setNotes(std::vector<MidiNote> notes) {
+  void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls = {}) {
     std::sort(notes.begin(), notes.end(), [](const MidiNote& a, const MidiNote& b) { return a.start < b.start; });
+    std::stable_sort(controls.begin(), controls.end(), [](const MidiControl& a, const MidiControl& b) { return a.frame < b.frame; });
     auto set = std::make_shared<NoteSet>();
     for (auto& n : notes) set->maxLength = std::max(set->maxLength, n.length);
     set->notes = std::move(notes);
+    set->controls = std::move(controls);
     std::shared_ptr<const NoteSet> old;
     {
       const juce::SpinLock::ScopedLockType lock(mutex);
@@ -133,6 +137,7 @@ class LiveInstrument {
     }
   }
   int playbackNoteCount() const { return playbackNotes ? (int)playbackNotes->notes.size() : 0; }
+  int playbackControlCount() const { return playbackNotes ? (int)playbackNotes->controls.size() : 0; }
 
   // Recorded events since the last call (message thread).
   void drain(std::vector<RecordedMidiEvent>& out) {
@@ -163,9 +168,10 @@ class LiveInstrument {
       const int latency = outputLatency.load(std::memory_order_relaxed);
       for (const auto meta : midi) {
         const auto m = meta.getMessage();
-        if (!m.isNoteOnOrOff()) continue;
         const Frame at = std::max<Frame>(0, start + (Frame)std::llround((meta.samplePosition - latency) * clock / rate));
-        push({at, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : 0.f, m.isNoteOn()});
+        if (m.isNoteOnOrOff()) push({at, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : 0.f, m.isNoteOn()});
+        else if (m.isController()) push({at, m.getControllerNumber(), 0.f, false, 0, m.getControllerValue()});   // sustain = CC 64
+        else if (m.isPitchWheel()) push({at, 0, 0.f, false, 1, m.getPitchWheelValue()});
       }
     }
 
@@ -183,7 +189,21 @@ class LiveInstrument {
     if (resetPlayback || (wasPlaying && !playing) || jumped) {
       for (int p = 0; p < 128; ++p) if (sounding[(std::size_t)p]) midi.addEvent(juce::MidiMessage::noteOff(1, p), 0);
       sounding.reset();
+      if (controlsSent) {   // release sustain and centre pitch bend played back from the Arrangement
+        midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), 0);
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 8192), 0);
+        controlsSent = false;
+      }
       resetPlayback = false;
+    }
+    if (playing && !stalled && playbackNotes && !playbackNotes->controls.empty()) {
+      const auto& v = playbackNotes->controls;
+      auto it = std::lower_bound(v.begin(), v.end(), from, [](const MidiControl& c, Frame f) { return c.frame < f; });
+      for (; it != v.end() && it->frame < end; ++it) {
+        const int at = std::clamp((int)((it->frame - start) * rate / clock), 0, n - 1);
+        midi.addEvent(it->type == 1 ? juce::MidiMessage::pitchWheel(1, it->value) : juce::MidiMessage::controllerEvent(1, it->number, it->value), at);
+        controlsSent = true;
+      }
     }
     if (playing && !stalled && playbackNotes && !playbackNotes->notes.empty()) {
       const auto& v = playbackNotes->notes;
@@ -226,7 +246,8 @@ class LiveInstrument {
   const float* rightChannel() const { return right.data(); }
 
  private:
-  struct NoteSet { std::vector<MidiNote> notes; Frame maxLength = 0; };
+  struct NoteSet { std::vector<MidiNote> notes; std::vector<MidiControl> controls; Frame maxLength = 0; };
+  bool controlsSent = false;
   void push(const RecordedMidiEvent& e) {
     const auto scope = fifo.write(1);
     if (scope.blockSize1 > 0) events[(std::size_t)scope.startIndex1] = e;
@@ -254,6 +275,11 @@ class LiveInstrument {
 class MidiOverdub {
  public:
   void add(const RecordedMidiEvent& e) {
+    if (e.control >= 0) {   // controllers and pitch bend are kept as they arrive
+      MidiControl c{e.frame, e.control, e.control == 1 ? 0 : e.pitch, e.value};
+      if (validControl(c, timelineLimit)) controls.push_back(c);
+      return;
+    }
     if (e.pitch < 0 || e.pitch > 127) return;
     auto& h = held[(std::size_t)e.pitch];
     if (h.start >= 0 && e.frame > h.start) take.push_back({h.start, e.frame - h.start, e.pitch, h.velocity});
@@ -272,18 +298,26 @@ class MidiOverdub {
     std::sort(out.begin(), out.end(), [](const MidiNote& a, const MidiNote& b) { return a.start < b.start; });
     return out;
   }
+  // Controllers recorded since the last call, in time order.
+  std::vector<MidiControl> takeControls() {
+    std::vector<MidiControl> out;
+    out.swap(controls);
+    std::stable_sort(out.begin(), out.end(), [](const MidiControl& a, const MidiControl& b) { return a.frame < b.frame; });
+    return out;
+  }
   bool empty() const {
-    if (!take.empty()) return false;
+    if (!take.empty() || !controls.empty()) return false;
     for (auto& h : held) if (h.start >= 0) return false;
     return true;
   }
   int noteCount() const { return (int)take.size(); }
-  void clear() { take.clear(); for (auto& h : held) h = {}; }
+  void clear() { take.clear(); controls.clear(); for (auto& h : held) h = {}; }
 
  private:
   struct Held { Frame start = -1; float velocity = 0.f; };
   std::array<Held, 128> held{};
   std::vector<MidiNote> take;
+  std::vector<MidiControl> controls;
 };
 
 }  // namespace pulse

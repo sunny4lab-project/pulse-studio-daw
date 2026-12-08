@@ -29,6 +29,7 @@ struct TimelineTrack {
  float automationGainTrim=1.f,automationPanOffset=0.f;
  std::shared_ptr<InsertRack> inserts;
  std::vector<PluginAutomation> pluginAutomation;
+ std::vector<MidiControl> controls;   // sustain, pitch bend and other controllers (Live instrument tracks)
 };
 struct TimelineTrackMix {
  float gain=1.f,pan=0.f;
@@ -130,6 +131,8 @@ public:
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
    if(t.instrument<0||t.instrument>liveInstrumentVoice){error="Invalid instrument or automation.";return {};}
    if(error=automationError(t.gainAutomation,t.panAutomation,t.pluginAutomation);error.isNotEmpty())return {};
+   if(t.controls.size()>200000){error="Too many MIDI controller events.";return {};}
+   for(std::size_t k=0;k<t.controls.size();++k)if(!validControl(t.controls[k],timelineLimit)||(k>0&&t.controls[k].frame<t.controls[k-1].frame)){error="Invalid MIDI controller event.";return {};}
    for(auto& n:t.notes)if(n.start<0||n.start>=timelineLimit||n.length<=0||n.length>timelineLimit-n.start||n.pitch<0||n.pitch>127||!std::isfinite(n.velocity)||n.velocity<0||n.velocity>1){error="Invalid MIDI note.";return {};}
    for(auto& c:t.clips){
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(c.file));

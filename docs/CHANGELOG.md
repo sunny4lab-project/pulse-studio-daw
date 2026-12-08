@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- MIDI overdub now records the sustain pedal, pitch bend and other controllers along with the notes. They are saved with the project and played back through the live instrument on the exact sample; stopping or jumping releases the sustain pedal and re-centres pitch bend.
+
 - Crash-safe live instruments: on the Instruments page, **Load in a separate process (crash-safe)** hosts the live instrument in a helper process, with MIDI passed through shared memory. If it crashes or stops responding, only the instrument goes silent, the audio callback stays within its deadline, and the page says so; load it again to restart. Its editor opens in its own window.
 
 - Additional broadcast destinations: **Routing → Output patch** has Broadcast 2 and Broadcast 3. Each copies the finished broadcast output (AUX 1, after A/V delay and limiter) to another hardware pair, for example a stream encoder or a recorder, with its own level and arming. They never carry FOH, are disarmed with the auxiliaries, refuse a pair that is already in use, and are saved with the project (always disarmed on load).
