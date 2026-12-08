@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Live virtual instruments: the Instruments page can load a VST3/AU instrument. It plays from your MIDI keyboard (every enabled MIDI input) and from Arrangement tracks set to the new **Live instrument (plugin)** voice, on the exact sample. In the mixer, choose the input **Live instrument L/R** on a channel to hear it with EQ, inserts, buses and broadcast. The editor opens from the Instruments page.
+- MIDI overdub: choose a track, press **Overdub**, and play while the transport runs; the notes are added to the track when the transport stops (existing notes are kept), placed where you heard them (output latency compensated). **Undo overdub** removes the last take.
+
 - Broadcast timeline automation: the console header has **Auto: Off / Read / Touch / Write**. Write records every broadcast channel's fader and mute while the transport plays; Touch records a channel only while you hold its fader; Read plays the lanes back. Channels show an A/R/W badge; right-click a channel to clear its lane, and Setup has Clear all automation. Lanes follow channels by name when tracks are added or removed, and are saved in the project (format 15; older Pulse Studio versions will refuse these projects).
 - Undo rides: in Autonomous and Hybrid modes, **Undo rides** puts unlocked faders back to 10 seconds, 30 seconds or 2 minutes ago, or to before automatic mixing started, and switches to Manual. Channels you locked by moving them by hand keep their level.
 

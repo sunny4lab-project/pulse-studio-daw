@@ -180,6 +180,10 @@ Open Mixer > Inserts, select a channel, bus or master, then Load effect. Alterna
 
 Low-latency mode is the default: channel/bus effects reporting nonzero latency are skipped. Enable Compensated mode while stopped to align channel paths at their buses and bus paths with playback at the master. Limits: 4096 samples cumulative per channel/bus rack, 8192 samples alignment. Over-budget active paths silence the output and disarm live processing. Master insert latency is additional, and aux mixes exclude master processing. Runtime plugin latency changes can reset delay buffers; do not change latency-affecting settings during production. No external hardware latency compensation or complete DAW timeline yet. Test with real plugins and hardware.
 
+## Live instruments and MIDI overdub
+
+On the **Instruments** page, **Load instrument...** opens a VST3/AU instrument as the live instrument. Every enabled MIDI input plays it, and so do Arrangement tracks whose voice (in the piano roll) is **Live instrument (plugin)**. Set a mixer channel's input to **Live instrument L** (and R) to hear it. To record, pick a track under **Record into track**, press **Overdub** and play while the transport runs; the take is added when you stop. **Undo overdub** removes the last take.
+
 ## Quantized jumps
 
 While the transport is playing, cue jumps can wait for the music. Choose **Jump: Next beat / Next bar / End of section** in Setlist stage view (or **Jump while playing** in the Arrangement marker menu). Then Start cue, the marker keys `[` `]`, clicking a marker, and Broadcast **Recall scene** queue until that boundary; the Setlist status and a dashed line in the Arrangement ruler show what is queued. Stop cancels it, and Shift-click on Recall scene recalls at once. The setting is saved with the project.

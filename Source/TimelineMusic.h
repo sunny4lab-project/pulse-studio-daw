@@ -4,6 +4,9 @@
 #include <vector>
 namespace pulse {
 using Frame=juce::int64;
+// Track instrument 0-3 are the built-in synths; this one plays notes through the
+// live VSTi in the device callback (LiveInstrument.h) instead of the timeline render.
+inline constexpr int liveInstrumentVoice=4;
 struct MidiNote {Frame start=0,length=24000;int pitch=60;float velocity=.8f;};
 struct AutomationPoint {Frame frame=0;float value=1.f;};
 inline bool validAutomation(const std::vector<AutomationPoint>& points,Frame limit,float low,float high){

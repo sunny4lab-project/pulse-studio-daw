@@ -102,7 +102,7 @@ public:
    if(!std::isfinite(t.gain)||t.gain<0||t.gain>4||!std::isfinite(t.pan)||std::abs(t.pan)>1){error="Invalid track gain/pan.";return {};}
    if(t.bus<-1||t.bus>=10){error="Invalid arrangement bus.";return {};}
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
-   if(t.instrument<0||t.instrument>3||!validAutomation(t.gainAutomation,timelineLimit,0,4)||!validAutomation(t.panAutomation,timelineLimit,-1,1)){error="Invalid instrument or automation.";return {};}
+   if(t.instrument<0||t.instrument>liveInstrumentVoice||!validAutomation(t.gainAutomation,timelineLimit,0,4)||!validAutomation(t.panAutomation,timelineLimit,-1,1)){error="Invalid instrument or automation.";return {};}
    if((int)t.pluginAutomation.size()>maxPluginLanes){error="Too many plugin automation lanes.";return {};}
    for(std::size_t a=0;a<t.pluginAutomation.size();++a){const auto& lane=t.pluginAutomation[a];
     if(lane.slot<0||lane.slot>=insertsPerRack||lane.parameter<0||lane.parameter>=4096||lane.points.empty()||!validAutomation(lane.points,timelineLimit,0,1)){error="Invalid plugin automation.";return {};}
@@ -370,12 +370,12 @@ private:
      continue;
     }
     const auto first=i==0?0:trackItemEnds[i-1];
-    if(first==trackItemEnds[i]&&track.notes.empty())continue;
+    if(first==trackItemEnds[i]&&(track.notes.empty()||track.instrument==liveInstrumentVoice))continue;
     const int output=outputStart(track);
     if(output>=info.buffer->getNumChannels())continue;
     trackScratch.clear();
     for(auto item=first;item<trackItemEnds[i];++item)renderClip(items[item],start,frames);
-    for(const auto& note:track.notes){
+    if(track.instrument!=liveInstrumentVoice)for(const auto& note:track.notes){
      const auto begin=std::max(start,note.start);
      const auto end=std::min(start+frames,note.start+note.length);
      for(Frame frame=begin;frame<end;++frame){

@@ -30,6 +30,7 @@
 #include "BrowserPanel.h"
 #include "SetlistPanel.h"
 #include "BroadcastAutomationProject.h"
+#include "LiveInstrumentTests.h"
 #include "EnterprisePanels.h"
 #include "Pages/DashboardPage.h"
 #include "Pages/MixerPage.h"
@@ -316,6 +317,77 @@ public:
   }();
   e.transport.stop();e.transport.setSource(nullptr);e.broadcastAutomation.clearAll();e.broadcastAutomationMode=0;wavFile.deleteFile();project.deleteFile();project.getSiblingFile(project.getFileName()+".bak").deleteFile();
   return ok;
+ }
+ // Live instrument: MIDI input, the virtual mixer input, Arrangement notes at the
+ // right sample, stop/jump note-offs, invalid output, and overdub into a track.
+ bool testLiveInstrument(){
+  auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
+  auto wavFile=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-live-test.wav");wavFile.deleteFile();
+  {WavAudioFormat wav;std::unique_ptr<OutputStream> os(wavFile.createOutputStream());if(!os)return fail(__LINE__);
+   std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(os.get(),48000,1,16,{},0));if(!w)return fail(__LINE__);os.release();
+   AudioBuffer<float> b(1,48000*10);b.clear();w->writeFromAudioSampleBuffer(b,0,b.getNumSamples());}
+  pulse::bench::SyntheticDevice device(48000,256,2,2);e.audioDeviceAboutToStart(&device);
+  std::vector<float> zero(256),l(256),r(256);const float* ins[2]{zero.data(),zero.data()};float* outs[2]{l.data(),r.data()};
+  auto block=[&]{const double p=e.transport.getCurrentPosition();e.audioDeviceIOCallbackWithContext(ins,2,outs,2,256,{});if(e.transport.isPlaying()&&e.transport.getCurrentPosition()==p)Thread::sleep(2);};
+  auto playUntil=[&](double t){for(int k=0;k<48000*60/256&&e.transport.getCurrentPosition()<t;++k)block();};
+  auto now=[]{return Time::getMillisecondCounterHiRes()*0.001;};
+  bool ok=true;auto done=[&](int line){ok=false;return fail(line);};
+  auto synthOwned=std::make_unique<pulse::TestSynth>();auto* synth=synthOwned.get();
+  [&]{
+   PluginDescription d;synth->fillInPluginDescription(d);
+   if(e.instrument.adopt(std::move(synthOwned),d).isNotEmpty()||!e.instrument.loaded())return (void)done(__LINE__);
+   // Live MIDI plays the instrument; a mixer channel patched to the virtual input sees it.
+   if(!e.addChannel())return (void)done(__LINE__);rebuildStrips();
+   auto& c=e.ch[(size_t)e.channelCount()-1];c.source=pulse::LiveInstrument::inputIndex;c.rightSource=pulse::LiveInstrument::inputIndex+1;
+   e.instrument.collector.addMessageToQueue(MidiMessage::noteOn(1,60,.8f).withTimeStamp(now()));
+   for(int k=0;k<4;++k)block();
+   if(!synth->held[60]||e.instrument.peak.load()<.2f||std::abs(e.instrument.leftChannel()[10]-.25f)>1e-6f)return (void)done(__LINE__);
+   if(c.peak.load()<.2f)return (void)done(__LINE__);
+   e.instrument.collector.addMessageToQueue(MidiMessage::noteOff(1,60).withTimeStamp(now()));block();if(synth->held.any())return (void)done(__LINE__);
+   // Arrangement: a track set to Live instrument plays through the plugin on the exact sample.
+   if(!e.load(wavFile))return (void)done(__LINE__);
+   auto session=e.timelineSession();if(session.tracks.empty())return (void)done(__LINE__);
+   pulse::TimelineTrack midiTrack;midiTrack.name="Keys";midiTrack.instrument=pulse::liveInstrumentVoice;midiTrack.notes.push_back({48000,24000,67,.9f});
+   session.tracks.push_back(midiTrack);if(e.setTimeline(session,0.9).isNotEmpty()||e.instrument.playbackNoteCount()!=1)return (void)done(__LINE__);
+   synth->events.clear();e.transport.start();
+   // Expected synth sample of the note boundaries; stalled blocks (read-ahead catching up) advance
+   // the synth's clock but not the transport, so find the block that actually crosses each one.
+   juce::int64 expectedOn=-1,expectedOff=-1;for(int k=0;k<4000&&e.transport.getCurrentPosition()<1.6;++k){const double p=e.transport.getCurrentPosition();const auto clock=synth->clock;
+    block();if(e.transport.getCurrentPosition()==p)continue;
+    if(expectedOn<0&&p<1.0&&p+256/48000.0>1.0)expectedOn=clock+(juce::int64)((1.0-p)*48000);
+    if(expectedOff<0&&p<1.5&&p+256/48000.0>1.5)expectedOff=clock+(juce::int64)((1.5-p)*48000);}
+   if(synth->events.size()<2||!synth->events[0].on||synth->events[0].pitch!=67||synth->events[1].on)return (void)done(__LINE__);
+   if(std::llabs(synth->events[0].sample-expectedOn)>1)return (void)done(__LINE__);
+   {String log;for(auto& ev:synth->events)log<<(ev.on?" on ":" off ")<<ev.pitch<<"@"<<String(ev.sample);pulse::testLogLine("live events:"+log+" expected "+String(expectedOn)+"/"+String(expectedOff));}
+   if(std::llabs(synth->events[1].sample-expectedOff)>1)return (void)done(__LINE__);
+   // Stopping during a note releases it.
+   e.transport.setPosition(1.1);synth->events.clear();block();synth->held.set(67);
+   e.transport.setPosition(0.95);playUntil(1.1);if(!synth->held[67])return (void)done(__LINE__);
+   e.transport.stop();block();if(synth->held[67])return (void)done(__LINE__);
+   // Overdub: notes played while the transport runs are added to the chosen track on stop.
+   const int keys=(int)e.timelineSession().tracks.size()-1;
+   instrumentsPage.selectTargetForTest(keys);instrumentsPage.armOverdubForTest(true);if(!e.instrument.recording.load())return (void)done(__LINE__);
+   e.instrument.outputLatency=0;e.transport.setPosition(2.0);e.transport.start();block();
+   e.instrument.collector.addMessageToQueue(MidiMessage::noteOn(1,64,.5f).withTimeStamp(now()));block();
+   const double pressed=e.transport.getCurrentPosition();instrumentsPage.pollForTest();
+   playUntil(pressed+.25);e.instrument.collector.addMessageToQueue(MidiMessage::noteOff(1,64).withTimeStamp(now()));block();
+   const double released=e.transport.getCurrentPosition();instrumentsPage.pollForTest();e.transport.stop();instrumentsPage.pollForTest();
+   {auto after=e.timelineSession();if((int)after.tracks.size()<=keys)return (void)done(__LINE__);const auto& notes=after.tracks[(size_t)keys].notes;
+    if(notes.size()!=2)return (void)done(__LINE__);
+    const auto it=std::find_if(notes.begin(),notes.end(),[](const pulse::MidiNote& n){return n.pitch==64;});if(it==notes.end())return (void)done(__LINE__);
+    const double startS=it->start/48000.0,endS=(it->start+it->length)/48000.0;
+    pulse::testLogLine("overdub note "+String(startS,4)+"-"+String(endS,4)+" s (pressed by "+String(pressed,4)+", released by "+String(released,4)+")");
+    if(startS<2.0-1e-6||startS>pressed+1e-6||endS>released+1e-6||endS<pressed+.2)return (void)done(__LINE__);}
+   if(!instrumentsPage.undoOverdubForTest()||e.timelineSession().tracks[(size_t)keys].notes.size()!=1)return (void)done(__LINE__);
+   instrumentsPage.armOverdubForTest(false);
+   // Not armed: nothing is recorded.
+   e.transport.start();e.instrument.collector.addMessageToQueue(MidiMessage::noteOn(1,65,.5f).withTimeStamp(now()));block();instrumentsPage.pollForTest();
+   e.transport.stop();instrumentsPage.pollForTest();if(e.timelineSession().tracks[(size_t)keys].notes.size()!=1)return (void)done(__LINE__);
+   // Invalid output is muted and flagged.
+   synth->broken=true;block();if(!e.instrument.fault.load()||e.instrument.leftChannel()[0]!=0.f)return (void)done(__LINE__);synth->broken=false;block();if(e.instrument.fault.load())return (void)done(__LINE__);
+  }();
+  e.transport.stop();e.instrument.unload();e.transport.setSource(nullptr);e.audioDeviceStopped();wavFile.deleteFile();
+  return ok&&!e.instrument.loaded();
  }
  bool testSessionMarkers(){
   using pulse::SessionMarkers;auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
@@ -611,7 +683,7 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
 #if JUCE_WINDOWS && JUCE_ASIO
  AudioDeviceManager manager;for(auto* t:manager.getAvailableDeviceTypes())if(t->getTypeName().equalsIgnoreCase("ASIO"))ok=true;
 #endif
- setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
+ setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testLiveInstrument",[]{Main preview(false);return preview.testLiveInstrument();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
    // Driver discovery report for the show-PC check: every backend and the devices it exposes.
    AudioDeviceManager manager;OwnedArray<AudioIODeviceType> types;manager.createAudioDeviceTypes(types);
    auto* root=new DynamicObject();Array<var> list;
