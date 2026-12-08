@@ -15,9 +15,10 @@ service.
 - Install Pulse Studio from the CI installer for the exact commit you are
   qualifying. Write down the commit SHA and the installer SHA-256 (both are in
   `build.json` next to the installer).
-- Install and start the drivers the show uses: Behringer WING USB driver and/or
-  Dante Virtual Soundcard (48 kHz). Configure DVS for the channel count you
-  intend to use.
+- Install and start the driver(s) for the audio hardware the show uses (any
+  ASIO/WASAPI interface or network audio virtual soundcard) at 48 kHz, set to the
+  channel count you intend to use. No specific brand is required; WING, Dante
+  and Focusrite are only optional reference devices.
 - Set the Windows power plan to **High performance** or **Ultimate
   Performance**. Turn off Wi-Fi/Bluetooth if they are not needed for the show.
 - Close other audio applications (OBS can stay closed until step 4).
@@ -33,14 +34,16 @@ powershell -ExecutionPolicy Bypass -File .\showpc-check.ps1
 ```
 
 Options: `-Exe "C:\path\Pulse Studio.exe"` if Pulse Studio is not in the
-default location, `-Channels 32` to match a smaller input count, and
-`-Seconds 600` for a longer synthetic run.
+default location, `-Channels 32` to match a smaller input count,
+`-Seconds 600` for a longer synthetic run, and `-ExpectDevice "name"` (repeatable)
+to confirm that the specific interface(s) this show uses are visible.
 
 The script does not open an audio device, arm LIVE or change routing. It:
 
 1. records the Windows build, CPU, RAM, power plan and audio services;
 2. confirms the ASIO backend is present and lists every device each backend
-   can see, flagging a missing WING or Dante driver;
+   can see, and checks that at least one usable input/output device exists
+   (it does not look for any particular brand);
 3. runs the built-in self-tests (20 groups);
 4. renders a synthetic 64-channel load at 128, 256 and 512 samples, once with
    effects in-process and once with crash-safe (separate process) hosting.
@@ -51,8 +54,8 @@ the top is:
 | Verdict | Meaning | What to do |
 | --- | --- | --- |
 | READY for hands-on device checks | Everything passed | Continue to step 2 |
-| READY WITH WARNINGS | Something is not ideal (power plan, a driver not visible, p99 above 50%) | Fix it or note why it is acceptable, then continue |
-| NOT READY | A self-test failed, a backend is missing, or the synthetic load missed deadlines | Stop. Send the report folder to development |
+| READY WITH WARNINGS | Something is not ideal (power plan, only shared-mode devices, an optional named device not found, p99 above 50%) | Fix it or note why it is acceptable, then continue |
+| NOT READY | A self-test failed, no usable audio device was found, or the synthetic load missed deadlines | Stop. Send the report folder to development |
 
 Synthetic numbers are a floor, not a sign-off: they contain no real plugins and
 no driver. They tell you whether the computer is fit to continue.

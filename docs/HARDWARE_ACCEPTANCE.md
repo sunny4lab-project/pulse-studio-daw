@@ -9,14 +9,25 @@ Run `tools/showpc-check.ps1` first and follow the order in
 
 ## Equipment and connection
 
-- Windows 11 computer with the Behringer WING and/or Dante Virtual Soundcard
-  drivers installed; WING USB and Dante are separate tests.
-- For the Dante test, configure DVS at 48 kHz with the intended 64x64 mode,
-  then confirm the actual enabled channel count in Pulse Studio. Do not assume
-  64 channels are enabled merely because DVS supports that mode.
+Pulse Studio is qualified against **the audio hardware the show actually uses**.
+No particular brand or model is required: any interface with a working driver for
+the platform (ASIO or WASAPI on Windows, Core Audio on macOS, ALSA/JACK on Linux),
+including network audio virtual soundcards, follows the same steps.
+
+- The show computer with the interface's current driver installed and running.
+- If the show uses more than one interface or driver (for example a console's USB
+  audio and a network audio virtual soundcard), test each one as its own
+  configuration.
+- Configure the driver at the intended sample rate (48 kHz is the reference) and
+  channel count, then confirm the actual enabled channel count in Pulse Studio. Do
+  not assume a channel count from what the driver advertises.
 - A physically separate stereo output pair for the broadcast return, if the
   interface exposes one. Keep the FOH route unchanged while checking it.
-- Optional Focusrite interface as a conventional ASIO/Core Audio reference.
+
+**Reference devices (optional).** Development has used a Behringer WING (USB and
+Dante), Dante Virtual Soundcard and a Focusrite interface as reference hardware.
+They are examples of the driver types above, not requirements: results on them
+do not qualify other hardware, and other hardware does not need them.
 
 ## 1. Driver discovery and setup
 
@@ -160,9 +171,9 @@ process CPU and memory traces. Use a separate row for each tested configuration.
 
 | Scenario | Device/backend | Rate | Buffer | Inputs/outputs | Result |
 | --- | --- | --- | --- | --- | --- |
-| WING USB | | | | | Pending physical test |
-| WING Dante / DVS | | | | | Pending physical test |
-| Focusrite reference | | | | | Pending physical test |
+| Show interface (each driver used) | | | | | Pending physical test |
+| Additional interface or network audio driver (if used) | | | | | Pending physical test |
+| Optional reference device (e.g. WING, DVS, Focusrite) | | | | | Optional |
 | Independent broadcast return | | | | | Pending physical test |
 | Broadcast A/V sync +120 ms | | | | | Pending physical test |
 | Broadcast FX isolation + plugin load | | | | | Pending physical test |

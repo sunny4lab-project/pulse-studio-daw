@@ -26,7 +26,12 @@
   for the 10-minute live-device stability pass in the runbook.
 
 .PARAMETER Channels
-  Mixer channels for the synthetic load. Defaults to 64 (Dante 64x64).
+  Mixer channels for the synthetic load. Defaults to 64 (a 64-input show).
+
+.PARAMETER ExpectDevice
+  Name (or part of the name) of an audio device this show depends on, for
+  example the console or interface you will connect. Repeat for several. Any
+  brand works; nothing is expected unless you list it here.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\showpc-check.ps1
@@ -39,7 +44,8 @@ param(
   [int]$Seconds = 60,
   [int]$Channels = 64,
   [int[]]$Buffers = @(128, 256, 512),
-  [int]$Rate = 48000
+  [int]$Rate = 48000,
+  [string[]]$ExpectDevice = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -116,8 +122,9 @@ $system = [ordered]@{
 $system | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'system.json')
 Add-Result 'Pulse Studio version' 'INFO' ($(if ($version) { $version } else { 'unknown' }))
 
-if ([int]$os.BuildNumber -ge 22000) { Add-Result 'Windows 11' 'PASS' $system.windows }
-else { Add-Result 'Windows 11' 'WARN' "$($system.windows) - acceptance targets Windows 11" }
+if ([int]$os.BuildNumber -ge 17763) { Add-Result 'Windows version' 'PASS' "$($system.windows) (Windows 10 1809 or later required)" }
+else { Add-Result 'Windows version' 'FAIL' "$($system.windows) - Pulse Studio needs Windows 10 1809 or later" }
+if ($os.ProductType -ne 1) { Add-Result 'Windows edition' 'INFO' 'server edition (fine for testing; show PCs normally run a desktop edition)' }
 
 if ($ramGb -ge 16) { Add-Result 'Memory' 'PASS' "$ramGb GB" } else { Add-Result 'Memory' 'WARN' "$ramGb GB - 16 GB or more recommended" }
 
@@ -130,9 +137,10 @@ foreach ($svc in 'Audiosrv', 'AudioEndpointBuilder') {
   if ($s -and $s.Status -eq 'Running') { Add-Result "Service $svc" 'PASS' 'running' }
   else { Add-Result "Service $svc" 'FAIL' 'not running' }
 }
-$dvs = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Dante' }
+# Network audio is optional; list any such services found, whatever the vendor.
+$dvs = Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Dante|AES67|Ravenna|AVB|Audinate' }
 if ($dvs) { foreach ($d in $dvs) { Add-Result "Service $($d.DisplayName)" ($(if ($d.Status -eq 'Running') { 'PASS' } else { 'WARN' })) "$($d.Status)" } }
-else { Add-Result 'Dante services' 'INFO' 'none installed (fine if only WING USB is used)' }
+else { Add-Result 'Network audio services' 'INFO' 'none installed (only needed if the show uses network audio)' }
 
 # ---------------------------------------------------------------- 2. Drivers
 $asio = Invoke-Pulse @('--test-asio') 60 'test-asio.log'
@@ -147,10 +155,18 @@ if ($dev.Code -eq 0 -and (Test-Path -LiteralPath $devJson)) {
     $names = @($b.outputs) + @($b.inputs) | Sort-Object -Unique
     Add-Result "Backend $($b.backend)" 'INFO' ($(if ($names) { $names -join '; ' } else { 'no devices' }))
   }
-  $all = ($devices.backends | ForEach-Object { @($_.inputs) + @($_.outputs) }) -join ' '
-  foreach ($want in @(@{ n = 'Behringer WING'; p = 'WING' }, @{ n = 'Dante Virtual Soundcard'; p = 'Dante' })) {
-    if ($all -match $want.p) { Add-Result "Driver $($want.n)" 'PASS' 'visible to Pulse Studio' }
-    else { Add-Result "Driver $($want.n)" 'WARN' 'not visible - install/start it if this show uses it' }
+  # Any interface qualifies. Live work wants a low-latency driver (ASIO or WASAPI
+  # exclusive/low-latency); shared-mode only is a warning, nothing at all a failure.
+  $lowLatency = @($devices.backends | Where-Object { $_.backend -match 'ASIO|Exclusive|Low Latency|CoreAudio|JACK|ALSA' -and @($_.outputs).Count -gt 0 })
+  $anyOutput = @($devices.backends | Where-Object { @($_.outputs).Count -gt 0 })
+  if ($lowLatency.Count -gt 0) { Add-Result 'Usable audio device' 'PASS' ("low-latency: " + (($lowLatency | ForEach-Object { "$($_.backend): " + (@($_.outputs) -join ', ') }) -join '; ')) }
+  elseif ($anyOutput.Count -gt 0) { Add-Result 'Usable audio device' 'WARN' 'only shared-mode devices - install the interface''s ASIO driver (or use WASAPI exclusive) for live work' }
+  else { Add-Result 'Usable audio device' 'FAIL' 'no audio output device found - connect the interface and start its driver' }
+  $all = @($devices.backends | ForEach-Object { @($_.inputs) + @($_.outputs) })
+  foreach ($want in $ExpectDevice) {
+    $hit = @($all | Where-Object { $_ -like "*$want*" } | Select-Object -Unique)
+    if ($hit.Count -gt 0) { Add-Result "Expected device '$want'" 'PASS' ($hit -join '; ') }
+    else { Add-Result "Expected device '$want'" 'FAIL' 'not visible - connect it and start its driver' }
   }
 } else { Add-Result 'Device discovery' 'FAIL' "exit $($dev.Code)$(if ($dev.TimedOut) { ' (timed out - a driver may be hanging)' })" }
 

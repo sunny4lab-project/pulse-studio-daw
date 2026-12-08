@@ -72,7 +72,7 @@ public:
   bulk.onClick=[this]{if(onBulkAdd)onBulkAdd();};routing.onClick=[this]{if(onRouting)onRouting();};
   autoReconnect.setClickingTogglesState(true);autoReconnect.setToggleState(monitor.autoEnabled(),juce::dontSendNotification);autoReconnect.onClick=[this]{monitor.setAutoEnabled(autoReconnect.getToggleState());};
   inputs.onClick=[this]{select(0);};outputs.onClick=[this]{select(1);};discovered.onClick=[this]{select(2);};debug.onClick=[this]{select(3);};
-  addAndMakeVisible(exportReport);exportReport.setTooltip("Save local driver and channel details for a WING/Dante/Focusrite hardware review; no audio is captured.");exportReport.onClick=[this]{
+  addAndMakeVisible(exportReport);exportReport.setTooltip("Save local driver and channel details for a hardware review of any interface; no audio is captured.");exportReport.onClick=[this]{
    reportChooser=std::make_unique<juce::FileChooser>("Save audio hardware diagnostics",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("PulseStudio-Hardware-Report.txt"),"*.txt");
    juce::Component::SafePointer<AudioDevicePage> safe(this);
    reportChooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting,[safe](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File{})return;auto output=f.getResult().withFileExtension("txt");auto text=safe->diagnosticReport();safe->result.setText(output.replaceWithText(text)?"Diagnostics saved to "+output.getFullPathName():"Could not write diagnostics file.",juce::dontSendNotification);});

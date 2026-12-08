@@ -24,7 +24,7 @@ The installed executable has no confirmed source SHA. Its results apply only to 
 - File-backed timeline thumbnails are bounded and processed asynchronously. Third-party effects run inside the live process and callback, so their CPU, memory and timing impact remains unmeasured. The app has deadline counters for those measurements.
 - CI references actions by major-version tags and has no explicit workflow token permissions. Dependencies and plugin/project input handling still need a full defensive review. No vulnerability is confirmed by these observations.
 - The Windows installer script requires an elevated install and contains no signing configuration. Build output, clean install, launch, upgrade, uninstall, and compatibility checks remain pending.
-- Hardware acceptance is pending for WING USB, Dante DVS, a reference interface, FOH and broadcast isolation, physical stereo return and A/V sync, licensed plugin chains, true-peak measurement, and CPU/RAM and callback deadline testing. Use the [hardware checklist](HARDWARE_ACCEPTANCE.md).
+- Hardware acceptance is pending on the show's own audio interface(s) (any compatible driver; WING, Dante DVS and Focusrite are optional reference devices, not requirements), FOH and broadcast isolation, physical stereo return and A/V sync, licensed plugin chains, true-peak measurement, and CPU/RAM and callback deadline testing. Use the [hardware checklist](HARDWARE_ACCEPTANCE.md).
 
 ## Changes under verification
 
