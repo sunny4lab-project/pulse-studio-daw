@@ -1,8 +1,13 @@
 #pragma once
 #include "EnterpriseTheme.h"
+#include "ChromeCache.h"
 namespace pulseui {
 inline void card(juce::Graphics& g,juce::Rectangle<int> b,const juce::String& title){
  if(b.isEmpty())return;
+ if(!PulseTheme::lowGraphics){// 3D console: cached raised card with a bevelled title band
+  pulse::chrome::card(g,b,PulseTheme::panel,juce::Colour(0xff0f1113));
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));
+  g.drawFittedText(title,b.reduced(8,0).removeFromTop(29),juce::Justification::centredLeft,1);return;}
  g.setColour(PulseTheme::panel);g.fillRoundedRectangle(b.toFloat(),5);
  if(!PulseTheme::lowGraphics&&b.getHeight()>35){
   auto header=b.toFloat().reduced(1.f);header.setHeight(28.f);

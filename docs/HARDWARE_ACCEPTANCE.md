@@ -17,7 +17,7 @@ a live service. A screenshot of the Figma prototype is **not** device evidence.
 
 ## 1. Driver discovery and setup
 
-1. Open **Audio Devices**, stop transport and turn LIVE off.
+1. Open **Settings → Audio devices** (or click the engine status in the status bar), stop transport and turn LIVE off.
 2. Click **Refresh devices** and check **Discovered devices**.
 3. Choose the actual backend and named input/output device in the setup card.
 4. Select 48,000 Hz and start at 256 samples. Connect, then inspect the active
@@ -135,7 +135,7 @@ synthetic DSP unit-test results for these measurements.
 
 ## 4. Save a diagnostic report
 
-Open **Audio Devices → Diagnostics → Export diagnostics** and save the generated
+Open **Settings → Audio devices → Diagnostics → Export diagnostics** and save the generated
 `.txt` file. It includes the selected backend, discovered endpoints, enabled
 channel names, sample rate, buffer size, broadcast effect count and limiter
 lookahead, engine faults, callback deadlines and write errors. No audio content

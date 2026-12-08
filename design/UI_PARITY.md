@@ -11,6 +11,12 @@ Apply the approved charcoal and lime design tokens, transport/header, navigation
 
 The original numbered Figma sidebar is superseded by the operator's request for a professional, unnumbered navigation. Use plain workspace names, logical Studio / Live & Broadcast / Engineering / System groups, restrained active states, compact spacing and a neutral scrollbar. Each group is independently collapsible using its heading and subtle chevron; remember its state locally. A newly selected workspace from another navigation control reveals its group, while collapsing a group does not close the active workspace. Compact navigation always exposes all workspace shortcuts. Keep all 16 workspace IDs and actions, plus full, compact and hidden modes. Option C (Control Room) is operator-approved and supersedes Option B: separate charcoal category panels, category and workspace outline icons, a real active-session/device-state card, restrained lime active indicators, and icon-only compact mode with full accessible names and tooltips. Routing Matrix belongs to Engineering. Do not reintroduce decorative sequence numbers or placeholder UI. Preserve the original Figma file as a reference, but this override takes priority for navigation.
 
+## Operator-approved settings and appearance override (2026-12-07)
+
+- Audio Devices and External Audio are set-up pages and now live under **Settings** as tabs (General | Audio devices | External audio) instead of on the navigation rail. The System group shows Analytics and Settings; the Settings entry stays active while either tab is open. Both workspace IDs, pages, callbacks and shortcuts are unchanged (e.g. the Arrangement device panel's open action and the status bar's engine/device text both open Settings > Audio devices). This supersedes "compact navigation always exposes all workspace shortcuts" for these two pages only; all 16 workspaces remain reachable.
+- Routing Matrix stays on the rail (Engineering): it is mixing work used during soundcheck and shows.
+- Appearance: "3D console" (default) draws bevels, shadows, recessed wells, knob bodies and fader caps from cached images (`Source/UI/ChromeCache.h`); values that change at runtime are drawn live on top. "Flat" keeps the plain look. Both must stay within measurement noise of each other on UI-thread CPU; periodic refreshes repaint only what changed (`Source/UI/RepaintGate.h`).
+
 ## Broadcast must be a dedicated mixer, not a stage view
 - Operator rejected the cramped input-strip design. Use a wider native console strip, slim channel-color accent, readable input and bus selectors, rotary pan, visible FX access, a long recessed fader and adjacent stereo meters, and horizontal/vertical scrolling rather than squeezing the controls. This first revised strip requires operator visual approval.
 - Dedicated input device selection and input patch per channel (mono/stereo, shared bus when explicitly selected); add channels; separate input and ten-bus banks; channel color/name, gain, pan, mute, solo, channel selection and insert slots.
@@ -27,3 +33,35 @@ Compare screenshots of all 16 workspaces against the reference at desktop resolu
 
 ### Broadcast strip footer correction (operator feedback)
 Use legible, aligned Mute / Solo / Lock controls with distinct active states, not identical green pill buttons. Keep the post-fader peak readout numeric even during manual hold; indicate lock via its own control. Select and Inserts remain available without truncated labels. Avoid changes outside the rejected channel controls. Native screenshot approval remains required.
+
+### Header and rail actions (2026-12-07)
+
+- The header is one 64 px row on windows 1000 px and wider: logo menu, project name, transport, timecode/bar.beat.tick, tempo/meter/click, output meter, then **Project**, **Files** and **LIVE**. Narrow windows keep two rows.
+- The duplicate "PULSE STUDIO DAW" title and the Files/Arrangement/Mixer/Live/AI Engineer shortcuts (which repeated the navigation rail) were removed.
+- Save, Load, Load FX and Bypass M1 moved from the rail to the header's **Project** menu (Save project, Load project, Load master effect, Bypass master effect). The rail now holds only pages.
+
+### Channel strips (2026-12-07)
+
+Applies to input channels, buses, master and the Arrangement timeline mixer (shared code in `UI/StripParts.h`, `UI/VerticalStereoMeter.h`, `UI/InsertButton.h` and `ConsoleLook`).
+
+- **Fader:** dB scale between track and meter (labels from 76 px strip width, ticks only when narrower); recessed mono readout without the " dB" suffix ("-12.0", "+3.5", "-inf"); typing a value still works.
+- **Meters:** 1.5 s peak-hold line per side; clip light above the meter latches at 0 dBFS until the meter is clicked. Repaints only when a lit segment, hold segment or clip state changes.
+- **Insert slots:** empty = dashed outline "+ Insert"; loaded and active = lit with a lime edge; loaded but bypassed = dark with an amber edge.
+- **Input channels:** channel number badge (kept after renaming), input → bus line (click for Input / Right input / Bus menus), M / S / R row (R uses the same guard as the track menu's Arm recording), stronger selected-strip highlight.
+- **Widths:** Settings > Channel density is now Narrow 58 px / Standard 84 px / Detailed 118 px; the Mixer toolbar's **Narrow** button toggles the same setting.
+- **Mixer page:** Output spectrum is hidden while audio is offline; inspector EQ heading reads "EQ CURVE".
+
+### Collapsible left panels (2026-12-07)
+
+- Navigation rail footer: **« Collapse** (expanded → icons); **»** expand and **«** hide (icons). Hidden shows a 12 px edge tab that restores the last visible mode; Ctrl/Cmd+B still toggles. Modes persist as before.
+- File browser: the close button is now a **«** collapse chevron; the header's **Files** button reopens it.
+
+### Page polish (2026-12-07)
+
+- **Empty states** (`UI/EmptyState.h`): Broadcast console (+ Add broadcast channel), Live/Setlist (Manage setlist / + Add song), AI Engineer channel analysis, Plugin library (Scan installed / Clear filters / Scanning...).
+- **Plugin Manager:** insert-rack rows use the strip slot language (dashed empty slot; lime / amber / red status pip with name and state). "< Back to Mixer" appears only when opened from the Mixer.
+- **Arrangement:** Timeline / Stem playback / Record inputs / Stop inputs / Hide mixer share the page-title row (three rows of controls become two). Track-header M / S are 22 x 20 px, 10.5 px bold, with the strip mute/solo colours.
+- **Broadcast:** Selected channel, Broadcast analysis and Signal flow are standard cards.
+- **Dashboard:** Getting started card (connect interface → create mixer inputs → mix or arrange), steps tick when done.
+- **Text:** `PulseTheme::font()` has a 10 px floor; remaining fixed 9 px text raised to 10 px. Page titles are 15 px bold.
+- **Status bar:** driver field is blank while offline (the left field already says so); offline hint reads "Connect an audio interface to monitor".

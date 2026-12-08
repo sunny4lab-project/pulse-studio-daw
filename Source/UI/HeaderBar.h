@@ -1,5 +1,6 @@
 #pragma once
 #include "EnterpriseTheme.h"
+#include "ChromeCache.h"
 #include <array>
 class HeaderBar : public juce::Component {
  class IconButton final : public juce::Button {
@@ -20,7 +21,7 @@ class HeaderBar : public juce::Component {
  juce::Label *title=nullptr,*subtitle=nullptr,*metrics=nullptr,*time=nullptr;
  std::array<juce::TextButton*,7> controls{};
  IconButton logo{IconButton::home,"Application and device menu"},reset{IconButton::reset,"Return to start"},stop{IconButton::stop,"Stop"},play{IconButton::play,"Play"},record{IconButton::record,"Record stereo WAV / stop recording"};
- juce::TextButton loop{"Loop"},click{"CLICK"},arr{"Arrangement"},mix{"Mixer"},stage{"Live"},ai{"AI Engineer"},files{"Files"},liveState{"LIVE OFF"};
+ juce::TextButton loop{"Loop"},click{"CLICK"},arr{"Arrangement"},mix{"Mixer"},stage{"Live"},ai{"AI Engineer"},files{"Files"},liveState{"LIVE OFF"},project{"Project"};
  juce::ComboBox meter;juce::TextEditor tempo;juce::Label bpmLabel,tcLabel,beatLabel,beat,sessionName,sessionCaption;
  juce::Rectangle<int> lcd,deck,outputMeter;float outputPeak=0.f;int currentWorkspace=0,sidebarMode=1,monitorMode=1;bool fileOpen=false;
  static void invoke(juce::TextButton* b){if(b&&b->onClick)b->onClick();}
@@ -28,9 +29,16 @@ class HeaderBar : public juce::Component {
   juce::PopupMenu m;m.addItem(1,"Audio device setup");m.addItem(2,"Import audio");m.addItem(3,"Stop recording");m.addSeparator();m.addItem(4,sidebarMode==2?"Show navigation":"Change navigation size");m.addItem(5,"Change monitor size");m.addItem(6,"Save project");m.addItem(7,"Load project");m.addItem(8,"Master plugin library");
   juce::Component::SafePointer<HeaderBar> self(this);m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&logo),[self](int id){if(!self)return;switch(id){case 1:invoke(self->controls[0]);break;case 2:invoke(self->controls[1]);break;case 3:invoke(self->controls[5]);break;case 4:if(self->onSidebarToggle)self->onSidebarToggle();break;case 5:if(self->onMonitorToggle)self->onMonitorToggle();break;case 6:if(self->onSave)self->onSave();break;case 7:if(self->onLoad)self->onLoad();break;case 8:if(self->onMasterFX)self->onMasterFX();break;}});
  }
+ // Project actions (formerly Save / Load / Load FX / Bypass M1 on the rail).
+ void projectMenu(){
+  juce::PopupMenu m;m.addItem(1,"Save project...");m.addItem(2,"Load project...");m.addSeparator();
+  m.addItem(3,"Load master effect...");m.addItem(4,"Bypass master effect",true,isMasterBypassed&&isMasterBypassed());
+  juce::Component::SafePointer<HeaderBar> self(this);m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&project),[self](int id){if(!self)return;switch(id){case 1:if(self->onSave)self->onSave();break;case 2:if(self->onLoad)self->onLoad();break;case 3:if(self->onMasterFX)self->onMasterFX();break;case 4:if(self->onBypassToggle)self->onBypassToggle();break;}});
+ }
  void applyTempo(){int n=juce::jlimit(40,240,tempo.getText().getIntValue());tempo.setText(juce::String(n),false);if(onTempo)onTempo(n);}
 public:
- std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset;
+ std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset,onBypassToggle;
+ std::function<bool()> isMasterBypassed;
  std::function<void(int)> onWorkspace,onTempo,onMeter;
  std::function<void(bool)> onLoop,onClick;
  void setFilesOpen(bool open){files.setToggleState(open,juce::dontSendNotification);}
@@ -53,7 +61,9 @@ public:
   PulseTheme::style(sessionCaption,9,false,PulseTheme::railCaption);
   sessionCaption.setText("PROJECT",juce::dontSendNotification);
   for(auto* l:{title,subtitle,time})addAndMakeVisible(l);addChildComponent(*metrics);metrics->setVisible(false);for(auto* b:controls){addChildComponent(*b);b->setVisible(false);}
-  for(auto* c:std::array<juce::Component*,20>{&logo,&reset,&stop,&play,&record,&loop,&click,&arr,&mix,&stage,&ai,&files,&liveState,&meter,&tempo,&bpmLabel,&tcLabel,&beatLabel,&beat,metrics})addAndMakeVisible(c);metrics->setVisible(false);
+  for(auto* c:std::array<juce::Component*,17>{&logo,&reset,&stop,&play,&record,&loop,&click,&files,&liveState,&project,&meter,&tempo,&bpmLabel,&tcLabel,&beatLabel,&beat,metrics})addAndMakeVisible(c);
+  // Page shortcuts duplicated the navigation rail; kept (hidden) so setWorkspace/onWorkspace keep working.
+  for(auto* b:{&arr,&mix,&stage,&ai})addChildComponent(*b);metrics->setVisible(false);
   PulseTheme::style(t,16,true);PulseTheme::style(sub,10,false,PulseTheme::muted);PulseTheme::style(clock,14,true);
   clock.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),14.f,juce::Font::bold));beat.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),14.f,juce::Font::bold));beat.setColour(juce::Label::textColourId,PulseTheme::cyan);
   tcLabel.setText("TIMECODE",juce::dontSendNotification);beatLabel.setText("BAR.BEAT.TICK",juce::dontSendNotification);bpmLabel.setText("BPM",juce::dontSendNotification);for(auto* l:{&tcLabel,&beatLabel,&bpmLabel})PulseTheme::style(*l,10,false,PulseTheme::muted);
@@ -61,38 +71,53 @@ public:
   for(int n:{2,3,4,5,6,7})meter.addItem(juce::String(n)+"/4",n);meter.setSelectedId(4,juce::dontSendNotification);meter.onChange=[this]{if(onMeter)onMeter(meter.getSelectedId());};meter.setTooltip("Project quarter-note beats per bar");
   logo.onClick=[this]{menu();};reset.onClick=[this]{if(onReset)onReset();};stop.onClick=[this]{invoke(controls[3]);};play.onClick=[this]{invoke(controls[2]);};record.onClick=[this]{invoke(record.getToggleState()?controls[5]:controls[4]);};
   loop.setClickingTogglesState(true);loop.setTooltip("Repeat loaded arrangement or audio at end of playback");loop.onClick=[this]{if(onLoop)onLoop(loop.getToggleState());};click.setClickingTogglesState(true);click.setTooltip("Playback metronome on main master, not broadcast");click.onClick=[this]{if(onClick)onClick(click.getToggleState());};
-  arr.onClick=[this]{if(onWorkspace)onWorkspace(7);};mix.onClick=[this]{if(onWorkspace)onWorkspace(2);};stage.onClick=[this]{if(onWorkspace)onWorkspace(1);};ai.onClick=[this]{if(onWorkspace)onWorkspace(8);};files.onClick=[this]{if(onFilesToggle)onFilesToggle();};liveState.onClick=[this]{if(controls[6]){controls[6]->setToggleState(!controls[6]->getToggleState(),juce::dontSendNotification);invoke(controls[6]);}};liveState.setTooltip("Enable or disable live hardware input monitoring");
+  arr.onClick=[this]{if(onWorkspace)onWorkspace(7);};mix.onClick=[this]{if(onWorkspace)onWorkspace(2);};stage.onClick=[this]{if(onWorkspace)onWorkspace(1);};ai.onClick=[this]{if(onWorkspace)onWorkspace(8);};files.onClick=[this]{if(onFilesToggle)onFilesToggle();};project.onClick=[this]{projectMenu();};project.setTooltip("Save, load, master effect and bypass");files.setTooltip("Show or hide the file browser");liveState.onClick=[this]{if(controls[6]){controls[6]->setToggleState(!controls[6]->getToggleState(),juce::dontSendNotification);invoke(controls[6]);}};liveState.setTooltip("Enable or disable live hardware input monitoring");
  }
- static int preferredHeight(int width){return width<1000?92:PulseTheme::studioBarHeight+PulseTheme::transportHeight;}
+ // One row on wide windows (brand, project, transport, clock, tempo, output meter, actions); two rows when narrow.
+ static constexpr int rowHeight=64;
+ static int preferredHeight(int width){return width<1000?92:rowHeight;}
  void paint(juce::Graphics& g)override{
-  const int split=getWidth()<1000?43:PulseTheme::studioBarHeight;
-  g.fillAll(PulseTheme::bgPrimary);g.setColour(PulseTheme::header);g.fillRect(0,0,getWidth(),split);
-  g.setColour(juce::Colour(0xff34383f));g.drawHorizontalLine(split-1,0,(float)getWidth());g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
+  const bool wide=getWidth()>=1000;const int split=wide?getHeight():43;
+  if(!PulseTheme::lowGraphics){// 3D console: one raised console-face bar (cached chrome)
+   if(wide)pulse::chrome::panel(g,getLocalBounds(),juce::Colour(0xff1f2328),juce::Colour(0xff15171b),juce::Colour(0x00000000),0.f);
+   else{pulse::chrome::panel(g,{0,0,getWidth(),split},juce::Colour(0xff1d2126),juce::Colour(0xff101215),juce::Colour(0x00000000),0.f);
+    pulse::chrome::panel(g,{0,split,getWidth(),getHeight()-split},juce::Colour(0xff1f2328),juce::Colour(0xff17191d),juce::Colour(0x00000000),0.f);}
+  }else{g.fillAll(PulseTheme::bgPrimary);if(!wide){g.setColour(PulseTheme::header);g.fillRect(0,0,getWidth(),split);}}
+  g.setColour(juce::Colour(0xff34383f));if(!wide)g.drawHorizontalLine(split-1,0,(float)getWidth());g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
+  if(wide){g.setColour(juce::Colour(0xff2c3036));g.drawVerticalLine(divider,10.f,(float)getHeight()-10.f);}
   g.setColour(PulseTheme::transportDeck);g.fillRoundedRectangle(deck.toFloat(),7);
-  if(getWidth()<1000)g.fillRoundedRectangle(lcd.toFloat(),5);
-  if(!outputMeter.isEmpty()){auto a=outputMeter.reduced(3,5);auto label=a.removeFromRight(std::min(56,a.getWidth()/2));g.setFont(10.f);g.setColour(PulseTheme::text);g.drawFittedText(juce::String(juce::Decibels::gainToDecibels(outputPeak,-60.f),1)+" dBFS",label,juce::Justification::centredRight,1);const float db=juce::Decibels::gainToDecibels(outputPeak,-60.f);int count=std::min(28,a.getWidth()/4);for(int i=0;i<count;++i){float threshold=-60.f+60.f*(i+1)/std::max(1,count);g.setColour(db>=threshold?juce::Colour(i>=count-2?0xffefb379:0xffc4f58a):juce::Colour(0xff343a36));g.fillRoundedRectangle((float)a.getX()+i*4,(float)a.getCentreY()-6,3.f,12.f,1.f);}}
+  g.fillRoundedRectangle(lcd.toFloat(),5);
+  if(!outputMeter.isEmpty()){auto a=outputMeter.reduced(3,5);const float db=juce::Decibels::gainToDecibels(outputPeak,-60.f);int count=std::min(28,std::max(0,a.getWidth()-66)/4);auto label=juce::Rectangle<int>(a.getX()+count*4+6,a.getY(),62,a.getHeight());g.setFont(PulseTheme::font(10.f));g.setColour(PulseTheme::text);g.drawFittedText(juce::String(db,1)+" dBFS",label,juce::Justification::centredLeft,1);for(int i=0;i<count;++i){float threshold=-60.f+60.f*(i+1)/std::max(1,count);g.setColour(db>=threshold?juce::Colour(i>=count-2?0xffefb379:0xffc4f58a):juce::Colour(0xff343a36));g.fillRoundedRectangle((float)a.getX()+i*4,(float)a.getCentreY()-6,3.f,12.f,1.f);}}
  }
  void resized()override{
   if(!title)return;
   const bool wide=getWidth()>=1000;
   auto r=getLocalBounds();
-  auto first=r.removeFromTop(wide?PulseTheme::studioBarHeight:43).reduced(wide?24:8,4);
-  r=r.reduced(wide?24:8,wide?16:4);
   auto place=[&](juce::Component& c,juce::Rectangle<int>& a,int w,int h=28){auto q=a.removeFromLeft(std::min(w,a.getWidth()));if(q.getWidth()<5||q.getHeight()<5){c.setBounds(0,0,0,0);return;}c.setBounds(q.reduced(2,0).withSizeKeepingCentre(q.getWidth()-4,std::min(h,q.getHeight())));};
-  auto brand=first.removeFromLeft(std::min(218,first.getWidth()/3));logo.setBounds(brand.removeFromLeft(35).withSizeKeepingCentre(32,32));brand.removeFromLeft(7);title->setBounds(brand.withSizeKeepingCentre(brand.getWidth(),30));
-  auto shortcuts=first.removeFromRight(std::min(398,first.getWidth()));place(liveState,shortcuts,82);place(files,shortcuts,42);place(arr,shortcuts,86);place(mix,shortcuts,48);place(stage,shortcuts,43);place(ai,shortcuts,76);
-  subtitle->setBounds(first.reduced(4,0));
-  auto second=r;
-  sessionName.setVisible(wide);sessionCaption.setVisible(wide);
+  auto placeRight=[&](juce::Component& c,juce::Rectangle<int>& a,int w,int h=28){auto q=a.removeFromRight(std::min(w,a.getWidth()));if(q.getWidth()<5){c.setBounds(0,0,0,0);return;}c.setBounds(q.reduced(2,0).withSizeKeepingCentre(q.getWidth()-4,std::min(h,q.getHeight())));};
+  for(auto* b:{&arr,&mix,&stage,&ai})b->setBounds(0,0,0,0);
+  sessionName.setVisible(wide);sessionCaption.setVisible(wide);title->setVisible(!wide);subtitle->setVisible(!wide);
+  juce::Rectangle<int> second;
   if(wide){
-   auto project=second.removeFromLeft(194).reduced(0,3);
-   sessionCaption.setBounds(project.removeFromTop(14));
-   sessionName.setBounds(project.removeFromTop(24));
+   auto row=r.reduced(16,10);
+   logo.setBounds(row.removeFromLeft(36).withSizeKeepingCentre(34,34));row.removeFromLeft(10);
+   auto projectArea=row.removeFromLeft(std::min(200,row.getWidth()/6)).reduced(0,2);
+   sessionCaption.setBounds(projectArea.removeFromTop(14));sessionName.setBounds(projectArea.removeFromTop(24));
+   divider=row.getX()+2;row.removeFromLeft(12);
+   placeRight(liveState,row,84,30);placeRight(files,row,58,30);placeRight(project,row,82,30);row.removeFromRight(10);
+   second=row;
+  }else{
+   auto first=r.removeFromTop(43).reduced(8,4);
+   auto brand=first.removeFromLeft(std::min(218,first.getWidth()/3));logo.setBounds(brand.removeFromLeft(35).withSizeKeepingCentre(32,32));brand.removeFromLeft(7);title->setBounds(brand.withSizeKeepingCentre(brand.getWidth(),30));
+   placeRight(liveState,first,82);placeRight(files,first,50);placeRight(project,first,70);
+   subtitle->setBounds(first.reduced(4,0));
+   second=r.reduced(8,4);divider=-1;
   }
-  beat.setFont(PulseTheme::font(wide?29.f:14.f));
-  deck=second.removeFromLeft(std::min(wide?216:184,second.getWidth()/3)).reduced(1,2);auto controlsArea=deck.reduced(5,1);for(auto* b:{&reset,&stop,&play,&record})place(*b,controlsArea,wide?36:30,wide?34:28);place(loop,controlsArea,wide?60:48);
-  second.removeFromLeft(8);lcd=second.removeFromLeft(std::min(218,second.getWidth()/3)).reduced(1,1);auto inner=lcd.reduced(6,3);auto tc=inner.removeFromLeft(std::min(112,inner.getWidth()*3/5));tcLabel.setBounds(tc.removeFromTop(12));time->setBounds(tc);beatLabel.setBounds(inner.removeFromTop(12));beat.setBounds(inner);
-  second.removeFromLeft(8);place(tempo,second,50);place(bpmLabel,second,30);place(meter,second,68);place(click,second,52);outputMeter=second.reduced(2,0);
+  beat.setFont(PulseTheme::font(wide?22.f:14.f));
+  deck=second.removeFromLeft(std::min(wide?216:184,second.getWidth()/3)).reduced(1,wide?2:2);auto controlsArea=deck.reduced(5,1);for(auto* b:{&reset,&stop,&play,&record})place(*b,controlsArea,wide?36:30,wide?32:28);place(loop,controlsArea,wide?60:48);
+  second.removeFromLeft(8);lcd=second.removeFromLeft(std::min(wide?236:218,second.getWidth()/3)).reduced(1,1);auto inner=lcd.reduced(8,3);auto tc=inner.removeFromLeft(std::min(118,inner.getWidth()*3/5));tcLabel.setBounds(tc.removeFromTop(12));time->setBounds(tc);beatLabel.setBounds(inner.removeFromTop(12));beat.setBounds(inner);
+  second.removeFromLeft(8);place(tempo,second,50);place(bpmLabel,second,30);place(meter,second,68);place(click,second,52);outputMeter=second.reduced(6,0);
   repaint();
  }
+ int divider=-1;
 };

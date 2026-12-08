@@ -1,6 +1,7 @@
 #pragma once
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
+#include "../UI/RepaintGate.h"
 
 // Native arrangement: real session data and background-built waveform thumbnails.
 // All layout, thumbnail management and painting happen on the message thread.
@@ -27,7 +28,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
   std::size_t revision=0;
  };
  std::vector<std::unique_ptr<TrackActions>> trackActions;
- static constexpr int actionWidth=17,actionHeight=19,actionSpacing=5;
+ static constexpr int actionWidth=22,actionHeight=20,actionSpacing=3;
  void updateTrackActions(){
   auto rows=lanes.withTrimmedTop(rulerHeight);
   const int width=headingWidth();
@@ -43,6 +44,8 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
      button->setColour(juce::TextButton::textColourOffId,juce::Colour(0xff919aa7));
      button->setWantsKeyboardFocus(true);
      button->getProperties().set("timelineHeaderAction",true);
+     button->setColour(juce::TextButton::buttonOnColourId,button==&action->mute?juce::Colour(0xffa83240):juce::Colour(0xff967322));// same colours as mixer strips
+     button->setColour(juce::TextButton::textColourOnId,juce::Colours::white);
      addChildComponent(*button);
     }
     action->mute.onClick=[this,action]{toggleHeaderMix(*action,true);};
@@ -61,7 +64,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    entry.revision=modelRevision;
    entry.mute.setToggleState(track.mute,juce::dontSendNotification);
    entry.solo.setToggleState(track.solo,juce::dontSendNotification);
-   const int x=row.getRight()-(width>=220?74:46);
+   const int x=row.getRight()-(width>=220?(actionWidth*2+actionSpacing+22):(actionWidth*2+actionSpacing+4));
    const int y=row.getY()+std::min(16,std::max(0,(row.getHeight()-actionHeight)/2));
    entry.mute.setBounds(x,y,actionWidth,actionHeight);
    entry.solo.setBounds(x+actionWidth+actionSpacing,y,actionWidth,actionHeight);
@@ -197,7 +200,7 @@ public:
   selectFromMixer(track);
   return true;
  }
- explicit TimelineArrangementPage(Engine& engine):e(engine){
+ explicit TimelineArrangementPage(Engine& engine):e(engine){setOpaque(true);
   for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize})addAndMakeVisible(b);
   rowSize.setTooltip("Set arrangement track height: compact, standard, expanded, large or fit");rowSize.onClick=[this]{chooseTrackHeight();};
   add.onClick=[this]{if(onOpenEditor)onOpenEditor();};edit.onClick=add.onClick;
@@ -212,9 +215,26 @@ public:
    lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();individualHeights.assign(model.tracks.size(),0);dragTrack=-1;selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
   }else{
    if(e.timeline)for(std::size_t i=0;i<model.tracks.size();++i)e.timeline->trackMix(i).applyTo(model.tracks[i]);
-   updateActions();repaint();
+   updateActions();repaintChanged();
   }
  }
+ // Lean UI: a periodic refresh repaints the timeline only when something it draws changed.
+ // When only the playhead moved, just the old and new playhead columns are repainted.
+ int playheadX()const{auto ruler=lanes.withTrimmedLeft(headingWidth());return ruler.getX()+(int)std::lround(ruler.getWidth()*e.transport.getCurrentPosition()/std::max(1e-9,seconds));}
+ juce::Rectangle<int> playheadColumn(int x)const{return {x-1,lanes.getY(),3,lanes.getHeight()};}
+ void repaintChanged(){
+  pulse::DisplaySignature s;
+  s.integer((long long)modelRevision).integer(e.projectBpm.load()).integer(e.projectBeats.load()).num(seconds,1e-6).integer(zoom)
+   .integer(firstVisibleTrack).integer(rowPixels).integer(selectedTrack).integer(selectedClip).integer(dragTrack).flag(snap)
+   .integer(lanes.getWidth()).integer(lanes.getHeight());
+  for(int h:individualHeights)s.integer(h);
+  for(const auto& t:model.tracks)s.text(t.name).db(t.gain,.1f,-60.f).flag(t.mute).flag(t.solo);
+  for(const auto& w:waves)s.integer((long long)w.thumbnail->getNumSamplesFinished()).flag(w.thumbnail->isFullyLoaded());
+  const int head=playheadX();
+  if(contentGate.changed(s)){repaint();lastPlayhead=head;return;}
+  if(head!=lastPlayhead){repaint(playheadColumn(lastPlayhead));repaint(playheadColumn(head));lastPlayhead=head;}
+ }
+ pulse::RepaintGate contentGate;int lastPlayhead=-1;
  void resized()override{
   auto bounds=getLocalBounds().reduced(3);bool narrow=bounds.getWidth()<540;auto top=bounds.removeFromTop(30);
   auto place=[](juce::TextButton& b,juce::Rectangle<int>& r,int width){b.setBounds(r.removeFromLeft(std::min(width,r.getWidth())).reduced(1));};

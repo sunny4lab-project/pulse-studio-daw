@@ -1,18 +1,28 @@
 #pragma once
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
+#include "../UI/RepaintGate.h"
+#include "../UI/ChromeCache.h"
 class MasteringPanel : public Component {
  Engine& e;std::array<String,B>& names;ComboBox bus;TextButton fx{"Enable sends"},limit{"Enable limiter"},reset{"Reset loudness"},apply{"Apply level suggestion"};
  std::array<Slider,8> controls;std::array<Label,8> labels;Label title,metrics,advice;
  juce::Rectangle<int> chainRect,outputRect,effectsRect,assistanceRect;
- bool syncing=false;float suggested=0;
+ bool syncing=false;float suggested=0;pulse::RepaintGate gate;
  int selectedBus()const{return jlimit(0,B-1,bus.getSelectedId()-1);}
  static float db(float gain){return Decibels::gainToDecibels(gain,-60.f);}
- void sync(){syncing=true;std::array<float,8> v={db(e.sends.reverbSend[selectedBus()].load()),db(e.sends.delaySend[selectedBus()].load()),db(e.sends.reverbReturn.load()),db(e.sends.delayReturn.load()),e.sends.delayMs.load(),e.sends.feedback.load()*100,e.limiterCeiling.load(),e.limiterRelease.load()};for(int i=0;i<8;++i)if(!controls[i].isMouseButtonDown())controls[i].setValue(v[i],dontSendNotification);fx.setToggleState(e.sends.enabled.load(),dontSendNotification);limit.setToggleState(e.limiterEnabled.load(),dontSendNotification);syncing=false;repaint();}
+ void sync(){syncing=true;std::array<float,8> v={db(e.sends.reverbSend[selectedBus()].load()),db(e.sends.delaySend[selectedBus()].load()),db(e.sends.reverbReturn.load()),db(e.sends.delayReturn.load()),e.sends.delayMs.load(),e.sends.feedback.load()*100,e.limiterCeiling.load(),e.limiterRelease.load()};for(int i=0;i<8;++i)if(!controls[i].isMouseButtonDown())controls[i].setValue(v[i],dontSendNotification);fx.setToggleState(e.sends.enabled.load(),dontSendNotification);limit.setToggleState(e.limiterEnabled.load(),dontSendNotification);syncing=false;
+  // Lean UI: repaint only when a value drawn by paint() changes.
+  const bool online=e.devices.getCurrentAudioDevice()!=nullptr&&e.enabled.load();pulse::DisplaySignature s;
+  s.flag(online).flag(e.sends.enabled.load()).flag(e.limiterEnabled.load()).integer(getWidth()).integer(getHeight());
+  // Live levels repaint only the output card.
+  pulse::DisplaySignature levels;if(online)levels.num(e.integratedLufs.load(),.1).db(e.masterLeft.load()).db(e.masterRight.load()).db(e.estimatedTruePeak.load());
+  if(gate.changed(s)){repaint();levelGate.invalidate();levelGate.changed(levels);}
+  else levelGate.repaintIfChanged(*this,levels,outputRect);}
+ pulse::RepaintGate levelGate;
  void change(int i){if(syncing)return;float v=(float)controls[i].getValue();switch(i){case 0:e.sends.reverbSend[selectedBus()]=Decibels::decibelsToGain(v,-60.f);break;case 1:e.sends.delaySend[selectedBus()]=Decibels::decibelsToGain(v,-60.f);break;case 2:e.sends.reverbReturn=Decibels::decibelsToGain(v,-60.f);break;case 3:e.sends.delayReturn=Decibels::decibelsToGain(v,-60.f);break;case 4:e.sends.delayMs=v;break;case 5:e.sends.feedback=v/100;break;case 6:e.limiterCeiling=v;break;case 7:e.limiterRelease=v;break;}}
 public:
  std::function<void(float)> onApplyMaster;
- MasteringPanel(Engine& engine,std::array<String,B>& n):e(engine),names(n){
+ MasteringPanel(Engine& engine,std::array<String,B>& n):e(engine),names(n){setOpaque(true);
   for(auto* c:std::array<Component*,8>{&bus,&fx,&limit,&reset,&title,&metrics,&advice,&apply})addAndMakeVisible(c);
   title.setText("MASTERING / SHARED SEND EFFECTS",dontSendNotification);PulseTheme::style(title,16,true);PulseTheme::style(metrics,13,true,PulseTheme::cyan);PulseTheme::style(advice,11,false,PulseTheme::muted);
   for(int b=0;b<B;++b)bus.addItem(busName(b),b+1);bus.setSelectedId(1,dontSendNotification);bus.onChange=[this]{sync();};
@@ -23,7 +33,7 @@ public:
  void refresh(){for(int i=0;i<B;++i){auto n=names[i].isEmpty()?busName(i):names[i];if(bus.getItemText(i)!=n)bus.changeItemText(i+1,n);}sync();auto fmt=[](float v){return v<=-99?String("--"):String(v,1);};float i=e.integratedLufs.load();metrics.setText("I "+fmt(i)+" LUFS | M "+fmt(e.momentaryLufs.load())+" | S "+fmt(e.shortLufs.load())+" | GR "+String(e.limiterReduction.load(),1)+" dB",dontSendNotification);float held=e.estimatedTruePeak.load();float headroom=-1.f-Decibels::gainToDecibels(held,-100.f);suggested=i<=-99?0.f:jlimit(-3.f,3.f,-18.f-i);if(suggested>0)suggested=std::max(0.f,std::min(suggested,headroom));apply.setEnabled(i>-99&&e.shortLufs.load()>-99&&std::abs(suggested)>=.1f);apply.setButtonText("Apply "+String(suggested,1)+" dB (master)");advice.setText(i<=-99?"Waiting for measured audio.":i>-16?"Level above -18 LUFS reference; consider reducing master gain.":i<-20?"Below -18 LUFS reference; check headroom before raising gain.":"Near -18 LUFS reference. Check speech and music balance.",dontSendNotification);}
  void paint(Graphics& g) override{
   g.fillAll(PulseTheme::bgPrimary);
-  auto card=[&](juce::Rectangle<int> area,const String& heading){g.setColour(PulseTheme::panel);g.fillRoundedRectangle(area.toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(area.toFloat().reduced(.5f),5,1);g.drawLine((float)area.getX(),(float)area.getY()+34,(float)area.getRight(),(float)area.getY()+34);g.setColour(PulseTheme::text);g.setFont(Font(13.f,Font::bold));g.drawText(heading,area.withHeight(34).reduced(12,0),Justification::centredLeft);};
+  auto card=[&](juce::Rectangle<int> area,const String& heading){if(!PulseTheme::lowGraphics)pulse::chrome::card(g,area,PulseTheme::panel,juce::Colour(0xff0f1113),35);else{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(area.toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(area.toFloat().reduced(.5f),5,1);g.drawLine((float)area.getX(),(float)area.getY()+34,(float)area.getRight(),(float)area.getY()+34);}g.setColour(PulseTheme::text);g.setFont(Font(13.f,Font::bold));g.drawText(heading,area.withHeight(34).reduced(12,0),Justification::centredLeft);};
   card(chainRect,"Mastering chain");card(outputRect,"Master output");card(effectsRect,"Send effects and limiter");card(assistanceRect,"Mastering assistance");
   auto chain=chainRect.reduced(12);chain.removeFromTop(32);g.setFont(11.f);g.setColour(PulseTheme::muted);g.drawText("Processor",chain.removeFromTop(18).removeFromLeft(chain.getWidth()*70/100),Justification::centredLeft);
   const char* processors[]={"Master input","Shared reverb / delay","Peak limiter","Loudness metering"};

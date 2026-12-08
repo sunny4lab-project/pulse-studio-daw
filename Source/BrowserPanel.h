@@ -4,7 +4,7 @@
 class BrowserPanel : public Component, private ChangeListener, private ListBoxModel {
  WildcardFileFilter filter{"*.wav;*.aiff;*.aif;*.flac;*.mp3;*.pulse;*.mid;*.midi;*.pulsefx;*.vst3;*.component","*","Assets"};
  TimeSliceThread thread{"Browser scan"};DirectoryContentsList directory{&filter,thread};
- Label title,location,footer;TextEditor search;TextButton up{"Up"},home{"Home"},projects{"Projects"},close{"x"};
+ Label title,location,footer;TextEditor search;TextButton up{"Up"},home{"Home"},projects{"Projects"},close{juce::String::fromUTF8("\xc2\xab")};
  std::array<TextButton,5> categories;ListBox list{"Assets",nullptr};Array<File> rows;int category=0;TextButton chooseFolder{"Browse folder"};std::unique_ptr<FileChooser> folderChooser;
  static int kind(const File& f){if(f.hasFileExtension("pulse"))return 1;if(f.hasFileExtension("wav;aiff;aif;flac;mp3"))return 2;if(f.hasFileExtension("mid;midi"))return 3;if(f.hasFileExtension("vst3;component;pulsefx"))return 4;return 0;}
  void rebuild(){chooseFolder.setButtonText(category==5?"Open instrument library":category==4?"Open plugin library":"Browse folder");rows.clear();auto term=search.getText().trim();for(int i=0;i<directory.getNumFiles();++i){auto f=directory.getFile(i);auto k=kind(f);if(k==0) {if(!f.isDirectory())continue;}else if(category!=0&&category!=k)continue;if(term.isNotEmpty()&&!f.getFileName().containsIgnoreCase(term))continue;rows.add(f);}list.updateContent();list.repaint();footer.setText(directory.isStillLoading()?"Reading folder...":rows.isEmpty()?"No matching assets in this folder.":String(rows.size())+" assets | local files",dontSendNotification);}

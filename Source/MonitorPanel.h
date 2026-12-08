@@ -1,8 +1,9 @@
 #pragma once
 #include "AudioEngine.h"
 #include "UI/EnterpriseTheme.h"
+#include "UI/RepaintGate.h"
 class MonitorPanel : public Component {
- Engine& e;bool compact=true;
+ Engine& e;bool compact=true;pulse::RepaintGate gate;
  TextButton collapse{"Expand"};
  static String dbText(float p){return String(Decibels::gainToDecibels(p,-100.f),1);}
  static void horizontalMeter(Graphics& g,Rectangle<int> bar,float p){
@@ -17,6 +18,13 @@ public:
  explicit MonitorPanel(Engine& engine):e(engine){
   for(int b=0;b<B;++b)names[b]="Bus "+String(b+1);
   addAndMakeVisible(collapse);collapse.onClick=[this]{if(onToggle)onToggle();};setCompact(true);
+ }
+ // Lean UI: periodic refresh repaints only when a drawn value changes.
+ void refresh(){
+  pulse::DisplaySignature s;const float peak=e.peak.load();
+  s.flag(compact).integer(mixMode).flag(e.enabled.load()).db(peak).flag(peak>=.99f).num(e.shortLufs.load(),.1);
+  if(!compact)for(int i=0;i<B;++i)s.text(names[i]).db(e.busPeak[i].load());
+  gate.repaintIfChanged(*this,s);
  }
  void setCompact(bool value){compact=value;collapse.setButtonText(compact?String("<"):String("Collapse >"));collapse.setTooltip(compact?"Expand monitoring panel":"Collapse monitoring panel");resized();repaint();}
  void resized()override{auto r=getLocalBounds().reduced(5);collapse.setBounds(r.removeFromTop(24).removeFromRight(compact?r.getWidth():84));}

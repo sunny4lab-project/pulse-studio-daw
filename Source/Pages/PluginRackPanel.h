@@ -19,7 +19,21 @@ class PluginRackPanel : public Component, private ListBoxModel {
  pulse::InsertSlot& selected(){return e.rackAt(rackIndex()).slots[slotIndex()];}
  int getNumRows()override{return rowNames.size();}
  void paintListBoxItem(int row,Graphics& g,int w,int h,bool chosen)override{
-  if(row<0||row>=rowNames.size())return;g.fillAll(chosen?PulseTheme::active:PulseTheme::panel);auto a=juce::Rectangle<int>(7,0,std::max(0,w-14),h);g.setColour(PulseTheme::muted);g.setFont(11.f);g.drawText(String(row+1).paddedLeft('0',2),a.removeFromLeft(30),Justification::centredLeft);auto action=a.removeFromRight(std::min(48,a.getWidth()/3)).reduced(2,5);g.setColour(PulseTheme::button);g.fillRoundedRectangle(action.toFloat(),4);g.setColour(PulseTheme::border);g.drawRoundedRectangle(action.toFloat(),4,1);g.setColour(PulseTheme::text);g.drawText(rowStates[row]=="Empty"?"Load":"Edit",action,Justification::centred);g.setFont(12.f);g.drawFittedText(rowNames[row],a.removeFromTop(h/2+1),Justification::centredLeft,1);g.setFont(10.f);g.setColour(PulseTheme::muted);g.drawFittedText(rowStates[row],a,Justification::centredLeft,1);g.setColour(PulseTheme::border.withAlpha(.6f));g.drawHorizontalLine(h-1,0,(float)w);
+  if(row<0||row>=rowNames.size())return;
+  // Same slot language as the channel strips: dashed = empty, lime pip = active, amber = bypassed, red = skipped / error.
+  g.fillAll(chosen?PulseTheme::active:PulseTheme::panel);const bool empty=rowStates[row]=="Empty";
+  auto a=juce::Rectangle<int>(7,0,std::max(0,w-14),h);g.setColour(chosen?PulseTheme::text:PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));
+  g.drawText(String(row+1).paddedLeft('0',2),a.removeFromLeft(28),Justification::centredLeft);
+  auto action=a.removeFromRight(std::min(52,a.getWidth()/3)).reduced(2,5);a.removeFromRight(6);
+  if(empty){auto slot=a.reduced(0,4).toFloat();Path p;p.addRoundedRectangle(slot,4.f);Path d;const float dash[]={3.f,2.f};PathStrokeType(1.f).createDashedStroke(d,p,dash,2);g.setColour(Colour(0xff4a525b));g.fillPath(d);
+   g.setColour(Colour(0xff8a949e));g.setFont(PulseTheme::font(11.5f));g.drawFittedText("Empty slot",slot.toNearestInt().reduced(9,0),Justification::centredLeft,1);}
+  else{const auto& st=rowStates[row];const bool active=st.endsWith("Active");const bool byp=st=="Bypassed";
+   g.setColour(active?PulseTheme::cyan:byp?Colour(0xffe0a23a):Colour(0xfffb7185));g.fillEllipse((float)a.getX(),(float)h*.5f-6.f,6.f,6.f);a.removeFromLeft(12);
+   g.setColour(byp?Colour(0xffa3aeb8):PulseTheme::text);g.setFont(PulseTheme::font(12.5f,true));g.drawFittedText(rowNames[row],a.removeFromTop(h/2+1),Justification::bottomLeft,1);
+   g.setFont(PulseTheme::font(10.5f));g.setColour(Colour(0xff9aa6b2));g.drawFittedText(st,a,Justification::topLeft,1);}
+  g.setColour(PulseTheme::button);g.fillRoundedRectangle(action.toFloat(),4);g.setColour(PulseTheme::border);g.drawRoundedRectangle(action.toFloat(),4,1);
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11.f));g.drawText(empty?"Load":"Edit",action,Justification::centred);
+  g.setColour(PulseTheme::border.withAlpha(.6f));g.drawHorizontalLine(h-1,0,(float)w);
  }
  void selectedRowsChanged(int row)override{if(picking||row<0)return;slotChoice.setSelectedId(row+1,dontSendNotification);refresh();}
  void activateSlot(){if(selected().plugin){if(editorButton.isEnabled()&&editorButton.onClick)editorButton.onClick();}else if(load.isEnabled()&&load.onClick)load.onClick();}
