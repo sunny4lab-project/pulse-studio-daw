@@ -149,7 +149,13 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
  while(word.load(std::memory_order_acquire)==seen){
   const double remaining=left();if(remaining<=0)return false;
 #if defined(__linux__)
-  timespec ts{(time_t)remaining,(long)((remaining-(double)(time_t)remaining)*1e9)};
+  // A timed futex wait can wake late: timer slack (a few hundred microseconds) and, on a
+  // shared mapping, the kernel's page lookup, which stalls for milliseconds while the other
+  // process is exiting (a crashed helper). For precise waits block only while more than
+  // 5 ms is left and spin through the final stretch, as on Windows and macOS.
+  if(precise&&remaining<=0.005){cpuRelax();continue;}
+  const double sleepFor=precise?remaining-0.004:remaining;
+  timespec ts{(time_t)sleepFor,(long)((sleepFor-(double)(time_t)sleepFor)*1e9)};
   syscall(SYS_futex,reinterpret_cast<std::uint32_t*>(&word),FUTEX_WAIT,seen,&ts,nullptr,0);
 #elif defined(_WIN32)
   // A timed wait is rounded to the system timer tick (up to 15.6 ms), far longer than an audio

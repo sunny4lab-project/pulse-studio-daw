@@ -91,9 +91,19 @@ inline bool testSandboxInstrument() {
   if (e.instrument.load(e.pluginFormats, sandbox::TestSandboxEffect::description("synthcrash"), true).isNotEmpty()) return fail(__LINE__);
   for (int i = 0; i < 5; ++i) block();
   worstMs = 0;
-  play(true);
-  for (k = 0; k < 200 && !e.instrument.stopped(); ++k) block();
-  testLogLine("crashing instrument: stopped after " + String(k) + " blocks, worst callback " + String(worstMs, 2) + " ms");
+  // The device calls back on a high-priority audio thread; measure the crash the same way, so
+  // the timing reflects the callback rather than this test thread losing the CPU while the
+  // dying helper (and the OS crash reporter) run.
+  struct AudioPriorityRunner : Thread {
+    std::function<void()> fn;
+    explicit AudioPriorityRunner(std::function<void()> f) : Thread("Test audio callback"), fn(std::move(f)) {}
+    void run() override { fn(); }
+  } runner([&] { play(true); for (k = 0; k < 200 && !e.instrument.stopped(); ++k) block(); });
+  const bool realtime = runner.startRealtimeThread(Thread::RealtimeOptions{}.withPriority(9));
+  if (!realtime) runner.startThread(Thread::Priority::highest);
+  runner.waitForThreadToExit(-1);
+  testLogLine("crashing instrument: stopped after " + String(k) + " blocks, worst callback " + String(worstMs, 2) + " ms"
+              + (realtime ? " (realtime thread)" : " (highest-priority thread; realtime not permitted)"));
   if (!e.instrument.stopped() || e.instrument.leftChannel()[0] != 0.f) return fail(__LINE__);
   if (worstMs > 256 / 48.0 * .9) return fail(__LINE__);                      // never past the device deadline
   if (e.instrument.load(e.pluginFormats, sandbox::TestSandboxEffect::description("synth"), true).isNotEmpty() || e.instrument.stopped()) return fail(__LINE__);
