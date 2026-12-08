@@ -67,11 +67,12 @@ inline bool testSandboxInstrument() {
   std::vector<float> zero(256), l(256), r(256);
   const float* ins[2]{zero.data(), zero.data()};
   float* outs[2]{l.data(), r.data()};
-  double worstMs = 0;
+  double worstMs = 0, worstWaitMs = 0;
   auto block = [&] {
     const auto t0 = Time::getMillisecondCounterHiRes();
     e.audioDeviceIOCallbackWithContext(ins, 2, outs, 2, 256, {});
-    worstMs = std::max(worstMs, Time::getMillisecondCounterHiRes() - t0);
+    const double took = Time::getMillisecondCounterHiRes() - t0;
+    if (took > worstMs) { worstMs = took; if (auto* sb = e.instrument.sandboxed()) worstWaitMs = sb->lastWaitMs(); }
     Thread::sleep(5);
   };
   auto now = [] { return Time::getMillisecondCounterHiRes() * 0.001; };
@@ -102,7 +103,7 @@ inline bool testSandboxInstrument() {
   const bool realtime = runner.startRealtimeThread(Thread::RealtimeOptions{}.withPriority(9));
   if (!realtime) runner.startThread(Thread::Priority::highest);
   runner.waitForThreadToExit(-1);
-  testLogLine("crashing instrument: stopped after " + String(k) + " blocks, worst callback " + String(worstMs, 2) + " ms"
+  testLogLine("crashing instrument: stopped after " + String(k) + " blocks, worst callback " + String(worstMs, 2) + " ms (helper wait " + String(worstWaitMs, 2) + " ms)"
               + (realtime ? " (realtime thread)" : " (highest-priority thread; realtime not permitted)"));
   if (!e.instrument.stopped() || e.instrument.leftChannel()[0] != 0.f) return fail(__LINE__);
   if (worstMs > 256 / 48.0 * .9) return fail(__LINE__);                      // never past the device deadline

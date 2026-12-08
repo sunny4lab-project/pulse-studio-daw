@@ -212,6 +212,7 @@ public:
   return true;
  }
  std::uint32_t lateBlocks()const noexcept{return late.load(std::memory_order_relaxed);}
+ float lastWaitMs()const noexcept{return lastWait.load(std::memory_order_relaxed);}   // diagnostics: time the last block waited for the helper
  // Arrangement racks only: helper that ran out of time 8 times in a row on the render thread.
  void stallForTest()noexcept{stall=true;}
  bool showEditorWindow(){juce::XmlElement x("ShowEditor");auto r=call(x,3000);return r&&r->getBoolAttribute("ok");}
@@ -243,8 +244,9 @@ public:
     auto& ev=shared->midi[req&1u][events++];ev.offset=meta.samplePosition;ev.size=(std::uint8_t)size;std::memcpy(ev.data,meta.data,(size_t)size);}
    shared->midiCount[req&1u]=events;}
   shared->frames.store(n,std::memory_order_relaxed);shared->request.store(req,std::memory_order_release);requestBell.ring(shared->request);
-  std::uint32_t got=shared->response.load(std::memory_order_acquire);
+  std::uint32_t got=shared->response.load(std::memory_order_acquire);const auto waitStart=Clock::now();
   while(got!=req){if(!responseBell.waitChange(shared->response,got,budget)||crashed())break;got=shared->response.load(std::memory_order_acquire);}
+  lastWait.store(std::chrono::duration<float,std::milli>(Clock::now()-waitStart).count(),std::memory_order_relaxed);
   if(got!=req){late.fetch_add(1,std::memory_order_relaxed);checkAlive();for(std::uint32_t i=0;i<count;++i)if(auto* p=proxies[shared->paramIndex[i]])p->dirty=true;   // late: keep dry, resend parameters
    if(policy==WaitPolicy::ReadAhead&&++lateRun>=stallAfterLateBlocks)stall=true;
    return;}
@@ -322,7 +324,7 @@ private:
  void receive(const juce::MemoryBlock& m){auto x=unpack(m);if(!x)return;{const juce::ScopedLock r(replyLock);pending=std::move(x);}replyReady.signal();}
 
  juce::PluginDescription description;std::unique_ptr<Coordinator> coordinator;SharedMemory memory;Shared* shared=nullptr;Doorbell requestBell,responseBell;
- bool instrument=false;double sampleRate=48000;std::uint32_t sequence=0;std::atomic<bool> dead{false},stall{false};int lateRun=0;std::atomic<std::uint32_t> lastBeat{0};std::atomic<juce::int64> lastBeatMs{0};std::atomic<std::uint32_t> late{0};bool editor=false;
+ bool instrument=false;double sampleRate=48000;std::uint32_t sequence=0;std::atomic<bool> dead{false},stall{false};int lateRun=0;std::atomic<std::uint32_t> lastBeat{0};std::atomic<juce::int64> lastBeatMs{0};std::atomic<std::uint32_t> late{0};std::atomic<float> lastWait{0.f};bool editor=false;
  juce::Array<Proxy*> proxies;juce::MemoryBlock lastState;
  juce::CriticalSection callLock,replyLock;std::unique_ptr<juce::XmlElement> pending;juce::WaitableEvent replyReady;int nextId=0;
 };
