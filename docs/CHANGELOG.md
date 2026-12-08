@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.29.0 release candidate (unreleased)
+## 0.29.0 release candidate 2 (unreleased)
+
+- Instrument rack: up to eight independent instruments, each crash-safe in its own helper process when chosen. Each slot has its own MIDI input (device and channel), its own pair of virtual mixer inputs (**Mixer channel** creates the strip), Arrangement tracks (voices *Instrument 1-8*) with gain, pan, mute, solo and automation, automation of the instrument's own parameters, its plugin editor and overdub. A crash in one slot leaves the others playing. The rack, MIDI assignments and plugin state are saved with the project. Slot 1 is the previous live instrument, so existing projects behave as before.
+- Tempo changes: right-click the Arrangement ruler to set a tempo or meter change at a bar. Quantized cues, marker jumps and scene recall, the click, the bar grid, snapping and bar/beat displays follow the tempo map. Projects with one tempo behave exactly as before.
+- Broadcast automation now covers channel pan, the ten broadcast buses and the broadcast master, with a lane editor (row menu *Edit automation lane...*, Setup *Edit lanes...*): add, move and delete points.
+- Arrangement context menus in the style of Live: clip (Cut, Copy, Paste, Duplicate, Delete, Split here, Split at playhead), track header (Mute, Solo, Rename, Duplicate, Delete, Insert audio or MIDI track) and empty lane (Paste here, insert tracks, Add marker here), with Cmd/Ctrl+C, X, V, D, E, R, T, Shift+T, Delete and 32-step Undo/Redo.
+- AI Control Room on the AI Engineer page: type a request (vocal processing, instrument balance, EQ corrections, dynamics, broadcast mix, mastering). **Preview changes** lists bounded changes to the built-in processors with the measured reason and recommends installed plugins by name; reject rows, **Apply**, **Undo**. Nothing changes before Apply; while live, playing or recording, Apply asks for approval. Rule-based and local.
+- Page headers show the workspace description beside a larger title, as in the approved frames.
+- Project format 16 (tempo map, instrument rack, broadcast pan/bus/master lanes). Format 15 and older projects open unchanged; format 16 projects do not open in rc1.
+
+## 0.29.0 release candidate 1
 
 - Online update: **Settings → About Pulse Studio → Check for updates** looks for a newer published release of this project on GitHub, shows its notes, downloads the package for this platform and checks it against the release's SHA-256 list before offering **Install**. Windows runs the installer (Pulse Studio closes through its normal quit path); macOS opens the disk image; Ubuntu copies the `apt install` command. Nothing runs while LIVE is on, audio is playing or recording, nothing is downloaded or installed without a click, and release candidates are offered only if **Include release candidates** is ticked. **Check when Pulse Studio starts** (off by default) only reports. `--check-update [--candidates]` prints the result from the command line. The app now reports its full version (0.29.0-rc1).
 

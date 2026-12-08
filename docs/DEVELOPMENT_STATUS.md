@@ -173,3 +173,18 @@ The macOS outliers come from the shared virtual machine; re-measure on a physica
 All packages are unsigned (`code_signed: false`). Each artifact carries `build.json` with the source SHA, run, attempt, runner and these hashes.
 
 **Open timing observation (macOS VM).** At `ab00aa8` the corrective-audit push run 48007185471 failed `testSandboxInstrument` on macOS with one 5.05 ms callback at the moment the instrument helper crashed (limit 4.8 ms); the release-candidate run of the same SHA (48007202768) passed. Diagnostics added since show the time is spent inside the bounded spin for the helper's reply, so the thread was not running; the test now runs on a thread scheduled like a device callback (period = block). Four further hosted runs passed (worst 2.69–3.26 ms). The limit was not changed. Treat crash-moment timing on macOS as unqualified until measured on a physical Mac.
+
+### Release candidate 0.29.0 rc2 · 2026-12-08 (branch `rc2`, on `online-update` 65c1750)
+
+PR #6 (online update) passed Windows, macOS and Ubuntu CI at `65c175014e211da277393f16fb5f7ff35bafee7e`; it is prepared for integration into `release-candidate` but not merged (merging needs the owner's authorization). rc2 builds on it:
+
+| Commit | Change | Local evidence (Ubuntu, Xvfb) |
+| --- | --- | --- |
+| `eef94a8` | Tempo-aware transitions (tempo map, project format 16) | `testTempoTransitions`, `testCueLaunch`, `testSessionMarkers`, DSP tests |
+| `8a43fee` | Broadcast automation: pan, buses, master, lane editor | `testBroadcastAutomation`, DSP tests |
+| `ee87f0a` | Instrument rack (8 independent crash-safe instruments) | `testInstrumentRack`, `testLiveInstrument`, `testSandboxInstrument` |
+| `c861672` | Arrangement context menus, shortcuts, undo | `testArrangementContextMenus` |
+| `cb00121` | AI Control Room commands | `testAiControlRoom`, DSP `testMixCommands` |
+| `4a58588` | UI parity with the eleven outstanding frames | `--capture-ui` at 864, 1360 and 1700 px |
+
+Full local native suite: 36/36 groups passed; CTest passed. CI qualification on all three platforms is the next step; hashes are recorded here once the run passes. rc1 (run 48011772762, `198fd41`) packages remain the rollback packages.

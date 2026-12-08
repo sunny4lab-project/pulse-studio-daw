@@ -1,11 +1,12 @@
-# Pulse Studio 0.29.0 · release candidate 1 (0.29.0-rc1)
+# Pulse Studio 0.29.0 · release candidate 2 (0.29.0-rc2)
 
 **Status: release candidate, not a production release.** Unsigned. Qualify it on the
 show PC with the [hardware checklist](HARDWARE_ACCEPTANCE.md) before live use.
 
-- Branch: `release-candidate` (integrates PRs #2 → #3 → #4 → #5 on `corrective-audit`).
+- Branch: `rc2`, stacked on `online-update` (PR #6). Integrates into `release-candidate` only after PR #6 is authorized and merged.
+- Rollback packages: the rc1 packages from run [48011772762](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48011772762) (revision `198fd41`) and 0.28.0. Keep them.
 - Exact source revision, CI run and package hashes: see
-  [development status](DEVELOPMENT_STATUS.md), section *Release candidate 0.29.0 rc1*.
+  [development status](DEVELOPMENT_STATUS.md), section *Release candidate 0.29.0 rc2* (rc1 for the rollback packages).
   Hashes differ between CI runs (the builds are not bit-for-bit reproducible),
   so always compare a package against the manifest from the same run.
 
@@ -22,7 +23,7 @@ script (`showpc-check.ps1`, Windows PowerShell) and the known limitations
 ([OUTSTANDING.md](OUTSTANDING.md), installed as `KNOWN_LIMITATIONS.md`).
 
 **Upgrade from 0.28.0:** install over it. Projects from 0.28.0 open in 0.29.0. Projects
-saved by 0.29.0 use project format 15 and do not open in 0.28.0, so keep a copy of
+saved by 0.29.0-rc2 use project format 16 and do not open in 0.28.0 or rc1, so keep a copy of
 show files before upgrading. **Rollback (Windows):** run the 0.28.0 installer; it asks
 before replacing a newer version (silent installs do not ask). On macOS replace the app;
 on Ubuntu install the older package with `--allow-downgrades`.
@@ -37,8 +38,7 @@ The full list is [OUTSTANDING.md](OUTSTANDING.md). In short:
 - macOS timing has been measured only on the hosted virtual machine, where occasional
   multi-millisecond stalls occur (including one crash-moment callback of 5–6.5 ms in two
   of about ten runs); measure on a physical Mac before live use.
-- One live instrument; quantized timing assumes one project tempo; Broadcast automation
-  covers channel fader and mute only.
+- Tempo-relative Broadcast lanes and MIDI input latency measurement are not implemented.
 
 ## Publishing a release for the online updater
 

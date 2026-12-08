@@ -3,7 +3,7 @@ project(PulseStudio VERSION 0.29.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 # Prerelease label ("rc1"), empty for a final release. The app reports PROJECT_VERSION-label,
 # the online updater compares against it, and a release tag must be v<that string>.
-set(PULSE_PRERELEASE "rc1" CACHE STRING "Prerelease label; empty for a final release")
+set(PULSE_PRERELEASE "rc2" CACHE STRING "Prerelease label; empty for a final release")
 if(PULSE_PRERELEASE)
  set(PULSE_VERSION_STRING "${PROJECT_VERSION}-${PULSE_PRERELEASE}")
 else()
