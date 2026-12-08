@@ -65,3 +65,13 @@ Applies to input channels, buses, master and the Arrangement timeline mixer (sha
 - **Dashboard:** Getting started card (connect interface → create mixer inputs → mix or arrange), steps tick when done.
 - **Text:** `PulseTheme::font()` has a 10 px floor; remaining fixed 9 px text raised to 10 px. Page titles are 15 px bold.
 - **Status bar:** driver field is blank while offline (the left field already says so); offline hint reads "Connect an audio interface to monitor".
+
+### Arrangement against the approved frame (2026-12-08)
+
+Compared the native Arrangement sample capture (1360 × 800) with Figma node 2:2 at the same size.
+
+- MIDI parts are now drawn like the frame's parts: notes are grouped into regions (a gap of more than one bar starts a new one), each with the track colour, the top accent line, its label, and the notes scaled to the part's pitch range. Audio clips were already drawn this way.
+- Track headers show the track kind under the name, as the frame does ("Electric keys | 0.0 dB", "Audio | -3.0 dB"); the level stays because operators use it.
+- Context menus: the approved Figma file and HTML reference specify no context menus other than the header **Project** menu, which is implemented. There is therefore no outstanding approved context-menu item; the native menus (track header, clip, marker, ruler, insert slot, channel, broadcast channel) are native additions covered by their own tests.
+- Not changed on purpose: the frame's numbered sidebar, studio menu bar, Collaborate/Export buttons, select/pencil/scissors tool row and zoom slider are superseded by the operator-approved Option C navigation and header, or map to existing native controls (Split, Delete, Height, Snap). The frame's record-arm dot in the track header has no Arrangement-track recording function to bind to; overdub targets are chosen on the Instruments page.
+- The other eleven frames were not re-compared in this pass.

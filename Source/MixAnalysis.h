@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "MixIntelligence.h"
+#include "ChannelSpectrum.h"
 // AI Engineer analysis: rule-based mix suggestions from measurements the audio callback already
 // makes (per-channel peak, mean square and three-band energy, master loudness and true peak).
 // Runs on the message thread at the UI refresh rate; it never touches audio and changes nothing
@@ -27,6 +28,11 @@ struct ChannelMetrics {
  std::array<float,3> band{};             // low (<250 Hz), mid (250 Hz-2 kHz), high (>2 kHz) power
  float fader=1.f;                        // linear fader gain
  float highPassHz=0.f,trimDb=0.f,deEssDb=-80.f,presenceGainDb=0.f; // presence = EQ band 7 (2.5 kHz)
+ // Optional FFT bands (ChannelSpectrum.h), measured on demand; when present the tone rules use
+ // them instead of the three broad bands.
+ bool hasSpectrum=false;
+ std::array<float,spectrum::bandCount> spectrum{};
+ float spectrumShare(int first,int last)const{float t=0,s=0;for(int b=0;b<spectrum::bandCount;++b){t+=spectrum[(size_t)b];if(b>=first&&b<=last)s+=spectrum[(size_t)b];}return t>1e-20f?s/t:0.f;}
 };
 struct MasterMetrics {
  float shortLufs=-100.f,truePeakDb=-100.f,targetLufs=-18.f;
@@ -57,6 +63,11 @@ struct Thresholds {
  static constexpr float lowShareVoice=.40f;     // low-band share that suggests rumble/proximity on voices
  static constexpr float lowShareKeys=.55f;
  static constexpr float highShareVoice=.45f;    // high-band share that suggests sibilance
+ // FFT-based (ChannelSpectrum): finer bands, so lower and more specific shares.
+ static constexpr float rumbleShareVoice=.30f;  // below 160 Hz on a voice
+ static constexpr float subShare=.12f;          // below 80 Hz on any voice or keys/guitar
+ static constexpr float rumbleShareKeys=.40f;   // below 160 Hz on keys/guitar
+ static constexpr float sibilanceShare=.20f;    // 5-10 kHz on a voice
  static constexpr float truePeakDb=-1.f;
  static constexpr float loudnessWindowLu=3.f;
  static constexpr double showAfter=1.5;         // condition must hold this long before it is shown
@@ -66,8 +77,10 @@ struct Thresholds {
 // Pure rules: what the current measurements suggest, with no smoothing over time.
 inline std::vector<Suggestion> evaluate(const std::vector<ChannelMetrics>& channels,const MasterMetrics& master){
  std::vector<Suggestion> out;
- float vocalMid=0.f;
- for(const auto& c:channels)if(!c.muted&&c.peak>Thresholds::signalPeak&&(c.role==leadVocal||c.role==speech))vocalMid+=c.band[1]*c.fader*c.fader;
+ float vocalMid=0.f,vocalPresence=0.f;bool vocalSpectrum=false;
+ for(const auto& c:channels)if(!c.muted&&c.peak>Thresholds::signalPeak&&(c.role==leadVocal||c.role==speech)){
+  vocalMid+=c.band[1]*c.fader*c.fader;
+  if(c.hasSpectrum){vocalPresence+=(c.spectrum[5]+c.spectrum[6])*c.fader*c.fader;vocalSpectrum=true;}}
  for(int i=0;i<(int)channels.size();++i){
   const auto& c=channels[(size_t)i];
   if(c.locked||c.muted||c.peak<=Thresholds::signalPeak)continue;
@@ -82,9 +95,28 @@ inline std::vector<Suggestion> evaluate(const std::vector<ChannelMetrics>& chann
     "Peak "+fmt("%.1f",peakDb)+" dBFS. Raise trim to "+fmt("%.1f",trim)+" dB, or check the preamp gain."});
   }
   const float total=c.band[0]+c.band[1]+c.band[2];
-  if(total<=1e-12f)continue;
-  const float low=c.band[0]/total,high=c.band[2]/total;
+  if(total<=1e-12f&&!c.hasSpectrum)continue;
   const bool voice=isVoice(c.role);
+  if(c.hasSpectrum){
+   // FFT bands: rumble below 80/160 Hz, sibilance at 5-10 kHz, vocal competition at 1.25-5 kHz.
+   const float sub=c.spectrumShare(0,0),rumble=c.spectrumShare(0,1),sib=c.spectrumShare(7,7);
+   const bool lowEnd=(voice&&(rumble>Thresholds::rumbleShareVoice||sub>Thresholds::subShare))||(c.role==keysGuitar&&(rumble>Thresholds::rumbleShareKeys||sub>Thresholds::subShare));
+   if(!c.toneBypass&&c.highPassHz<60.f&&lowEnd){
+    const float hz=c.role==speech?120.f:voice?100.f:80.f;
+    out.push_back({i,Action::setHighPass,hz,c.highPassHz,1,id+"hpf",c.name+": low-end build-up",
+     fmt("%.0f",rumble*100.0)+"% of energy is below 160 Hz ("+fmt("%.0f",sub*100.0)+"% below 80 Hz). High-pass at "+fmt("%.0f",hz)+" Hz to clear rumble and proximity boom."});
+   }
+   if(!c.toneBypass&&voice&&sib>Thresholds::sibilanceShare&&c.deEssDb<=-79.f)
+    out.push_back({i,Action::setDeEss,-30.f,c.deEssDb,1,id+"deess",c.name+": bright or sibilant",
+     fmt("%.0f",sib*100.0)+"% of energy is at 5-10 kHz. Enable the de-esser at -30 dB."});
+   if(!c.toneBypass&&(c.role==keysGuitar||c.role==bass)&&std::abs(c.presenceGainDb)<.01f){
+    const float cut=vocalSpectrum?maskingCut((c.spectrum[5]+c.spectrum[6])*c.fader*c.fader,vocalPresence):maskingCut(c.band[1]*c.fader*c.fader,vocalMid);
+    if(cut<-.25f)out.push_back({i,Action::setPresenceCut,roundHalf(cut),c.presenceGainDb,1,id+"mask",c.name+": masking the vocal",
+     vocalSpectrum?"Competing energy at 1.25-5 kHz, where the vocal is intelligible. Cut "+fmt("%.1f",roundHalf(cut))+" dB at 2.5 kHz (unused EQ band 7).":"Competing midrange. Cut "+fmt("%.1f",roundHalf(cut))+" dB at 2.5 kHz (unused EQ band 7)."});
+   }
+   continue;
+  }
+  const float low=c.band[0]/total,high=c.band[2]/total;
   if(!c.toneBypass&&c.highPassHz<60.f&&((voice&&low>Thresholds::lowShareVoice)||(c.role==keysGuitar&&low>Thresholds::lowShareKeys))){
    const float hz=c.role==speech?120.f:voice?100.f:80.f;
    out.push_back({i,Action::setHighPass,hz,c.highPassHz,1,id+"hpf",c.name+": low-end build-up",

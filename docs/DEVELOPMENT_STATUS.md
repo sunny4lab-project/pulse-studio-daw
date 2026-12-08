@@ -24,7 +24,7 @@ The installed executable has no confirmed source SHA. Its results apply only to 
 - File-backed timeline thumbnails are bounded and processed asynchronously. Third-party effects run inside the live process and callback, so their CPU, memory and timing impact remains unmeasured. The app has deadline counters for those measurements.
 - CI references actions by major-version tags and has no explicit workflow token permissions. Dependencies and plugin/project input handling still need a full defensive review. No vulnerability is confirmed by these observations.
 - The Windows installer script requires an elevated install and contains no signing configuration. Build output, clean install, launch, upgrade, uninstall, and compatibility checks remain pending.
-- Hardware acceptance is pending for WING USB, Dante DVS, a reference interface, FOH and broadcast isolation, physical stereo return and A/V sync, licensed plugin chains, true-peak measurement, and CPU/RAM and callback deadline testing. Use the [hardware checklist](HARDWARE_ACCEPTANCE.md).
+- Hardware acceptance is pending on the show's own audio interface(s) (any compatible driver; WING, Dante DVS and Focusrite are optional reference devices, not requirements), FOH and broadcast isolation, physical stereo return and A/V sync, licensed plugin chains, true-peak measurement, and CPU/RAM and callback deadline testing. Use the [hardware checklist](HARDWARE_ACCEPTANCE.md).
 
 ## Changes under verification
 
@@ -37,7 +37,7 @@ GitHub Actions run [46589276445](https://github.com/sunny4lab-project/pulse-stud
 - Phase 2A moves timeline gain, pan, mute, and solo to lock-free parameter storage. The render thread applies 480-frame ramps to the summed stereo track while playback continues. The existing read-ahead buffer affects when edits become audible and when meter values appear. Transport and structural edits retain their existing guarded paths.
 - Regressions cover gain and pan changes across consecutive render blocks, mute and solo transitions, bounded sample steps, continuous cursor position, overlapping clips, mixer synchronization while LIVE is flagged, and project recall of updated mixer values.
 - Each timeline strip has two smoothed post-fader sends into the existing master reverb and delay returns. The returns still use their existing enable switch. Project files persist the sends, with zero defaults for older sessions. Offline timeline export retains its dry path.
-- Automated tracks expose a live gain trim and pan offset over the existing curves, with neutral defaults for older projects. Regression tests cover signal changes and persistence of the trims and sends. Editing envelope points while playing, dedicated track inserts, their parameter controls and send delay compensation remain open.
+- Automated tracks expose a live gain trim and pan offset over the existing curves, with neutral defaults for older projects. Regression tests cover signal changes and persistence of the trims and sends. Editing envelope points while playing is implemented (`testLiveAutomationEdit`). Send delay compensation is verified end to end (`testSendCompensation`).
 - Playback-safe controls passed CI at [62bd5fe](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/46600896033), and automation trims and sends passed the Windows, macOS and Ubuntu matrix at [4b5a347](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/46602007972).
 - Phase 2B adds dedicated stereo track FX. Structural changes suspend the idle timeline reader before changing plugin ownership. Process exceptions return dry signal and mark the track rack bypassed. Projects use format 10 for track plugin state and still load previous versions. Dry export retains its existing route.
 - In compensated mode the timeline aligns track signals to the longest planned track rack before bus routing. The engine includes that latency in its downstream alignment plan, including the direct track send returns. Delayed effects are skipped in low-latency mode. Zero-latency bypass crossfades during playback. The first rack commit failed to compile because of an invalid preset-handler edit. The follow-up fixes it and adds synthetic alignment and bypass tests.
@@ -136,3 +136,26 @@ Measured on the hosted runners:
 | Linux (local) | 2.74–2.76 ms | 3.82–3.85 ms | 10.3% / 62.9% / 0 / +0.09 MB |
 
 On the macOS VM, timed wake-ups overshoot by up to about 1.5 ms. That stays inside the block deadline, but the benchmark recorded 11 deadline misses from multi-millisecond stalls. These come from the shared virtual machine, where the benchmark thread has no realtime priority, but they must be re-measured on physical Mac hardware before macOS is used live.
+
+### Show readiness and release candidate · 2026-12-08 (branch `show-readiness`, PR #5)
+
+Implemented on this branch and covered by native groups (all with synthetic signals and synthetic plugins): send delay compensation (`testSendCompensation`), playback-safe automation editing (`testLiveAutomationEdit`), crash-safe Arrangement track effects (`testSandboxTimeline`), per-channel FFT (`testAiSpectrum`), recording round trip (`testRecordingRoundTrip`), scenes saved with the project and checked after reopening (`testScenePersistence`), Broadcast 2 and 3 output destinations (`testBroadcastCopies`), crash-safe live instrument (`testSandboxInstrument`), overdub of sustain, pitch bend and controllers (`testLiveInstrument`). Universal hardware acceptance: any interface and driver qualifies; WING, Dante and Focusrite are optional references.
+
+CI failures found and fixed on the way (test limits unchanged):
+
+| Run | Revision | Failure | Cause and fix |
+| --- | --- | --- | --- |
+| 47983845962 (PR) | `d952969` | macOS hung-helper waits 3.4–5.7 ms against a 2.67 ms budget | Timed `os_sync` waits and yields overslept. Final stretch now spins (`c1c4a23`, `de88aa4`). |
+| 47994145195 | `de88aa4` | Windows build | MSVC did not capture a `constexpr` in a lambda (`1f1ca93`). |
+| 47997692760 (push) | `e774b82` | Windows `testLiveInstrument`: note-off 511 samples early | When the transport waited for its read-ahead, the live instrument still advanced. The engine now owns the read-ahead and tells the instrument before rendering whether the transport will hold; notes ending in a catch-up window are found (`9d09163`). Locally under heavy CPU load: 10 failures in 12 runs before, 0 in 40 after. |
+| 48002981751 (PR) | `9d09163` | macOS `testSandboxInstrument`: one 6.52 ms callback when the helper crashed | Locally up to 22 ms, all inside the response wait. Linux: a timed futex wait on the shared mapping stalls while the other process exits, so precise waits spin through the last 5 ms. The test now measures on an audio-priority thread, as a device callback runs (`a2c6e40`). |
+
+**Result at `a2c6e40`** – push run [48005774161](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48005774161) and PR run [48005783457](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48005783457): Windows, macOS and Ubuntu passed the Release build, CTest and all 31 native groups; Windows passed startup, ASIO, captures, install, upgrade over a running copy, rollback (0.29.0.1 → 0.29.0) and uninstall; the Ubuntu `.deb` and macOS `.dmg` passed install, upgrade, rollback and uninstall with the payload hash checked at each step.
+
+| Measured on hosted runners at `a2c6e40` | Windows | macOS (virtual M1) | Ubuntu 24.04 |
+| --- | --- | --- | --- |
+| Crashing instrument, worst callback (limit 4.8 ms) | 2.69 ms | 2.77–2.83 ms | 2.69–2.70 ms (realtime not permitted; highest priority) |
+| Hung helper waits, budget 2.67 ms (median of 5 must pass) | 2.67 ms | 2.68–2.72 ms; one push run had two outliers (9.3 and 51.8 ms) | 2.67–2.68 ms |
+| Arrangement notes on the live instrument vs expected sample | exact | within 1 sample | exact |
+
+The macOS outliers come from the shared virtual machine; re-measure on a physical Mac before using macOS live (OUTSTANDING.md).

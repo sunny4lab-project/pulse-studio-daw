@@ -25,6 +25,7 @@ class ProjectMedia {
    auto* node=xml->createNewChildElement("Effect");
    node->setAttribute("slot",i);
    node->setAttribute("bypass",slot.bypass.load());
+   if(dynamic_cast<const sandbox::SandboxedPlugin*>(slot.plugin.get())!=nullptr)node->setAttribute("sandbox",true);
    node->setAttribute("state",state.toBase64Encoding());
    node->addChildElement(slot.plugin->getPluginDescription().createXml().release());
   }
@@ -64,7 +65,9 @@ class ProjectMedia {
    if(pluginsafety::isQuarantined(description)){pluginsafety::notices().add(pluginsafety::quarantineMessage(description));continue;}
    try{
     juce::String error;
-    std::unique_ptr<juce::AudioPluginInstance> plugin;{pluginsafety::LoadGuard guard(description);plugin=e.pluginFormats.createPluginInstance(description,timelineRate,512,error);}
+    std::unique_ptr<juce::AudioPluginInstance> plugin;
+    if(node->getBoolAttribute("sandbox",false))plugin=sandbox::SandboxedPlugin::create(description,timelineRate,512,error);   // crash-safe: separate process
+    else{pluginsafety::LoadGuard guard(description);plugin=e.pluginFormats.createPluginInstance(description,timelineRate,512,error);}
     if(!plugin)return "Cannot restore "+description.name+": "+error;
     if(plugin->getTotalNumInputChannels()!=2||plugin->getTotalNumOutputChannels()!=2)
      return description.name+" is not a stereo effect.";
@@ -102,6 +105,7 @@ public:
     const auto error=saveTrackRack(*t.inserts,*x,trackStateBytes);
     if(error.isNotEmpty())return error;
    }
+  if(!t.controls.empty()){std::string data;data.reserve(t.controls.size()*16);for(const auto& c:t.controls){data+=std::to_string(c.frame)+":"+std::to_string(c.type)+":"+std::to_string(c.number)+":"+std::to_string(c.value)+" ";}x->createNewChildElement("Controls")->setAttribute("data",juce::String(data).trimEnd());}
   for(auto& n:t.notes){auto* y=x->createNewChildElement("Note");y->setAttribute("start",juce::String(n.start));y->setAttribute("length",juce::String(n.length));y->setAttribute("pitch",n.pitch);y->setAttribute("velocity",(double)n.velocity);}
   auto savePoints=[&](const char* tag,const std::vector<AutomationPoint>& points){for(auto& p:points){auto* y=x->createNewChildElement(tag);y->setAttribute("frame",juce::String(p.frame));y->setAttribute("value",(double)p.value);}};savePoints("GainPoint",t.gainAutomation);for(const auto& lane:t.pluginAutomation){auto* y=x->createNewChildElement("PluginLane");y->setAttribute("slot",lane.slot);y->setAttribute("parameter",lane.parameter);y->setAttribute("name",lane.name);for(const auto& q:lane.points){auto* z=y->createNewChildElement("Point");z->setAttribute("frame",juce::String(q.frame));z->setAttribute("value",(double)q.value);}}savePoints("PanPoint",t.panAutomation);
   for(auto& c:t.clips){auto* y=x->createNewChildElement("Clip");y->setAttribute("path",c.file.getFullPathName());y->setAttribute("start",juce::String(c.start));y->setAttribute("offset",juce::String(c.offset));y->setAttribute("length",juce::String(c.length));y->setAttribute("fadeIn",juce::String(c.fadeIn));y->setAttribute("fadeOut",juce::String(c.fadeOut));y->setAttribute("gain",(double)c.gain);y->setAttribute("playRate",c.playbackRate);}}return {};}
@@ -135,6 +139,7 @@ public:
      for(auto* z:y->getChildIterator()){if(!z->hasTagName("Point"))return "Invalid plugin automation point.";lane.points.push_back({z->getStringAttribute("frame").getLargeIntValue(),(float)z->getDoubleAttribute("value",-1)});}
      t.pluginAutomation.push_back(std::move(lane));continue;
     }
+    if(y->hasTagName("Controls")){if(!t.controls.empty())return "Invalid MIDI controller data.";for(auto& token:juce::StringArray::fromTokens(y->getStringAttribute("data")," ","")){auto parts=juce::StringArray::fromTokens(token,":","");if(parts.size()!=4)return "Invalid MIDI controller data.";t.controls.push_back({parts[0].getLargeIntValue(),parts[1].getIntValue(),parts[2].getIntValue(),parts[3].getIntValue()});if(t.controls.size()>200000)return "Invalid MIDI controller data.";}continue;}
     if(y->hasTagName("Note")){MidiNote n;n.start=y->getStringAttribute("start").getLargeIntValue();n.length=y->getStringAttribute("length").getLargeIntValue();n.pitch=y->getIntAttribute("pitch",-1);n.velocity=(float)y->getDoubleAttribute("velocity",-1);t.notes.push_back(n);continue;}
     if(y->hasTagName("GainPoint")||y->hasTagName("PanPoint")){AutomationPoint p;p.frame=y->getStringAttribute("frame").getLargeIntValue();p.value=(float)y->getDoubleAttribute("value",0);(y->hasTagName("GainPoint")?t.gainAutomation:t.panAutomation).push_back(p);continue;}
     auto path=y->getStringAttribute("path");if(!y->hasTagName("Clip")||!juce::File::isAbsolutePath(path))return "Invalid timeline clip path.";AudioClip c;c.file=juce::File(path);c.start=y->getStringAttribute("start").getLargeIntValue();c.offset=y->getStringAttribute("offset").getLargeIntValue();c.length=y->getStringAttribute("length").getLargeIntValue();c.fadeIn=y->getStringAttribute("fadeIn").getLargeIntValue();c.fadeOut=y->getStringAttribute("fadeOut").getLargeIntValue();c.gain=(float)y->getDoubleAttribute("gain",1);c.playbackRate=y->getDoubleAttribute("playRate",1);t.clips.push_back(std::move(c));}reconcileLanes(t);model.tracks.push_back(std::move(t));}
@@ -155,10 +160,10 @@ public:
  }
  void apply(Engine& e){
   if(timeline){e.applyTimeline(std::move(timeline),cursor);return;}
-  e.transport.stop();e.transport.setSource(nullptr);e.clipLoop.reset();e.timeline.reset();e.arrangementMask=0;
+  e.transport.stop();e.setTransportSource(nullptr);e.clipLoop.reset();e.timeline.reset();e.arrangementMask=0;
   for(int i=0;i<stemCount;++i){e.stemTrims[i]=trims[i];e.stemMutes[i]=mutes[i];}
   e.reader=std::move(source);e.stemFiles=files;
-  if(e.reader){e.transport.setSource(e.reader.get(),16384,&e.stemDisk,e.reader->getRate());e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),cursor));}
+  if(e.reader){e.setTransportSource(e.reader.get(),e.reader->getRate());e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),cursor));}
  }
 };
 }

@@ -134,6 +134,14 @@ void Doorbell::ring(std::atomic<std::uint32_t>& word){
  (void)word;
 #endif
 }
+// Busy-wait hint for the last few ms of a precise wait (no system call, keeps the core).
+static inline void cpuRelax()noexcept{
+#if defined(__aarch64__)||defined(__arm64__)
+ for(int i=0;i<32;++i)__asm__ __volatile__("yield");
+#elif defined(__x86_64__)||defined(__i386__)
+ for(int i=0;i<32;++i)__builtin_ia32_pause();
+#endif
+}
 bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec,bool precise){
  const auto start=std::chrono::steady_clock::now();
  auto left=[&]{return timeoutSec-std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();};
@@ -141,7 +149,13 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
  while(word.load(std::memory_order_acquire)==seen){
   const double remaining=left();if(remaining<=0)return false;
 #if defined(__linux__)
-  timespec ts{(time_t)remaining,(long)((remaining-(double)(time_t)remaining)*1e9)};
+  // A timed futex wait can wake late: timer slack (a few hundred microseconds) and, on a
+  // shared mapping, the kernel's page lookup, which stalls for milliseconds while the other
+  // process is exiting (a crashed helper). For precise waits block only while more than
+  // 5 ms is left and spin through the final stretch, as on Windows and macOS.
+  if(precise&&remaining<=0.005){cpuRelax();continue;}
+  const double sleepFor=precise?remaining-0.004:remaining;
+  timespec ts{(time_t)sleepFor,(long)((sleepFor-(double)(time_t)sleepFor)*1e9)};
   syscall(SYS_futex,reinterpret_cast<std::uint32_t*>(&word),FUTEX_WAIT,seen,&ts,nullptr,0);
 #elif defined(_WIN32)
   // A timed wait is rounded to the system timer tick (up to 15.6 ms), far longer than an audio
@@ -153,14 +167,19 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
 #else
  #if defined(PULSE_HAS_OS_SYNC)
   if(__builtin_available(macOS 14.4,*)){
-   os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)(remaining*1e9));
+   // Wake-ups are immediate, but a timed wait can end about 1 ms late (timer coalescing),
+   // which overruns an audio budget of a few ms. As on Windows: for precise waits, block
+   // only while there are more than 3 ms to spare and yield-spin through the final stretch.
+   if(!precise)os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)(remaining*1e9));
+   else if(remaining>0.004)os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)((remaining-0.003)*1e9));
+   else cpuRelax();   // spin, don't yield: a yield can hand the core away for a full 10 ms quantum
    continue;
   }
  #endif
   // Fallback: sleeps that can oversleep are kept to a quarter of the time left; near the deadline, yield-spin.
   if(!precise)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(.005,remaining)));
-  else if(remaining>0.001)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
-  else std::this_thread::yield();
+  else if(remaining>0.003)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
+  else cpuRelax();
 #endif
  }
  return true;

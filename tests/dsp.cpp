@@ -10,6 +10,10 @@
 #include "InputAutoPatch.h"
 #include "SpectrumCapture.h"
 #include "MixAnalysis.h"
+#include "LaunchQuantize.h"
+#include "BroadcastAutomation.h"
+#include <vector>
+#include <algorithm>
 #undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -215,4 +219,126 @@ static void testMixAnalysis(){
   // a brief blip never reaches the screen
   Analyzer b;assert(b.update(hot,quiet,.5).empty()&&b.update(calm,quiet,.5).empty()&&b.update(hot,quiet,.5).empty()&&b.update(calm,quiet,2).empty()&&b.update(hot,quiet,.5).empty());}
 }
-int main(){testTone();testMixAnalysis();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testLaunchQuantize(){
+ using namespace pulse::launch;
+ // 120 BPM 4/4: beat 0.5 s, bar 2 s. Boundaries are strictly after "now".
+ assert(boundaryAfter(3.1,120,4,Quantize::Immediate)==3.1);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Beat)-3.5)<1e-9);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Bar)-4.0)<1e-9);
+ assert(std::abs(boundaryAfter(4.0,120,4,Quantize::Bar)-6.0)<1e-9);
+ assert(std::abs(boundaryAfter(0.0,120,4,Quantize::Beat)-0.5)<1e-9);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,9.0)-9.0)<1e-9);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,3.0)-4.0)<1e-9);   // section already ended: next bar
+ assert(std::abs(boundaryAfter(1.0,90,3,Quantize::Bar)-2.0)<1e-9);           // 3/4 at 90: bar = 2 s
+ assert(barAt(0,120,4)==1&&barAt(1.999,120,4)==1&&barAt(2.0,120,4)==2&&barAt(33.0,120,4)==17);
+ assert(quantizeFromInt(9)==Quantize::Section&&quantizeFromInt(-2)==Quantize::Immediate);
+ // Block split: boundary 100 samples into a 256-sample block; jump to 10 s.
+ PendingCue cue;std::vector<std::pair<int,int>> parts;double seekTo=-1;
+ auto render=[&](int o,int c){parts.push_back({o,c});};auto seek=[&](double t){seekTo=t;};
+ const double rate=48000,pos=1.0;
+ assert(renderWithCue(cue,true,pos,rate,256,render,seek)==-1&&parts.size()==1&&parts[0].second==256); // nothing armed
+ parts.clear();auto id=cue.arm(pos+100.0/rate,10.0);assert(cue.armed()&&!cue.fired(id));
+ assert(renderWithCue(cue,false,pos,rate,256,render,seek)==-1&&!cue.fired(id));                     // stopped: waits
+ parts.clear();
+ assert(renderWithCue(cue,true,pos,rate,256,render,seek)==100);
+ assert(parts.size()==2&&parts[0]==std::make_pair(0,100)&&parts[1]==std::make_pair(100,156)&&seekTo==10.0);
+ assert(cue.fired(id)&&!cue.armed());
+ // Boundary beyond this block: untouched. Already passed (late): fires at 0.
+ parts.clear();seekTo=-1;id=cue.arm(pos+1.0,-1);
+ assert(renderWithCue(cue,true,pos,rate,256,render,seek)==-1&&parts.size()==1&&!cue.fired(id));
+ parts.clear();
+ assert(renderWithCue(cue,true,pos+2.0,rate,256,render,seek)==0&&parts.size()==1&&parts[0]==std::make_pair(0,256)&&seekTo==-1&&cue.fired(id));
+ // Cancel and re-arm: the old id never reports fired.
+ auto a=cue.arm(5.0,-1);auto b=cue.arm(6.0,-1);assert(a!=b);cue.cancel();assert(!cue.armed());
+ parts.clear();assert(renderWithCue(cue,true,7.0,rate,256,render,seek)==-1&&!cue.fired(a)&&!cue.fired(b));
+}
+static void testBroadcastAutomation(){
+ using namespace pulse::bcauto;
+ Lanes L;L.resize(2);float db;bool m;
+ assert(!L.has(0)&&!L.valueAt(0,1.0,db,m));
+ // Write a pass 1..3 s at 30 Hz: ramp -20 -> -10 dB, mute from 2.5 s.
+ for(int k=0;k<=60;++k){double t=1.0+k/30.0;assert(L.write(0,t,-20.f+10.f*(float)(k/60.0),t>=2.5,"Pastor"));}
+ assert(L.writing(0));const int raw=(int)L.lane(0)->points.size();L.endPass(0);assert(!L.writing(0));
+ const int thin=(int)L.lane(0)->points.size();assert(thin<raw&&thin<=5);           // straight ramp collapses
+ assert(L.valueAt(0,2.0,db,m)&&std::abs(db+15.f)<.1f&&!m);
+ assert(L.valueAt(0,2.6,db,m)&&m);
+ assert(L.valueAt(0,0.0,db,m)&&std::abs(db+20.f)<1e-4f&&!m);                       // before first point: first value
+ assert(L.valueAt(0,9.0,db,m)&&std::abs(db+10.f)<1e-4f&&m);                        // after last: last value
+ // Overwrite 1.5..2.0 s at -30 dB; outside that stretch the old curve stays.
+ for(int k=0;k<=15;++k)L.write(0,1.5+k/30.0,-30.f,false);L.endPass(0);
+ assert(L.valueAt(0,1.75,db,m)&&std::abs(db+30.f)<1e-3f);
+ assert(L.valueAt(0,1.0,db,m)&&std::abs(db+20.f)<1e-3f);
+ assert(L.valueAt(0,2.9,db,m)&&std::abs(db+10.5f)<.1f&&m);
+ // A jump backwards starts a new pass instead of erasing everything between.
+ const int before=(int)L.lane(0)->points.size();L.write(0,2.8,-6.f,true);L.write(0,0.5,-6.f,false);L.endAllPasses();
+ assert((int)L.lane(0)->points.size()==before+2);
+ // Rejects bad input; clamps range.
+ assert(!L.write(5,1.0,0.f,false)&&!L.write(1,-1.0,0.f,false)&&!L.write(1,1.0,std::nanf(""),false));
+ assert(L.write(1,1.0,40.f,false)&&L.valueAt(1,1.0,db,m)&&db==maxDb);L.endAllPasses();
+ // Encode/decode round trip and strict decoding.
+ std::vector<Point> back;assert(Lanes::decode(Lanes::encode(L.lane(0)->points),back)&&back.size()==L.lane(0)->points.size());
+ for(std::size_t i=0;i<back.size();++i)assert(std::abs(back[i].t-L.lane(0)->points[i].t)<1e-6&&std::abs(back[i].db-L.lane(0)->points[i].db)<.01f&&back[i].mute==L.lane(0)->points[i].mute);
+ assert(Lanes::decode("",back)&&back.empty());
+ assert(!Lanes::decode("1:0:0 0.5:0:0",back)&&!Lanes::decode("1:0:2",back)&&!Lanes::decode("1:99:0",back)&&!Lanes::decode("x",back)&&!Lanes::decode("1:0:0z",back));
+ // Reconcile keeps lanes with their channel names across reordering.
+ L.reconcile({"Choir","Pastor","New"});assert(L.size()==3&&!L.has(0)&&L.has(1)&&!L.has(2)&&L.lane(1)->name=="Pastor");
+ L.clear(1);assert(!L.has(1));
+ // Ride journal: one snapshot a second; "before riding" and N seconds ago.
+ RideJournal J;assert(!J.at(10,30));
+ J.record(0,{1.f});assert(!J.active()&&!J.at(0,-1));
+ J.markStart(100,{.5f,.5f});
+ for(int s=101;s<=160;++s)J.record(s,{(float)s,(float)s});
+ J.record(160.5,{9.f,9.f});                                                         // under a second: ignored
+ assert(J.at(160,-1)&&(*J.at(160,-1))[0]==.5f);
+ assert(J.at(160,10)&&(*J.at(160,10))[0]==150.f);
+ assert(J.at(160,60)&&(*J.at(160,60))[0]==.5f);
+ assert(!J.at(160,120));                                                             // before the journal began
+ for(int s=161;s<=400;++s)J.record(s,{(float)s});assert(!J.at(400,200)&&J.at(400,170));
+ J.stop();assert(!J.active());
+}
+static void testChannelSpectrum(){
+ using namespace pulse::spectrum;
+ Analyzer fft;std::vector<float> x(fftSize);const double rate=48000;
+ auto sine=[&](double hz,float a){for(int i=0;i<fftSize;++i)x[(size_t)i]=a*(float)std::sin(6.283185307179586*hz*i/rate);};
+ // A sine's power lands in its band and matches the time-domain mean square.
+ const double tests[][2]={{50,0},{1000,4},{3000,6},{7000,7},{12000,8}};
+ for(auto& t:tests){sine(t[0],.5f);auto r=fft.analyze(x.data(),fftSize,rate);assert(r.valid);
+  const int band=(int)t[1];assert(r.share(band,band)>.95f);
+  assert(std::abs(r.total()-r.meanSquare)/r.meanSquare<.08f);
+  assert(std::abs(r.centroidHz-(float)t[0])<(float)t[0]*.05f+30.f);}
+ // Two tones: shares follow their powers.
+ for(int i=0;i<fftSize;++i)x[(size_t)i]=(float)(.5*std::sin(6.283185307179586*100*i/rate)+.25*std::sin(6.283185307179586*6000*i/rate));
+ {auto r=fft.analyze(x.data(),fftSize,rate);assert(std::abs(r.share(1,1)-.8f)<.05f&&std::abs(r.share(7,7)-.2f)<.05f);
+  auto three=r.threeBands();assert(three[0]>three[1]&&three[2]>three[1]);}
+ // Silence and bad input.
+ std::fill(x.begin(),x.end(),0.f);assert(!fft.analyze(x.data(),fftSize,rate).valid);assert(!fft.analyze(nullptr,fftSize,rate).valid&&!fft.analyze(x.data(),100,rate).valid);
+ // Capture: only the requested channel, mono sum, ready when full, then idle again.
+ Capture cap;std::vector<float> l(256,.5f),r(256,.1f),other(256,.9f);
+ assert(cap.ready_channel()==-1&&cap.request(3)&&!cap.request(4));
+ for(int k=0;k<fftSize/256;++k){cap.push(2,other.data(),nullptr,256);cap.push(3,l.data(),r.data(),256);}
+ assert(cap.ready_channel()==3&&std::abs(cap.data()[0]-.3f)<1e-6f&&std::abs(cap.data()[fftSize-1]-.3f)<1e-6f);
+ cap.push(3,other.data(),nullptr,256);assert(std::abs(cap.data()[0]-.3f)<1e-6f);   // no writes once ready
+ cap.release();assert(cap.ready_channel()==-1&&cap.request(5)&&cap.busy());cap.cancel();assert(!cap.busy()&&cap.request(6));cap.cancel();
+ // Scheduler: unanalysed channels first, then the oldest; rests when everything is fresh.
+ Scheduler sch;std::vector<bool> active{true,false,true,true};
+ assert(sch.next(active,10)==0);Result res;res.valid=true;res.time=10;sch.store(0,res);
+ assert(sch.next(active,10)==2);res.time=10.2;sch.store(2,res);res.time=10.4;sch.store(3,res);
+ assert(sch.next(active,10.9)==-1);                                   // all measured within a second: rest
+ assert(sch.next(active,11.1)==0);                                    // then the oldest again
+ assert(sch.get(0,15)&&!sch.get(0,25)&&!sch.get(1,15));
+ // Spectrum-based rules: rumble, sibilance and vocal-presence masking; three-band fallback unchanged.
+ using namespace pulse::mixai;
+ ChannelMetrics v;v.name="Pastor";v.role=speech;v.peak=.3f;v.meanSquare=.01f;v.band={1,1,1};v.hasSpectrum=true;
+ v.spectrum={.2f,.2f,.1f,.1f,.1f,.1f,.1f,.05f,.05f};                 // 40% below 160 Hz, 20% below 80
+ auto list=evaluate({v},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setHighPass&&s.detail.find("below 160 Hz")!=std::string::npos;}));
+ v.spectrum={.01f,.02f,.05f,.1f,.2f,.2f,.15f,.25f,.02f};               // 25% at 5-10 kHz
+ list=evaluate({v},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setDeEss;}));
+ assert(std::none_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setHighPass;}));
+ // Broad bands would have flagged this voice as bright (>45% above 2 kHz) but the FFT shows it is not sibilant.
+ v.band={.1f,.3f,.6f};v.spectrum={.01f,.02f,.05f,.1f,.1f,.2f,.45f,.05f,.02f};
+ list=evaluate({v},{});assert(std::none_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setDeEss;}));
+ ChannelMetrics g;g.name="Guitar";g.role=keysGuitar;g.peak=.3f;g.band={1,1,1};g.hasSpectrum=true;g.spectrum={0,.01f,.05f,.1f,.2f,.4f,.4f,.02f,0};
+ v.spectrum={.01f,.02f,.05f,.1f,.2f,.05f,.05f,.02f,.01f};
+ list=evaluate({v,g},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.channel==1&&s.action==Action::setPresenceCut&&s.detail.find("1.25-5 kHz")!=std::string::npos;}));
+}
+int main(){testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

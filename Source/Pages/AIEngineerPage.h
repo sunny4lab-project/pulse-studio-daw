@@ -9,6 +9,24 @@ class AIEngineerPage : public juce::Component {
  Engine& e;OwnedArray<Strip>& strips;EnterpriseCard modeCard,guard;Label recommendation;pulse::RepaintGate pageGate,tableGate,loudGate,spectrumGate;
  TextButton learn{"Analyze / suggest"},apply{"Undo last change"},autoMaster{"Auto master"};ComboBox target,profile;
  // Suggestions: rule-based analysis of existing measurements (MixAnalysis.h); applied only on request.
+ // Per-channel FFT on demand (ChannelSpectrum.h): one channel captured at a time while the
+ // page is visible and analysis is on; results are cached and reused between refreshes.
+ pulse::spectrum::Analyzer fft;pulse::spectrum::Scheduler spectra;double captureStarted=0;int spectraShown=0;
+ static double clockSeconds(){return juce::Time::getMillisecondCounterHiRes()*.001;}
+ void serviceSpectra(bool active){
+  auto& cap=e.channelCapture;const double now=clockSeconds();
+  if(!active){cap.cancel();if(cap.ready_channel()>=0)cap.release();return;}
+  if(const int ch=cap.ready_channel();ch>=0){
+   if(ch<e.channelCount()&&ch<strips.size()){auto r=fft.analyze(cap.data(),pulse::spectrum::fftSize,e.rate.load());r.time=now;spectra.store(ch,r);
+    if(r.valid){const auto three=r.threeBands();for(int b=0;b<3;++b)e.ch[(size_t)ch].bandEnergy[(size_t)b]=three[(size_t)b];e.ch[(size_t)ch].inputPower=r.meanSquare;}}
+   cap.release();}
+  else if(cap.busy()&&now-captureStarted>pulse::spectrum::Scheduler::captureTimeout)cap.cancel();
+  if(!cap.busy()&&cap.ready_channel()<0){
+   std::vector<bool> active((size_t)strips.size());
+   for(int i=0;i<strips.size();++i){auto& c=strips[i]->c;active[(size_t)i]=!c.mute.load()&&c.peak.load()>pulse::mixai::Thresholds::signalPeak;}
+   if(const int next=spectra.next(active,now);next>=0&&cap.request(next))captureStarted=now;}
+ }
+ int spectraMeasured()const{int n=0;const double now=clockSeconds();for(int i=0;i<strips.size();++i)if(spectra.get(i,now))++n;return n;}
  pulse::mixai::Analyzer analyzer;double lastAnalysis=0;int currentMode=1;pulse::RepaintGate suggestGate;
  static constexpr int maxRows=6,rowHeight=36;
  struct Row{TextButton apply{"Apply"},dismiss;};std::array<Row,maxRows> rows;
@@ -18,7 +36,8 @@ std::vector<pulse::mixai::ChannelMetrics> measure()const{
   std::vector<pulse::mixai::ChannelMetrics> out;out.reserve((size_t)strips.size());
   for(auto* s:strips){pulse::mixai::ChannelMetrics m;auto& c=s->c;m.name=s->name.getText().toStdString();m.role=s->role.getSelectedId();
    m.muted=c.mute.load();m.locked=s->lock.getToggleState();m.toneBypass=c.toneBypass.load();m.peak=c.peak.load();m.meanSquare=c.inputPower.load();
-   for(int b=0;b<3;++b)m.band[(size_t)b]=c.bandEnergy[(size_t)b].load();m.fader=c.gain.load();m.highPassHz=c.hp.load();m.trimDb=c.trimDb.load();
+   for(int b=0;b<3;++b)m.band[(size_t)b]=c.bandEnergy[(size_t)b].load();m.fader=c.gain.load();
+   if(const auto* r=spectra.get((int)out.size(),clockSeconds())){m.hasSpectrum=true;m.spectrum=r->power;m.meanSquare=r->meanSquare;}m.highPassHz=c.hp.load();m.trimDb=c.trimDb.load();
    m.deEssDb=c.deessThreshold.load();m.presenceGainDb=c.eqGain[6].load();out.push_back(std::move(m));}
   return out;
  }
@@ -56,6 +75,11 @@ public:
   undo={};layoutRows();repaint(suggestBox);return true;
  }
  const std::vector<pulse::mixai::Suggestion>& suggestions()const{return analyzer.current();}
+ // Test hooks for the on-demand FFT.
+ void serviceSpectraForTest(){serviceSpectra(true);}
+ const pulse::spectrum::Result* spectrumForTest(int channel)const{return spectra.get(channel,clockSeconds());}
+ std::uint64_t spectraAnalysedForTest()const{return spectra.analysedCount();}
+ std::vector<pulse::mixai::ChannelMetrics> measureForTest()const{return measure();}
  // Test hook: feed measurements directly (no audio device needed).
  const std::vector<pulse::mixai::Suggestion>& analyse(const std::vector<pulse::mixai::ChannelMetrics>& m,const pulse::mixai::MasterMetrics& master,double dt){analyzer.update(m,master,dt);layoutRows();return analyzer.current();}
  void setModeForTest(int mode){currentMode=mode;layoutRows();}
@@ -82,6 +106,7 @@ public:
   modeCard.set("MIXING MODE",mode==1?"Manual":mode==2?"Assisted":mode==4?"Hybrid":"Autonomous",profile.getText()+" - rule-based fader control");
   guard.set("AUTOMATION GUARD",ready?"Ready":"Paused",ready?"Locks and gain bounds apply":"Live off, solo or high peak",ready?PulseTheme::cyan:juce::Colour(0xffe8bc62));
   currentMode=mode;
+  serviceSpectra(analysisActive());
   {const double now=juce::Time::getMillisecondCounterHiRes()*.001;const double dt=lastAnalysis>0?now-lastAnalysis:0;lastAnalysis=now;
    if(analysisActive()){pulse::mixai::MasterMetrics m;m.active=true;m.shortLufs=e.shortLufs.load();m.truePeakDb=juce::Decibels::gainToDecibels(e.estimatedTruePeak.load(),-100.f);m.targetLufs=targetLufs();m.limiterOn=e.limiterEnabled.load();
     analyzer.update(measure(),m,dt);}else if(!analyzer.current().empty())analyzer.reset();
@@ -94,7 +119,7 @@ public:
    for(auto* s:strips)table.text(s->name.getText()).db(s->c.peak.load()).db(s->c.postPeak.load()).flag(s->lock.getToggleState()).flag(s->c.mute.load());
    tableGate.repaintIfChanged(channelTable,table);
    const bool analysing=e.analyzeMix.load()&&e.enabled.load()&&!strips.isEmpty();
-   page.flag(e.analyzeMix.load()).flag(e.enabled.load()).flag(e.peak.load()<.9f).flag(analysing).integer(getWidth()).integer(getHeight());
+   spectraShown=spectraMeasured();page.integer(spectraShown).flag(e.analyzeMix.load()).flag(e.enabled.load()).flag(e.peak.load()<.9f).flag(analysing).integer(getWidth()).integer(getHeight());
    // Live values repaint only their own cards: loudness/peak and frequency balance.
    pulse::DisplaySignature loud,spectrum;loud.db(e.peak.load(),.5f,-60.f).num(e.shortLufs.load(),.1);
    if(analysing){std::array<float,3> energy{};for(auto* s:strips)if(!s->c.mute.load())for(int b=0;b<3;++b)energy[b]+=s->c.bandEnergy[b].load();
@@ -108,7 +133,7 @@ public:
   pulseui::card(g,stateBox,"AI Engineer / mode");pulseui::card(g,loudBox,"Output loudness target");
   pulseui::card(g,spectrumBox,"Frequency balance");pulseui::card(g,suggestBox,"Mix recommendations");pulseui::card(g,channelBox,"Channel analysis");
   auto a=stateBox.reduced(8).withTrimmedTop(65);
-  pulseui::kv(g,a.removeFromTop(25),"Analysis",e.analyzeMix.load()?"Local DSP enabled":"Off");
+  pulseui::kv(g,a.removeFromTop(25),"Analysis",e.analyzeMix.load()?"Per-channel FFT: "+String(spectraShown)+" of "+String(strips.size())+" channels":"Off");
   pulseui::kv(g,a.removeFromTop(25),"Channel locks","Respected");
   pulseui::kv(g,a.removeFromTop(25),"Automation guard",e.enabled.load()&&e.peak.load()<.9f?"Review mode / locks":"Paused");
   a=loudBox.reduced(8).withTrimmedTop(32);g.setColour(PulseTheme::cyan);g.setFont(PulseTheme::font(20,true));

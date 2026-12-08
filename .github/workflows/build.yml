@@ -73,7 +73,12 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "$exe" "${args[@]}"; else "$exe" "${args[@]}"; fi
           if [[ -s PulseStudio-benchmark.json ]]; then cp PulseStudio-benchmark.json "verification/benchmark-${RUNNER_OS}.json"; cat PulseStudio-benchmark.json; fi
       - if: runner.os == 'Windows'
+        name: Windows tests, signing, installer and upgrade test
         shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
           $exe = Get-ChildItem build/PulseStudio_artefacts/Release -Filter 'Pulse Studio.exe' -Recurse | Select-Object -First 1
           if (!$exe) { throw 'Executable missing' }
@@ -93,13 +98,36 @@ jobs:
           if ($preview.ExitCode -ne 0) { throw 'UI snapshot failed' }
           foreach ($width in @(864,1360,1700)) { foreach ($workspace in (0..17)) { $suffix = if ($workspace -eq 0) { "" } else { "-$workspace" }; if (!(Test-Path "PulseStudio-UI-$width$suffix.png")) { throw "Missing UI snapshot $width/$workspace" } } }
           foreach ($mode in @("expanded","compact","hidden")) { if (!(Test-Path "PulseStudio-UI-Mixer-Sample-$mode.png")) { throw "Missing mixer layout sample $mode" } }
+          # Code signing runs only when the repository has the certificate secrets
+          # (WINDOWS_CERT_PFX = base64 .pfx, WINDOWS_CERT_PASSWORD). Without them the
+          # build is unsigned, exactly as before, and build.json records that.
+          $signArgs = @()
+          $signed = $false
+          if ($env:WINDOWS_CERT_PFX) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'pulse-signing.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+              Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName | Select-Object -Last 1
+            if (!$signtool) { throw 'signtool.exe not found' }
+            $ts = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
+            & $signtool.FullName sign /fd sha256 /tr $ts /td sha256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD $exe.FullName
+            if ($LASTEXITCODE -ne 0) { throw 'Signing Pulse Studio.exe failed' }
+            $signArgs = @('/DSign', "/Spulsesign=`"$($signtool.FullName)`" sign /fd sha256 /tr $ts /td sha256 /f `"$pfx`" /p $env:WINDOWS_CERT_PASSWORD `$f")
+            $signed = $true
+          }
           choco install innosetup --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           New-Item -ItemType Directory -Force installer-output | Out-Null
-          & $iscc "/DAppExe=$($exe.FullName)" "/O$($PWD.Path)\installer-output" packaging/windows.iss
+          & $iscc "/DAppExe=$($exe.FullName)" "/O$($PWD.Path)\installer-output" @signArgs packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          if ($pfx) { Remove-Item -LiteralPath $pfx -Force }
           $installer = Get-Item installer-output/PulseStudio-Setup.exe
+          if ($signed) {
+            foreach ($f in @($exe.FullName, $installer.FullName)) {
+              if ((Get-AuthenticodeSignature -LiteralPath $f).Status -ne 'Valid') { throw "Signature not valid: $f" }
+            }
+          }
           $installDir = Join-Path $env:RUNNER_TEMP "PulseStudio-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $installedExe = Join-Path $installDir $exe.Name
           $uninstaller = Join-Path $installDir 'unins000.exe'
@@ -112,6 +140,41 @@ jobs:
             if ((Get-FileHash -LiteralPath $installedExe -ErrorAction Stop).Hash -ne $executableHash) {
               throw 'Installer payload differs from the verified executable'
             }
+            if (!(Test-Path -LiteralPath (Join-Path $installDir 'tools\showpc-check.ps1'))) { throw 'Show-PC check script missing from install' }
+            if (!(Test-Path -LiteralPath (Join-Path $installDir 'docs\KNOWN_LIMITATIONS.md'))) { throw 'Known limitations missing from install' }
+            # Upgrade in place: run the installer again while the installed app is
+            # running. It must close the app, keep the folder and leave one uninstall entry.
+            $running = Start-Process -FilePath $installedExe -PassThru
+            Start-Sleep -Seconds 6
+            if ($running.HasExited) { throw 'Installed app did not start before the upgrade test' }
+            $upgrade = Start-Process -FilePath $installer.FullName -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=upgrade.log'
+            ) -Wait -PassThru
+            if (!$running.WaitForExit(15000)) { Stop-Process -Id $running.Id -Force; throw 'Upgrade did not close the running app' }
+            if ($upgrade.ExitCode -ne 0) { Get-Content upgrade.log -ErrorAction SilentlyContinue; throw "Upgrade install exited $($upgrade.ExitCode)" }
+            if ((Get-FileHash -LiteralPath $installedExe -ErrorAction Stop).Hash -ne $executableHash) { throw 'Upgrade did not reuse the existing install folder' }
+            $entries = @(Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.PSChildName -eq 'PulseStudioDAW_is1' })
+            if ($entries.Count -ne 1) { throw "Expected one uninstall entry, found $($entries.Count)" }
+            $displayVersion = (Get-ItemProperty $entries[0].PSPath).DisplayVersion
+            $normal = { param($v) ($v -replace '(\.0)+$', '') }
+            if ((& $normal $displayVersion) -ne (& $normal $exe.VersionInfo.ProductVersion)) { throw "Uninstall entry version $displayVersion does not match the executable ($($exe.VersionInfo.ProductVersion))" }
+            # Rollback: install a test build numbered higher than this release (same
+            # executable, test-only installer), then put this release back over it.
+            # Silent installs skip the "older version" question by design.
+            $releaseVersion = $displayVersion
+            $v = [version]$exe.VersionInfo.ProductVersion; $testVersion = "$($v.Major).$($v.Minor).$([math]::Max($v.Build,0)).$([math]::Max($v.Revision,0) + 1)"
+            New-Item -ItemType Directory -Force installer-rollback-test | Out-Null
+            & $iscc "/DAppExe=$($exe.FullName)" "/DAppVersion=$testVersion" "/O$($PWD.Path)\installer-rollback-test" packaging/windows.iss | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Rollback test installer compilation failed' }
+            $readVersion = { (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PulseStudioDAW_is1').DisplayVersion }
+            $newer = Start-Process -FilePath installer-rollback-test/PulseStudio-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+            if ($newer.ExitCode -ne 0 -or (& $readVersion) -ne $testVersion) { throw "Newer test install failed (version $(& $readVersion))" }
+            $rollback = Start-Process -FilePath $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=rollback.log' -Wait -PassThru
+            if ($rollback.ExitCode -ne 0) { Get-Content rollback.log -ErrorAction SilentlyContinue; throw "Rollback exited $($rollback.ExitCode)" }
+            if ((& $readVersion) -ne $releaseVersion) { throw "Rollback left version $(& $readVersion), expected $releaseVersion" }
+            if ((Get-FileHash -LiteralPath $installedExe).Hash -ne $executableHash) { throw 'Rollback payload differs from the verified executable' }
+            if (@(Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.PSChildName -eq 'PulseStudioDAW_is1' }).Count -ne 1) { throw 'Rollback left more than one uninstall entry' }
+            Write-Host "Rollback: $testVersion -> $releaseVersion passed"
           } finally {
             if (Test-Path -LiteralPath $uninstaller) {
               $removal = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
@@ -125,8 +188,61 @@ jobs:
           $manifest.executable_sha256 = $executableHash
           $manifest.installer_sha256 = (Get-FileHash -LiteralPath $installer.FullName).Hash
           $manifest.install_payload_and_uninstall = 'passed'
+          $manifest.upgrade_in_place = 'passed'
+          $manifest.rollback_to_release = 'passed'
+          $manifest.code_signed = $signed
           $manifest | ConvertTo-Json | Set-Content verification/build.json
           Copy-Item verification/build.json installer-output/build.json
+      - name: Show-PC check script (report only)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          # Exercises tools/showpc-check.ps1 end to end. A hosted runner has no audio
+          # drivers, so FAIL/WARN rows are expected; this only proves the script runs
+          # and writes its report; its pass/fail verdict is not used here.
+          $exe = Get-ChildItem build/PulseStudio_artefacts/Release -Filter 'Pulse Studio.exe' -Recurse | Select-Object -First 1
+          & ./tools/showpc-check.ps1 -Exe $exe.FullName -Seconds 10 -Channels 16 -Buffers 256
+          $report = Get-ChildItem tools -Directory -Filter 'showpc-report-*' | Sort-Object Name | Select-Object -Last 1
+          if (!$report -or !(Test-Path (Join-Path $report.FullName 'report.md'))) { throw 'Show-PC report was not written' }
+          Get-Content (Join-Path $report.FullName 'report.md')
+          Copy-Item (Join-Path $report.FullName 'report.md') verification/showpc-report-ci.md
+          $global:LASTEXITCODE = 0
+      - name: Package and verify install, upgrade, rollback and uninstall (macOS, Ubuntu)
+        if: runner.os != 'Windows'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          version="$(sed -n 's/^project(PulseStudio VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          mkdir -p package-output
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bin="$(find build/PulseStudio_artefacts/Release -type f -name 'Pulse Studio' -print -quit)"
+            pkg="$(packaging/linux/make-deb.sh "$bin" "$version" package-output)"
+            test="$(packaging/linux/make-deb.sh "$bin" "$version+upgradetest" "$RUNNER_TEMP/upgradetest")"
+            packaging/linux/verify-deb.sh "$pkg" "$test" "$bin"
+            exe_hash="$(sha256sum "$bin" | cut -d' ' -f1)"
+          else
+            app="$(find build/PulseStudio_artefacts/Release -maxdepth 2 -type d -name 'Pulse Studio.app' -print -quit)"
+            pkg="$(packaging/macos/make-dmg.sh "$app" "$version" package-output)"
+            packaging/macos/verify-dmg.sh "$pkg" "$app"
+            exe_hash="$(shasum -a 256 "$app/Contents/MacOS/Pulse Studio" | cut -d' ' -f1)"
+          fi
+          pkg_hash="$(shasum -a 256 "$pkg" | cut -d' ' -f1)"
+          python3 - "$pkg" "$pkg_hash" "$exe_hash" "$version" <<'PY'
+          import json,sys,os
+          m=json.load(open('verification/build.json', encoding='utf-8-sig'))
+          m.update(product_version=sys.argv[4], package=os.path.basename(sys.argv[1]), package_sha256=sys.argv[2].upper(), executable_sha256=sys.argv[3].upper(),
+                   install_upgrade_rollback_uninstall='passed', code_signed=False)
+          json.dump(m, open('verification/build.json','w'), indent=2)
+          PY
+          cp verification/build.json package-output/build.json
+          cat package-output/build.json
+      - if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseStudio-${{ runner.os }}-Package-${{ github.sha }}
+          path: package-output/
+          if-no-files-found: error
       - if: always()
         uses: actions/upload-artifact@v4
         with:

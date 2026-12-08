@@ -1,5 +1,6 @@
 #pragma once
 #include "../AudioEngine.h"
+#include "../CueLauncher.h"
 #include "../UI/EnterpriseTheme.h"
 #include "../UI/RepaintGate.h"
 
@@ -13,7 +14,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  juce::Array<juce::File> lastStems;
  juce::TextButton add{"+ Add clip"},split{"Split"},erase{"Delete"},edit{"Open editor"},snapButton{"SNAP ON"},zoomIn{"+"},zoomOut{"-"},rowSize{"Height: 55"};
  juce::TextButton markerAdd{"+ Marker"},markerPrev,markerNext;
- int dragMarker=-1;bool markerMoved=false;
+ int dragMarker=-1;bool markerMoved=false;pulse::launch::CueLauncher* launcher=nullptr;
  static constexpr int markerBand=13; // top strip of the ruler where marker flags sit
  bool snap=true;int zoom=1,selectedTrack=-1,selectedClip=-1,firstVisibleTrack=0;
  double seconds=120;
@@ -179,6 +180,13 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
   for(int i=e.markers.size()-1;i>=0;--i){auto f=markerFlag(i);if(f.expanded(3,1).contains(p)||(std::abs(p.x-f.getX())<=4&&rulerArea().contains(p)))return i;}
   return -1;
  }
+ // Marker jumps: quantized to the next beat/bar/section while playing (Setlist and
+ // marker menus choose the timing); otherwise the same as locate().
+ void jumpTo(double s,const juce::String& label){
+  if(launcher&&e.transport.isPlaying()&&launcher->quantize()!=pulse::launch::Quantize::Immediate){
+   const int n=e.markers.next(e.transport.getCurrentPosition());
+   launcher->launch({label,s,n>=0?e.markers.at(n)->seconds:-1.0,nullptr});repaint();return;}
+  locate(s);}
  void locate(double s){if(e.transport.getLengthInSeconds()>0)e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),s));repaint();}
  void renameMarker(int i){
   const auto* m=e.markers.at(i);if(!m)return;
@@ -191,24 +199,44 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    const int now=self->e.markers.indexNear(original.seconds);
    if(now>=0)self->e.markers.rename(now,w->getTextEditorContents("name"));self->repaint();}),true);
  }
+ static juce::String trackKind(const pulse::TimelineTrack& t){
+  static const char* voices[]={"Sine","Electric keys","Organ","Pluck","Live instrument"};
+  if(!t.clips.empty())return t.notes.empty()?"Audio":"Audio + MIDI";
+  return t.notes.empty()?juce::String("Empty"):juce::String(voices[juce::jlimit(0,4,t.instrument)]);}
+ struct MidiPart{pulse::Frame start,end;std::size_t first,last;int low,high;};
+ std::vector<std::size_t> order;   // note indices sorted by start (paint only)
+ std::vector<MidiPart> midiParts(const pulse::TimelineTrack& t,pulse::Frame gap){
+  std::vector<MidiPart> parts;order.resize(t.notes.size());for(std::size_t i=0;i<order.size();++i)order[i]=i;
+  std::sort(order.begin(),order.end(),[&](std::size_t a,std::size_t b){return t.notes[a].start<t.notes[b].start;});
+  for(std::size_t k=0;k<order.size();++k){const auto& n=t.notes[order[k]];
+   if(parts.empty()||n.start>parts.back().end+gap)parts.push_back({n.start,n.start+n.length,k,k+1,n.pitch,n.pitch});
+   else{auto& p=parts.back();p.end=std::max(p.end,n.start+n.length);p.last=k+1;p.low=std::min(p.low,n.pitch);p.high=std::max(p.high,n.pitch);}}
+  for(auto& p:parts){p.low-=2;p.high+=2;}
+  return parts;}
+ void addTimingMenu(juce::PopupMenu& m){
+  if(!launcher)return;juce::PopupMenu t;const auto q=launcher->quantize();
+  for(int k=0;k<pulse::launch::quantizeCount;++k){auto v=pulse::launch::quantizeFromInt(k);t.addItem(20+k,pulse::launch::quantizeName(v),true,v==q);}
+  m.addSeparator();m.addSubMenu("Jump while playing",t);
+  if(launcher->isPending())m.addItem(4,"Cancel queued jump ("+launcher->pendingText()+")");}
  void showMarkerMenu(int i,double at){
   juce::PopupMenu m;juce::Component::SafePointer<TimelineArrangementPage> self(this);
   if(const auto* marker=e.markers.at(i)){
-   m.addSectionHeader(marker->name);m.addItem(1,"Go to marker");m.addItem(2,"Rename...");m.addItem(3,"Delete marker");
+   m.addSectionHeader(marker->name);m.addItem(1,"Go to marker");m.addItem(2,"Rename...");m.addItem(3,"Delete marker");addTimingMenu(m);
    const double spot=marker->seconds;
-   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,spot](int id){if(!self)return;const int now=self->e.markers.indexNear(spot);if(now<0)return;
-    if(id==1)self->locate(spot);else if(id==2)self->renameMarker(now);else if(id==3){self->e.markers.remove(now);self->repaint();}});
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,spot](int id){if(!self)return;if(id==4){if(self->launcher)self->launcher->cancel();return;}    if(id>=20&&id<20+pulse::launch::quantizeCount){if(self->launcher)self->launcher->setQuantize(pulse::launch::quantizeFromInt(id-20));return;}const int now=self->e.markers.indexNear(spot);if(now<0)return;
+    if(id==1)self->jumpTo(spot,self->e.markers.at(now)->name);else if(id==2)self->renameMarker(now);else if(id==3){self->e.markers.remove(now);self->repaint();}});
   }else{
-   m.addItem(1,"Add marker here");m.addItem(2,"Add marker at playhead");
-   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,at](int id){if(!self)return;if(id==1)self->addMarkerAt(at);else if(id==2)self->addMarkerAtPlayhead();});
+   m.addItem(1,"Add marker here");m.addItem(2,"Add marker at playhead");addTimingMenu(m);
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,at](int id){if(!self)return;if(id==4){if(self->launcher)self->launcher->cancel();return;}if(id>=20&&id<20+pulse::launch::quantizeCount){if(self->launcher)self->launcher->setQuantize(pulse::launch::quantizeFromInt(id-20));}else if(id==1)self->addMarkerAt(at);else if(id==2)self->addMarkerAtPlayhead();});
   }
  }
 public:
  // Adds a marker (snapped to the bar grid when Snap is on) and returns its index, or -1.
  int addMarkerAt(double s){const int i=e.markers.add(snapped(s));repaint();return i;}
  int addMarkerAtPlayhead(){const int i=e.markers.add(e.transport.getCurrentPosition());repaint();return i;}
- bool gotoPreviousMarker(){const int i=e.markers.previous(e.transport.getCurrentPosition(),e.transport.isPlaying());if(i<0)return false;locate(e.markers.at(i)->seconds);return true;}
- bool gotoNextMarker(){const int i=e.markers.next(e.transport.getCurrentPosition());if(i<0)return false;locate(e.markers.at(i)->seconds);return true;}
+ bool gotoPreviousMarker(){const int i=e.markers.previous(e.transport.getCurrentPosition(),e.transport.isPlaying());if(i<0)return false;jumpTo(e.markers.at(i)->seconds,e.markers.at(i)->name);return true;}
+ bool gotoNextMarker(){const int i=e.markers.next(e.transport.getCurrentPosition());if(i<0)return false;jumpTo(e.markers.at(i)->seconds,e.markers.at(i)->name);return true;}
+ void setLauncher(pulse::launch::CueLauncher* l){launcher=l;}
  std::function<void()> onOpenEditor;
  bool exerciseHeaderActions(){
   if(!e.timeline||trackActions.empty())return false;
@@ -277,7 +305,8 @@ public:
   pulse::DisplaySignature s;
   s.integer((long long)modelRevision).integer(e.projectBpm.load()).integer(e.projectBeats.load()).num(seconds,1e-6).integer(zoom)
    .integer(firstVisibleTrack).integer(rowPixels).integer(selectedTrack).integer(selectedClip).integer(dragTrack).flag(snap)
-   .integer(lanes.getWidth()).integer(lanes.getHeight()).integer((long long)e.markers.revision()).integer(dragMarker);
+   .integer(lanes.getWidth()).integer(lanes.getHeight()).integer((long long)e.markers.revision()).integer(dragMarker)
+   .flag(launcher&&launcher->isPending()).num(launcher?launcher->pendingTime():0.0,1e-6);
   for(int h:individualHeights)s.integer(h);
   for(const auto& t:model.tracks)s.text(t.name).db(t.gain,.1f,-60.f).flag(t.mute).flag(t.solo);
   for(const auto& w:waves)s.integer((long long)w.thumbnail->getNumSamplesFinished()).flag(w.thumbnail->isFullyLoaded());
@@ -316,7 +345,7 @@ public:
     g.drawFittedText(juce::String(index+1).paddedLeft('0',2),number.withHeight(title.getHeight()),juce::Justification::centredLeft,1);
     g.setFont(11.f);g.setColour(PulseTheme::text);
     g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),title,juce::Justification::centredLeft,1);
-    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText((t.mute?"MUTED ":t.solo?"SOLO ":"")+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft);
+    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText((t.mute?"MUTED ":t.solo?"SOLO ":"")+trackKind(t)+" | "+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft,1);
    }
    g.setColour(index%2?juce::Colour(0xff1a1d21):juce::Colour(0xff181a1e));g.fillRect(row);
    // Draw the beat grid after filling each lane, before painting any clips.
@@ -342,8 +371,20 @@ public:
      if(sourceEnd>sourceStart){g.setColour(colour.withAlpha(.85f));w->drawChannels(g,content,sourceStart,sourceEnd,1.f);}
     }
    }
-   for(const auto& note:t.notes){int left=(int)xAt(note.start,row),right=(int)xAt(note.start+note.length,row);if(right<=row.getX()||left>=row.getRight())continue;int noteY=row.getY()+3+(127-note.pitch)*std::max(1,row.getHeight()-7)/128;
-    g.setColour(colour);g.fillRoundedRectangle(juce::Rectangle<float>((float)left,(float)noteY,(float)std::max(3,right-left),4.f).getIntersection(row.toFloat()),1);
+   // MIDI parts (as in the approved frame): notes grouped into regions separated by a gap of
+   // more than one bar, each drawn like a clip with its label and the notes scaled to its range.
+   for(const auto& part:midiParts(t,(pulse::Frame)std::llround(barSeconds*pulse::timelineRate))){
+    int left=(int)xAt(part.start,row),right=(int)xAt(part.end,row);if(right<=row.getX()||left>=row.getRight())continue;
+    auto box=juce::Rectangle<int>(left,row.getY()+4,std::max(4,right-left-2),std::max(1,row.getHeight()-8)).getIntersection(row);if(box.isEmpty())continue;
+    g.setColour(PulseTheme::trackSurface.interpolatedWith(colour,.30f));g.fillRoundedRectangle(box.toFloat(),4);
+    g.setColour(colour);g.fillRect(box.getX()+2,box.getY(),std::max(0,box.getWidth()-4),2);
+    auto content=box.reduced(5,2);
+    if(content.getHeight()>=24){g.setFont(10.f);g.setColour(PulseTheme::text);g.drawFittedText(t.name.isNotEmpty()?t.name:juce::String("MIDI"),content.removeFromTop(14),juce::Justification::centredLeft,1);}
+    const int span=std::max(1,part.high-part.low);
+    for(std::size_t k=part.first;k<part.last;++k){const auto& note=t.notes[order[k]];
+     int nl=(int)xAt(note.start,row),nr=(int)xAt(note.start+note.length,row);if(nr<=content.getX()||nl>=content.getRight())continue;
+     const int noteY=content.getY()+(part.high-note.pitch)*std::max(1,content.getHeight()-3)/span;
+     g.setColour(colour.brighter(.25f));g.fillRoundedRectangle(juce::Rectangle<float>((float)nl,(float)noteY,(float)std::max(3,nr-nl-1),3.f).getIntersection(content.toFloat()),1);}
    }
   }
   for(int i=0;i<e.markers.size();++i){// session markers: flag in the ruler, faint line through the lanes
@@ -354,6 +395,10 @@ public:
    g.setColour(juce::Colour(0xff2a2318));g.fillRect(flag);g.setColour(colour);g.fillRect(flag.removeFromLeft(2));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());
    g.setFont(juce::Font(10.f,juce::Font::bold));g.drawFittedText(e.markers.at(i)->name,flag.reduced(3,0),juce::Justification::centredLeft,1);
   }
+  if(launcher&&launcher->isPending()){// queued jump: dashed line at the boundary where it will happen
+   const int x=xAtSeconds(launcher->pendingTime());
+   if(x>=ruler.getX()&&x<=ruler.getRight()){g.setColour(PulseTheme::cyan);const float dash[]={4.f,3.f};
+    g.drawDashedLine(juce::Line<float>((float)x,(float)ruler.getY(),(float)x,(float)lanes.getBottom()),dash,2,1.5f);}}
   const int playhead=ruler.getX()+(int)std::lround(ruler.getWidth()*e.transport.getCurrentPosition()/seconds);
   if(playhead>=ruler.getX()&&playhead<=ruler.getRight()){g.setColour(PulseTheme::playhead);g.drawVerticalLine(playhead,(float)lanes.getY(),(float)lanes.getBottom());}
   if(model.tracks.empty()){g.setColour(PulseTheme::muted);g.setFont(12.f);g.drawFittedText("No arrangement tracks yet. Open the editor to add audio clips or MIDI parts.",clipRegion().reduced(12),juce::Justification::centred,2);}
@@ -362,7 +407,7 @@ public:
   if(rulerArea().contains(ev.getPosition())){// ruler: markers and click-to-locate
    const int hit=markerAt(ev.getPosition());
    if(ev.mods.isPopupMenu()){showMarkerMenu(hit,snapped(secondsAtX(ev.x)));return;}
-   if(hit>=0){dragMarker=hit;markerMoved=false;locate(e.markers.at(hit)->seconds);return;}
+   if(hit>=0){dragMarker=hit;markerMoved=false;if(e.transport.isPlaying())jumpTo(e.markers.at(hit)->seconds,e.markers.at(hit)->name);else locate(e.markers.at(hit)->seconds);return;}
    locate(snapped(secondsAtX(ev.x)));return;
   }
   if(ev.mods.isPopupMenu()){

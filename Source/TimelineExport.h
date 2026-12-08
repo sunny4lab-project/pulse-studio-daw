@@ -9,10 +9,13 @@ inline bool renderTimelineWav(TimelineSource& source,const juce::File& file,cons
  juce::WavAudioFormat wav;std::unique_ptr<juce::AudioFormatWriter> writer(wav.createWriterFor(stream.get(),timelineRate,2,24,{},0));
  if(!writer){error="Cannot create WAV writer.";return false;}stream.release();
  juce::AudioBuffer<float> buffer(2,4096);source.setNextReadPosition(0);
+ sandbox::WaitPolicyScope sandboxPolicy(sandbox::WaitPolicy::Offline);const auto sandboxBefore=source.sandboxProblems();
+ if(sandboxBefore>=1000000u){error="A crash-safe track effect has stopped. Restart it (right-click the slot) before exporting.";return false;}
  for(Frame pos=0;pos<total;){
   if(progress&&!progress((double)pos/(double)total)){error="Export cancelled.";return false;}
   int n=(int)std::min<Frame>(4096,total-pos);source.getNextAudioBlock({&buffer,0,n});
   if(source.failed()){error="Source read failed during export.";return false;}
+  if(source.sandboxProblems()!=sandboxBefore){error="A crash-safe track effect stopped responding during export, so the render would be missing it. Restart the effect and export again.";return false;}
   for(int k=0;k<2;++k)for(int i=0;i<n;++i){float x=buffer.getSample(k,i);buffer.setSample(k,i,std::isfinite(x)?std::clamp(x,-1.f,1.f):0.f);}
   if(!writer->writeFromAudioSampleBuffer(buffer,0,n)){error="WAV write failed.";return false;}pos+=n;
  }

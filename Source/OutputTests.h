@@ -179,4 +179,40 @@ inline bool testOutputMixes(){
      &&saved.broadcastDelaySend.load()==.25f&&saved.broadcastReverbSend.load()==0.f
      &&saved.broadcastBus.load()==4&&!saved.broadcastMute.load();
 }
+// Additional broadcast destinations: a copy of AUX 1 on another pair with its own level,
+// arming and disarm; never FOH; refused on a pair already in use.
+inline bool testBroadcastCopies(){
+ auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
+ Engine engine;if(!engine.addChannel())return fail(__LINE__);
+ constexpr int samples=2048,outs=10;
+ engine.playback.setSize(2,samples);for(auto& b:engine.buses)b.setSize(2,samples);
+ auto& ch=engine.ch[0];ch.source=0;ch.rightSource=1;ch.gain=1;ch.mute=false;ch.bus=3;
+ engine.enabled=true;engine.master=.5f;engine.auxSend[3*auxMixCount]=.5f;engine.auxGain[0]=.25f;engine.auxArmed[0]=true;
+ engine.broadcastCopyPair[0]=4;engine.broadcastCopyGain[0]=.5f;engine.broadcastCopyArmed[0]=true;
+ engine.broadcastCopyPair[1]=1;engine.broadcastCopyArmed[1]=true;                           // same pair as AUX 1: must stay off
+ juce::AudioBuffer<float> input(2,samples),output(outs,samples);
+ for(int i=0;i<samples;++i){input.setSample(0,i,.2f);input.setSample(1,i,.4f);}
+ const float* inputs[]={input.getReadPointer(0),input.getReadPointer(1)};
+ float* outputs[outs];for(int c=0;c<outs;++c)outputs[c]=output.getWritePointer(c);
+ juce::AudioIODeviceCallbackContext context{};
+ auto close=[](float a,float b){return std::abs(a-b)<.001f;};
+ engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
+ // First block ramps in from silence (no click), then follows AUX 1 at the copy's own level.
+ if(!close(output.getSample(8,0),0.f)||!close(output.getSample(8,samples-1),.0125f)||!close(output.getSample(9,samples-1),.025f))return fail(__LINE__);
+ engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
+ if(!close(output.getSample(8,0),.0125f)||!close(output.getSample(9,10),.025f))return fail(__LINE__);
+ if(!close(output.getSample(2,10),.025f)||!close(output.getSample(0,10),.1f))return fail(__LINE__);          // AUX 1 and FOH unchanged
+ if(!engine.broadcastCopyAvailable[0].load()||engine.broadcastCopyAvailable[1].load()||engine.broadcastCopyPeak[1].load()!=0.f)return fail(__LINE__);
+ if(!close(engine.broadcastCopyPeak[0].load(),.025f))return fail(__LINE__);
+ // Without AUX 1 there is no broadcast feed to copy; disarming everything silences it.
+ engine.auxArmed[0]=false;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
+ if(!close(output.getSample(8,10),0.f))return fail(__LINE__);
+ engine.auxArmed[0]=true;engine.disarmAux();if(engine.broadcastCopyArmed[0].load())return fail(__LINE__);
+ engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);if(!close(output.getSample(8,10),0.f))return fail(__LINE__);
+ // Route changes need audio stopped, and a pair in use is refused.
+ if(engine.setBroadcastCopyPair(0,3))return fail(__LINE__);
+ engine.enabled=false;
+ if(engine.setBroadcastCopyPair(0,engine.masterPair.load())||engine.setBroadcastCopyPair(0,engine.auxPair[0].load()))return fail(__LINE__);
+ return true;
+}
 }

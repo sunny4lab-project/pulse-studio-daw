@@ -99,7 +99,7 @@ public:
  MusicPanel(pulse::TimelineTrack t,std::function<bool(const pulse::TimelineTrack&)> fn,std::function<double()> position={}):track(std::move(t)),cursor(std::move(position)),applyTrack(std::move(fn)){
   for(auto* c:std::array<juce::Component*,17>{&instrument,&mode,&device,&octave,&length,&velocity,&grid,&apply,&clear,&record,&stop,&title,&status,&prev,&next,&importMidi,&fromCursor})addAndMakeVisible(c);addAndMakeVisible(canvas);
   title.setText("PIANO ROLL / TRACK AUTOMATION",juce::dontSendNotification);PulseTheme::style(title,17,true);PulseTheme::style(status,12,false,PulseTheme::muted);
-  int id=1;for(auto* s:{"Sine","Electric keys","Organ","Pluck"})instrument.addItem(s,id++);instrument.setSelectedId(track.instrument+1,juce::dontSendNotification);instrument.onChange=[this]{track.instrument=instrument.getSelectedId()-1;};
+  int id=1;for(auto* s:{"Sine","Electric keys","Organ","Pluck","Live instrument (plugin)"})instrument.addItem(s,id++);instrument.setSelectedId(track.instrument+1,juce::dontSendNotification);instrument.onChange=[this]{track.instrument=instrument.getSelectedId()-1;};
   mode.addItem("Piano roll",1);mode.addItem("Gain automation",2);mode.addItem("Pan automation",3);addPluginModes();mode.setSelectedId(1,juce::dontSendNotification);mode.onChange=[this]{canvas.repaint();};
   for(int i=0;i<=8;++i){int base=std::min(92,i*12);octave.addItem("Pitch "+juce::String(base)+"–"+juce::String(base+35),i+1);}octave.setSelectedId(5,juce::dontSendNotification);octave.onChange=[this]{canvas.repaint();};
   devices=juce::MidiInput::getAvailableDevices();for(int i=0;i<devices.size();++i)device.addItem(devices[i].name,i+1);device.setTextWhenNothingSelected("MIDI input");if(!devices.isEmpty())device.setSelectedId(1,juce::dontSendNotification);
@@ -109,7 +109,7 @@ public:
   next.onClick=[this]{pageStart=std::min(pulse::timelineLimit-pageFrames,pageStart+pageFrames);canvas.repaint();message("Page starts at "+juce::String(pageStart/48000)+" s");};
   clear.onClick=[this]{if(automation())points().clear();else track.notes.clear();canvas.repaint();};
   apply.onClick=[this]{track.pluginAutomation.erase(std::remove_if(track.pluginAutomation.begin(),track.pluginAutomation.end(),[](const pulse::PluginAutomation& l){return l.points.empty();}),track.pluginAutomation.end());// an emptied lane is removed
-   if(applyTrack&&applyTrack(track))message("Applied to arrangement. Play in Timeline.");else message("Stop audio before applying changes.");};
+   if(applyTrack&&applyTrack(track))message(automation()?"Automation applied (works while playing).":"Applied to arrangement. Play in Timeline.");else message(automation()?"Automation could not be applied.":"Stop audio before applying note or instrument changes. Automation changes apply while playing.");};
   importMidi.onClick=[this]{importFile();};record.onClick=[this]{beginCapture();};stop.onClick=[this]{finishCapture();};
   message("Left-click add; right-click remove. Apply changes, then play. 8-second pages.");setSize(850,650);startTimerHz(5);
  }

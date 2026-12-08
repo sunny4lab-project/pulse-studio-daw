@@ -1,6 +1,47 @@
 # Changelog
 
-## Unreleased
+## 0.29.0 release candidate (unreleased)
+
+- Packaging: Ubuntu `.deb` (installs to /opt/pulse-studio with a `pulse-studio` launcher) and a macOS drag-to-install disk image, alongside the Windows installer. Every package carries the hardware checklist, the show-PC runbook and check script, and the known limitations. CI installs, upgrades, rolls back and uninstalls each package and records the package and executable SHA-256. All packages are unsigned until credentials are supplied.
+- Version 0.29.0, so it installs as an upgrade over 0.28.0.
+- Fix (Linux): a crash-safe effect or instrument could make one audio callback run past its deadline at the moment its helper crashed (seen locally at up to 22 ms on a 5.3 ms block). A timed futex wait on the shared audio memory stalls in the kernel while the other process exits; precise waits now block only while more than 5 ms is left and spin through the final stretch, as on Windows and macOS. Hung-helper waits now end at 2.67-2.71 ms for a 2.67 ms budget (previously up to about 3.0 ms). The instrument crash test measures the callback on an audio-priority thread, as the device does; its limit is unchanged.
+- Fix: Arrangement notes on the live instrument could sound up to a few blocks early, or a note-off could be lost, when the transport waited for its read-ahead (seen on a hosted Windows run). The engine now owns the read-ahead buffer and tells the instrument before it renders whether the transport will hold this block, and notes that end inside a catch-up window are found correctly. Under heavy CPU load locally, `testLiveInstrument` went from 10 failures in 12 runs to none in 40.
+- Status documents: one outstanding-requirements checklist (`docs/OUTSTANDING.md`); the issue register now reflects crash-safe Arrangement effects and instruments, quantized transitions, recording round trip, scene persistence and the latest exact-revision CI.
+
+- Arrangement: MIDI is drawn as labelled, track-coloured parts like audio clips (matching the approved frame), and track headers show the track kind (instrument or Audio) next to the level.
+
+- MIDI overdub now records the sustain pedal, pitch bend and other controllers along with the notes. They are saved with the project and played back through the live instrument on the exact sample; stopping or jumping releases the sustain pedal and re-centres pitch bend.
+
+- Crash-safe live instruments: on the Instruments page, **Load in a separate process (crash-safe)** hosts the live instrument in a helper process, with MIDI passed through shared memory. If it crashes or stops responding, only the instrument goes silent, the audio callback stays within its deadline, and the page says so; load it again to restart. Its editor opens in its own window.
+
+- Additional broadcast destinations: **Routing → Output patch** has Broadcast 2 and Broadcast 3. Each copies the finished broadcast output (AUX 1, after A/V delay and limiter) to another hardware pair, for example a stream encoder or a recorder, with its own level and arming. They never carry FOH, are disarmed with the auxiliaries, refuse a pair that is already in use, and are saved with the project (always disarmed on load).
+- Scenes are saved with the project and now hold the full FOH mix: levels, pan, every channel process, DCA, bus routing and levels, and the master. Recall still needs LIVE off and does not touch broadcast settings.
+- Recording round trip verified: a native test records per-track takes and the raw multichannel file through the audio callback, saves, reopens and checks every sample.
+
+- Hardware acceptance is device-neutral: the checklist, runbook and show-PC check qualify whatever interface and driver the show uses. Behringer WING, Dante Virtual Soundcard and Focusrite are listed only as optional reference devices. The show-PC check now passes on any low-latency output device, warns when only shared-mode devices exist, fails only when there is no output device, and confirms named devices only when you pass `-ExpectDevice`. Its OS check matches the installer (Windows 10 1809 or later).
+
+- AI Engineer per-channel frequency analysis: while analysis is on and the AI Engineer page is open, channels with signal are measured one at a time with an FFT (nine bands from 20 Hz to 20 kHz) and the results are cached and reused. Suggestions now name the actual range (below 80/160 Hz, 5-10 kHz, 1.25-5 kHz) and no longer mistake a bright but non-sibilant voice for sibilance. The audio callback copies one channel's samples at a time instead of filtering every channel on every block. The page's Analysis line shows how many channels have a current measurement.
+
+- Automation can be edited while the arrangement plays: in the MIDI and automation panel, **Apply** on gain, pan or effect-parameter lanes updates playback within one render block with a 10 ms glide, without stopping or moving the transport. Note and instrument changes still need audio stopped.
+
+- Send delay compensation verified: a new end-to-end test sends an impulse through channels, buses and Arrangement tracks with different plugin latencies and checks that the dry signal and the reverb/delay echo each arrive at a single sample in compensated mode, and immediately in low-latency mode. No code change was needed; the issue register entry that listed it as open was out of date.
+
+- Crash-safe hosting for Arrangement track effects: **Load in a separate process (crash-safe)** now works on track racks too, and is saved with the project. If the effect crashes or keeps missing its render deadline, that slot passes audio through and shows how to restart it; exporting the arrangement refuses to render without it.
+
+- Plugin automation is smoother: while a lane is moving, the effect is processed in 64-frame steps with the parameter updated for each, instead of once per render block.
+- Live instrument scheduling holds steady when playback is briefly waiting for disk read-ahead, instead of cutting held notes.
+
+- Live virtual instruments: the Instruments page can load a VST3/AU instrument. It plays from your MIDI keyboard (every enabled MIDI input) and from Arrangement tracks set to the new **Live instrument (plugin)** voice, on the exact sample. In the mixer, choose the input **Live instrument L/R** on a channel to hear it with EQ, inserts, buses and broadcast. The editor opens from the Instruments page.
+- MIDI overdub: choose a track, press **Overdub**, and play while the transport runs; the notes are added to the track when the transport stops (existing notes are kept), placed where you heard them (output latency compensated). **Undo overdub** removes the last take.
+
+- Broadcast timeline automation: the console header has **Auto: Off / Read / Touch / Write**. Write records every broadcast channel's fader and mute while the transport plays; Touch records a channel only while you hold its fader; Read plays the lanes back. Channels show an A/R/W badge; right-click a channel to clear its lane, and Setup has Clear all automation. Lanes follow channels by name when tracks are added or removed, and are saved in the project (format 15; older Pulse Studio versions will refuse these projects).
+- Undo rides: in Autonomous and Hybrid modes, **Undo rides** puts unlocked faders back to 10 seconds, 30 seconds or 2 minutes ago, or to before automatic mixing started, and switches to Manual. Channels you locked by moving them by hand keep their level.
+
+- Quantized transitions: Setlist stage view adds a jump timing control (Immediately, Next beat, Next bar, End of section). While the song is playing, Start cue queues the jump and the engine moves the transport on the exact boundary sample. The same timing applies to Arrangement marker jumps (with a dashed line where the jump will happen and a "Jump while playing" menu) and to Broadcast scene recall (Shift-click recalls immediately). Stop cancels a queued jump. The timing is saved with the project.
+
+- Windows installer: installing over an existing copy now closes a running Pulse Studio, keeps its folder and replaces it in place; installing an older version asks first. Requires Windows 10 1809 or later. The installer adds the show-PC check (Start menu: Show-PC check) and the hardware runbook. CI signs the executable, installer and uninstaller when a code-signing certificate is configured as repository secrets, and records whether the build is signed in `build.json`.
+
+- Show-PC check: `tools/showpc-check.ps1` records the Windows build, power plan and audio services, lists every audio device each backend can see (new `--list-devices`), runs the self-tests and a synthetic 64-channel load at 128/256/512 samples in-process and with crash-safe hosting, and writes a READY / NOT READY report. It never opens a device or arms LIVE. `docs/SHOW_PC_RUNBOOK.md` gives the order for the hands-on hardware checks. CI runs the script on Windows to keep it working.
 
 - Plugin parameter automation on Arrangement tracks: the MIDI / Automation editor lists every automatable parameter of a track's effects (first 128 per effect) beside Gain and Pan. Draw points as for gain; values are applied at the start of each render block, only when they change. Project format 14 stores the lanes with the parameter name. On load a moved parameter is re-matched by name, and a missing one is dropped with a notice. Formats 1–13 still load.
 

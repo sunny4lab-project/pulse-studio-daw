@@ -21,7 +21,7 @@
 namespace pulse::sandbox {
 
 inline constexpr const char* processId="pulsesbx";
-inline constexpr int maxFrames=4096,maxParams=128,mailbox=64;
+inline constexpr int maxFrames=4096,maxParams=128,mailbox=64,maxMidiEvents=256;
 inline constexpr std::uint32_t magicValue=0x50534258u; // "PSBX"
 
 struct Shared {
@@ -30,6 +30,9 @@ struct Shared {
  std::atomic<std::uint32_t> paramCount{0};
  std::int32_t paramIndex[mailbox];float paramValue[mailbox];
  float audio[2][2][maxFrames]; // [request parity][channel][frame]: a late block never shares a buffer with the next one
+ // MIDI for instruments, per request parity like the audio (short messages only).
+ struct MidiEvent{std::int32_t offset;std::uint8_t size;std::uint8_t data[3];};
+ std::int32_t midiCount[2];MidiEvent midi[2][maxMidiEvents];
 };
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free,"shared counters must be lock-free");
 
@@ -44,6 +47,21 @@ struct CallbackBudget {
  CallbackBudget(const CallbackBudget&)=delete;CallbackBudget& operator=(const CallbackBudget&)=delete;
 };
 
+// How long a sandboxed effect may wait for its helper on the calling thread.
+// RealTime (device callback, default): half the block, capped by CallbackBudget.
+// ReadAhead (Arrangement render thread, which runs ~0.3 s ahead): twice the block; after 8 late
+//   blocks in a row the effect is treated as stalled and passes audio through until restarted.
+// Offline (export): up to 2 s per block; late blocks are counted so the export can fail.
+enum class WaitPolicy{RealTime,ReadAhead,Offline};
+inline WaitPolicy& waitPolicy()noexcept{thread_local WaitPolicy policy=WaitPolicy::RealTime;return policy;}
+struct WaitPolicyScope{
+ explicit WaitPolicyScope(WaitPolicy p)noexcept:previous(waitPolicy()){waitPolicy()=p;}
+ ~WaitPolicyScope(){waitPolicy()=previous;}
+ WaitPolicyScope(const WaitPolicyScope&)=delete;WaitPolicyScope& operator=(const WaitPolicyScope&)=delete;
+ WaitPolicy previous;
+};
+constexpr int stallAfterLateBlocks=8;
+
 using platform::SharedMemory;using platform::Doorbell;
 
 // ---- Control messages (XML in a MemoryBlock) -------------------------------------------------
@@ -54,21 +72,25 @@ inline std::unique_ptr<juce::XmlElement> unpack(const juce::MemoryBlock& m){retu
 // fileOrIdentifier "gain" | "crash" (aborts in processBlock) | "hang" (stalls 1 s every block).
 class TestSandboxEffect final : public juce::AudioPluginInstance {
 public:
+ // "synth": instrument test mode, outputs 0.25 while a note is held; "synthcrash": aborts on a note.
  explicit TestSandboxEffect(const juce::String& m):AudioPluginInstance(BusesProperties().withInput("In",juce::AudioChannelSet::stereo()).withOutput("Out",juce::AudioChannelSet::stereo())),mode(m){
   auto g=std::make_unique<GainParam>();gain=g.get();addHostedParameter(std::move(g));}
  const juce::String getName()const override{return "Sandbox test "+mode;}
  void prepareToPlay(double,int)override{}
  void releaseResources()override{}
- void processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&)override{
+ void processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& m)override{
+  if(isSynth()){for(const auto meta:m){const auto msg=meta.getMessage();if(msg.isNoteOn()){if(mode=="synthcrash")std::abort();++held;}else if(msg.isNoteOff()&&held>0)--held;}
+   for(int c=0;c<b.getNumChannels();++c)juce::FloatVectorOperations::fill(b.getWritePointer(c),held>0?.25f:0.f,b.getNumSamples());return;}
   if(mode=="crash")std::abort();
   if(mode=="hang")std::this_thread::sleep_for(std::chrono::seconds(1));
   b.applyGain(gain->getValue()*2.f);
  }
  double getTailLengthSeconds()const override{return 0;}
- bool acceptsMidi()const override{return false;}
+ bool acceptsMidi()const override{return isSynth();}
  bool producesMidi()const override{return false;}
  bool hasEditor()const override{return false;}
  juce::AudioProcessorEditor* createEditor()override{return nullptr;}
+ bool isSynth()const{return mode.startsWith("synth");}
  int getNumPrograms()override{return 1;}
  int getCurrentProgram()override{return 0;}
  void setCurrentProgram(int)override{}
@@ -78,7 +100,7 @@ public:
  void setStateInformation(const void* d,int n)override{if(n==(int)sizeof(float)){float v;std::memcpy(&v,d,sizeof v);gain->setValue(v);}}
  void fillInPluginDescription(juce::PluginDescription& d)const override{d.name=getName();d.pluginFormatName=formatName();d.fileOrIdentifier=mode;d.numInputChannels=2;d.numOutputChannels=2;}
  static juce::String formatName(){return "Pulse Sandbox Test";}
- static juce::PluginDescription description(const juce::String& mode){juce::PluginDescription d;d.name="Sandbox test "+mode;d.pluginFormatName=formatName();d.fileOrIdentifier=mode;d.numInputChannels=2;d.numOutputChannels=2;return d;}
+ static juce::PluginDescription description(const juce::String& mode){juce::PluginDescription d;d.name="Sandbox test "+mode;d.pluginFormatName=formatName();d.fileOrIdentifier=mode;d.numInputChannels=2;d.numOutputChannels=2;d.isInstrument=mode.startsWith("synth");return d;}
 private:
  struct GainParam final : HostedParameter {
   std::atomic<float> v{.25f};
@@ -87,7 +109,7 @@ private:
   juce::String getLabel()const override{return {};}float getValueForText(const juce::String& t)const override{return t.getFloatValue();}
   juce::String getParameterID()const override{return "gain";}
  };
- juce::String mode;GainParam* gain=nullptr;
+ juce::String mode;GainParam* gain=nullptr;int held=0;
 };
 
 // ---- Helper process side ------------------------------------------------------------------
@@ -111,6 +133,7 @@ public:
 private:
  juce::AudioPluginFormatManager formats;std::unique_ptr<juce::AudioPluginInstance> plugin;SharedMemory memory;Shared* shared=nullptr;Doorbell requestBell,responseBell;
  double rate=48000;int block=512;juce::CriticalSection lock;std::unique_ptr<juce::DocumentWindow> editorWindow;
+ juce::AudioBuffer<float> wide;   // for plugins with more than two channels (multi-output instruments)
  std::atomic<bool> beating{false};std::thread beatThread;
  void startHeartbeat(){if(beating.exchange(true))return;beatThread=std::thread([this]{while(beating.load()){if(shared)shared->heartbeat.fetch_add(1,std::memory_order_relaxed);std::this_thread::sleep_for(std::chrono::milliseconds(20));}});}
  void load(const juce::XmlElement& x,juce::XmlElement& reply){
@@ -125,7 +148,8 @@ private:
   if(!plugin){reply.setAttribute("error",error.isEmpty()?juce::String("Plugin failed to load in the sandbox."):error);return;}
   plugin->enableAllBuses();plugin->prepareToPlay(rate,block);
   reply.setAttribute("ok",true);reply.setAttribute("name",plugin->getName());reply.setAttribute("latency",plugin->getLatencySamples());
-  reply.setAttribute("ins",plugin->getTotalNumInputChannels());reply.setAttribute("outs",plugin->getTotalNumOutputChannels());reply.setAttribute("editor",plugin->hasEditor());
+  reply.setAttribute("ins",plugin->getTotalNumInputChannels());reply.setAttribute("outs",plugin->getTotalNumOutputChannels());reply.setAttribute("midi",plugin->acceptsMidi());
+  wide.setSize(std::max({2,plugin->getTotalNumInputChannels(),plugin->getTotalNumOutputChannels()}),maxFrames);reply.setAttribute("editor",plugin->hasEditor());
   auto* params=reply.createNewChildElement("Params");int count=0;
   for(auto* p:plugin->getParameters()){if(count>=maxParams)break;auto* px=params->createNewChildElement("P");px->setAttribute("name",p->getName(64));px->setAttribute("value",(double)p->getValue());px->setAttribute("default",(double)p->getDefaultValue());px->setAttribute("label",p->getLabel());++count;}
   shared->helperAlive.store(1,std::memory_order_release);startHeartbeat();startAudio();
@@ -134,7 +158,7 @@ private:
  void stopAudio(){signalThreadShouldExit();if(shared)responseBell.ring(shared->request);stopThread(2000);}
  void run()override{
   std::uint32_t seen=shared->request.load(std::memory_order_acquire);
-  juce::MidiBuffer midi;
+  juce::MidiBuffer midi;midi.ensureSize(maxMidiEvents*8);
   while(!threadShouldExit()){
    if(!requestBell.waitChange(shared->request,seen,.1,false))continue;   // idle wait: block, never spin
    const std::uint32_t req=shared->request.load(std::memory_order_acquire);seen=req;
@@ -143,8 +167,14 @@ private:
     const auto pc=std::min<std::uint32_t>(shared->paramCount.load(std::memory_order_acquire),(std::uint32_t)mailbox);
     auto& params=plugin->getParameters();
     for(std::uint32_t i=0;i<pc;++i){const int idx=shared->paramIndex[i];if(juce::isPositiveAndBelow(idx,params.size()))params[idx]->setValue(juce::jlimit(0.f,1.f,shared->paramValue[i]));}
-    auto& slot=shared->audio[req&1u];float* ch[]={slot[0],slot[1]};juce::AudioBuffer<float> b(ch,2,n);midi.clear();
-    try{plugin->processBlock(b,midi);}catch(...){}}
+    auto& slot=shared->audio[req&1u];midi.clear();
+    const int events=juce::jlimit(0,maxMidiEvents,(int)shared->midiCount[req&1u]);
+    for(int i=0;i<events;++i){const auto& ev=shared->midi[req&1u][i];if(ev.size>=1&&ev.size<=3)midi.addEvent(ev.data,ev.size,juce::jlimit(0,std::max(0,n-1),(int)ev.offset));}
+    try{
+     if(wide.getNumChannels()<=2){float* ch[]={slot[0],slot[1]};juce::AudioBuffer<float> b(ch,2,n);plugin->processBlock(b,midi);}
+     else{juce::AudioBuffer<float> b(wide.getArrayOfWritePointers(),wide.getNumChannels(),n);b.clear();for(int c=0;c<2;++c)b.copyFrom(c,0,slot[c],n);plugin->processBlock(b,midi);
+      const bool stereo=plugin->getTotalNumOutputChannels()>1;std::memcpy(slot[0],b.getReadPointer(0),sizeof(float)*(size_t)n);std::memcpy(slot[1],b.getReadPointer(stereo?1:0),sizeof(float)*(size_t)n);}
+    }catch(...){}}
    shared->response.store(req,std::memory_order_release);responseBell.ring(shared->response);
   }
  }
@@ -170,6 +200,9 @@ public:
  ~SandboxedPlugin()override{if(!crashed()){juce::XmlElement x("Quit");call(x,500);}coordinator.reset();memory.close();} // explicit quit: JUCE's kill message can be lost on disconnect
 
  bool crashed()const noexcept{return dead.load(std::memory_order_relaxed);}
+ // Stopped responding in time on the Arrangement render thread (helper still alive); passes audio through.
+ bool stalled()const noexcept{return stall.load(std::memory_order_relaxed);}
+ bool stopped()const noexcept{return crashed()||stalled();}
  // The helper is dead if its heartbeat has not moved for 0.5 s since it was last seen moving.
  // Called after a late block and during control calls (cheap: two atomic loads).
  bool checkAlive()noexcept{
@@ -179,6 +212,8 @@ public:
   return true;
  }
  std::uint32_t lateBlocks()const noexcept{return late.load(std::memory_order_relaxed);}
+ // Arrangement racks only: helper that ran out of time 8 times in a row on the render thread.
+ void stallForTest()noexcept{stall=true;}
  bool showEditorWindow(){juce::XmlElement x("ShowEditor");auto r=call(x,3000);return r&&r->getBoolAttribute("ok");}
  bool remoteEditor()const noexcept{return editor;}
  const juce::MemoryBlock& cachedState()const noexcept{return lastState;} // last state read or written (for restarting after a crash)
@@ -190,10 +225,11 @@ public:
   if(auto reply=call(x,5000))setLatencySamples(reply->getIntAttribute("latency",getLatencySamples()));
  }
  void releaseResources()override{}
- void processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer&)override{
+ void processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer& midiIn)override{
   const int n=buffer.getNumSamples();
-  if(crashed()||!shared||n>maxFrames||buffer.getNumChannels()<2)return;          // dry pass-through
-  double budget=.5*n/sampleRate;
+  if(stopped()||!shared||n>maxFrames||buffer.getNumChannels()<2)return;          // dry pass-through
+  const auto policy=waitPolicy();
+  double budget=policy==WaitPolicy::Offline?2.0:(policy==WaitPolicy::ReadAhead?2.0:.5)*n/sampleRate;
   if(const auto deadline=callbackDeadline();deadline!=Clock::time_point{}){
    const double left=std::chrono::duration<double>(deadline-Clock::now()).count();
    if(left<=0){late.fetch_add(1,std::memory_order_relaxed);return;}              // callback budget used up: pass through, don't wait
@@ -203,14 +239,20 @@ public:
   shared->paramCount.store(count,std::memory_order_release);
   const std::uint32_t req=++sequence;auto& slot=shared->audio[req&1u];
   for(int c=0;c<2;++c)std::memcpy(slot[c],buffer.getReadPointer(c),sizeof(float)*(size_t)n);
+  {int events=0;if(instrument)for(const auto meta:midiIn){if(events>=maxMidiEvents)break;const int size=meta.numBytes;if(size<1||size>3)continue;   // short messages only (no SysEx)
+    auto& ev=shared->midi[req&1u][events++];ev.offset=meta.samplePosition;ev.size=(std::uint8_t)size;std::memcpy(ev.data,meta.data,(size_t)size);}
+   shared->midiCount[req&1u]=events;}
   shared->frames.store(n,std::memory_order_relaxed);shared->request.store(req,std::memory_order_release);requestBell.ring(shared->request);
   std::uint32_t got=shared->response.load(std::memory_order_acquire);
   while(got!=req){if(!responseBell.waitChange(shared->response,got,budget)||crashed())break;got=shared->response.load(std::memory_order_acquire);}
-  if(got!=req){late.fetch_add(1,std::memory_order_relaxed);checkAlive();for(std::uint32_t i=0;i<count;++i)if(auto* p=proxies[shared->paramIndex[i]])p->dirty=true;return;}   // late: keep dry, resend parameters
+  if(got!=req){late.fetch_add(1,std::memory_order_relaxed);checkAlive();for(std::uint32_t i=0;i<count;++i)if(auto* p=proxies[shared->paramIndex[i]])p->dirty=true;   // late: keep dry, resend parameters
+   if(policy==WaitPolicy::ReadAhead&&++lateRun>=stallAfterLateBlocks)stall=true;
+   return;}
+  lateRun=0;
   for(int c=0;c<2;++c)std::memcpy(buffer.getWritePointer(c),slot[c],sizeof(float)*(size_t)n);
  }
  double getTailLengthSeconds()const override{return 0;}
- bool acceptsMidi()const override{return false;}
+ bool acceptsMidi()const override{return instrument;}
  bool producesMidi()const override{return false;}
  bool hasEditor()const override{return false;}               // the editor opens in the helper (showEditorWindow)
  juce::AudioProcessorEditor* createEditor()override{return nullptr;}
@@ -260,7 +302,9 @@ private:
   auto reply=call(x,20000);
   if(!reply)return crashed()?"The plugin stopped its sandbox process while loading.":"The plugin sandbox did not respond.";
   if(!reply->getBoolAttribute("ok"))return reply->getStringAttribute("error","The plugin failed to load in the sandbox.");
-  if(reply->getIntAttribute("ins")!=2||reply->getIntAttribute("outs")!=2)return "Only stereo 2-in/2-out effects are supported";
+  instrument=description.isInstrument;
+  if(instrument){if(!reply->getBoolAttribute("midi")||reply->getIntAttribute("outs")<1)return "This plugin does not accept MIDI or has no audio outputs.";}
+  else if(reply->getIntAttribute("ins")!=2||reply->getIntAttribute("outs")!=2)return "Only stereo 2-in/2-out effects are supported";
   lastBeatMs=(juce::int64)juce::Time::getMillisecondCounter();lastBeat=shared->heartbeat.load();
   setLatencySamples(reply->getIntAttribute("latency"));editor=reply->getBoolAttribute("editor");
   if(auto* ps=reply->getChildByName("Params")){int i=0;for(auto* p:ps->getChildIterator()){auto proxy=std::make_unique<Proxy>(i++,p->getStringAttribute("name"),(float)p->getDoubleAttribute("value"),(float)p->getDoubleAttribute("default"),p->getStringAttribute("label"));proxies.add(proxy.get());addHostedParameter(std::move(proxy));}}
@@ -278,7 +322,7 @@ private:
  void receive(const juce::MemoryBlock& m){auto x=unpack(m);if(!x)return;{const juce::ScopedLock r(replyLock);pending=std::move(x);}replyReady.signal();}
 
  juce::PluginDescription description;std::unique_ptr<Coordinator> coordinator;SharedMemory memory;Shared* shared=nullptr;Doorbell requestBell,responseBell;
- double sampleRate=48000;std::uint32_t sequence=0;std::atomic<bool> dead{false};std::atomic<std::uint32_t> lastBeat{0};std::atomic<juce::int64> lastBeatMs{0};std::atomic<std::uint32_t> late{0};bool editor=false;
+ bool instrument=false;double sampleRate=48000;std::uint32_t sequence=0;std::atomic<bool> dead{false},stall{false};int lateRun=0;std::atomic<std::uint32_t> lastBeat{0};std::atomic<juce::int64> lastBeatMs{0};std::atomic<std::uint32_t> late{0};bool editor=false;
  juce::Array<Proxy*> proxies;juce::MemoryBlock lastState;
  juce::CriticalSection callLock,replyLock;std::unique_ptr<juce::XmlElement> pending;juce::WaitableEvent replyReady;int nextId=0;
 };
