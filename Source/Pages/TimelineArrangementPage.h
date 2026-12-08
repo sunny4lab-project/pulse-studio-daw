@@ -202,7 +202,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  static juce::String trackKind(const pulse::TimelineTrack& t){
   static const char* voices[]={"Sine","Electric keys","Organ","Pluck","Live instrument"};
   if(!t.clips.empty())return t.notes.empty()?"Audio":"Audio + MIDI";
-  return t.notes.empty()?juce::String("Empty"):juce::String(voices[juce::jlimit(0,4,t.instrument)]);}
+  return t.notes.empty()?juce::String("Empty"):pulse::isInstrumentVoice(t.instrument)?(t.instrument==pulse::liveInstrumentVoice?juce::String("Live instrument"):"Instrument "+juce::String(pulse::slotForVoice(t.instrument)+1)):juce::String(voices[juce::jlimit(0,3,t.instrument)]);}
  struct MidiPart{pulse::Frame start,end;std::size_t first,last;int low,high;};
  std::vector<std::size_t> order;   // note indices sorted by start (paint only)
  std::vector<MidiPart> midiParts(const pulse::TimelineTrack& t,pulse::Frame gap){
@@ -289,6 +289,7 @@ public:
   auto mix=source->trackMix((std::size_t)track);
   update(mix);
   if(!e.timeline->setTrackMix((std::size_t)track,mix))return false;
+  e.refreshInstrumentMix();   /* instrument tracks follow their gain, pan, mute and solo live */
   selectFromMixer(track);
   return true;
  }

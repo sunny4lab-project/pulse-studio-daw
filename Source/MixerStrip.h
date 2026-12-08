@@ -71,10 +71,11 @@ public:
   input.clear(dontSendNotification);rightInput.clear(dontSendNotification);
   input.addItem("None",1);rightInput.addItem("Mono",1);
   for(int j=0;j<count;++j){input.addItem(names[j],j+2);rightInput.addItem("R: "+names[j],j+2);}
-  constexpr int live=pulse::LiveInstrument::inputIndex;
-  input.addItem("Live instrument L",live+2);input.addItem("Live instrument R",live+3);rightInput.addItem("R: Live instrument R",live+3);
-  if(l>=count&&l!=live&&l!=live+1)input.addItem("Input slot "+String(l+1)+" (inactive)",l+2);
-  if(r>=count&&r!=live&&r!=live+1)rightInput.addItem("Input slot "+String(r+1)+" (inactive)",r+2);
+  constexpr int live=pulse::LiveInstrument::inputIndex,liveEnd=live+pulse::LiveInstrument::virtualInputs;
+  for(int k=0;k<pulse::instrumentSlots;++k){const int at=pulse::LiveInstrument::inputFor(k);const String n=k==0?String("Live instrument"):"Instrument "+String(k+1);   /* instrument rack slots */
+   input.addItem(n+" L",at+2);input.addItem(n+" R",at+3);rightInput.addItem("R: "+n+" R",at+3);}
+  if(l>=count&&(l<live||l>=liveEnd))input.addItem("Input slot "+String(l+1)+" (inactive)",l+2);
+  if(r>=count&&(r<live||r>=liveEnd))rightInput.addItem("Input slot "+String(r+1)+" (inactive)",r+2);
   input.setSelectedId(l+2,dontSendNotification);rightInput.setSelectedId(r+2,dontSendNotification);
  }
  // Lean UI: called by the periodic refresh instead of repaint(). Selection, arm and colour

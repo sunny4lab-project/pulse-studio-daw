@@ -49,7 +49,19 @@ public:
  float broadcastAutoCutDb=6.f,broadcastAutoBoostDb=3.f; // Message-thread settings.
  pulse::SessionMarkers markers; // session markers (message thread only; no audio impact)
  pulse::spectrum::Capture channelCapture; /* one channel at a time, for the AI Engineer FFT */
- pulse::LiveInstrument instrument; /* live VSTi: virtual inputs 257/258, see LiveInstrument.h */
+ /* Instrument rack: independent live instruments (slots 0..7, heap-allocated), each with its own
+    MIDI input assignment, virtual inputs LiveInstrument::inputFor(slot), Arrangement track and
+    optional crash-safe hosting. `instrument` is slot 0 (the original single live instrument). */
+ std::array<std::unique_ptr<pulse::LiveInstrument>,pulse::instrumentSlots> instruments=[]{std::array<std::unique_ptr<pulse::LiveInstrument>,pulse::instrumentSlots> a;for(auto& i:a)i=std::make_unique<pulse::LiveInstrument>();return a;}();
+ pulse::LiveInstrument& instrument=*instruments[0];
+ pulse::LiveInstrument& instrumentSlot(int k){return *instruments[(size_t)std::clamp(k,0,pulse::instrumentSlots-1)];}
+ bool anyInstrumentLoaded()const{for(auto& i:instruments)if(i->loaded())return true;return false;}
+ // Routes each MIDI message to the instruments whose input assignment matches (MIDI thread).
+ struct MidiRouter final:MidiInputCallback{Engine& e;explicit MidiRouter(Engine& engine):e(engine){}
+  void handleIncomingMidiMessage(MidiInput* source,const MidiMessage& m)override{
+   const juce::int64 h=source?source->getIdentifier().hashCode64():0;
+   for(auto& i:e.instruments)if(i->loaded()&&i->acceptsMidi(h,m))i->collector.addMessageToQueue(m);}
+ } midiRouter{*this};
  pulse::bcauto::Lanes broadcastAutomation; int broadcastAutomationMode=0; /* message thread only; see BroadcastAutomation.h */
  pulse::bcauto::Lanes broadcastMixAutomation; /* broadcast buses 0..B-1 and the broadcast master (lane B); same modes; message thread only */
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};
@@ -256,7 +268,7 @@ public:
  }
  std::unique_ptr<AudioPluginInstance>& masterPlugin=masterInserts.slots[0].plugin; AudioBuffer<float> pluginBuffer; MidiBuffer pluginMidi; std::atomic<bool>& pluginBypass=masterInserts.slots[0].bypass; String deviceError; bool started=false;
  std::atomic<bool> deviceFault{false},deviceFaultNotice{false};std::atomic<unsigned> deviceStopSerial{0};
- Engine(){broadcastMixAutomation.resize(B+1);devices.addMidiInputDeviceCallback({},&instrument.collector);for(auto& b:broadcastBuses)b.setSize(2,2048);for(auto& g:broadcastBusGain)g=1.f;for(auto& v:dcaGain)v=1.f;for(auto& v:dcaMute)v=false;for(auto& v:auxSend)v=0.f;for(auto& v:auxGain)v=0.25f;for(auto& v:auxPeak)v=0.f;for(auto& a:auxArmed)a=false;for(auto& a:auxAvailable)a=false;for(auto& t:stemTrims)t=1.f;for(auto& m:stemMutes)m=false;juce::addDefaultFormatsToManager(pluginFormats);for(auto& g:busGain)g.store(1.f);for(auto& p:busPeak)p.store(0.f);formats.registerBasicFormats(); disk.startThread();stemDisk.startThread();}
+ Engine(){broadcastMixAutomation.resize(B+1);devices.addMidiInputDeviceCallback({},&midiRouter);for(auto& b:broadcastBuses)b.setSize(2,2048);for(auto& g:broadcastBusGain)g=1.f;for(auto& v:dcaGain)v=1.f;for(auto& v:dcaMute)v=false;for(auto& v:auxSend)v=0.f;for(auto& v:auxGain)v=0.25f;for(auto& v:auxPeak)v=0.f;for(auto& a:auxArmed)a=false;for(auto& a:auxAvailable)a=false;for(auto& t:stemTrims)t=1.f;for(auto& m:stemMutes)m=false;juce::addDefaultFormatsToManager(pluginFormats);for(auto& g:busGain)g.store(1.f);for(auto& p:busPeak)p.store(0.f);formats.registerBasicFormats(); disk.startThread();stemDisk.startThread();}
  static File deviceSettingsFile(){return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("PulseStudio").getChildFile("audio-device.xml");}
  String saveDeviceSettings(){
   if(!canEditInserts())return "Stop live audio, playback and recording before saving device settings.";
@@ -326,8 +338,8 @@ public:
  StringArray registeredAudioBackends(){
   StringArray names;for(auto* type:devices.getAvailableDeviceTypes())names.add(type->getTypeName());return names;
  }
- ~Engine() override {devices.removeAudioCallback(this);devices.removeMidiInputDeviceCallback({},&instrument.collector);instrument.unload(); trackRecorder.stop();multitrack.stop();stopRecord(); setTransportSource(nullptr); stemDisk.stopThread(2000);disk.stopThread(2000);}
- void audioDeviceAboutToStart(AudioIODevice* d) override {instrument.prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());instrument.outputLatency=d->getOutputLatencyInSamples();callbackDeadline.reset();enabled=false;deviceFault=false;disarmAux();for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();}
+ ~Engine() override {devices.removeAudioCallback(this);devices.removeMidiInputDeviceCallback({},&midiRouter);for(auto& i:instruments)i->unload(); trackRecorder.stop();multitrack.stop();stopRecord(); setTransportSource(nullptr); stemDisk.stopThread(2000);disk.stopThread(2000);}
+ void audioDeviceAboutToStart(AudioIODevice* d) override {for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}callbackDeadline.reset();enabled=false;deviceFault=false;disarmAux();for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();}
  void audioDeviceError(const String&) override {trackRecorder.invalidate();multitrack.invalidate();deviceFault=true;deviceFaultNotice=true;enabled=false;disarmAux();peak=0;rms=0;}
  void audioDeviceStopped() override {masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}++deviceStopSerial;enabled=false;multitrack.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;disarmAux();for(auto& a:auxAvailable)a=false;for(auto& p:auxPeak)p=0;peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
  // Bypass costly per-sample DSP and plugin processing for silent strips, while
@@ -483,14 +495,16 @@ public:
   // One budget for the whole callback: crash-safe effects and a crash-safe live instrument
   // share it, so several slow helpers can never add up past the device deadline.
   pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load());
-  if(!instrument.loaded()||n>pulse::LiveInstrument::maxBlock||ni>pulse::LiveInstrument::inputIndex){processDevice(in,ni,out,no,n,context);return;}
-  instrument.render(n,transport.isPlaying(),transport.getCurrentPosition(),transportMayHold(n));
+  if(!anyInstrumentLoaded()||n>pulse::LiveInstrument::maxBlock||ni>pulse::LiveInstrument::inputIndex){processDevice(in,ni,out,no,n,context);return;}
+  const bool playing=transport.isPlaying();const double position=transport.getCurrentPosition();const bool hold=transportMayHold(n);
   for(int i=0;i<ni;++i)extendedInputs[(size_t)i]=in?in[i]:nullptr;
   for(int i=ni;i<pulse::LiveInstrument::inputIndex;++i)extendedInputs[(size_t)i]=nullptr;
-  extendedInputs[(size_t)pulse::LiveInstrument::inputIndex]=instrument.leftChannel();extendedInputs[(size_t)pulse::LiveInstrument::inputIndex+1]=instrument.rightChannel();
-  processDevice(extendedInputs.data(),pulse::LiveInstrument::inputIndex+2,out,no,n,context);
+  for(int k=0;k<pulse::instrumentSlots;++k){auto& slot=*instruments[(size_t)k];const auto at=(size_t)pulse::LiveInstrument::inputFor(k);
+   if(!slot.loaded()){extendedInputs[at]=extendedInputs[at+1]=nullptr;continue;}
+   slot.render(n,playing,position,hold);extendedInputs[at]=slot.leftChannel();extendedInputs[at+1]=slot.rightChannel();}
+  processDevice(extendedInputs.data(),pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs,out,no,n,context);
  }
- std::array<const float*,pulse::LiveInstrument::inputIndex+2> extendedInputs{};const float* const* hardwareIn=nullptr;int hardwareInputs=0;
+ std::array<const float*,pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs> extendedInputs{};const float* const* hardwareIn=nullptr;int hardwareInputs=0;
  void processDevice(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&){
   ScopedNoDenormals noDenormals;
   pulse::CallbackDeadline::Scope callbackTiming(callbackDeadline,n,rate.load());
@@ -658,11 +672,34 @@ public:
  // Safe while playing or LIVE: the timeline swaps an automation snapshot; nothing else changes.
  String updateTrackAutomation(int track,std::vector<pulse::AutomationPoint> gain,std::vector<pulse::AutomationPoint> pan,std::vector<pulse::PluginAutomation> plugin){
   if(!timeline)return "Commit an arrangement first.";
-  return timeline->setTrackAutomation(track,std::move(gain),std::move(pan),std::move(plugin));}
+  auto error=timeline->setTrackAutomation(track,std::move(gain),std::move(pan),std::move(plugin));
+  if(error.isEmpty())refreshInstrumentMix();   /* instrument tracks: mix/automation only, notes keep sounding */
+  return error;}
+ // Instrument tracks: notes and controllers of every track set to slot k play through slot k.
+ // The slot's track mix comes from its first track; it is muted when all its tracks are muted,
+ // or when another Arrangement track is soloed and none of the slot's tracks is.
+ std::array<pulse::LiveInstrument::TrackMix,pulse::instrumentSlots> instrumentMixes() const {
+  std::array<pulse::LiveInstrument::TrackMix,pulse::instrumentSlots> mix{};if(!timeline)return mix;
+  /* gain, pan, mute and solo are the live values from the Arrangement mixer */
+  const auto& tracks=timeline->session().tracks;bool anySolo=false;for(size_t i=0;i<tracks.size();++i)anySolo|=timeline->trackMix(i).solo;
+  std::array<bool,pulse::instrumentSlots> seen{},allMuted{},soloed{};allMuted.fill(true);
+  for(size_t i=0;i<tracks.size();++i){const auto& t=tracks[i];if(!pulse::isInstrumentVoice(t.instrument))continue;const auto k=(size_t)pulse::slotForVoice(t.instrument);const auto live=timeline->trackMix(i);
+   if(!seen[k]){seen[k]=true;mix[k].gain=live.gain;mix[k].pan=live.pan;mix[k].gainAutomation=t.gainAutomation;mix[k].panAutomation=t.panAutomation;
+    for(auto& lane:t.pluginAutomation)if(lane.slot==pulse::instrumentAutomationSlot)mix[k].parameters.push_back(lane);}
+   allMuted[k]=allMuted[k]&&live.mute;soloed[k]=soloed[k]||live.solo;}
+  for(size_t k=0;k<mix.size();++k)mix[k].mute=seen[k]&&(allMuted[k]||(anySolo&&!soloed[k]));
+  return mix;}
+ void distributeInstrumentNotes(){
+  std::array<std::vector<pulse::MidiNote>,pulse::instrumentSlots> notes;std::array<std::vector<pulse::MidiControl>,pulse::instrumentSlots> controls;
+  if(timeline)for(auto& t:timeline->session().tracks)if(pulse::isInstrumentVoice(t.instrument)){const auto k=(size_t)pulse::slotForVoice(t.instrument);
+   notes[k].insert(notes[k].end(),t.notes.begin(),t.notes.end());controls[k].insert(controls[k].end(),t.controls.begin(),t.controls.end());}
+  auto mix=instrumentMixes();
+  for(size_t k=0;k<instruments.size();++k)instruments[k]->setNotes(std::move(notes[k]),std::move(controls[k]),std::move(mix[k]));}
+ void refreshInstrumentMix(){auto mix=instrumentMixes();for(size_t k=0;k<instruments.size();++k)instruments[k]->setMix(std::move(mix[k]));}
  pulse::TimelineSession timelineSession(){if(timeline)return timeline->sessionWithMix();pulse::TimelineSession session;for(int i=0;i<stemFiles.size();++i){std::unique_ptr<AudioFormatReader> r(formats.createReaderFor(stemFiles[i]));if(!r)continue;pulse::TimelineTrack t;t.name=stemFiles[i].getFileNameWithoutExtension();t.gain=stemTrims[i].load()/std::max(1,stemFiles.size());t.mute=stemMutes[i].load();pulse::AudioClip clip;clip.file=stemFiles[i];clip.length=pulse::TimelineSession::duration(*r);t.clips.push_back(clip);session.tracks.push_back(std::move(t));}return session;}
  String startClipLoop(int track,int clip){if(!canEditInserts()||clipLoop||!timeline)return "Stop audio and commit an arrangement first.";auto& model=timeline->session();if(track<0||track>=(int)model.tracks.size()||clip<0||clip>=(int)model.tracks[track].clips.size())return "Select a clip.";pulse::TimelineSession preview;pulse::TimelineTrack t=model.tracks[track];timeline->trackMix((std::size_t)track).applyTo(t);auto c=t.clips[clip];t.clips.clear();t.notes.clear();t.gainAutomation.clear();t.panAutomation.clear();t.mute=false;t.solo=false;c.start=0;t.clips.push_back(c);preview.tracks.push_back(std::move(t));String error;auto source=pulse::TimelineSource::create(formats,std::move(preview),error);if(!source)return error;source->enableBusOutputs();source->enableTrackSends();source->enableTrackEffects(compensated.load(),&timelineFxDelay);source->enableLoop();loopReturnCursor=transport.getCurrentPosition();transport.stop();setTransportSource(nullptr);clipLoop=std::move(source);setTransportSource(clipLoop.get(),pulse::timelineRate,clipLoop->playbackChannelCount());arrangementMask=clipLoop->busMask();transport.start();return {};}
  void stopClipLoop(){if(!clipLoop)return;transport.stop();setTransportSource(nullptr);clipLoop.reset();arrangementMask=0;attachTimeline(loopReturnCursor);}
- void applyTimeline(std::unique_ptr<pulse::TimelineSource> next,double cursor){transport.stop();setTransportSource(nullptr);clipLoop.reset();reader.reset();stemFiles.clear();timeline=std::move(next);{std::vector<pulse::MidiNote> live;std::vector<pulse::MidiControl> controls;if(timeline)for(auto& t:timeline->session().tracks)if(t.instrument==pulse::liveInstrumentVoice){live.insert(live.end(),t.notes.begin(),t.notes.end());controls.insert(controls.end(),t.controls.begin(),t.controls.end());}instrument.setNotes(std::move(live),std::move(controls));}arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){timeline->enableBusOutputs();timeline->enableTrackSends();attachTimeline(cursor);}}
+ void applyTimeline(std::unique_ptr<pulse::TimelineSource> next,double cursor){transport.stop();setTransportSource(nullptr);clipLoop.reset();reader.reset();stemFiles.clear();timeline=std::move(next);distributeInstrumentNotes();arrangementMask=0;if(timeline&&timeline->getTotalLength()>0){timeline->enableBusOutputs();timeline->enableTrackSends();attachTimeline(cursor);}}
  String setTimeline(pulse::TimelineSession model,double cursor){if(!canEditInserts())return "Stop playback, live audio and recording before editing clips.";String error;auto next=pulse::TimelineSource::create(formats,std::move(model),error);if(!next)return error;applyTimeline(std::move(next),cursor);return {};}
  bool replaceStems(const Array<File>& files,bool reset){if(files.isEmpty()||files.size()>pulse::stemCount)return false;auto next=std::make_unique<pulse::StemSource>(stemTrims,stemMutes);for(const auto& f:files)if(!next->add(std::unique_ptr<AudioFormatReader>(formats.createReaderFor(f))))return false;transport.stop();setTransportSource(nullptr);clipLoop.reset();timeline.reset();arrangementMask=0;if(reset){for(auto& t:stemTrims)t=1.f;for(auto& m:stemMutes)m=false;}reader=std::move(next);stemFiles=files;instrument.setNotes({});setTransportSource(reader.get(),reader->getRate());transport.setPosition(0);return true;}
  bool load(File f){Array<File> files;files.add(f);return replaceStems(files,true);}

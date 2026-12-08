@@ -7,6 +7,12 @@ using Frame=juce::int64;
 // Track instrument 0-3 are the built-in synths; this one plays notes through the
 // live VSTi in the device callback (LiveInstrument.h) instead of the timeline render.
 inline constexpr int liveInstrumentVoice=4;
+// Instrument rack: voices liveInstrumentVoice .. +instrumentSlots-1 play live instrument slots 0..7
+// (voice 4 = slot 0, as in earlier projects). Plugin automation lanes with slot
+// instrumentAutomationSlot automate the track's instrument plugin instead of an insert.
+inline constexpr int instrumentSlots=8,instrumentAutomationSlot=16;
+inline bool isInstrumentVoice(int voice){return voice>=liveInstrumentVoice&&voice<liveInstrumentVoice+instrumentSlots;}
+inline int slotForVoice(int voice){return voice-liveInstrumentVoice;}
 // Controller data recorded with notes on Live instrument tracks: CC (type 0, number 0-127, value
 // 0-127, e.g. 64 = sustain pedal) or pitch bend (type 1, value 0-16383, 8192 = centre).
 struct MidiControl {Frame frame=0;int type=0,number=0,value=0;};

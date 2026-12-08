@@ -36,6 +36,7 @@ class ProjectMedia {
  static void reconcileLanes(TimelineTrack& t){
   if(!t.inserts)return;
   for(auto it=t.pluginAutomation.begin();it!=t.pluginAutomation.end();){
+   if(it->slot==instrumentAutomationSlot){++it;continue;}   /* instrument parameter lanes: checked against the instrument when it loads */
    const auto& fx=t.inserts->slots[(size_t)juce::jlimit(0,insertsPerRack-1,it->slot)];
    if(!fx.plugin||it->name.isEmpty()){++it;continue;}
    const auto& ps=fx.plugin->getParameters();
@@ -134,6 +135,7 @@ public:
     }
     if(y->hasTagName("PluginLane")){
      if(root.getIntAttribute("version")<14)return "Plugin automation requires project format 14.";
+     if(y->getIntAttribute("slot",-1)==instrumentAutomationSlot&&root.getIntAttribute("version")<16)return "Instrument automation requires project format 16.";
      if(y->getNumChildElements()>100000)return "Invalid plugin automation.";
      PluginAutomation lane;lane.slot=y->getIntAttribute("slot",-1);lane.parameter=y->getIntAttribute("parameter",-1);lane.name=y->getStringAttribute("name");
      for(auto* z:y->getChildIterator()){if(!z->hasTagName("Point"))return "Invalid plugin automation point.";lane.points.push_back({z->getStringAttribute("frame").getLargeIntValue(),(float)z->getDoubleAttribute("value",-1)});}

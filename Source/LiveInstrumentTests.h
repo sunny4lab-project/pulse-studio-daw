@@ -14,7 +14,22 @@ namespace pulse {
 class TestSynth final : public juce::AudioPluginInstance {
  public:
   struct Event { juce::int64 sample; int pitch; bool on; };
-  TestSynth() : AudioPluginInstance(BusesProperties().withOutput("Out", juce::AudioChannelSet::stereo())) { events.reserve(4096); controls.reserve(4096); }
+  TestSynth() : AudioPluginInstance(BusesProperties().withOutput("Out", juce::AudioChannelSet::stereo())) {
+    events.reserve(4096); controls.reserve(4096);
+    auto p = std::make_unique<Level>(); level = p.get(); addHostedParameter(std::move(p));   // scales the output (1 = 0.25)
+  }
+  struct Level final : juce::AudioPluginInstance::HostedParameter {
+    std::atomic<float> v{1.f};
+    float get() const { return v.load(); }
+    float getValue() const override { return v.load(); }
+    void setValue(float x) override { v.store(juce::jlimit(0.f, 1.f, x)); }
+    float getDefaultValue() const override { return 1.f; }
+    juce::String getName(int n) const override { return juce::String("Level").substring(0, n); }
+    juce::String getLabel() const override { return {}; }
+    float getValueForText(const juce::String& t) const override { return t.getFloatValue(); }
+    juce::String getParameterID() const override { return "level"; }
+  };
+  Level* level = nullptr;
   const juce::String getName() const override { return "Test synth"; }
   void prepareToPlay(double, int) override {}
   void releaseResources() override {}
@@ -28,7 +43,7 @@ class TestSynth final : public juce::AudioPluginInstance {
       else if (msg.isNoteOff()) held[(size_t)msg.getNoteNumber()] = false;
       else if (msg.isAllNotesOff()) held.reset();
     }
-    const float v = broken.load() ? std::numeric_limits<float>::quiet_NaN() : held.any() ? 0.25f : 0.f;
+    const float v = broken.load() ? std::numeric_limits<float>::quiet_NaN() : held.any() ? 0.25f * level->get() : 0.f;
     for (int c = 0; c < b.getNumChannels(); ++c) juce::FloatVectorOperations::fill(b.getWritePointer(c), v, b.getNumSamples());
     clock += b.getNumSamples();
   }
