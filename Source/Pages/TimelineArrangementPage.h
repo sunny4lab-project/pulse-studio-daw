@@ -138,33 +138,181 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    auto error=safe->e.setTimeline(std::move(next),safe->e.transport.getCurrentPosition());if(error.isNotEmpty())safe->warn("Delete failed",error);else safe->refresh(true);
   }));
  }
- void showTrackMenu(int track){
-  refresh();
-  if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return;
-  const auto revision=modelRevision;
-  const auto& original=model.tracks[(size_t)track];
-  const bool canChange=e.timeline!=nullptr;
-  juce::PopupMenu menu;
-  menu.addItem(1,"Mute track",canChange,original.mute);
-  menu.addItem(2,"Solo track",canChange,original.solo);
-  menu.addSeparator();
-  menu.addItem(3,"Open Timeline editor",onOpenEditor!=nullptr);
-  juce::Component::SafePointer<TimelineArrangementPage> safe(this);
-  menu.showMenuAsync({},[safe,revision,track](int choice){
-   if(!safe)return;
-   if(choice==3){
-    if(safe->onOpenEditor)safe->onOpenEditor();
-    return;
-   }
-   if(choice!=1&&choice!=2)return;
-   safe->refresh();
-   if(safe->modelRevision!=revision||!safe->e.timeline)return;
-   safe->updateTrackMix(safe->e.timeline.get(),track,[choice](auto& mix){
-    if(choice==1)mix.mute=!mix.mute;
-    else mix.solo=!mix.solo;
-   });
-  });
+ // ---- Ableton-style context menus: clips, track headers and empty lane space ----
+ // Every choice goes through perform(), so menus, keyboard shortcuts and tests share one path.
+ // Edits are committed to the engine as a new arrangement (stopped transport only) and can be
+ // undone (Cmd/Ctrl+Z) and redone (Cmd/Ctrl+Shift+Z); mute and solo work while playing.
+ enum ContextAction{ctxMute=1,ctxSolo,ctxOpenEditor,ctxCut,ctxCopy,ctxPaste,ctxDuplicateClip,ctxSplitHere,ctxSplitPlayhead,ctxDeleteClip,
+  ctxRenameTrack,ctxDuplicateTrack,ctxDeleteTrack,ctxInsertAudio,ctxAddMarker,ctxUndo,ctxRedo,ctxSelectAll,ctxInsertMidi=100};   /* ctxInsertMidi+voice */
+ std::optional<pulse::AudioClip> clipClipboard;
+ std::vector<pulse::TimelineSession> undoHistory,redoHistory;
+ static constexpr std::size_t historyLimit=32;
+ bool clipValid(int track,int clip)const{return juce::isPositiveAndBelow(track,(int)model.tracks.size())&&juce::isPositiveAndBelow(clip,(int)model.tracks[(size_t)track].clips.size());}
+ pulse::Frame frameOf(double s)const{return juce::jlimit<pulse::Frame>(0,pulse::timelineLimit,(pulse::Frame)std::llround(std::max(0.0,s)*pulse::timelineRate));}
+ // Applies one edit to the engine's arrangement; on success the previous arrangement is kept for undo.
+ bool applyEdit(const juce::String& what,const std::function<bool(pulse::TimelineSession&)>& change,int selectTrack=-1,int selectClip=-1){
+  if(!editable()){warn(what,"Stop playback, live audio and recording before editing the arrangement.");return false;}
+  auto before=e.timelineSession();auto next=before;if(!change(next))return false;
+  const double cursor=e.transport.getCurrentPosition();
+  if(auto error=e.setTimeline(std::move(next),cursor);error.isNotEmpty()){warn(what+" failed",error);return false;}
+  undoHistory.push_back(std::move(before));if(undoHistory.size()>historyLimit)undoHistory.erase(undoHistory.begin());redoHistory.clear();
+  refresh(true);selectedTrack=juce::isPositiveAndBelow(selectTrack,(int)model.tracks.size())?selectTrack:-1;selectedClip=clipValid(selectedTrack,selectClip)?selectClip:-1;updateActions();repaint();return true;
  }
+ bool history(bool back){
+  auto& from=back?undoHistory:redoHistory;auto& to=back?redoHistory:undoHistory;
+  if(from.empty()||!editable())return false;
+  auto current=e.timelineSession();
+  if(auto error=e.setTimeline(from.back(),e.transport.getCurrentPosition());error.isNotEmpty()){warn(back?"Undo failed":"Redo failed",error);return false;}
+  from.pop_back();to.push_back(std::move(current));refresh(true);return true;
+ }
+ static juce::String voiceName(int voice){
+  static const char* builtIn[]={"Sine","Electric keys","Organ","Pluck"};
+  return pulse::isInstrumentVoice(voice)?"Instrument "+juce::String(pulse::slotForVoice(voice)+1):juce::String(builtIn[juce::jlimit(0,3,voice)]);
+ }
+ juce::PopupMenu insertMidiMenu()const{
+  juce::PopupMenu m;const bool ok=editable();
+  for(int v=0;v<4;++v)m.addItem(ctxInsertMidi+v,voiceName(v),ok);
+  m.addSeparator();
+  for(int k=0;k<pulse::instrumentSlots;++k){auto& slot=e.instruments[(size_t)k];const auto plugin=slot->loaded()?slot->name():juce::String();
+   m.addItem(ctxInsertMidi+pulse::liveInstrumentVoice+k,voiceName(pulse::liveInstrumentVoice+k)+(plugin.isNotEmpty()?" ("+plugin+")":juce::String()),ok);}
+  return m;
+ }
+ void addEditItems(juce::PopupMenu& m)const{
+  m.addItem(ctxUndo,"Undo",!undoHistory.empty()&&editable());m.addItem(ctxRedo,"Redo",!redoHistory.empty()&&editable());
+ }
+ // The menu for a right-click: on a clip, on a track header, or on empty lane space (track may be -1).
+ juce::PopupMenu contextMenu(int track,int clip,bool header)const{
+  juce::PopupMenu m;const bool ok=editable();const bool hasTrack=juce::isPositiveAndBelow(track,(int)model.tracks.size());
+  if(clipValid(track,clip)){
+   m.addSectionHeader("Clip");
+   m.addItem(ctxCut,"Cut",ok);m.addItem(ctxCopy,"Copy");m.addItem(ctxPaste,"Paste",ok&&clipClipboard.has_value());m.addItem(ctxDuplicateClip,"Duplicate",ok);m.addItem(ctxDeleteClip,"Delete",ok);
+   m.addSeparator();m.addItem(ctxSplitHere,"Split here",ok);m.addItem(ctxSplitPlayhead,"Split at playhead",ok);
+   m.addSeparator();m.addItem(ctxOpenEditor,"Open in Timeline editor",onOpenEditor!=nullptr);
+   m.addSeparator();addEditItems(m);
+   return m;
+  }
+  if(hasTrack){
+   const auto& t=model.tracks[(size_t)track];
+   m.addSectionHeader(t.name.isNotEmpty()?t.name:juce::String("Track ")+juce::String(track+1));
+   m.addItem(ctxMute,"Mute track",e.timeline!=nullptr,t.mute);m.addItem(ctxSolo,"Solo track",e.timeline!=nullptr,t.solo);
+   m.addSeparator();
+   m.addItem(ctxRenameTrack,"Rename...",ok);m.addItem(ctxDuplicateTrack,"Duplicate track",ok);m.addItem(ctxDeleteTrack,"Delete track",ok);
+   m.addSeparator();
+   if(!header)m.addItem(ctxPaste,"Paste here",ok&&clipClipboard.has_value());
+  }
+  m.addItem(ctxInsertAudio,"Insert audio track",ok);m.addSubMenu("Insert MIDI track",insertMidiMenu(),ok);
+  if(!header)m.addItem(ctxAddMarker,"Add marker here");
+  m.addSeparator();m.addItem(ctxOpenEditor,"Open Timeline editor",onOpenEditor!=nullptr);
+  m.addSeparator();addEditItems(m);
+  return m;
+ }
+ void showContextMenu(int track,int clip,bool header,double at){
+  refresh();
+  juce::Component::SafePointer<TimelineArrangementPage> safe(this);const auto revision=modelRevision;
+  contextMenu(track,clip,header).showMenuAsync({},[safe,revision,track,clip,at](int id){
+   if(!safe||id<=0)return;safe->refresh();
+   if(safe->modelRevision!=revision&&id!=ctxUndo&&id!=ctxRedo)return;   // the arrangement changed while the menu was open
+   safe->perform(id,track,clip,at);});
+ }
+ void showTrackMenu(int track){showContextMenu(track,-1,true,e.transport.getCurrentPosition());}
+ void renameTrack(int track){
+  if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return;
+  auto* w=new juce::AlertWindow("Rename track","Track name",juce::MessageBoxIconType::NoIcon,this);
+  w->addTextEditor("name",model.tracks[(size_t)track].name);w->addButton("Rename",1,juce::KeyPress(juce::KeyPress::returnKey));w->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+  juce::Component::SafePointer<TimelineArrangementPage> self(this);const auto revision=modelRevision;
+  w->enterModalState(true,juce::ModalCallbackFunction::create([self,w,track,revision](int result){
+   if(!self||result!=1)return;self->refresh();if(self->modelRevision!=revision)return;
+   self->setTrackName(track,w->getTextEditorContents("name"));}),true);
+ }
+public:
+ bool setTrackName(int track,const juce::String& name){
+  const auto clean=name.trim().substring(0,64);if(clean.isEmpty())return false;
+  return applyEdit("Rename track",[&](pulse::TimelineSession& s){if(!juce::isPositiveAndBelow(track,(int)s.tracks.size()))return false;s.tracks[(size_t)track].name=clean;return true;},track);
+ }
+ // Item labels of a context menu with their enabled state ("*" prefix = disabled), for tests.
+ juce::StringArray contextMenuLabels(int track,int clip,bool header){refresh();juce::StringArray out;auto m=contextMenu(track,clip,header);
+  for(juce::PopupMenu::MenuItemIterator it(m,true);it.next();){auto& i=it.getItem();if(i.isSeparator||i.isSectionHeader)continue;out.add((i.isEnabled?"":"*")+i.text);}return out;}
+ bool canUndo()const{return !undoHistory.empty();}
+ bool canRedo()const{return !redoHistory.empty();}
+ bool hasClipboard()const{return clipClipboard.has_value();}
+ int selectedTrackIndex()const{return selectedTrack;}
+ int selectedClipIndex()const{return selectedClip;}
+ void selectClip(int track,int clip){refresh();selectedTrack=juce::isPositiveAndBelow(track,(int)model.tracks.size())?track:-1;selectedClip=clipValid(selectedTrack,clip)?clip:-1;updateActions();repaint();}
+ // Keyboard shortcuts (Ableton Live conventions), routed from the main window while the Arrangement shows.
+ bool handleEditKey(const juce::KeyPress& key){
+  const bool cmd=key.getModifiers().isCommandDown(),shift=key.getModifiers().isShiftDown();const int k=key.getKeyCode();
+  const int c=juce::CharacterFunctions::toLowerCase((juce::juce_wchar)k);
+  const double at=e.transport.getCurrentPosition();
+  if(cmd&&c=='z')return perform(shift?ctxRedo:ctxUndo,selectedTrack,selectedClip,at);
+  if(cmd&&c=='y')return perform(ctxRedo,selectedTrack,selectedClip,at);
+  if(cmd&&!shift&&c=='c')return perform(ctxCopy,selectedTrack,selectedClip,at);
+  if(cmd&&!shift&&c=='x')return perform(ctxCut,selectedTrack,selectedClip,at);
+  if(cmd&&!shift&&c=='v')return perform(ctxPaste,selectedTrack,-1,at);
+  if(cmd&&!shift&&c=='d')return perform(clipValid(selectedTrack,selectedClip)?ctxDuplicateClip:ctxDuplicateTrack,selectedTrack,selectedClip,at);
+  if(cmd&&!shift&&c=='e')return perform(ctxSplitPlayhead,selectedTrack,selectedClip,at);
+  if(cmd&&!shift&&c=='r')return perform(ctxRenameTrack,selectedTrack,-1,at);
+  if(cmd&&!shift&&c=='t')return perform(ctxInsertAudio,selectedTrack,-1,at);
+  if(cmd&&shift&&c=='t')return perform(ctxInsertMidi,selectedTrack,-1,at);
+  if(!cmd&&(k==juce::KeyPress::deleteKey||k==juce::KeyPress::backspaceKey))
+   return perform(clipValid(selectedTrack,selectedClip)?ctxDeleteClip:ctxDeleteTrack,selectedTrack,selectedClip,at);
+  return false;
+ }
+ // Carries out one context-menu choice. `at` is the timeline position that was right-clicked.
+ bool perform(int id,int track,int clip,double at){
+  refresh();
+  const bool hasTrack=juce::isPositiveAndBelow(track,(int)model.tracks.size());const bool hasClip=clipValid(track,clip);
+  const auto here=frameOf(snapped(at));
+  switch(id){
+   case ctxMute:case ctxSolo:{
+    if(!hasTrack||!e.timeline)return false;
+    updateTrackMix(e.timeline.get(),track,[id](auto& mix){if(id==ctxMute)mix.mute=!mix.mute;else mix.solo=!mix.solo;});return true;}
+   case ctxOpenEditor:if(onOpenEditor){if(hasTrack)selectClip(track,clip);onOpenEditor();}return onOpenEditor!=nullptr;
+   case ctxUndo:return history(true);
+   case ctxRedo:return history(false);
+   case ctxCopy:if(!hasClip)return false;clipClipboard=model.tracks[(size_t)track].clips[(size_t)clip];return true;
+   case ctxCut:{
+    if(!hasClip)return false;const auto copy=model.tracks[(size_t)track].clips[(size_t)clip];
+    if(!applyEdit("Cut",[&](pulse::TimelineSession& s){auto& v=s.tracks[(size_t)track].clips;v.erase(v.begin()+clip);return true;},track))return false;
+    clipClipboard=copy;return true;}
+   case ctxPaste:{
+    if(!clipClipboard||!hasTrack)return false;auto c=*clipClipboard;c.start=std::min(here,pulse::timelineLimit-c.length);
+    return applyEdit("Paste",[&](pulse::TimelineSession& s){auto& v=s.tracks[(size_t)track].clips;v.push_back(c);return true;},track,(int)model.tracks[(size_t)track].clips.size());}
+   case ctxDuplicateClip:{
+    if(!hasClip)return false;auto c=model.tracks[(size_t)track].clips[(size_t)clip];
+    if(c.start+2*c.length>pulse::timelineLimit){warn("Duplicate","There is no room after this clip.");return false;}
+    c.start+=c.length;   // directly after the original, like Live's Duplicate
+    return applyEdit("Duplicate",[&](pulse::TimelineSession& s){s.tracks[(size_t)track].clips.insert(s.tracks[(size_t)track].clips.begin()+clip+1,c);return true;},track,clip+1);}
+   case ctxDeleteClip:
+    if(!hasClip)return false;
+    return applyEdit("Delete clip",[&](pulse::TimelineSession& s){auto& v=s.tracks[(size_t)track].clips;v.erase(v.begin()+clip);return true;},track);
+   case ctxSplitHere:case ctxSplitPlayhead:{
+    if(!hasClip)return false;const auto at2=id==ctxSplitHere?here:frameOf(e.transport.getCurrentPosition());
+    const auto& c=model.tracks[(size_t)track].clips[(size_t)clip];
+    if(at2<=c.start||at2>=c.start+c.length){warn("Split","Choose a position inside the clip.");return false;}
+    return applyEdit("Split",[&](pulse::TimelineSession& s){return s.split(track,clip,at2);},track,clip+1);}
+   case ctxRenameTrack:if(!hasTrack)return false;renameTrack(track);return true;
+   case ctxDuplicateTrack:{
+    if(!hasTrack)return false;
+    return applyEdit("Duplicate track",[&](pulse::TimelineSession& s){auto t=s.tracks[(size_t)track];t.name=(t.name.isNotEmpty()?t.name:juce::String("Track"))+" Copy";t.solo=false;
+     t.inserts.reset();   // effects belong to one track; the copy starts without them
+     t.pluginAutomation.erase(std::remove_if(t.pluginAutomation.begin(),t.pluginAutomation.end(),[](const pulse::PluginAutomation& l){return l.slot!=pulse::instrumentAutomationSlot;}),t.pluginAutomation.end());
+     s.tracks.insert(s.tracks.begin()+track+1,std::move(t));return true;},track+1);}
+   case ctxDeleteTrack:
+    if(!hasTrack)return false;
+    return applyEdit("Delete track",[&](pulse::TimelineSession& s){s.tracks.erase(s.tracks.begin()+track);return true;},std::min(track,(int)model.tracks.size()-2));
+   case ctxInsertAudio:{
+    const int at3=hasTrack?track+1:(int)model.tracks.size();
+    return applyEdit("Insert track",[&](pulse::TimelineSession& s){pulse::TimelineTrack t;t.name="Audio "+juce::String((int)s.tracks.size()+1);s.tracks.insert(s.tracks.begin()+at3,std::move(t));return true;},at3);}
+   case ctxAddMarker:addMarkerAt(at);return true;
+   default:break;
+  }
+  if(id>=ctxInsertMidi&&id<ctxInsertMidi+pulse::liveInstrumentVoice+pulse::instrumentSlots){
+   const int voice=id-ctxInsertMidi;const int at3=hasTrack?track+1:(int)model.tracks.size();
+   return applyEdit("Insert MIDI track",[&](pulse::TimelineSession& s){pulse::TimelineTrack t;t.instrument=voice;t.name=(pulse::isInstrumentVoice(voice)?voiceName(voice):juce::String("MIDI"))+" "+juce::String((int)s.tracks.size()+1);s.tracks.insert(s.tracks.begin()+at3,std::move(t));return true;},at3);
+  }
+  return false;
+ }
+private:
 // ---- Session markers (see SessionMarkers.h) ----
  juce::Rectangle<int> rulerArea()const{return lanes.withHeight(rulerHeight).withTrimmedLeft(headingWidth());}
  double secondsAtX(int x)const{auto r=rulerArea();return juce::jlimit(0.0,std::max(0.0,seconds),(double)(x-r.getX())/std::max(1,r.getWidth())*seconds);}
@@ -434,8 +582,14 @@ public:
    locate(snapped(secondsAtX(ev.x)));return;
   }
   if(ev.mods.isPopupMenu()){
-   if(lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth()).contains(ev.getPosition()))
-    showTrackMenu(trackAt(ev.y));
+   if(lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth()).contains(ev.getPosition())){showTrackMenu(trackAt(ev.y));return;}
+   if(clipRegion().contains(ev.getPosition())){   // a clip (selects it first) or empty lane space
+    const int row=trackAt(ev.y);const double at=secondsAtX(ev.x);int hit=-1;
+    if(juce::isPositiveAndBelow(row,(int)model.tracks.size())){const auto& clips=model.tracks[(size_t)row].clips;const auto f=frameOf(at);
+     for(int c=0;c<(int)clips.size();++c)if(f>=clips[(size_t)c].start&&f<=clips[(size_t)c].start+clips[(size_t)c].length){hit=c;break;}}
+    selectedTrack=juce::isPositiveAndBelow(row,(int)model.tracks.size())?row:-1;selectedClip=hit;updateActions();repaint();
+    showContextMenu(selectedTrack,hit,false,at);
+   }
    return;
   }
   auto area=clipRegion();auto header=lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth());dragTrack=-1;if(header.contains(ev.getPosition())){int i=trackAt(ev.y,true);if(i>=0){dragTrack=i;dragHeight=heightFor(i);return;}selectedTrack=trackAt(ev.y);selectedClip=-1;updateActions();repaint();return;}if(!area.contains(ev.getPosition()))return;
