@@ -377,7 +377,9 @@ public:
     const auto it=std::find_if(notes.begin(),notes.end(),[](const pulse::MidiNote& n){return n.pitch==64;});if(it==notes.end())return (void)done(__LINE__);
     const double startS=it->start/48000.0,endS=(it->start+it->length)/48000.0;
     pulse::testLogLine("overdub note "+String(startS,4)+"-"+String(endS,4)+" s (pressed by "+String(pressed,4)+", released by "+String(released,4)+")");
-    if(startS<2.0-1e-6||startS>pressed+1e-6||endS>released+1e-6||endS<pressed+.2)return (void)done(__LINE__);}
+    // Blocks here run faster than real time, so the MIDI collector may deliver an event one block late.
+    const double slack=256/48000.0+1e-6;
+    if(startS<2.0-1e-6||startS>pressed+slack||endS>released+slack||endS<pressed+.2)return (void)done(__LINE__);}
    if(!instrumentsPage.undoOverdubForTest()||e.timelineSession().tracks[(size_t)keys].notes.size()!=1)return (void)done(__LINE__);
    instrumentsPage.armOverdubForTest(false);
    // Not armed: nothing is recorded.

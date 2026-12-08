@@ -94,7 +94,7 @@ public:
   auto* plugin=e.instrument.instance();if(!plugin)return;if(editorWindow){editorWindow->toFront(true);return;}
   auto* editor=plugin->createEditorIfNeeded();if(!editor){liveStatus.setText("This instrument has no editor.",juce::dontSendNotification);return;}
   struct Window final:juce::DocumentWindow{std::function<void()> onClose;Window(const juce::String& n):DocumentWindow(n,PulseTheme::bgPrimary,closeButton){}void closeButtonPressed()override{if(onClose)onClose();}};
-  auto w=std::make_unique<Window>(e.instrument.name());w->setUsingNativeTitleBar(true);w->setContentOwned(editor,true);w->onClose=[this]{juce::MessageManager::callAsync([safe=juce::Component::SafePointer<InstrumentsPage>(this)]{if(safe)safe->closeEditor();});};
+  auto w=std::make_unique<Window>(e.instrument.name());w->setUsingNativeTitleBar(true);w->setContentOwned(editor,true);juce::Component::SafePointer<InstrumentsPage> self(this);w->onClose=[self]{juce::MessageManager::callAsync([self]{if(self)self->closeEditor();});};
   w->centreWithSize(w->getWidth(),w->getHeight());w->setVisible(true);editorWindow=std::move(w);}
  void closeEditor(){editorWindow.reset();}
  // ---- overdub
