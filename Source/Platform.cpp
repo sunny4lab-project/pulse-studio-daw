@@ -134,6 +134,14 @@ void Doorbell::ring(std::atomic<std::uint32_t>& word){
  (void)word;
 #endif
 }
+// Busy-wait hint for the last few ms of a precise wait (no system call, keeps the core).
+static inline void cpuRelax()noexcept{
+#if defined(__aarch64__)||defined(__arm64__)
+ for(int i=0;i<32;++i)__asm__ __volatile__("yield");
+#elif defined(__x86_64__)||defined(__i386__)
+ for(int i=0;i<32;++i)__builtin_ia32_pause();
+#endif
+}
 bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec,bool precise){
  const auto start=std::chrono::steady_clock::now();
  auto left=[&]{return timeoutSec-std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();};
@@ -158,14 +166,14 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
    // only while there are more than 3 ms to spare and yield-spin through the final stretch.
    if(!precise)os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)(remaining*1e9));
    else if(remaining>0.004)os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)((remaining-0.003)*1e9));
-   else std::this_thread::yield();
+   else cpuRelax();   // spin, don't yield: a yield can hand the core away for a full 10 ms quantum
    continue;
   }
  #endif
   // Fallback: sleeps that can oversleep are kept to a quarter of the time left; near the deadline, yield-spin.
   if(!precise)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(.005,remaining)));
   else if(remaining>0.003)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
-  else std::this_thread::yield();
+  else cpuRelax();
 #endif
  }
  return true;
