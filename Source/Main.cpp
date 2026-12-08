@@ -478,7 +478,7 @@ public:
   if(!root.createDirectory().wasOk())return fail(__LINE__);
   struct Cleanup{File f;~Cleanup(){f.deleteRecursively();}}cleanup{root};
   constexpr int block=256,blocks=200,frames=block*blocks;constexpr double rate=48000;
-  auto signal=[](int channel,int i){switch(channel){
+  auto signal=[&](int channel,int i){switch(channel){
    case 0:return .5f*(float)std::sin(6.283185307179586*440.0*i/rate);
    case 1:return .6f*((float)(i%1000)/1000.f-.5f);
    case 2:return .4f*(float)std::sin(6.283185307179586*220.0*i/rate);
