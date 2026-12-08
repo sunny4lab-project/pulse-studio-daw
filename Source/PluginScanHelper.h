@@ -9,8 +9,16 @@ inline bool runPluginScanRequest(const juce::File& request){
  auto xml=XmlDocument::parse(request);if(!xml||!xml->hasTagName("PluginScan"))return false;
  const auto action=xml->getStringAttribute("action"),format=xml->getStringAttribute("format"),path=xml->getStringAttribute("path");
  if(action!="discover"&&action!="scan")return false;
- AudioPluginFormatManager manager;juce::addDefaultFormatsToManager(manager);
  XmlElement result("PluginScanResult");bool matched=false;
+ // Test hooks (native test testPluginScanning only): enabled by an environment variable the test
+ // sets for its own helper processes; the file names cannot come from a real plugin search path.
+ if(action=="scan"&&SystemStats::getEnvironmentVariable("PULSE_SCAN_TEST_HOOKS",{})=="1"){
+  if(path.endsWith(".pulse-crash"))std::abort();
+  if(path.endsWith(".pulse-hang"))for(;;)Thread::sleep(1000);
+  if(path.endsWith(".pulse-ok")){PluginDescription d;d.name=File(path).getFileNameWithoutExtension();d.pluginFormatName="VST3";d.fileOrIdentifier=path;d.manufacturerName="Pulse test";d.category="Fx";d.uniqueId=d.deprecatedUid=path.hashCode();
+   result.addChildElement(d.createXml().release());auto dest=request.getSiblingFile("result.xml");TemporaryFile tmp(dest);return result.writeTo(tmp.getFile())&&tmp.overwriteTargetFileWithTemporary();}
+ }
+ AudioPluginFormatManager manager;juce::addDefaultFormatsToManager(manager);
  for(auto* f:manager.getFormats()){
   if(format.isNotEmpty()&&format!=f->getName())continue;
   if(action=="discover"){

@@ -31,9 +31,9 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  std::unique_ptr<juce::ChildProcess> child;juce::File requestDir;
  juce::String currentPath;double startedAt=0;bool discovering=false,scanning=false,instruments=false;
  inline static PluginBrowser* scanOwner=nullptr;
- static constexpr double scanTimeoutMs=90000,discoveryTimeoutMs=120000;
+ static constexpr double scanTimeoutMs=90000,discoveryTimeoutMs=120000;double scanTimeout=scanTimeoutMs;
  std::function<void(const juce::PluginDescription&)> onLoad;
- static juce::File directory(){return Engine::deviceSettingsFile().getParentDirectory();}
+ static juce::File directory(){return testDirectory!=juce::File{}?testDirectory:Engine::deviceSettingsFile().getParentDirectory();}
  static juce::File cache(){return directory().getChildFile("plugin-library.xml");}
  static juce::File pedal(){return directory().getChildFile("plugin-scan-pending.txt");}
  void persist(){
@@ -127,7 +127,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
   if(!scanning){stopTimer();return;}if(!e.canEditInserts()){finish(true);return;}
   if(!child){beginNext();return;}
   if(child->isRunning()){
-   if(Time::getMillisecondCounterHiRes()-startedAt>(discovering?discoveryTimeoutMs:scanTimeoutMs)){
+   if(Time::getMillisecondCounterHiRes()-startedAt>(discovering?discoveryTimeoutMs:scanTimeout)){
     cleanupChild();markFailed("Timed out");if(discovering){finish();return;}currentPath.clear();updateList(true);
    }return;
   }
@@ -182,7 +182,19 @@ public:
   clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pulse::pluginsafety::clearQuarantine();pedal().deleteFile();persist();startDefaultScan();};clearBlacklist.setTooltip("Allow plugins that were skipped after a failed scan or a crash while loading, and scan again");
   restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle. Double-click to load.",juce::dontSendNotification);addChildComponent(emptyList);emptyList.onAction=[this]{bool any=false;for(auto& p:known.getTypes())if(p.isInstrument==instruments){any=true;break;}if(!any){if(scan.onClick&&scan.isEnabled())scan.onClick();}else{search.clear();manufacturer.setSelectedId(1,juce::dontSendNotification);category.setSelectedId(1,juce::dontSendNotification);onlyFavorites.setToggleState(false,juce::dontSendNotification);updateList();}};setSize(740,520);
  }
+ inline static juce::File testDirectory;   // tests only: keeps the user's library untouched
  void refreshAvailability(){updateButtons();}
+ // Test hooks: scan these files (no discovery) with a short per-plugin timeout, and drive the
+ // scan state machine without the message-loop timer.
+ bool scanFilesForTest(const juce::StringArray& paths,double timeoutMs){if(!beginScan())return false;stopTimer();scanTimeout=timeoutMs;for(auto& p:paths){known.removeFromBlacklist(p);queue.push_back({"",p});}return true;}
+ void pumpForTest(){timerCallback();}
+ bool scanningForTest()const{return scanning;}
+ bool childRunningForTest()const{return child!=nullptr&&child->isRunning();}
+ juce::File requestDirForTest()const{return requestDir;}
+ const juce::KnownPluginList& libraryForTest()const{return known;}
+ const juce::StringArray& failuresForTest()const{return failures;}
+ void cancelForTest(){finish(true);}
+ static juce::File pendingMarkerForTest(){return pedal();}
  void focusLibrary(){search.grabKeyboardFocus();}
  void reloadLibrary(){if(!scanning&&scanOwner==nullptr){favorites.clear();restore();updateList(true);}}
  void shutdown(){if(scanning)finish(true);else stopTimer();}
