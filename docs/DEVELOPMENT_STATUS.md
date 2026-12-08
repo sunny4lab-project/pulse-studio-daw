@@ -159,3 +159,17 @@ CI failures found and fixed on the way (test limits unchanged):
 | Arrangement notes on the live instrument vs expected sample | exact | within 1 sample | exact |
 
 The macOS outliers come from the shared virtual machine; re-measure on a physical Mac before using macOS live (OUTSTANDING.md).
+
+### Release candidate 0.29.0 rc1 · 2026-12-08 (branch `release-candidate`)
+
+**Qualified revision `198fd4136e7f3a4290bd9d5264d8592aa07760f1`**, run [48011772762](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48011772762). Integration: PRs #2, #3, #4 and #5 merged in that order into `corrective-audit` (`ab00aa8`, tree identical to `show-readiness`), then `release-candidate` was created from it; after that, two commits: diagnostics and device-like scheduling for the crash test (`d1919c0`, `300124e`) and release notes (`198fd41`). PR #1 (older v0.2 alpha line) was not merged: its head is already an ancestor of the release candidate. No branches were deleted.
+
+| Platform | Build, CTest, native groups | Packaging check | Artifact SHA-256 (this run only) |
+| --- | --- | --- | --- |
+| Windows (windows-latest) | Passed; 31/31 groups | Install with payload hash, upgrade over a running copy, rollback 0.29.0.1 → 0.29.0, uninstall: passed | `PulseStudio-Setup.exe` F434D95A09D8F2A536B292829598CD7BEBE21DB0BA3FB503C3FD6A30F408F9D9; `Pulse Studio.exe` 1C80461F874D8C1F4AB2C8AB81E9D7829BB80303489FAA140486F5B6C580842D |
+| macOS (macos-latest, virtual M1) | Passed; 31/31 groups | Install, upgrade, rollback, removal: passed | `PulseStudio-0.29.0-macOS.dmg` E7E490F569D15B09775102393C926778DFF6BD31DCD544369FEB53862A37DBC3; executable B1AD78DD9FBE558C594B4315E0C84B9B12BDA6EDC8BB46E310E3161F9DE521E1 |
+| Ubuntu 24.04 | Passed; 31/31 groups | Install, upgrade, rollback, removal: passed | `pulse-studio_0.29.0_amd64.deb` 9E8E4E4C7655B054DCBA796181821C2732897244D40526CCC2F11344ABD54E1A; executable 1854C1FB401A85AF8C55EE0A10B8402118C37D4B328AE9175A9974FB053B502E |
+
+All packages are unsigned (`code_signed: false`). Each artifact carries `build.json` with the source SHA, run, attempt, runner and these hashes.
+
+**Open timing observation (macOS VM).** At `ab00aa8` the corrective-audit push run 48007185471 failed `testSandboxInstrument` on macOS with one 5.05 ms callback at the moment the instrument helper crashed (limit 4.8 ms); the release-candidate run of the same SHA (48007202768) passed. Diagnostics added since show the time is spent inside the bounded spin for the helper's reply, so the thread was not running; the test now runs on a thread scheduled like a device callback (period = block). Four further hosted runs passed (worst 2.69–3.26 ms). The limit was not changed. Treat crash-moment timing on macOS as unqualified until measured on a physical Mac.
