@@ -469,6 +469,65 @@ public:
   return ok&&!e.instrument.loaded();
  }
  bool testArrangementSends(const File& dir){const bool r=pulse::testArrangementSendCompensation(e,dir);e.transport.setSource(nullptr);return r;}
+ // Recording round trip: record through the device callback (per-track takes and the raw
+ // multichannel file), place the takes in the Arrangement, save, reopen, and check that the
+ // reopened project plays back exactly what was recorded.
+ bool testRecordingRoundTrip(){
+  auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
+  auto root=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("pulse-record-roundtrip","");
+  if(!root.createDirectory().wasOk())return fail(__LINE__);
+  struct Cleanup{File f;~Cleanup(){f.deleteRecursively();}}cleanup{root};
+  constexpr int block=256,blocks=200,frames=block*blocks;constexpr double rate=48000;
+  auto signal=[](int channel,int i){switch(channel){
+   case 0:return .5f*(float)std::sin(6.283185307179586*440.0*i/rate);
+   case 1:return .6f*((float)(i%1000)/1000.f-.5f);
+   case 2:return .4f*(float)std::sin(6.283185307179586*220.0*i/rate);
+   default:return .3f*(float)std::sin(6.283185307179586*1500.0*i/rate+1.0);}};
+  pulse::bench::SyntheticDevice device(rate,block,4,2);e.audioDeviceAboutToStart(&device);
+  const auto takes=root.getChildFile("takes"),raw=root.getChildFile("raw.wav");
+  if(auto error=e.trackRecorder.start(takes,{{"Vocal",0,-1},{"Keys",2,3}},rate,4,block);error.isNotEmpty())return fail(__LINE__);
+  if(!e.multitrack.start(raw,rate,4,block))return fail(__LINE__);
+  std::vector<std::vector<float>> in(4,std::vector<float>(block));std::vector<float> l(block),r(block);float* outs[2]{l.data(),r.data()};
+  for(int k=0;k<blocks;++k){const float* ins[4];for(int c=0;c<4;++c){for(int i=0;i<block;++i)in[(size_t)c][(size_t)i]=signal(c,k*block+i);ins[c]=in[(size_t)c].data();}
+   e.audioDeviceIOCallbackWithContext(ins,4,outs,2,block,{});
+   Thread::sleep(5);}   // real-time pace (5.3 ms blocks): the disk writer drains as it would with a device
+  pulse::testLogLine("recorded: dropped "+String((int)e.trackRecorder.dropped.load())+" frames "+String((int64)e.trackRecorder.frames.load())+" active "+String((int)e.trackRecorder.active())+" multitrack missed "+String((int)e.multitrack.missedBlocks.load()));
+  if(e.trackRecorder.dropped.load()!=0||e.trackRecorder.frames.load()!=frames||e.multitrack.missedBlocks.load()!=0)return fail(__LINE__);
+  e.trackRecorder.stop();e.multitrack.stop();e.audioDeviceStopped();
+  // 1. The files hold exactly the input (24-bit WAV).
+  auto read=[&](const File& f,int channels)->std::unique_ptr<AudioBuffer<float>>{
+   std::unique_ptr<AudioFormatReader> reader(e.formats.createReaderFor(f));
+   if(!reader||(int)reader->numChannels!=channels||reader->lengthInSamples!=frames||reader->sampleRate!=rate)return nullptr;
+   auto b=std::make_unique<AudioBuffer<float>>(channels,frames);if(!reader->read(b.get(),0,frames,0,true,true))return nullptr;return b;};
+  const float lsb=2.f/8388608.f;
+  auto matches=[&](const AudioBuffer<float>& b,int channel,int source){for(int i=0;i<frames;++i)if(std::abs(b.getSample(channel,i)-signal(source,i))>lsb)return false;return true;};
+  const auto files=takes.findChildFiles(File::findFiles,false,"*.wav");if(files.size()!=2)return fail(__LINE__);
+  File vocalFile,keysFile;for(auto& f:files)(f.getFileName().startsWith("1-")?vocalFile:keysFile)=f;
+  {auto v=read(vocalFile,1),k=read(keysFile,2),m=read(raw,4);if(!v||!k||!m)return fail(__LINE__);
+   if(!matches(*v,0,0)||!matches(*k,0,2)||!matches(*k,1,3))return fail(__LINE__);
+   for(int c=0;c<4;++c)if(!matches(*m,c,c))return fail(__LINE__);}
+  // 2. Takes in the Arrangement, saved and reopened.
+  pulse::TimelineSession session;
+  for(auto& [name,file]:std::vector<std::pair<String,File>>{{"Vocal",vocalFile},{"Keys",keysFile}}){pulse::TimelineTrack t;t.name=name;pulse::AudioClip c;c.file=file;c.length=frames;t.clips.push_back(c);session.tracks.push_back(t);}
+  if(e.setTimeline(session,0).isNotEmpty())return fail(__LINE__);
+  const auto project=root.getChildFile("roundtrip.pulse");
+  if(saveProjectTo(project).isNotEmpty())return fail(__LINE__);
+  {pulse::TimelineSession empty;e.setTimeline(empty,0);}
+  lastLoadError.clear();loadProjectFrom(project);if(lastLoadError.isNotEmpty())return fail(__LINE__);
+  auto reopened=e.timelineSession();if(reopened.tracks.size()!=2)return fail(__LINE__);
+  for(int track=0;track<2;++track){
+   auto solo=reopened;for(int i=0;i<2;++i)solo.tracks[(size_t)i].mute=i!=track;
+   String error;auto src=pulse::TimelineSource::create(e.formats,solo,error);if(!src)return fail(__LINE__);
+   src->prepareToPlay(block,pulse::timelineRate);AudioBuffer<float> outBuf(src->playbackChannelCount(),frames);outBuf.clear();src->setNextReadPosition(0);
+   for(int k=0;k<blocks;++k){AudioSourceChannelInfo info(&outBuf,k*block,block);src->getNextAudioBlock(info);}
+   src->releaseResources();
+   const bool ok=track==0?matches(outBuf,0,0)&&matches(outBuf,1,0):matches(outBuf,0,2)&&matches(outBuf,1,3);
+   if(!ok){pulse::testLogLine("roundtrip track "+String(track)+": first sample "+String(outBuf.getSample(0,100),6)+" expected "+String(signal(track==0?0:2,100),6));return fail(__LINE__);}
+  }
+  pulse::testLogLine("recording round trip: "+String(frames)+" frames x 2 takes + 4-channel raw file, bit-exact at 24-bit after save and reopen");
+  {pulse::TimelineSession empty;e.setTimeline(empty,0);}
+  return true;
+ }
  bool testSessionMarkers(){
   using pulse::SessionMarkers;auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
   {SessionMarkers m;const auto r0=m.revision();
@@ -763,7 +822,7 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
 #if JUCE_WINDOWS && JUCE_ASIO
  AudioDeviceManager manager;for(auto* t:manager.getAvailableDeviceTypes())if(t->getTypeName().equalsIgnoreCase("ASIO"))ok=true;
 #endif
- setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testLiveAutomationEdit",pulse::testLiveAutomationEdit)&&ok;ok=pulse::runNativeTest("testSendCompensation",[]{if(!pulse::testSendCompensation())return false;Main preview(false);auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("pulse-send-comp","");dir.createDirectory();const bool r=preview.testArrangementSends(dir);dir.deleteRecursively();return r;})&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testLiveInstrument",[]{Main preview(false);return preview.testLiveInstrument();})&&ok;ok=pulse::runNativeTest("testAiSpectrum",[]{Main preview(false);return preview.testAiSpectrum();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxTimeline",[]{Main preview(false);return preview.testSandboxTimeline();})&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
+ setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testLiveAutomationEdit",pulse::testLiveAutomationEdit)&&ok;ok=pulse::runNativeTest("testSendCompensation",[]{if(!pulse::testSendCompensation())return false;Main preview(false);auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("pulse-send-comp","");dir.createDirectory();const bool r=preview.testArrangementSends(dir);dir.deleteRecursively();return r;})&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testRecordingRoundTrip",[]{Main preview(false);return preview.testRecordingRoundTrip();})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testLiveInstrument",[]{Main preview(false);return preview.testLiveInstrument();})&&ok;ok=pulse::runNativeTest("testAiSpectrum",[]{Main preview(false);return preview.testAiSpectrum();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxTimeline",[]{Main preview(false);return preview.testSandboxTimeline();})&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
    // Driver discovery report for the show-PC check: every backend and the devices it exposes.
    AudioDeviceManager manager;OwnedArray<AudioIODeviceType> types;manager.createAudioDeviceTypes(types);
    auto* root=new DynamicObject();Array<var> list;
