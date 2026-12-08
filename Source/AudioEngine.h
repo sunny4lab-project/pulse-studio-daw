@@ -545,7 +545,8 @@ public:
   });
   return true;
  }
- // sandboxed: host the effect in a helper process (live racks only; see PluginSandbox.h).
+ // sandboxed: host the effect in a helper process (see PluginSandbox.h). Arrangement track racks use the
+ // read-ahead wait policy (they render ahead of playback), live racks the real-time one.
  String changeInsertDescription(int rack,int slot,const PluginDescription* desc,bool sandboxed=false){
   if(rack<0||rack>lastRackIndex()||slot<0||slot>=pulse::insertsPerRack)return "Invalid insert slot";
   if(isTimelineRack(rack)&&clipLoop)return "Close the clip loop before changing track inserts.";
@@ -557,7 +558,7 @@ public:
    if(desc->isInstrument)return "Virtual instruments are not yet supported.";
    if(pulse::pluginsafety::isQuarantined(*desc))return pulse::pluginsafety::quarantineMessage(*desc);
    String error;
-   if(sandboxed){if(isTimelineRack(rack))return "Separate-process hosting is available for mixer, master and broadcast racks.";instance=pulse::sandbox::SandboxedPlugin::create(*desc,prep.sampleRate,prep.blockSize,error);}
+   if(sandboxed){instance=pulse::sandbox::SandboxedPlugin::create(*desc,prep.sampleRate,prep.blockSize,error);}
    else{pulse::pluginsafety::LoadGuard guard(*desc);instance=pluginFormats.createPluginInstance(*desc,prep.sampleRate,prep.blockSize,error);}
    if(!instance)return error.isEmpty()?String("Plugin load failed"):error;
    if(instance->getTotalNumInputChannels()!=2||instance->getTotalNumOutputChannels()!=2)return "Only stereo 2-in/2-out effects are supported";

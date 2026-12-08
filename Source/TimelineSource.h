@@ -7,6 +7,7 @@
 #include "TimelineMusic.h"
 #include "MixerTopology.h"
 #include "InsertRack.h"
+#include "PluginSandbox.h"
 namespace pulse {
 using Frame=juce::int64;
 inline constexpr double timelineRate=48000.0;
@@ -90,6 +91,14 @@ class TimelineSource final : public juce::PositionableAudioSource {
  std::atomic<int> preparedLatency{0};
  std::atomic<int>* reportedLatency=nullptr;
  juce::MidiBuffer trackMidi;
+ public:
+ // Crash-safe (separate-process) track effects: late blocks so far plus stopped helpers.
+ // Export compares this before and after so a missing effect never goes unnoticed.
+ std::uint64_t sandboxProblems()const{
+  std::uint64_t n=0;for(const auto& t:model.tracks)if(t.inserts)for(const auto& slot:t.inserts->slots)
+   if(auto* sb=dynamic_cast<const sandbox::SandboxedPlugin*>(slot.plugin.get()))n+=sb->lateBlocks()+(sb->stopped()?1000000u:0u);
+  return n;}
+ private:
  explicit TimelineSource(TimelineSession s):model(std::move(s)),mixes(model.tracks.size()),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
   for(std::size_t i=0;i<model.tracks.size();++i)mixes[i].laneLast.assign(model.tracks[i].pluginAutomation.size(),-1.f);
   for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
@@ -354,6 +363,8 @@ private:
  }
 
  void renderBlock(const juce::AudioSourceChannelInfo& info,Frame pos){
+  // Crash-safe track effects wait with the read-ahead policy here (export sets Offline itself).
+  sandbox::WaitPolicyScope sandboxPolicy(sandbox::waitPolicy()==sandbox::WaitPolicy::Offline?sandbox::WaitPolicy::Offline:sandbox::WaitPolicy::ReadAhead);
   info.clearActiveBufferRegion();
   std::fill(blockPeaks.begin(),blockPeaks.end(),std::array<float,2>{});
   for(int offset=0;offset<info.numSamples;offset+=renderFrames){

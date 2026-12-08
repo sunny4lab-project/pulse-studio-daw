@@ -171,6 +171,54 @@ public:
   auto noAction=clipCopy;noAction.action=Action::none;if(aiPage.applySuggestion(noAction))return fail(__LINE__);
   return true;
  }
+ // Crash-safe hosting on Arrangement track racks: same output as in-process, a hung helper is
+ // stopped after 8 late render blocks, export refuses to drop an effect, project round trip.
+ bool testSandboxTimeline(){
+  using pulse::sandbox::SandboxedPlugin;using pulse::sandbox::TestSandboxEffect;auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
+  String error;
+  auto session=[](std::unique_ptr<AudioPluginInstance> fx){pulse::TimelineSession m;pulse::TimelineTrack t;t.name="Synth";t.notes.push_back({0,48000*4,69,.8f});
+   t.inserts=std::make_shared<pulse::InsertRack>();t.inserts->slots[0].plugin=std::move(fx);t.inserts->visibleSlots=1;m.tracks.push_back(t);return m;};
+  auto render=[&](pulse::TimelineSource& src,int blocks){AudioBuffer<float> all(2,512*blocks),b(2,512);src.setNextReadPosition(0);
+   for(int k=0;k<blocks;++k){b.clear();src.getNextAudioBlock({&b,0,512});for(int c=0;c<2;++c)all.copyFrom(c,k*512,b,c,0,512);}return all;};
+  auto make=[&](std::unique_ptr<AudioPluginInstance> fx)->std::unique_ptr<pulse::TimelineSource>{
+   auto src=pulse::TimelineSource::create(e.formats,session(std::move(fx)),error);if(!src)return nullptr;src->enableTrackEffects();src->prepareToPlay(512,pulse::timelineRate);return src;};
+  // 1. Same result as the in-process effect.
+  auto local=std::make_unique<TestSandboxEffect>("gain");local->getParameters()[0]->setValue(.75f);
+  auto remote=SandboxedPlugin::create(TestSandboxEffect::description("gain"),pulse::timelineRate,512,error);if(!remote)return fail(__LINE__);
+  remote->getParameters()[0]->setValue(.75f);auto* remoteRaw=remote.get();
+  auto a=make(std::move(local)),b=make(std::move(remote));if(!a||!b)return fail(__LINE__);
+  const auto ra=render(*a,20),rb=render(*b,20);
+  for(int c=0;c<2;++c)for(int i=0;i<ra.getNumSamples();++i)if(std::abs(ra.getSample(c,i)-rb.getSample(c,i))>1e-6f)return fail(__LINE__);
+  if(ra.getMagnitude(0,0,ra.getNumSamples())<.01f||remoteRaw->lateBlocks()!=0||remoteRaw->stopped())return fail(__LINE__);
+  // 2. Export (offline policy) succeeds with a healthy helper.
+  auto wav=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-sandbox-timeline.wav");wav.deleteFile();
+  if(!pulse::renderTimelineWav(*b,wav,{},error)||!wav.existsAsFile())return fail(__LINE__);wav.deleteFile();
+  // 3. A hung helper: late blocks pass audio through, and after 8 in a row the effect is stopped.
+  auto hung=SandboxedPlugin::create(TestSandboxEffect::description("hang"),pulse::timelineRate,512,error);if(!hung)return fail(__LINE__);
+  auto* hungRaw=hung.get();auto h=make(std::move(hung));auto dry=make(nullptr);if(!h||!dry)return fail(__LINE__);
+  const auto t0=Time::getMillisecondCounterHiRes();const auto rh=render(*h,12);const double ms=Time::getMillisecondCounterHiRes()-t0;
+  pulse::testLogLine("hung track effect: 12 blocks in "+String(ms,1)+" ms, late "+String((int)hungRaw->lateBlocks())+", stalled "+String(hungRaw->stalled()?"yes":"no"));
+  if(!hungRaw->stalled()||hungRaw->crashed())return fail(__LINE__);
+  const auto rd=render(*dry,12);
+  for(int i=8*512;i<12*512;++i)if(std::abs(rh.getSample(0,i)-rd.getSample(0,i))>1e-6f)return fail(__LINE__);      // dry after the stop
+  // 4. Export refuses a stopped effect instead of silently leaving it out.
+  if(pulse::renderTimelineWav(*h,wav,{},error)||error.isEmpty()||wav.existsAsFile())return fail(__LINE__);
+  // 5. Engine: crash-safe loading on a track rack, saved and restored with the project.
+  pulse::TimelineSession m;pulse::TimelineTrack t;t.name="Synth";t.notes.push_back({0,48000,69,.8f});m.tracks.push_back(t);
+  if(e.setTimeline(m,0).isNotEmpty())return fail(__LINE__);
+  const int rack=e.timelineRackIndex(0);const auto desc=TestSandboxEffect::description("gain");
+  if(const auto r=e.changeInsertDescription(rack,0,&desc,true);r.isNotEmpty()){pulse::testLogLine("track sandbox load: "+r);return fail(__LINE__);}
+  if(!dynamic_cast<SandboxedPlugin*>(e.rackAt(rack).slots[0].plugin.get()))return fail(__LINE__);
+  auto file=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-sandbox-timeline.pulse");file.deleteFile();
+  if(saveProjectTo(file).isNotEmpty())return fail(__LINE__);
+  {auto xml=XmlDocument::parse(file);bool flagged=false;if(xml)for(auto* x:xml->getChildIterator())if(auto* tr=x->getChildByName("TrackInserts"))(void)tr;
+   const auto text=file.loadFileAsString();flagged=text.contains("<Effect")&&text.contains("sandbox=\"1\"");if(!flagged)return fail(__LINE__);}
+  if(e.changeInsertDescription(rack,0,nullptr).isNotEmpty())return fail(__LINE__);
+  lastLoadError.clear();loadProjectFrom(file);if(lastLoadError.isNotEmpty())return fail(__LINE__);
+  if(!dynamic_cast<SandboxedPlugin*>(e.rackAt(e.timelineRackIndex(0)).slots[0].plugin.get()))return fail(__LINE__);
+  file.deleteFile();file.getSiblingFile(file.getFileName()+".bak").deleteFile();
+  return true;
+ }
  bool testSandboxProject(){
   using pulse::sandbox::SandboxedPlugin;using pulse::sandbox::TestSandboxEffect;auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
   const int master=e.rackCount();const auto desc=TestSandboxEffect::description("gain");
@@ -685,7 +733,7 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
 #if JUCE_WINDOWS && JUCE_ASIO
  AudioDeviceManager manager;for(auto* t:manager.getAvailableDeviceTypes())if(t->getTypeName().equalsIgnoreCase("ASIO"))ok=true;
 #endif
- setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testLiveInstrument",[]{Main preview(false);return preview.testLiveInstrument();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
+ setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testLiveInstrument",[]{Main preview(false);return preview.testLiveInstrument();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxTimeline",[]{Main preview(false);return preview.testSandboxTimeline();})&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
    // Driver discovery report for the show-PC check: every backend and the devices it exposes.
    AudioDeviceManager manager;OwnedArray<AudioIODeviceType> types;manager.createAudioDeviceTypes(types);
    auto* root=new DynamicObject();Array<var> list;

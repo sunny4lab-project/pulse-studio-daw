@@ -25,6 +25,7 @@ class ProjectMedia {
    auto* node=xml->createNewChildElement("Effect");
    node->setAttribute("slot",i);
    node->setAttribute("bypass",slot.bypass.load());
+   if(dynamic_cast<const sandbox::SandboxedPlugin*>(slot.plugin.get())!=nullptr)node->setAttribute("sandbox",true);
    node->setAttribute("state",state.toBase64Encoding());
    node->addChildElement(slot.plugin->getPluginDescription().createXml().release());
   }
@@ -64,7 +65,9 @@ class ProjectMedia {
    if(pluginsafety::isQuarantined(description)){pluginsafety::notices().add(pluginsafety::quarantineMessage(description));continue;}
    try{
     juce::String error;
-    std::unique_ptr<juce::AudioPluginInstance> plugin;{pluginsafety::LoadGuard guard(description);plugin=e.pluginFormats.createPluginInstance(description,timelineRate,512,error);}
+    std::unique_ptr<juce::AudioPluginInstance> plugin;
+    if(node->getBoolAttribute("sandbox",false))plugin=sandbox::SandboxedPlugin::create(description,timelineRate,512,error);   // crash-safe: separate process
+    else{pluginsafety::LoadGuard guard(description);plugin=e.pluginFormats.createPluginInstance(description,timelineRate,512,error);}
     if(!plugin)return "Cannot restore "+description.name+": "+error;
     if(plugin->getTotalNumInputChannels()!=2||plugin->getTotalNumOutputChannels()!=2)
      return description.name+" is not a stereo effect.";

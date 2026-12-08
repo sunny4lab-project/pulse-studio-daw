@@ -44,6 +44,21 @@ struct CallbackBudget {
  CallbackBudget(const CallbackBudget&)=delete;CallbackBudget& operator=(const CallbackBudget&)=delete;
 };
 
+// How long a sandboxed effect may wait for its helper on the calling thread.
+// RealTime (device callback, default): half the block, capped by CallbackBudget.
+// ReadAhead (Arrangement render thread, which runs ~0.3 s ahead): twice the block; after 8 late
+//   blocks in a row the effect is treated as stalled and passes audio through until restarted.
+// Offline (export): up to 2 s per block; late blocks are counted so the export can fail.
+enum class WaitPolicy{RealTime,ReadAhead,Offline};
+inline WaitPolicy& waitPolicy()noexcept{thread_local WaitPolicy policy=WaitPolicy::RealTime;return policy;}
+struct WaitPolicyScope{
+ explicit WaitPolicyScope(WaitPolicy p)noexcept:previous(waitPolicy()){waitPolicy()=p;}
+ ~WaitPolicyScope(){waitPolicy()=previous;}
+ WaitPolicyScope(const WaitPolicyScope&)=delete;WaitPolicyScope& operator=(const WaitPolicyScope&)=delete;
+ WaitPolicy previous;
+};
+constexpr int stallAfterLateBlocks=8;
+
 using platform::SharedMemory;using platform::Doorbell;
 
 // ---- Control messages (XML in a MemoryBlock) -------------------------------------------------
@@ -170,6 +185,9 @@ public:
  ~SandboxedPlugin()override{if(!crashed()){juce::XmlElement x("Quit");call(x,500);}coordinator.reset();memory.close();} // explicit quit: JUCE's kill message can be lost on disconnect
 
  bool crashed()const noexcept{return dead.load(std::memory_order_relaxed);}
+ // Stopped responding in time on the Arrangement render thread (helper still alive); passes audio through.
+ bool stalled()const noexcept{return stall.load(std::memory_order_relaxed);}
+ bool stopped()const noexcept{return crashed()||stalled();}
  // The helper is dead if its heartbeat has not moved for 0.5 s since it was last seen moving.
  // Called after a late block and during control calls (cheap: two atomic loads).
  bool checkAlive()noexcept{
@@ -179,6 +197,8 @@ public:
   return true;
  }
  std::uint32_t lateBlocks()const noexcept{return late.load(std::memory_order_relaxed);}
+ // Arrangement racks only: helper that ran out of time 8 times in a row on the render thread.
+ void stallForTest()noexcept{stall=true;}
  bool showEditorWindow(){juce::XmlElement x("ShowEditor");auto r=call(x,3000);return r&&r->getBoolAttribute("ok");}
  bool remoteEditor()const noexcept{return editor;}
  const juce::MemoryBlock& cachedState()const noexcept{return lastState;} // last state read or written (for restarting after a crash)
@@ -192,8 +212,9 @@ public:
  void releaseResources()override{}
  void processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer&)override{
   const int n=buffer.getNumSamples();
-  if(crashed()||!shared||n>maxFrames||buffer.getNumChannels()<2)return;          // dry pass-through
-  double budget=.5*n/sampleRate;
+  if(stopped()||!shared||n>maxFrames||buffer.getNumChannels()<2)return;          // dry pass-through
+  const auto policy=waitPolicy();
+  double budget=policy==WaitPolicy::Offline?2.0:(policy==WaitPolicy::ReadAhead?2.0:.5)*n/sampleRate;
   if(const auto deadline=callbackDeadline();deadline!=Clock::time_point{}){
    const double left=std::chrono::duration<double>(deadline-Clock::now()).count();
    if(left<=0){late.fetch_add(1,std::memory_order_relaxed);return;}              // callback budget used up: pass through, don't wait
@@ -206,7 +227,10 @@ public:
   shared->frames.store(n,std::memory_order_relaxed);shared->request.store(req,std::memory_order_release);requestBell.ring(shared->request);
   std::uint32_t got=shared->response.load(std::memory_order_acquire);
   while(got!=req){if(!responseBell.waitChange(shared->response,got,budget)||crashed())break;got=shared->response.load(std::memory_order_acquire);}
-  if(got!=req){late.fetch_add(1,std::memory_order_relaxed);checkAlive();for(std::uint32_t i=0;i<count;++i)if(auto* p=proxies[shared->paramIndex[i]])p->dirty=true;return;}   // late: keep dry, resend parameters
+  if(got!=req){late.fetch_add(1,std::memory_order_relaxed);checkAlive();for(std::uint32_t i=0;i<count;++i)if(auto* p=proxies[shared->paramIndex[i]])p->dirty=true;   // late: keep dry, resend parameters
+   if(policy==WaitPolicy::ReadAhead&&++lateRun>=stallAfterLateBlocks)stall=true;
+   return;}
+  lateRun=0;
   for(int c=0;c<2;++c)std::memcpy(buffer.getWritePointer(c),slot[c],sizeof(float)*(size_t)n);
  }
  double getTailLengthSeconds()const override{return 0;}
@@ -278,7 +302,7 @@ private:
  void receive(const juce::MemoryBlock& m){auto x=unpack(m);if(!x)return;{const juce::ScopedLock r(replyLock);pending=std::move(x);}replyReady.signal();}
 
  juce::PluginDescription description;std::unique_ptr<Coordinator> coordinator;SharedMemory memory;Shared* shared=nullptr;Doorbell requestBell,responseBell;
- double sampleRate=48000;std::uint32_t sequence=0;std::atomic<bool> dead{false};std::atomic<std::uint32_t> lastBeat{0};std::atomic<juce::int64> lastBeatMs{0};std::atomic<std::uint32_t> late{0};bool editor=false;
+ double sampleRate=48000;std::uint32_t sequence=0;std::atomic<bool> dead{false},stall{false};int lateRun=0;std::atomic<std::uint32_t> lastBeat{0};std::atomic<juce::int64> lastBeatMs{0};std::atomic<std::uint32_t> late{0};bool editor=false;
  juce::Array<Proxy*> proxies;juce::MemoryBlock lastState;
  juce::CriticalSection callLock,replyLock;std::unique_ptr<juce::XmlElement> pending;juce::WaitableEvent replyReady;int nextId=0;
 };
