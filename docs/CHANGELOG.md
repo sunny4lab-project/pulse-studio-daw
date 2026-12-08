@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Arrangement: MIDI is drawn as labelled, track-coloured parts like audio clips (matching the approved frame), and track headers show the track kind (instrument or Audio) next to the level.
+
 - MIDI overdub now records the sustain pedal, pitch bend and other controllers along with the notes. They are saved with the project and played back through the live instrument on the exact sample; stopping or jumping releases the sustain pedal and re-centres pitch bend.
 
 - Crash-safe live instruments: on the Instruments page, **Load in a separate process (crash-safe)** hosts the live instrument in a helper process, with MIDI passed through shared memory. If it crashes or stops responding, only the instrument goes silent, the audio callback stays within its deadline, and the page says so; load it again to restart. Its editor opens in its own window.

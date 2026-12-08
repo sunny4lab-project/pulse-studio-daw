@@ -199,6 +199,20 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    const int now=self->e.markers.indexNear(original.seconds);
    if(now>=0)self->e.markers.rename(now,w->getTextEditorContents("name"));self->repaint();}),true);
  }
+ static juce::String trackKind(const pulse::TimelineTrack& t){
+  static const char* voices[]={"Sine","Electric keys","Organ","Pluck","Live instrument"};
+  if(!t.clips.empty())return t.notes.empty()?"Audio":"Audio + MIDI";
+  return t.notes.empty()?juce::String("Empty"):juce::String(voices[juce::jlimit(0,4,t.instrument)]);}
+ struct MidiPart{pulse::Frame start,end;std::size_t first,last;int low,high;};
+ std::vector<std::size_t> order;   // note indices sorted by start (paint only)
+ std::vector<MidiPart> midiParts(const pulse::TimelineTrack& t,pulse::Frame gap){
+  std::vector<MidiPart> parts;order.resize(t.notes.size());for(std::size_t i=0;i<order.size();++i)order[i]=i;
+  std::sort(order.begin(),order.end(),[&](std::size_t a,std::size_t b){return t.notes[a].start<t.notes[b].start;});
+  for(std::size_t k=0;k<order.size();++k){const auto& n=t.notes[order[k]];
+   if(parts.empty()||n.start>parts.back().end+gap)parts.push_back({n.start,n.start+n.length,k,k+1,n.pitch,n.pitch});
+   else{auto& p=parts.back();p.end=std::max(p.end,n.start+n.length);p.last=k+1;p.low=std::min(p.low,n.pitch);p.high=std::max(p.high,n.pitch);}}
+  for(auto& p:parts){p.low-=2;p.high+=2;}
+  return parts;}
  void addTimingMenu(juce::PopupMenu& m){
   if(!launcher)return;juce::PopupMenu t;const auto q=launcher->quantize();
   for(int k=0;k<pulse::launch::quantizeCount;++k){auto v=pulse::launch::quantizeFromInt(k);t.addItem(20+k,pulse::launch::quantizeName(v),true,v==q);}
@@ -331,7 +345,7 @@ public:
     g.drawFittedText(juce::String(index+1).paddedLeft('0',2),number.withHeight(title.getHeight()),juce::Justification::centredLeft,1);
     g.setFont(11.f);g.setColour(PulseTheme::text);
     g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),title,juce::Justification::centredLeft,1);
-    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText((t.mute?"MUTED ":t.solo?"SOLO ":"")+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft);
+    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText((t.mute?"MUTED ":t.solo?"SOLO ":"")+trackKind(t)+" | "+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft,1);
    }
    g.setColour(index%2?juce::Colour(0xff1a1d21):juce::Colour(0xff181a1e));g.fillRect(row);
    // Draw the beat grid after filling each lane, before painting any clips.
@@ -357,8 +371,20 @@ public:
      if(sourceEnd>sourceStart){g.setColour(colour.withAlpha(.85f));w->drawChannels(g,content,sourceStart,sourceEnd,1.f);}
     }
    }
-   for(const auto& note:t.notes){int left=(int)xAt(note.start,row),right=(int)xAt(note.start+note.length,row);if(right<=row.getX()||left>=row.getRight())continue;int noteY=row.getY()+3+(127-note.pitch)*std::max(1,row.getHeight()-7)/128;
-    g.setColour(colour);g.fillRoundedRectangle(juce::Rectangle<float>((float)left,(float)noteY,(float)std::max(3,right-left),4.f).getIntersection(row.toFloat()),1);
+   // MIDI parts (as in the approved frame): notes grouped into regions separated by a gap of
+   // more than one bar, each drawn like a clip with its label and the notes scaled to its range.
+   for(const auto& part:midiParts(t,(pulse::Frame)std::llround(barSeconds*pulse::timelineRate))){
+    int left=(int)xAt(part.start,row),right=(int)xAt(part.end,row);if(right<=row.getX()||left>=row.getRight())continue;
+    auto box=juce::Rectangle<int>(left,row.getY()+4,std::max(4,right-left-2),std::max(1,row.getHeight()-8)).getIntersection(row);if(box.isEmpty())continue;
+    g.setColour(PulseTheme::trackSurface.interpolatedWith(colour,.30f));g.fillRoundedRectangle(box.toFloat(),4);
+    g.setColour(colour);g.fillRect(box.getX()+2,box.getY(),std::max(0,box.getWidth()-4),2);
+    auto content=box.reduced(5,2);
+    if(content.getHeight()>=24){g.setFont(10.f);g.setColour(PulseTheme::text);g.drawFittedText(t.name.isNotEmpty()?t.name:juce::String("MIDI"),content.removeFromTop(14),juce::Justification::centredLeft,1);}
+    const int span=std::max(1,part.high-part.low);
+    for(std::size_t k=part.first;k<part.last;++k){const auto& note=t.notes[order[k]];
+     int nl=(int)xAt(note.start,row),nr=(int)xAt(note.start+note.length,row);if(nr<=content.getX()||nl>=content.getRight())continue;
+     const int noteY=content.getY()+(part.high-note.pitch)*std::max(1,content.getHeight()-3)/span;
+     g.setColour(colour.brighter(.25f));g.fillRoundedRectangle(juce::Rectangle<float>((float)nl,(float)noteY,(float)std::max(3,nr-nl-1),3.f).getIntersection(content.toFloat()),1);}
    }
   }
   for(int i=0;i<e.markers.size();++i){// session markers: flag in the ruler, faint line through the lanes
