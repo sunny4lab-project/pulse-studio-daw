@@ -78,7 +78,8 @@ public:
    if(st==S::Ready){
     auto options=juce::MessageBoxOptions::makeOptionsOkCancel(juce::MessageBoxIconType::QuestionIcon,"Install update",
      "Install Pulse Studio "+updater.snapshot().version+" now?\n\nSave your project first. Projects saved by a newer version may not open in older versions.","Install","Cancel",this);
-    juce::AlertWindow::showAsync(options,[safe=juce::Component::SafePointer<SettingsPage>(this)](int result){
+    juce::Component::SafePointer<SettingsPage> safe(this);   /* named first: MSVC mis-deduces `this` in a nested init-capture */
+    juce::AlertWindow::showAsync(options,[safe](int result){
      if(!safe||result!=1)return;safe->updateStatus.setText(safe->updater.install(safe->onQuitForUpdate),juce::dontSendNotification);});
    }};
   updateCandidates.onClick=[this]{updater.includePrereleases=updateCandidates.getToggleState();if(onUpdatePreferences)onUpdatePreferences();};
