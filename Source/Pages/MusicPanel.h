@@ -109,7 +109,7 @@ public:
   next.onClick=[this]{pageStart=std::min(pulse::timelineLimit-pageFrames,pageStart+pageFrames);canvas.repaint();message("Page starts at "+juce::String(pageStart/48000)+" s");};
   clear.onClick=[this]{if(automation())points().clear();else track.notes.clear();canvas.repaint();};
   apply.onClick=[this]{track.pluginAutomation.erase(std::remove_if(track.pluginAutomation.begin(),track.pluginAutomation.end(),[](const pulse::PluginAutomation& l){return l.points.empty();}),track.pluginAutomation.end());// an emptied lane is removed
-   if(applyTrack&&applyTrack(track))message("Applied to arrangement. Play in Timeline.");else message("Stop audio before applying changes.");};
+   if(applyTrack&&applyTrack(track))message(automation()?"Automation applied (works while playing).":"Applied to arrangement. Play in Timeline.");else message(automation()?"Automation could not be applied.":"Stop audio before applying note or instrument changes. Automation changes apply while playing.");};
   importMidi.onClick=[this]{importFile();};record.onClick=[this]{beginCapture();};stop.onClick=[this]{finishCapture();};
   message("Left-click add; right-click remove. Apply changes, then play. 8-second pages.");setSize(850,650);startTimerHz(5);
  }

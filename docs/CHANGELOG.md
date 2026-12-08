@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Automation can be edited while the arrangement plays: in the MIDI and automation panel, **Apply** on gain, pan or effect-parameter lanes updates playback within one render block with a 10 ms glide, without stopping or moving the transport. Note and instrument changes still need audio stopped.
+
 - Send delay compensation verified: a new end-to-end test sends an impulse through channels, buses and Arrangement tracks with different plugin latencies and checks that the dry signal and the reverb/delay echo each arrive at a single sample in compensated mode, and immediately in low-latency mode. No code change was needed; the issue register entry that listed it as open was out of date.
 
 - Crash-safe hosting for Arrangement track effects: **Load in a separate process (crash-safe)** now works on track racks too, and is saved with the project. If the effect crashes or keeps missing its render deadline, that slot passes audio through and shows how to restart it; exporting the arrangement refuses to render without it.

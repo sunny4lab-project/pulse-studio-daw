@@ -61,6 +61,15 @@ class TimelineSource final : public juce::PositionableAudioSource {
  struct Item {const AudioClip* clip;std::unique_ptr<juce::AudioFormatReader> reader;};
  static constexpr int renderFrames=512;
  static constexpr int mixRampFrames=480;
+ // Automation the render thread reads: one immutable snapshot for all tracks, swapped
+ // by the message thread while playing (hazard-pointer protected, freed on the message thread).
+ struct AutomationSet{std::vector<AutomationPoint> gain,pan;std::vector<PluginAutomation> plugin;};
+ struct AutomationSnapshot{std::uint64_t version=0;std::vector<AutomationSet> tracks;};
+ std::atomic<const AutomationSnapshot*> automationPublished{nullptr},automationHazard{nullptr};
+ std::vector<std::unique_ptr<AutomationSnapshot>> automationOwned;   // message thread
+ std::uint64_t automationVersion=0;                                    // message thread
+ std::uint64_t automationSeen=0;                                       // render thread
+ static constexpr int automationRampFrames=480;                        // 10 ms crossfade after a live edit
  struct TrackMixState {
   std::atomic<float> gain{1.f},pan{0.f};
   std::atomic<bool> mute{false},solo{false};
@@ -74,6 +83,9 @@ class TimelineSource final : public juce::PositionableAudioSource {
   StereoAlignDelay alignment;
   int plannedLatency=0, appliedDelay=-1;
   std::vector<float> laneLast; // last value sent per plugin automation lane (render thread)
+  // Live automation edits: envelope and plugin-parameter values glide from where they were.
+  float lastEnvGain=1.f,lastEnvPan=0.f,envFromGain=1.f,envFromPan=0.f;int envRampLeft=0;
+  std::vector<float> laneFrom;int laneRampLeft=0;bool laneRampStart=false;
  };
  static_assert(std::atomic<float>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
  TimelineSession model;std::vector<Item> items;
@@ -99,8 +111,13 @@ class TimelineSource final : public juce::PositionableAudioSource {
    if(auto* sb=dynamic_cast<const sandbox::SandboxedPlugin*>(slot.plugin.get()))n+=sb->lateBlocks()+(sb->stopped()?1000000u:0u);
   return n;}
  private:
+ void publishAutomation(std::unique_ptr<AutomationSnapshot> snap){
+  snap->version=++automationVersion;automationPublished.store(snap.get(),std::memory_order_seq_cst);automationOwned.push_back(std::move(snap));
+  // Free snapshots that are neither published nor being read by the render thread.
+  const auto* busy=automationHazard.load(std::memory_order_seq_cst);const auto* live=automationPublished.load(std::memory_order_seq_cst);
+  automationOwned.erase(std::remove_if(automationOwned.begin(),automationOwned.end(),[&](const std::unique_ptr<AutomationSnapshot>& p){return p.get()!=busy&&p.get()!=live;}),automationOwned.end());}
  explicit TimelineSource(TimelineSession s):model(std::move(s)),mixes(model.tracks.size()),blockPeaks(model.tracks.size()),trackPeaks(model.tracks.size()){
-  for(std::size_t i=0;i<model.tracks.size();++i)mixes[i].laneLast.assign(model.tracks[i].pluginAutomation.size(),-1.f);
+  for(auto& mix:mixes){mix.laneLast.assign(maxPluginLanes,-1.f);mix.laneFrom.assign(maxPluginLanes,0.f);}   // sized for any later edit
   for(auto& pair:trackPeaks)for(auto& peak:pair)peak.store(0,std::memory_order_relaxed);
  }
 public:
@@ -111,11 +128,8 @@ public:
    if(!std::isfinite(t.gain)||t.gain<0||t.gain>4||!std::isfinite(t.pan)||std::abs(t.pan)>1){error="Invalid track gain/pan.";return {};}
    if(t.bus<-1||t.bus>=10){error="Invalid arrangement bus.";return {};}
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
-   if(t.instrument<0||t.instrument>liveInstrumentVoice||!validAutomation(t.gainAutomation,timelineLimit,0,4)||!validAutomation(t.panAutomation,timelineLimit,-1,1)){error="Invalid instrument or automation.";return {};}
-   if((int)t.pluginAutomation.size()>maxPluginLanes){error="Too many plugin automation lanes.";return {};}
-   for(std::size_t a=0;a<t.pluginAutomation.size();++a){const auto& lane=t.pluginAutomation[a];
-    if(lane.slot<0||lane.slot>=insertsPerRack||lane.parameter<0||lane.parameter>=4096||lane.points.empty()||!validAutomation(lane.points,timelineLimit,0,1)){error="Invalid plugin automation.";return {};}
-    for(std::size_t b=0;b<a;++b)if(t.pluginAutomation[b].slot==lane.slot&&t.pluginAutomation[b].parameter==lane.parameter){error="Duplicate plugin automation lane.";return {};}}
+   if(t.instrument<0||t.instrument>liveInstrumentVoice){error="Invalid instrument or automation.";return {};}
+   if(error=automationError(t.gainAutomation,t.panAutomation,t.pluginAutomation);error.isNotEmpty())return {};
    for(auto& n:t.notes)if(n.start<0||n.start>=timelineLimit||n.length<=0||n.length>timelineLimit-n.start||n.pitch<0||n.pitch>127||!std::isfinite(n.velocity)||n.velocity<0||n.velocity>1){error="Invalid MIDI note.";return {};}
    for(auto& c:t.clips){
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(c.file));
@@ -140,8 +154,31 @@ public:
     send.setCurrentAndTargetValue(mix.sends[channel]);
    }
   }
+  {auto snap=std::make_unique<AutomationSnapshot>();for(auto& t:src->model.tracks)snap->tracks.push_back({t.gainAutomation,t.panAutomation,t.pluginAutomation});src->publishAutomation(std::move(snap));}
   src->total=src->model.length();error.clear();return src;
  }
+ static juce::String automationError(const std::vector<AutomationPoint>& gain,const std::vector<AutomationPoint>& pan,const std::vector<PluginAutomation>& plugin){
+  if(!validAutomation(gain,timelineLimit,0,4)||!validAutomation(pan,timelineLimit,-1,1))return "Invalid instrument or automation.";
+  if((int)plugin.size()>maxPluginLanes)return "Too many plugin automation lanes.";
+  for(std::size_t a=0;a<plugin.size();++a){const auto& lane=plugin[a];
+   if(lane.slot<0||lane.slot>=insertsPerRack||lane.parameter<0||lane.parameter>=4096||lane.points.empty()||!validAutomation(lane.points,timelineLimit,0,1))return "Invalid plugin automation.";
+   for(std::size_t b=0;b<a;++b)if(plugin[b].slot==lane.slot&&plugin[b].parameter==lane.parameter)return "Duplicate plugin automation lane.";}
+  return {};}
+ // Message thread, any time (also while playing): replaces one track's gain, pan and
+ // plugin-parameter automation. Playback picks it up on the next render block and glides
+ // from the current values over 10 ms; nothing is reallocated or reset on the render thread.
+ juce::String setTrackAutomation(int index,std::vector<AutomationPoint> gain,std::vector<AutomationPoint> pan,std::vector<PluginAutomation> plugin){
+  if(index<0||index>=(int)model.tracks.size())return "Invalid track.";
+  if(auto error=automationError(gain,pan,plugin);error.isNotEmpty())return error;
+  const auto* current=automationPublished.load(std::memory_order_acquire);
+  auto snap=std::make_unique<AutomationSnapshot>();
+  if(current)snap->tracks=current->tracks;else snap->tracks.resize(model.tracks.size());
+  snap->tracks[(size_t)index]={gain,pan,plugin};
+  auto& t=model.tracks[(size_t)index];t.gainAutomation=std::move(gain);t.panAutomation=std::move(pan);t.pluginAutomation=std::move(plugin);   // the render thread never reads these
+  publishAutomation(std::move(snap));
+  return {};}
+ std::uint64_t automationRevision()const noexcept{return automationVersion;}
+ ~TimelineSource()override{automationPublished.store(nullptr);automationOwned.clear();}
  void enableBusOutputs(){routed=true;}
  void enableTrackSends(){trackSends=true;}
  void enableTrackEffects(bool compensated=false,std::atomic<int>* report=nullptr){
@@ -234,21 +271,23 @@ public:
  }
 private:
  // Sends automated parameter values for one slot at the start of a block (only when they change).
- static void applyPluginAutomation(const TimelineTrack& track,TrackMixState& mix,int slotIndex,juce::AudioPluginInstance& plugin,Frame start){
+ // `rampLeft` > 0 right after a live edit: the value glides from where the parameter was.
+ static void applyPluginAutomation(const std::vector<PluginAutomation>& lanes,TrackMixState& mix,int slotIndex,juce::AudioPluginInstance& plugin,Frame start,int rampLeft,bool capture){
   const auto& params=plugin.getParameters();
-  for(std::size_t i=0;i<track.pluginAutomation.size()&&i<mix.laneLast.size();++i){
-   const auto& lane=track.pluginAutomation[i];if(lane.slot!=slotIndex||!juce::isPositiveAndBelow(lane.parameter,params.size()))continue;
-   auto* p=params[lane.parameter];const float v=juce::jlimit(0.f,1.f,automationAt(lane.points,start,p->getValue()));
+  for(std::size_t i=0;i<lanes.size()&&i<mix.laneLast.size();++i){
+   const auto& lane=lanes[i];if(lane.slot!=slotIndex||!juce::isPositiveAndBelow(lane.parameter,params.size()))continue;
+   auto* p=params[lane.parameter];float v=juce::jlimit(0.f,1.f,automationAt(lane.points,start,p->getValue()));
+   if(rampLeft>0){if(capture)mix.laneFrom[i]=p->getValue();const float k=(float)rampLeft/(float)automationRampFrames;v+=(mix.laneFrom[i]-v)*k;}
    if(std::abs(v-mix.laneLast[i])>1e-5f){p->setValue(v);mix.laneLast[i]=v;}
   }
  }
  static constexpr int automationStep=64;
- static bool laneMovesWithin(const TimelineTrack& track,int slotIndex,Frame start,int frames){
-  for(const auto& lane:track.pluginAutomation){if(lane.slot!=slotIndex||lane.points.empty())continue;
+ static bool laneMovesWithin(const std::vector<PluginAutomation>& lanes,int slotIndex,Frame start,int frames){
+  for(const auto& lane:lanes){if(lane.slot!=slotIndex||lane.points.empty())continue;
    if(std::abs(automationAt(lane.points,start,0.f)-automationAt(lane.points,start+frames,0.f))>1e-5f)return true;}
   return false;
  }
- bool processTrackRack(InsertRack& rack,TrackMixState& mix,int frames,const TimelineTrack& track,Frame start){
+ bool processTrackRack(InsertRack& rack,TrackMixState& mix,int frames,const std::vector<PluginAutomation>& lanes,Frame start){
   if(rack.renderFailed.load(std::memory_order_relaxed))return false;
   if(rack.latency(compensateTrackEffects)!=mix.plannedLatency){
    rack.renderFailed.store(true,std::memory_order_relaxed);
@@ -271,12 +310,13 @@ private:
     float* channels[]={trackScratch.getWritePointer(0),trackScratch.getWritePointer(1)};
     // Automation that moves inside this block is applied every 64 frames (sub-blocks),
     // so parameter ramps are smooth rather than stepping once per render block.
-    const int step=!track.pluginAutomation.empty()&&laneMovesWithin(track,i,start,frames)?automationStep:frames;
+    const bool ramping=mix.laneRampLeft>0;
+    const int step=!lanes.empty()&&(ramping||laneMovesWithin(lanes,i,start,frames))?automationStep:frames;
     for(int done=0;done<frames;done+=step){
      const int count=std::min(step,frames-done);
      float* part[]={channels[0]+done,channels[1]+done};juce::AudioBuffer<float> block(part,2,count);
      trackMidi.clear();
-     if(!track.pluginAutomation.empty())applyPluginAutomation(track,mix,i,*slot.plugin,start+done);
+     if(!lanes.empty())applyPluginAutomation(lanes,mix,i,*slot.plugin,start+done,std::max(0,mix.laneRampLeft-done),mix.laneRampStart&&done==0);
      slot.plugin->processBlock(block,trackMidi);
     }
     if(invalidPluginOutput(channels,frames)){// broken plugin: dry signal for this block, then bypass the slot
@@ -308,12 +348,15 @@ private:
  static float trackBalance(const TimelineTrack& track,const TimelineTrackMix& mix)noexcept{
   return track.panAutomation.empty()?mix.pan:mix.automationPanOffset;
  }
+ static float trackFader(const AutomationSet& a,const TimelineTrackMix& mix)noexcept{return a.gain.empty()?mix.gain:mix.automationGainTrim;}
+ static float trackBalance(const AutomationSet& a,const TimelineTrackMix& mix)noexcept{return a.pan.empty()?mix.pan:mix.automationPanOffset;}
  static float trackGate(const TimelineTrackMix& mix,bool anySolo)noexcept{
   return mix.mute||(anySolo&&!mix.solo)?0.f:1.f;
  }
- void mixTrack(const TimelineTrack& track,TrackMixState& mix,Frame start,int frames){
-  if(track.gainAutomation.empty()&&track.panAutomation.empty()
+ void mixTrack(const AutomationSet& a,TrackMixState& mix,Frame start,int frames){
+  if(a.gain.empty()&&a.pan.empty()&&mix.envRampLeft==0
      &&!mix.fader.isSmoothing()&&!mix.balance.isSmoothing()&&!mix.gate.isSmoothing()){
+   mix.lastEnvGain=1.f;mix.lastEnvPan=0.f;
    const auto gain=mix.fader.getCurrentValue()*mix.gate.getCurrentValue();
    const auto pan=mix.balance.getCurrentValue();
    for(int channel=0;channel<2;++channel)
@@ -323,8 +366,11 @@ private:
   auto* left=trackScratch.getWritePointer(0);
   auto* right=trackScratch.getWritePointer(1);
   for(int i=0;i<frames;++i){
-   const float gain=mix.gate.getNextValue()*mix.fader.getNextValue()*automationAt(track.gainAutomation,start+i,1.f);
-   const float pan=std::clamp(mix.balance.getNextValue()+automationAt(track.panAutomation,start+i,0.f),-1.f,1.f);
+   float envGain=automationAt(a.gain,start+i,1.f),envPan=automationAt(a.pan,start+i,0.f);
+   if(mix.envRampLeft>0){const float k=(float)mix.envRampLeft--/(float)automationRampFrames;envGain+=(mix.envFromGain-envGain)*k;envPan+=(mix.envFromPan-envPan)*k;}
+   mix.lastEnvGain=envGain;mix.lastEnvPan=envPan;
+   const float gain=mix.gate.getNextValue()*mix.fader.getNextValue()*envGain;
+   const float pan=std::clamp(mix.balance.getNextValue()+envPan,-1.f,1.f);
    left[i]*=gain*std::min(1.f,1.f-pan);
    right[i]*=gain*std::min(1.f,1.f+pan);
   }
@@ -366,6 +412,16 @@ private:
   // Crash-safe track effects wait with the read-ahead policy here (export sets Offline itself).
   sandbox::WaitPolicyScope sandboxPolicy(sandbox::waitPolicy()==sandbox::WaitPolicy::Offline?sandbox::WaitPolicy::Offline:sandbox::WaitPolicy::ReadAhead);
   info.clearActiveBufferRegion();
+  // Automation snapshot for this block (hazard pointer: the message thread will not free it).
+  const AutomationSnapshot* automation=nullptr;
+  do{automation=automationPublished.load(std::memory_order_seq_cst);automationHazard.store(automation,std::memory_order_seq_cst);}while(automation!=automationPublished.load(std::memory_order_seq_cst));
+  struct HazardRelease{std::atomic<const AutomationSnapshot*>& h;~HazardRelease(){h.store(nullptr,std::memory_order_release);}}hazardRelease{automationHazard};
+  if(!automation||automation->tracks.size()!=model.tracks.size())return;
+  if(automation->version!=automationSeen){
+   if(automationSeen!=0)for(auto& mix:mixes){   // a live edit: glide envelopes and plugin parameters
+    mix.envFromGain=mix.lastEnvGain;mix.envFromPan=mix.lastEnvPan;mix.envRampLeft=automationRampFrames;
+    mix.laneRampStart=true;mix.laneRampLeft=automationRampFrames;std::fill(mix.laneLast.begin(),mix.laneLast.end(),-1.f);}
+   automationSeen=automation->version;}
   std::fill(blockPeaks.begin(),blockPeaks.end(),std::array<float,2>{});
   for(int offset=0;offset<info.numSamples;offset+=renderFrames){
    const int frames=std::min(renderFrames,info.numSamples-offset);
@@ -379,8 +435,9 @@ private:
    for(std::size_t i=0;i<model.tracks.size();++i){
     const auto& track=model.tracks[i];
     auto& mix=mixes[i];
-    mix.fader.setTargetValue(trackFader(track,mix.sampled));
-    mix.balance.setTargetValue(trackBalance(track,mix.sampled));
+    const auto& lanes=automation->tracks[i];
+    mix.fader.setTargetValue(trackFader(lanes,mix.sampled));
+    mix.balance.setTargetValue(trackBalance(lanes,mix.sampled));
     mix.gate.setTargetValue(trackGate(mix.sampled,anySolo));
     if(trackSends)for(int send=0;send<2;++send)
      mix.sendLevels[send].setTargetValue(mix.sampled.sends[send]);
@@ -408,14 +465,15 @@ private:
      }
     }
     auto& inserts=*track.inserts;
-    const int processedLatency=trackEffectsPrepared&&processTrackRack(inserts,mix,frames,track,start)?mix.plannedLatency:0;
+    const int processedLatency=trackEffectsPrepared&&processTrackRack(inserts,mix,frames,lanes.plugin,start)?mix.plannedLatency:0;
+    mix.laneRampStart=false;mix.laneRampLeft=std::max(0,mix.laneRampLeft-frames);
     const int trackDelay=timelineDelay-processedLatency;
     if(mix.appliedDelay!=trackDelay){
      if(timelineDelay>0)mix.alignment.configure(trackDelay);
      mix.appliedDelay=trackDelay;
     }
     if(trackDelay>0)mix.alignment.process(trackScratch.getWritePointer(0),trackScratch.getWritePointer(1),frames);
-    mixTrack(track,mix,start-timelineDelay,frames);
+    mixTrack(lanes,mix,start-timelineDelay,frames);
     for(int channel=0;channel<2;++channel){
      if(output+channel>=info.buffer->getNumChannels())continue;
      info.buffer->addFrom(output+channel,info.startSample+offset,trackScratch,channel,0,frames);
