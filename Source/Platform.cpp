@@ -153,13 +153,18 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
 #else
  #if defined(PULSE_HAS_OS_SYNC)
   if(__builtin_available(macOS 14.4,*)){
-   os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)(remaining*1e9));
+   // Wake-ups are immediate, but a timed wait can end about 1 ms late (timer coalescing),
+   // which overruns an audio budget of a few ms. As on Windows: for precise waits, block
+   // only while there are more than 3 ms to spare and yield-spin through the final stretch.
+   if(!precise)os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)(remaining*1e9));
+   else if(remaining>0.004)os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)((remaining-0.003)*1e9));
+   else std::this_thread::yield();
    continue;
   }
  #endif
   // Fallback: sleeps that can oversleep are kept to a quarter of the time left; near the deadline, yield-spin.
   if(!precise)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(.005,remaining)));
-  else if(remaining>0.001)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
+  else if(remaining>0.003)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
   else std::this_thread::yield();
 #endif
  }
