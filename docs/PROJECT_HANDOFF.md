@@ -31,4 +31,5 @@ CI records its source SHA, workflow run and attempt, runner platform, and CTest 
 - [Approved Arrangement frame](https://www.figma.com/design/iv9yuqKYCgO6PBKiqD4iVv?node-id=2-2)
 - [Issue and feature register](KNOWN_ISSUES.md)
 - [Outstanding checklist](OUTSTANDING.md)
+- [Release candidate notes](RELEASE_CANDIDATE.md)
 - [Hardware acceptance](HARDWARE_ACCEPTANCE.md)

@@ -21,14 +21,14 @@ Status words:
 | Playback-safe automation editing | Verified | `testLiveAutomationEdit` |
 | Crash-safe Arrangement track effects | Verified | `testSandboxTimeline` |
 | Crash-safe mixer inserts | Verified | `testPluginSandbox`, `testSandboxProject` |
-| Crash-safe live virtual instrument | Verified at `a74305d` | `testSandboxInstrument` |
+| Crash-safe live virtual instrument | Verified | `testSandboxInstrument` |
 | Per-channel FFT for AI Engineer | Verified | `testAiSpectrum`, CTest `testChannelSpectrum` |
 | Quantized transitions (cues, markers, scenes) | Verified | `testCueLaunch` |
 | Recording round trip | Verified | `testRecordingRoundTrip` |
 | Full project and scene persistence | Verified | `testScenePersistence` (reopened in a second instance) |
 | Additional independent Broadcast destinations | Verified | `testBroadcastCopies` (Broadcast 2 and 3) |
-| MIDI overdub of sustain, pitch bend and controllers | Implemented | Added in `4d9ec95`; CI for that revision pending |
-| Arrangement visual parity (approved frame) | Implemented | MIDI parts and track kind in `e774b82`; CI pending |
+| MIDI overdub of sustain, pitch bend and controllers | Verified | `testLiveInstrument` |
+| Arrangement visual parity (approved frame) | Implemented | MIDI parts and track kind; captured at three sizes in CI and compared by eye with the frame (no automated image comparison) |
 | Context menus | Complete as specified | The approved Figma and HTML define only the Project menu, which exists. No further menus are specified; none were invented. |
 | Visual parity of the other eleven Figma frames | Incomplete | Not re-compared in this pass. Recorded in `design/UI_PARITY.md`. |
 | Broadcast automation for pan, buses and broadcast master | Incomplete | Only per-channel fader and mute lanes exist (BC-04). |
@@ -45,7 +45,7 @@ Status words:
 | Real third-party plugins (state, parameters, crash isolation, true peak) | Hardware-blocked | PLUG-02, PLUG-03, MIX-03, BC-03 |
 | Live instrument and keyboard, MIDI input latency | Hardware-blocked | MIDI-01 |
 | Sustained CPU/RAM and dropouts on the show PC | Hardware-blocked | PERF-01, `--benchmark --gate` |
-| Hung-helper timing on a physical Mac | Hardware-blocked | Hosted macOS VM only; PLUG-03 |
+| Hung-helper and crash-moment timing on a physical Mac | Hardware-blocked | Hosted macOS VM only, with occasional stalls (PLUG-03, development status) |
 | Operator trial of Broadcast automation and quantized cues | Hardware-blocked | BC-04, LAUNCH-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 
@@ -54,7 +54,7 @@ Status words:
 | Requirement | Status |
 | --- | --- |
 | Windows installer with install / upgrade / uninstall check | Verified in CI |
-| Rollback (installing an older version over a newer one) | See development status for the release-candidate result |
-| macOS and Ubuntu packages | See development status for the release-candidate result |
+| Rollback (installing an older version over a newer one) | Verified in CI on Windows, macOS and Ubuntu |
+| macOS `.dmg` and Ubuntu `.deb` with install / upgrade / rollback / uninstall check | Verified in CI |
 | Code signing (Windows Authenticode, macOS Developer ID and notarization) | Credential-blocked |
 | Production release | Not published; needs the hardware items above and signing |

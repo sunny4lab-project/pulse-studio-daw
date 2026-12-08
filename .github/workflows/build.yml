@@ -193,6 +193,7 @@ jobs:
           $manifest.code_signed = $signed
           $manifest | ConvertTo-Json | Set-Content verification/build.json
           Copy-Item verification/build.json installer-output/build.json
+          Get-Content installer-output/build.json
       - name: Show-PC check script (report only)
         if: runner.os == 'Windows'
         timeout-minutes: 15
