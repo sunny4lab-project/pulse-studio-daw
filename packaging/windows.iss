@@ -15,7 +15,13 @@
   #error AppExe is required: ISCC /DAppExe="...\Pulse Studio.exe" packaging\windows.iss
 #endif
 #ifndef AppVersion
-  #define AppVersion GetVersionNumbersString(AppExe)
+  ; ProductVersion ("0.28.0") so the uninstall entry matches what the app reports;
+  ; fall back to the numeric file version.
+  #define AppVersion GetStringFileInfo(AppExe, "ProductVersion")
+  #if AppVersion == ""
+    #undef AppVersion
+    #define AppVersion GetVersionNumbersString(AppExe)
+  #endif
 #endif
 
 [Setup]

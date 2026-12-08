@@ -155,7 +155,8 @@ jobs:
             $entries = @(Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { $_.PSChildName -eq 'PulseStudioDAW_is1' })
             if ($entries.Count -ne 1) { throw "Expected one uninstall entry, found $($entries.Count)" }
             $displayVersion = (Get-ItemProperty $entries[0].PSPath).DisplayVersion
-            if ($displayVersion -ne $exe.VersionInfo.ProductVersion -and $exe.VersionInfo.ProductVersion -notlike "$displayVersion*") { throw "Uninstall entry version $displayVersion does not match the executable" }
+            $normal = { param($v) ($v -replace '(\.0)+$', '') }
+            if ((& $normal $displayVersion) -ne (& $normal $exe.VersionInfo.ProductVersion)) { throw "Uninstall entry version $displayVersion does not match the executable ($($exe.VersionInfo.ProductVersion))" }
           } finally {
             if (Test-Path -LiteralPath $uninstaller) {
               $removal = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
