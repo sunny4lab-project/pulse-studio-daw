@@ -589,6 +589,77 @@ public:
  // Instrument rack: independent instruments with their own MIDI assignment, mixer channel,
  // Arrangement track (notes, gain, pan, mute, solo, automation of the instrument's parameters),
  // overdub, crash isolation and project recall.
+ // House controls (MIX-01), from each control's handler to the audio output: channel fader, pan,
+ // bus assignment, mute, solo; bus fader, pan, mute, solo; master fader and mute; insert slot ->
+ // rack selection and bypass; master strip pinned while the bank scrolls; project recall.
+ bool testMixerControls(){
+  auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
+  if(!prepareMixerSampleForCapture()||strips.size()<2||outputStrips.size()!=B+1)return fail(__LINE__);
+  auto project=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-mixer-controls.pulse");project.deleteFile();
+  pulse::bench::SyntheticDevice device(48000,256,2,2);e.audioDeviceAboutToStart(&device);
+  std::vector<float> in(256,.2f),l(256),r(256);const float* ins[2]{in.data(),in.data()};float* outs[2]{l.data(),r.data()};
+  auto measure=[&](int blocks=40){for(int k=0;k<blocks;++k)e.audioDeviceIOCallbackWithContext(ins,2,outs,2,256,{});return std::pair<float,float>{l[255],r[255]};};
+  auto near=[](float a,float b,float tol){return std::abs(a-b)<=tol;};
+  bool ok=true;auto done=[&](int line){ok=false;return fail(line);};
+  auto* s0=strips[0];auto* s1=strips[1];
+  [&]{
+   for(auto* st:strips){st->c.source=-1;st->c.rightSource=-1;st->mute.setToggleState(false,dontSendNotification);st->mute.onClick();st->solo.setToggleState(false,dontSendNotification);st->solo.onClick();}
+   s0->c.source=0;s0->gain.setValue(0,sendNotificationSync);s0->pan.setValue(0,sendNotificationSync);s0->group.setSelectedId(2,sendNotificationSync);   // bus 2 (index 1)
+   for(auto& b:busSliders)b.setValue(0,sendNotificationSync);master.setValue(0,sendNotificationSync);
+   e.enabled=true;
+   const auto base=measure();if(base.first<.01f||!near(base.first,base.second,1e-4f)||e.busLeft[1].load()<.01f)return (void)done(__LINE__);
+   pulse::testLogLine("mixer controls: base output "+String(base.first,4));
+   // Channel fader -6.02 dB halves the output.
+   s0->gain.setValue(-6.0206,sendNotificationSync);if(!near(measure().first,base.first*.5f,base.first*.02f))return (void)done(__LINE__);
+   s0->gain.setValue(0,sendNotificationSync);
+   // Pan hard left: right side silent.
+   s0->pan.setValue(-1,sendNotificationSync);{auto o=measure();if(o.second>1e-4f||o.first<.01f)return (void)done(__LINE__);}
+   s0->pan.setValue(0,sendNotificationSync);
+   // Bus assignment: from bus 2 to bus 4.
+   s0->group.setSelectedId(4,sendNotificationSync);measure();if(s0->c.bus.load()!=3||e.busLeft[3].load()<.01f||e.busLeft[1].load()>1e-4f)return (void)done(__LINE__);
+   // Channel mute and solo (another channel soloed silences this one).
+   s0->mute.setToggleState(true,dontSendNotification);s0->mute.onClick();if(measure().first>1e-4f)return (void)done(__LINE__);
+   s0->mute.setToggleState(false,dontSendNotification);s0->mute.onClick();
+   s1->solo.setToggleState(true,dontSendNotification);s1->solo.onClick();if(measure().first>1e-4f)return (void)done(__LINE__);
+   s1->solo.setToggleState(false,dontSendNotification);s1->solo.onClick();if(measure().first<.01f)return (void)done(__LINE__);
+   // Bus 4 strip: fader, pan, mute; soloing another bus silences it.
+   auto& bus=*outputStrips[3];
+   busSliders[3].setValue(-6.0206,sendNotificationSync);if(!near(measure().first,base.first*.5f,base.first*.02f))return (void)done(__LINE__);
+   busSliders[3].setValue(0,sendNotificationSync);
+   bus.setPanForTest(1.f);{auto o=measure();if(o.first>1e-4f||o.second<.01f)return (void)done(__LINE__);}bus.setPanForTest(0.f);
+   bus.setMuteForTest(true);if(measure().first>1e-4f)return (void)done(__LINE__);bus.setMuteForTest(false);
+   outputStrips[5]->setSoloForTest(true);if(measure().first>1e-4f)return (void)done(__LINE__);outputStrips[5]->setSoloForTest(false);
+   if(!near(measure().first,base.first,base.first*.02f))return (void)done(__LINE__);
+   // Master fader and mute.
+   master.setValue(-6.0206,sendNotificationSync);if(!near(measure().first,base.first*.5f,base.first*.02f))return (void)done(__LINE__);master.setValue(0,sendNotificationSync);
+   outputStrips[B]->setMuteForTest(true);if(measure().first>1e-4f)return (void)done(__LINE__);outputStrips[B]->setMuteForTest(false);
+   // Insert: a crash-safe gain effect (x0.5) on channel 1; its insert button selects that rack; bypass restores.
+   e.enabled=false;{auto d=pulse::sandbox::TestSandboxEffect::description("gain");if(e.changeInsertDescription(0,0,&d,true).isNotEmpty())return (void)done(__LINE__);}
+   e.enabled=true;{bool half=false;for(int k=0;k<20&&!half;++k)half=near(measure(10).first,base.first*.5f,base.first*.02f);if(!half)return (void)done(__LINE__);}
+   s0->onFX(*s0);if(!workspaces.is(Workspace::Mixer)||!rackButton.getToggleState()||rackPanel.selectedRackIndex()!=0)return (void)done(__LINE__);
+   e.enabled=false;if(!rackPanel.setBypassForTest(true)||!e.rackAt(0).slots[0].bypass.load())return (void)done(__LINE__);
+   e.enabled=true;if(!near(measure().first,base.first,base.first*.02f))return (void)done(__LINE__);
+   e.enabled=false;rackPanel.setBypassForTest(false);e.enabled=true;{bool half=false;for(int k=0;k<20&&!half;++k)half=near(measure(10).first,base.first*.5f,base.first*.02f);if(!half)return (void)done(__LINE__);}
+   bus.clickInsertForTest();if(rackPanel.selectedRackIndex()!=e.channelCount()+3)return (void)done(__LINE__);
+   e.enabled=false;
+   // Master pinning: the master strip keeps its place at the right while the channel bank scrolls.
+   rackButton.setToggleState(false,dontSendNotification);setSize(1360,800);workspaces.select(Workspace::Mixer);resized();
+   const auto pinned=outputStrips[B]->getBounds();if(pinned.isEmpty()||!outputStrips[B]->isVisible()||outputStrips[B]->getParentComponent()==&bank)return (void)done(__LINE__);
+   nextBank.onClick();resized();if(outputStrips[B]->getBounds()!=pinned)return (void)done(__LINE__);firstBank.onClick();resized();
+   // Recall: save, change everything, reopen.
+   s0->gain.setValue(-3,sendNotificationSync);s0->pan.setValue(.4,sendNotificationSync);s0->group.setSelectedId(6,sendNotificationSync);s1->mute.setToggleState(true,dontSendNotification);s1->mute.onClick();
+   busSliders[5].setValue(-9,sendNotificationSync);master.setValue(-4,sendNotificationSync);
+   if(saveProjectTo(project).isNotEmpty())return (void)done(__LINE__);
+   s0->gain.setValue(0,sendNotificationSync);s0->pan.setValue(0,sendNotificationSync);s0->group.setSelectedId(1,sendNotificationSync);s1->mute.setToggleState(false,dontSendNotification);s1->mute.onClick();
+   busSliders[5].setValue(0,sendNotificationSync);master.setValue(0,sendNotificationSync);e.rackAt(0).slots[0].bypass=true;
+   lastLoadError.clear();loadProjectFrom(project);if(lastLoadError.isNotEmpty())return (void)done(__LINE__);
+   auto* r0=strips[0];auto* r1=strips[1];
+   if(!near((float)r0->gain.getValue(),-3.f,.05f)||!near(r0->c.pan.load(),.4f,.01f)||r0->c.bus.load()!=5||!r1->c.mute.load()||!r1->mute.getToggleState())return (void)done(__LINE__);
+   if(!near((float)busSliders[5].getValue(),-9.f,.05f)||!near((float)master.getValue(),-4.f,.05f)||!e.rackAt(0).slots[0].plugin||e.rackAt(0).slots[0].bypass.load())return (void)done(__LINE__);
+  }();
+  e.enabled=false;e.audioDeviceStopped();project.deleteFile();project.getSiblingFile(project.getFileName()+".bak").deleteFile();
+  return ok;
+ }
  bool testPluginScanning(){return pulse::testPluginScanning(e);}
  bool testInstrumentRack(){
   auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
@@ -1198,7 +1269,7 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
 #if JUCE_WINDOWS && JUCE_ASIO
  AudioDeviceManager manager;for(auto* t:manager.getAvailableDeviceTypes())if(t->getTypeName().equalsIgnoreCase("ASIO"))ok=true;
 #endif
- setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testBroadcastCopies",pulse::testBroadcastCopies)&&ok;ok=pulse::runNativeTest("testOnlineUpdate",pulse::testOnlineUpdate)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testLiveAutomationEdit",pulse::testLiveAutomationEdit)&&ok;ok=pulse::runNativeTest("testSendCompensation",[]{if(!pulse::testSendCompensation())return false;Main preview(false);auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("pulse-send-comp","");dir.createDirectory();const bool r=preview.testArrangementSends(dir);dir.deleteRecursively();return r;})&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testPluginScanning",[]{Main preview(false);return preview.testPluginScanning();})&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testRecordingRoundTrip",[]{Main preview(false);return preview.testRecordingRoundTrip();})&&ok;ok=pulse::runNativeTest("testScenePersistence",[]{auto f=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-scenes-test.pulse");f.deleteFile();bool r;{Main a(false);r=a.testScenePersistence(f);}if(r){Main b(false);r=b.testSceneReopen(f);}f.deleteFile();f.getSiblingFile(f.getFileName()+".bak").deleteFile();return r;})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testTempoTransitions",[]{Main preview(false);return preview.testTempoTransitions();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testSandboxInstrument",pulse::testSandboxInstrument)&&ok;ok=pulse::runNativeTest("testLiveInstrument",[]{Main preview(false);return preview.testLiveInstrument();})&&ok;ok=pulse::runNativeTest("testArrangementContextMenus",[]{Main preview(false);return preview.testArrangementContextMenus();})&&ok;ok=pulse::runNativeTest("testInstrumentRack",[]{Main preview(false);return preview.testInstrumentRack();})&&ok;ok=pulse::runNativeTest("testAiSpectrum",[]{Main preview(false);return preview.testAiSpectrum();})&&ok;ok=pulse::runNativeTest("testAiControlRoom",[]{Main preview(false);return preview.testAiControlRoom();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxTimeline",[]{Main preview(false);return preview.testSandboxTimeline();})&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
+ setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--test-stems")){MessageManager::callAsync([this]{pulse::testLog().deleteFile();bool ok=true;ok=pulse::runNativeTest("testStemSource",pulse::testStemSource)&&ok;ok=pulse::runNativeTest("testOutputMixes",pulse::testOutputMixes)&&ok;ok=pulse::runNativeTest("testBroadcastCopies",pulse::testBroadcastCopies)&&ok;ok=pulse::runNativeTest("testOnlineUpdate",pulse::testOnlineUpdate)&&ok;ok=pulse::runNativeTest("testProduction",pulse::testProduction)&&ok;ok=pulse::runNativeTest("testProjectRecall",pulse::testProjectRecall)&&ok;ok=pulse::runNativeTest("testDynamicMixer",pulse::testDynamicMixer)&&ok;ok=pulse::runNativeTest("testDevicePolicy",pulse::testDevicePolicy)&&ok;ok=pulse::runNativeTest("testConsolidated",pulse::testConsolidated)&&ok;ok=pulse::runNativeTest("testLiveAutomationEdit",pulse::testLiveAutomationEdit)&&ok;ok=pulse::runNativeTest("testSendCompensation",[]{if(!pulse::testSendCompensation())return false;Main preview(false);auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("pulse-send-comp","");dir.createDirectory();const bool r=preview.testArrangementSends(dir);dir.deleteRecursively();return r;})&&ok;ok=pulse::runNativeTest("testTrackUpgrade",pulse::testTrackUpgrade)&&ok;ok=pulse::runNativeTest("testTimeline",pulse::testTimeline)&&ok;ok=pulse::runNativeTest("testMusic",pulse::testMusic)&&ok;ok=pulse::runNativeTest("testProductionUpgrade",pulse::testProductionUpgrade)&&ok;ok=pulse::runNativeTest("testMixerControls",[]{Main preview(false);return preview.testMixerControls();})&&ok;ok=pulse::runNativeTest("testPluginScanning",[]{Main preview(false);return preview.testPluginScanning();})&&ok;ok=pulse::runNativeTest("testPluginScanHelper",pulse::testPluginScanHelper)&&ok;ok=pulse::runNativeTest("testWorkspaceNavigation",[]{Main preview(false);return preview.testWorkspaceNavigation();})&&ok;ok=pulse::runNativeTest("testRecordingRoundTrip",[]{Main preview(false);return preview.testRecordingRoundTrip();})&&ok;ok=pulse::runNativeTest("testScenePersistence",[]{auto f=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-scenes-test.pulse");f.deleteFile();bool r;{Main a(false);r=a.testScenePersistence(f);}if(r){Main b(false);r=b.testSceneReopen(f);}f.deleteFile();f.getSiblingFile(f.getFileName()+".bak").deleteFile();return r;})&&ok;ok=pulse::runNativeTest("testSessionMarkers",[]{Main preview(false);return preview.testSessionMarkers();})&&ok;ok=pulse::runNativeTest("testCueLaunch",[]{Main preview(false);return preview.testCueLaunch();})&&ok;ok=pulse::runNativeTest("testTempoTransitions",[]{Main preview(false);return preview.testTempoTransitions();})&&ok;ok=pulse::runNativeTest("testBroadcastAutomation",[]{Main preview(false);return preview.testBroadcastAutomation();})&&ok;ok=pulse::runNativeTest("testSandboxInstrument",pulse::testSandboxInstrument)&&ok;ok=pulse::runNativeTest("testLiveInstrument",[]{Main preview(false);return preview.testLiveInstrument();})&&ok;ok=pulse::runNativeTest("testArrangementContextMenus",[]{Main preview(false);return preview.testArrangementContextMenus();})&&ok;ok=pulse::runNativeTest("testInstrumentRack",[]{Main preview(false);return preview.testInstrumentRack();})&&ok;ok=pulse::runNativeTest("testAiSpectrum",[]{Main preview(false);return preview.testAiSpectrum();})&&ok;ok=pulse::runNativeTest("testAiControlRoom",[]{Main preview(false);return preview.testAiControlRoom();})&&ok;ok=pulse::runNativeTest("testAiEngineer",[]{Main preview(false);return preview.testAiEngineer();})&&ok;ok=pulse::runNativeTest("testPluginSafety",pulse::testPluginSafety)&&ok;ok=pulse::runNativeTest("testBenchmarkSmoke",pulse::bench::smokeTest)&&ok;ok=pulse::runNativeTest("testPluginSandbox",pulse::testPluginSandbox)&&ok;ok=pulse::runNativeTest("testPluginAutomation",pulse::testPluginAutomation)&&ok;ok=pulse::runNativeTest("testSandboxTimeline",[]{Main preview(false);return preview.testSandboxTimeline();})&&ok;ok=pulse::runNativeTest("testSandboxProject",[]{Main preview(false);return preview.testSandboxProject();})&&ok;setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
    // Driver discovery report for the show-PC check: every backend and the devices it exposes.
    AudioDeviceManager manager;OwnedArray<AudioIODeviceType> types;manager.createAudioDeviceTypes(types);
    auto* root=new DynamicObject();Array<var> list;
