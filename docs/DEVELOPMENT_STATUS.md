@@ -136,3 +136,26 @@ Measured on the hosted runners:
 | Linux (local) | 2.74–2.76 ms | 3.82–3.85 ms | 10.3% / 62.9% / 0 / +0.09 MB |
 
 On the macOS VM, timed wake-ups overshoot by up to about 1.5 ms. That stays inside the block deadline, but the benchmark recorded 11 deadline misses from multi-millisecond stalls. These come from the shared virtual machine, where the benchmark thread has no realtime priority, but they must be re-measured on physical Mac hardware before macOS is used live.
+
+### Show readiness and release candidate · 2026-12-08 (branch `show-readiness`, PR #5)
+
+Implemented on this branch and covered by native groups (all with synthetic signals and synthetic plugins): send delay compensation (`testSendCompensation`), playback-safe automation editing (`testLiveAutomationEdit`), crash-safe Arrangement track effects (`testSandboxTimeline`), per-channel FFT (`testAiSpectrum`), recording round trip (`testRecordingRoundTrip`), scenes saved with the project and checked after reopening (`testScenePersistence`), Broadcast 2 and 3 output destinations (`testBroadcastCopies`), crash-safe live instrument (`testSandboxInstrument`), overdub of sustain, pitch bend and controllers (`testLiveInstrument`). Universal hardware acceptance: any interface and driver qualifies; WING, Dante and Focusrite are optional references.
+
+CI failures found and fixed on the way (test limits unchanged):
+
+| Run | Revision | Failure | Cause and fix |
+| --- | --- | --- | --- |
+| 47983845962 (PR) | `d952969` | macOS hung-helper waits 3.4–5.7 ms against a 2.67 ms budget | Timed `os_sync` waits and yields overslept. Final stretch now spins (`c1c4a23`, `de88aa4`). |
+| 47994145195 | `de88aa4` | Windows build | MSVC did not capture a `constexpr` in a lambda (`1f1ca93`). |
+| 47997692760 (push) | `e774b82` | Windows `testLiveInstrument`: note-off 511 samples early | When the transport waited for its read-ahead, the live instrument still advanced. The engine now owns the read-ahead and tells the instrument before rendering whether the transport will hold; notes ending in a catch-up window are found (`9d09163`). Locally under heavy CPU load: 10 failures in 12 runs before, 0 in 40 after. |
+| 48002981751 (PR) | `9d09163` | macOS `testSandboxInstrument`: one 6.52 ms callback when the helper crashed | Locally up to 22 ms, all inside the response wait. Linux: a timed futex wait on the shared mapping stalls while the other process exits, so precise waits spin through the last 5 ms. The test now measures on an audio-priority thread, as a device callback runs (`a2c6e40`). |
+
+**Result at `a2c6e40`** – push run [48005774161](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48005774161) and PR run [48005783457](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48005783457): Windows, macOS and Ubuntu passed the Release build, CTest and all 31 native groups; Windows passed startup, ASIO, captures, install, upgrade over a running copy, rollback (0.29.0.1 → 0.29.0) and uninstall; the Ubuntu `.deb` and macOS `.dmg` passed install, upgrade, rollback and uninstall with the payload hash checked at each step.
+
+| Measured on hosted runners at `a2c6e40` | Windows | macOS (virtual M1) | Ubuntu 24.04 |
+| --- | --- | --- | --- |
+| Crashing instrument, worst callback (limit 4.8 ms) | 2.69 ms | 2.77–2.83 ms | 2.69–2.70 ms (realtime not permitted; highest priority) |
+| Hung helper waits, budget 2.67 ms (median of 5 must pass) | 2.67 ms | 2.68–2.72 ms; one push run had two outliers (9.3 and 51.8 ms) | 2.67–2.68 ms |
+| Arrangement notes on the live instrument vs expected sample | exact | within 1 sample | exact |
+
+The macOS outliers come from the shared virtual machine; re-measure on a physical Mac before using macOS live (OUTSTANDING.md).
