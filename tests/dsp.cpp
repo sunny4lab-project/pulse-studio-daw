@@ -10,6 +10,8 @@
 #include "InputAutoPatch.h"
 #include "SpectrumCapture.h"
 #include "MixAnalysis.h"
+#include "LaunchQuantize.h"
+#include <vector>
 #undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -215,4 +217,37 @@ static void testMixAnalysis(){
   // a brief blip never reaches the screen
   Analyzer b;assert(b.update(hot,quiet,.5).empty()&&b.update(calm,quiet,.5).empty()&&b.update(hot,quiet,.5).empty()&&b.update(calm,quiet,2).empty()&&b.update(hot,quiet,.5).empty());}
 }
-int main(){testTone();testMixAnalysis();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testLaunchQuantize(){
+ using namespace pulse::launch;
+ // 120 BPM 4/4: beat 0.5 s, bar 2 s. Boundaries are strictly after "now".
+ assert(boundaryAfter(3.1,120,4,Quantize::Immediate)==3.1);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Beat)-3.5)<1e-9);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Bar)-4.0)<1e-9);
+ assert(std::abs(boundaryAfter(4.0,120,4,Quantize::Bar)-6.0)<1e-9);
+ assert(std::abs(boundaryAfter(0.0,120,4,Quantize::Beat)-0.5)<1e-9);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,9.0)-9.0)<1e-9);
+ assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,3.0)-4.0)<1e-9);   // section already ended: next bar
+ assert(std::abs(boundaryAfter(1.0,90,3,Quantize::Bar)-2.0)<1e-9);           // 3/4 at 90: bar = 2 s
+ assert(barAt(0,120,4)==1&&barAt(1.999,120,4)==1&&barAt(2.0,120,4)==2&&barAt(33.0,120,4)==17);
+ assert(quantizeFromInt(9)==Quantize::Section&&quantizeFromInt(-2)==Quantize::Immediate);
+ // Block split: boundary 100 samples into a 256-sample block; jump to 10 s.
+ PendingCue cue;std::vector<std::pair<int,int>> parts;double seekTo=-1;
+ auto render=[&](int o,int c){parts.push_back({o,c});};auto seek=[&](double t){seekTo=t;};
+ const double rate=48000,pos=1.0;
+ assert(renderWithCue(cue,true,pos,rate,256,render,seek)==-1&&parts.size()==1&&parts[0].second==256); // nothing armed
+ parts.clear();auto id=cue.arm(pos+100.0/rate,10.0);assert(cue.armed()&&!cue.fired(id));
+ assert(renderWithCue(cue,false,pos,rate,256,render,seek)==-1&&!cue.fired(id));                     // stopped: waits
+ parts.clear();
+ assert(renderWithCue(cue,true,pos,rate,256,render,seek)==100);
+ assert(parts.size()==2&&parts[0]==std::make_pair(0,100)&&parts[1]==std::make_pair(100,156)&&seekTo==10.0);
+ assert(cue.fired(id)&&!cue.armed());
+ // Boundary beyond this block: untouched. Already passed (late): fires at 0.
+ parts.clear();seekTo=-1;id=cue.arm(pos+1.0,-1);
+ assert(renderWithCue(cue,true,pos,rate,256,render,seek)==-1&&parts.size()==1&&!cue.fired(id));
+ parts.clear();
+ assert(renderWithCue(cue,true,pos+2.0,rate,256,render,seek)==0&&parts.size()==1&&parts[0]==std::make_pair(0,256)&&seekTo==-1&&cue.fired(id));
+ // Cancel and re-arm: the old id never reports fired.
+ auto a=cue.arm(5.0,-1);auto b=cue.arm(6.0,-1);assert(a!=b);cue.cancel();assert(!cue.armed());
+ parts.clear();assert(renderWithCue(cue,true,7.0,rate,256,render,seek)==-1&&!cue.fired(a)&&!cue.fired(b));
+}
+int main(){testTone();testMixAnalysis();testLaunchQuantize();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

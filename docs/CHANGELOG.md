@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quantized transitions: Setlist stage view adds a jump timing control (Immediately, Next beat, Next bar, End of section). While the song is playing, Start cue queues the jump and the engine moves the transport on the exact boundary sample. The same timing applies to Arrangement marker jumps (with a dashed line where the jump will happen and a "Jump while playing" menu) and to Broadcast scene recall (Shift-click recalls immediately). Stop cancels a queued jump. The timing is saved with the project.
+
 - Windows installer: installing over an existing copy now closes a running Pulse Studio, keeps its folder and replaces it in place; installing an older version asks first. Requires Windows 10 1809 or later. The installer adds the show-PC check (Start menu: Show-PC check) and the hardware runbook. CI signs the executable, installer and uninstaller when a code-signing certificate is configured as repository secrets, and records whether the build is signed in `build.json`.
 
 - Show-PC check: `tools/showpc-check.ps1` records the Windows build, power plan and audio services, lists every audio device each backend can see (new `--list-devices`), runs the self-tests and a synthetic 64-channel load at 128/256/512 samples in-process and with crash-safe hosting, and writes a READY / NOT READY report. It never opens a device or arms LIVE. `docs/SHOW_PC_RUNBOOK.md` gives the order for the hands-on hardware checks. CI runs the script on Windows to keep it working.

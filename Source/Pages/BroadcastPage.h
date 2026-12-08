@@ -2,6 +2,7 @@
 #include "../UI/WorkspaceCards.h"
 #include "../UI/EmptyState.h"
 #include "../AudioEngine.h"
+#include "../CueLauncher.h"
 #include "../ChannelColourUI.h"
 #include "../AutoMixControl.h"
 #include "../UI/EnterpriseCard.h"
@@ -215,7 +216,7 @@ class BroadcastPage : public juce::Component {
   juce::Rectangle<int> meterArea()const{return {getWidth()-20,gain.getY()+5,15,std::max(1,gain.getHeight()-26)};}pulse::RepaintGate meterGate;
   void paint(juce::Graphics& g)override{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),5,1);g.setColour(PulseTheme::cyan);g.fillRoundedRectangle(title.getBounds().toFloat(),3);drawStereo(g,meterArea(),e.broadcastBusL[i].load(),e.broadcastBusR[i].load());}void resized()override{auto r=getLocalBounds().reduced(5);title.setBounds(r.removeFromTop(22));auto fx=r.removeFromTop(22);effects.setBounds(fx.removeFromLeft(fx.getWidth()/2).reduced(1));sends.setBounds(fx.reduced(1));auto b=r.removeFromBottom(24);mute.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));solo.setBounds(b.reduced(1));r.removeFromRight(18);gain.setBounds(r);}};
  Engine& e;EnterpriseCard route,loudness;juce::OwnedArray<BusRow> busRows;juce::TextButton inputsTab{"Inputs"},busesTab{"Buses"},addChannel{"+ Channel"},patch{"Patch / I/O"},fxShortcut{"Broadcast FX"},browserToggle{"Browser"},consoleTab{"Console"},checksTab{"Metering & checks"},settingsTab{"Setup"};EmptyState emptyHint;juce::Label deviceLabel,deviceCaption,contextLabel,consoleHeading,selectedLabel,analysisLabel,flowLabel,masterTitle,outputLabel;bool busView=false,checks=false,setupVisible=false;int selectedIndex=0;juce::Rectangle<int> masterMeter,masterPanel,selectedPanel,analysisPanel,flowPanel,historyGraph;juce::Label meterHelp;std::array<float,120> loudnessHistory{};int historyWrite=0,historyCount=0,historyTick=0;MeterWidget output;juce::ComboBox outputPair;juce::StringArray outputNames;juce::Slider masterGain;juce::Label peakInfo;juce::TextButton masterMute{"Mute master"};float restoreGain=1.f;
- juce::ComboBox mode,profile,slot;juce::TextButton enable{"Enable broadcast feed"},arm{"Arm broadcast"},save{"Save scene"},recall{"Recall scene"};
+ pulse::launch::CueLauncher* launcher=nullptr;juce::ComboBox mode,profile,slot;juce::TextButton enable{"Enable broadcast feed"},arm{"Arm broadcast"},save{"Save scene"},recall{"Recall scene"};
  juce::Label avDelayLabel;juce::Slider avDelay;
  juce::TextButton eqToggle{"EQ off"},eqFlat{"Flat"},returns{"FX returns"};std::array<juce::Label,pulse::BroadcastEq::bands> eqCaption;std::array<juce::Slider,pulse::BroadcastEq::bands> eqGain;
  juce::Label note;juce::TextButton patchInputs{"Auto patch"},showLog{"Log"},exportLog{"Export log"};bool logVisible=false;juce::Component bank;juce::Viewport viewport;juce::OwnedArray<ChannelRow> rows;
@@ -433,13 +434,24 @@ class BroadcastPage : public juce::Component {
   resized();
   return true;
  }
- void recallScene(){
-  const auto& s=scenes[(size_t)std::clamp(slot.getSelectedId()-1,0,3)];
+ void recallSlot(int index){
+  const auto& s=scenes[(size_t)std::clamp(index,0,3)];
   if(!applySnapshot(s)){log("Scene unavailable: names, input patches or bus routes changed");return;}
-  log("Recalled scene "+juce::String(slot.getSelectedId())+" (routing and arming unchanged)");}
+  log("Recalled scene "+juce::String(index+1)+" (routing and arming unchanged)");}
+ // While the transport plays, recall lands on the next beat/bar/section boundary
+ // chosen in Setlist or the Arrangement marker menu. Shift-click recalls now.
+ void recallScene(){
+  const int index=std::clamp(slot.getSelectedId()-1,0,3);
+  if(launcher&&!juce::ModifierKeys::currentModifiers.isShiftDown()){
+   juce::Component::SafePointer<BroadcastPage> self(this);
+   if(launcher->launch({"Scene "+juce::String(index+1),-1.0,-1.0,[self,index]{if(self)self->recallSlot(index);}})){
+    log("Scene "+juce::String(index+1)+" queued: "+launcher->pendingText());return;}
+   return;}
+  recallSlot(index);}
 public:
  std::function<void()> onPatch,onBrowser,onEffects;
  std::function<void(int)> onBusEffects,onTrackEffects;std::function<juce::String(int)> channelName;
+ void setLauncher(pulse::launch::CueLauncher* l){launcher=l;}
  bool exerciseAddTrack(){
   const int house=e.channelCount(),tracks=e.broadcastChannelCount();
   addChannel.onClick();
@@ -605,7 +617,7 @@ public:
   arm.onClick=[this]{if(e.auxArmed[0].load())e.auxArmed[0]=false;else if(!e.enabled.load()&&e.auxAvailable[0].load())e.auxArmed[0]=true;refresh();};
   save.onClick=[this]{saveScene();};recall.onClick=[this]{recallScene();};
   save.setTooltip("Save the selected broadcast mix scene across restarts. Routing and input identity are stored for safe recall.");
-  recall.setTooltip("Manually recall broadcast gains, pans, mutes and locks only when channel names and patches still match.");
+  recall.setTooltip("Manually recall broadcast gains, pans, mutes and locks only when channel names and patches still match. While playing, the recall waits for the jump timing set in Setlist (next beat, bar or section); Shift-click recalls immediately.");
   note.setText("Patch with LIVE off; arm, then enable LIVE.",juce::dontSendNotification);
   note.setFont(juce::Font(11.f));note.setJustificationType(juce::Justification::centredLeft);
   history.setMultiLine(true);history.setReadOnly(true);history.setScrollbarsShown(true);history.setFont(juce::Font(10.f));loadPersistedScenes();ensureRows();refresh();
