@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- AI Engineer per-channel frequency analysis: while analysis is on and the AI Engineer page is open, channels with signal are measured one at a time with an FFT (nine bands from 20 Hz to 20 kHz) and the results are cached and reused. Suggestions now name the actual range (below 80/160 Hz, 5-10 kHz, 1.25-5 kHz) and no longer mistake a bright but non-sibilant voice for sibilance. The audio callback copies one channel's samples at a time instead of filtering every channel on every block. The page's Analysis line shows how many channels have a current measurement.
+
 - Automation can be edited while the arrangement plays: in the MIDI and automation panel, **Apply** on gain, pan or effect-parameter lanes updates playback within one render block with a 10 ms glide, without stopping or moving the transport. Note and instrument changes still need audio stopped.
 
 - Send delay compensation verified: a new end-to-end test sends an impulse through channels, buses and Arrangement tracks with different plugin latencies and checks that the dry signal and the reverb/delay echo each arrive at a single sample in compensated mode, and immediately in low-latency mode. No code change was needed; the issue register entry that listed it as open was out of date.

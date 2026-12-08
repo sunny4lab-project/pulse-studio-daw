@@ -13,6 +13,7 @@
 #include "LaunchQuantize.h"
 #include "BroadcastAutomation.h"
 #include <vector>
+#include <algorithm>
 #undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -295,4 +296,49 @@ static void testBroadcastAutomation(){
  for(int s=161;s<=400;++s)J.record(s,{(float)s});assert(!J.at(400,200)&&J.at(400,170));
  J.stop();assert(!J.active());
 }
-int main(){testTone();testMixAnalysis();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testChannelSpectrum(){
+ using namespace pulse::spectrum;
+ Analyzer fft;std::vector<float> x(fftSize);const double rate=48000;
+ auto sine=[&](double hz,float a){for(int i=0;i<fftSize;++i)x[(size_t)i]=a*(float)std::sin(6.283185307179586*hz*i/rate);};
+ // A sine's power lands in its band and matches the time-domain mean square.
+ const double tests[][2]={{50,0},{1000,4},{3000,6},{7000,7},{12000,8}};
+ for(auto& t:tests){sine(t[0],.5f);auto r=fft.analyze(x.data(),fftSize,rate);assert(r.valid);
+  const int band=(int)t[1];assert(r.share(band,band)>.95f);
+  assert(std::abs(r.total()-r.meanSquare)/r.meanSquare<.08f);
+  assert(std::abs(r.centroidHz-(float)t[0])<(float)t[0]*.05f+30.f);}
+ // Two tones: shares follow their powers.
+ for(int i=0;i<fftSize;++i)x[(size_t)i]=(float)(.5*std::sin(6.283185307179586*100*i/rate)+.25*std::sin(6.283185307179586*6000*i/rate));
+ {auto r=fft.analyze(x.data(),fftSize,rate);assert(std::abs(r.share(1,1)-.8f)<.05f&&std::abs(r.share(7,7)-.2f)<.05f);
+  auto three=r.threeBands();assert(three[0]>three[1]&&three[2]>three[1]);}
+ // Silence and bad input.
+ std::fill(x.begin(),x.end(),0.f);assert(!fft.analyze(x.data(),fftSize,rate).valid);assert(!fft.analyze(nullptr,fftSize,rate).valid&&!fft.analyze(x.data(),100,rate).valid);
+ // Capture: only the requested channel, mono sum, ready when full, then idle again.
+ Capture cap;std::vector<float> l(256,.5f),r(256,.1f),other(256,.9f);
+ assert(cap.ready_channel()==-1&&cap.request(3)&&!cap.request(4));
+ for(int k=0;k<fftSize/256;++k){cap.push(2,other.data(),nullptr,256);cap.push(3,l.data(),r.data(),256);}
+ assert(cap.ready_channel()==3&&std::abs(cap.data()[0]-.3f)<1e-6f&&std::abs(cap.data()[fftSize-1]-.3f)<1e-6f);
+ cap.push(3,other.data(),nullptr,256);assert(std::abs(cap.data()[0]-.3f)<1e-6f);   // no writes once ready
+ cap.release();assert(cap.ready_channel()==-1&&cap.request(5)&&cap.busy());cap.cancel();assert(!cap.busy()&&cap.request(6));cap.cancel();
+ // Scheduler: unanalysed channels first, then the oldest; rests when everything is fresh.
+ Scheduler sch;std::vector<bool> active{true,false,true,true};
+ assert(sch.next(active,10)==0);Result res;res.valid=true;res.time=10;sch.store(0,res);
+ assert(sch.next(active,10)==2);res.time=10.2;sch.store(2,res);res.time=10.4;sch.store(3,res);
+ assert(sch.next(active,10.9)==-1);                                   // all measured within a second: rest
+ assert(sch.next(active,11.1)==0);                                    // then the oldest again
+ assert(sch.get(0,15)&&!sch.get(0,25)&&!sch.get(1,15));
+ // Spectrum-based rules: rumble, sibilance and vocal-presence masking; three-band fallback unchanged.
+ using namespace pulse::mixai;
+ ChannelMetrics v;v.name="Pastor";v.role=speech;v.peak=.3f;v.meanSquare=.01f;v.band={1,1,1};v.hasSpectrum=true;
+ v.spectrum={.2f,.2f,.1f,.1f,.1f,.1f,.1f,.05f,.05f};                 // 40% below 160 Hz, 20% below 80
+ auto list=evaluate({v},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setHighPass&&s.detail.find("below 160 Hz")!=std::string::npos;}));
+ v.spectrum={.01f,.02f,.05f,.1f,.2f,.2f,.15f,.25f,.02f};               // 25% at 5-10 kHz
+ list=evaluate({v},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setDeEss;}));
+ assert(std::none_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setHighPass;}));
+ // Broad bands would have flagged this voice as bright (>45% above 2 kHz) but the FFT shows it is not sibilant.
+ v.band={.1f,.3f,.6f};v.spectrum={.01f,.02f,.05f,.1f,.1f,.2f,.45f,.05f,.02f};
+ list=evaluate({v},{});assert(std::none_of(list.begin(),list.end(),[](const Suggestion& s){return s.action==Action::setDeEss;}));
+ ChannelMetrics g;g.name="Guitar";g.role=keysGuitar;g.peak=.3f;g.band={1,1,1};g.hasSpectrum=true;g.spectrum={0,.01f,.05f,.1f,.2f,.4f,.4f,.02f,0};
+ v.spectrum={.01f,.02f,.05f,.1f,.2f,.05f,.05f,.02f,.01f};
+ list=evaluate({v,g},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.channel==1&&s.action==Action::setPresenceCut&&s.detail.find("1.25-5 kHz")!=std::string::npos;}));
+}
+int main(){testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
