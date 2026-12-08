@@ -127,17 +127,40 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
   const int track=selectedTrack,clip=selectedClip;
   juce::Component::SafePointer<TimelineArrangementPage> safe(this);
   juce::AlertWindow::showOkCancelBox(juce::AlertWindow::QuestionIcon,"Delete audio clip?","Remove this clip from the current arrangement? Save your project first if you need to keep it.","Delete","Cancel",this,juce::ModalCallbackFunction::create([safe,revision,track,clip](int answer){
-   if(!safe||!answer||!safe->editable())return;
-   safe->refresh();
-   if(safe->modelRevision!=revision)return;
-   auto next=safe->e.timelineSession();
-   if(!juce::isPositiveAndBelow(track,(int)next.tracks.size()))return;
-   auto& clips=next.tracks[(size_t)track].clips;
-   if(!juce::isPositiveAndBelow(clip,(int)clips.size()))return;
-   clips.erase(clips.begin()+clip);
-   auto error=safe->e.setTimeline(std::move(next),safe->e.transport.getCurrentPosition());if(error.isNotEmpty())safe->warn("Delete failed",error);else safe->refresh(true);
+   if(safe&&answer)safe->confirmDelete(track,clip,revision);
   }));
  }
+public:
+ // The confirmed Delete (from the dialog): only if the arrangement did not change meanwhile.
+ bool confirmDelete(int track,int clip,std::size_t revision){
+  if(!editable())return false;
+  refresh();
+  if(modelRevision!=revision)return false;
+  auto next=e.timelineSession();
+  if(!juce::isPositiveAndBelow(track,(int)next.tracks.size()))return false;
+  auto& clips=next.tracks[(size_t)track].clips;
+  if(!juce::isPositiveAndBelow(clip,(int)clips.size()))return false;
+  clips.erase(clips.begin()+clip);
+  auto error=e.setTimeline(std::move(next),e.transport.getCurrentPosition());if(error.isNotEmpty()){warn("Delete failed",error);return false;}
+  refresh(true);return true;
+ }
+ std::size_t revisionForTest()const{return modelRevision;}
+ juce::Point<int> clipCentreForTest(int track,int clip){refresh();resized();if(!clipValid(track,clip))return {};
+  const auto& c=model.tracks[(size_t)track].clips[(size_t)clip];const double mid=(c.start+c.length/2)/pulse::timelineRate;
+  auto area=clipRegion();int y=area.getY();for(int i=firstVisibleTrack;i<track;++i)y+=heightFor(i);
+  return {area.getX()+(int)std::lround(mid/std::max(1e-9,seconds)*area.getWidth()),y+heightFor(track)/2};}
+ juce::Point<int> rulerPointForTest(double s)const{return {xAtSeconds(s),rulerArea().getY()+rulerHeight-6};}
+ void clickForTest(juce::Point<int> p,bool right=false){
+  auto source=juce::Desktop::getInstance().getMainMouseSource();const auto now=juce::Time::getCurrentTime();
+  juce::MouseEvent ev(source,p.toFloat(),right?juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier):juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+   juce::MouseInputSource::defaultPressure,0,0,0,0,this,this,now,p.toFloat(),now,1,false);
+  mouseDown(ev);mouseUp(ev);}
+ bool splitEnabledForTest()const{return split.isEnabled();}
+ bool deleteEnabledForTest()const{return erase.isEnabled();}
+ bool snapForTest()const{return snap;}
+ double visibleSecondsForTest()const{return seconds;}
+ void pressForTest(int which){juce::TextButton* b[]={&split,&erase,&snapButton,&zoomIn,&zoomOut,&markerAdd,&markerPrev,&markerNext};if(which>=0&&which<8&&b[which]->onClick)b[which]->onClick();}
+private:
  // ---- Ableton-style context menus: clips, track headers and empty lane space ----
  // Every choice goes through perform(), so menus, keyboard shortcuts and tests share one path.
  // Edits are committed to the engine as a new arrangement (stopped transport only) and can be
