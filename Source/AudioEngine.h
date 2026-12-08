@@ -23,6 +23,7 @@
 #include "PluginSandbox.h"
 #include "SessionMarkers.h"
 #include "LaunchQuantize.h"
+#include "BroadcastAutomation.h"
 #include "ChannelColours.h"
 #include <atomic>
 #include <cmath>
@@ -45,6 +46,7 @@ public:
  pulse::SpectrumCapture masterSpectrum;
  float broadcastAutoCutDb=6.f,broadcastAutoBoostDb=3.f; // Message-thread settings.
  pulse::SessionMarkers markers; // session markers (message thread only; no audio impact)
+ pulse::bcauto::Lanes broadcastAutomation; int broadcastAutomationMode=0; /* message thread only; see BroadcastAutomation.h */
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};
  pulse::launch::PendingCue launchCue; std::atomic<int> launchQuantize{0}; /* see LaunchQuantize.h / CueLauncher.h */std::atomic<bool> playbackClick{false},stereoRecording{false};
  std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;

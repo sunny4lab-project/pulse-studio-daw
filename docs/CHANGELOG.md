@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Broadcast timeline automation: the console header has **Auto: Off / Read / Touch / Write**. Write records every broadcast channel's fader and mute while the transport plays; Touch records a channel only while you hold its fader; Read plays the lanes back. Channels show an A/R/W badge; right-click a channel to clear its lane, and Setup has Clear all automation. Lanes follow channels by name when tracks are added or removed, and are saved in the project (format 15; older Pulse Studio versions will refuse these projects).
+- Undo rides: in Autonomous and Hybrid modes, **Undo rides** puts unlocked faders back to 10 seconds, 30 seconds or 2 minutes ago, or to before automatic mixing started, and switches to Manual. Channels you locked by moving them by hand keep their level.
+
 - Quantized transitions: Setlist stage view adds a jump timing control (Immediately, Next beat, Next bar, End of section). While the song is playing, Start cue queues the jump and the engine moves the transport on the exact boundary sample. The same timing applies to Arrangement marker jumps (with a dashed line where the jump will happen and a "Jump while playing" menu) and to Broadcast scene recall (Shift-click recalls immediately). Stop cancels a queued jump. The timing is saved with the project.
 
 - Windows installer: installing over an existing copy now closes a running Pulse Studio, keeps its folder and replaces it in place; installing an older version asks first. Requires Windows 10 1809 or later. The installer adds the show-PC check (Start menu: Show-PC check) and the hardware runbook. CI signs the executable, installer and uninstaller when a code-signing certificate is configured as repository secrets, and records whether the build is signed in `build.json`.

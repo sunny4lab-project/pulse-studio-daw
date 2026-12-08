@@ -11,6 +11,7 @@
 #include "SpectrumCapture.h"
 #include "MixAnalysis.h"
 #include "LaunchQuantize.h"
+#include "BroadcastAutomation.h"
 #include <vector>
 #undef NDEBUG
 #include <cassert>
@@ -250,4 +251,48 @@ static void testLaunchQuantize(){
  auto a=cue.arm(5.0,-1);auto b=cue.arm(6.0,-1);assert(a!=b);cue.cancel();assert(!cue.armed());
  parts.clear();assert(renderWithCue(cue,true,7.0,rate,256,render,seek)==-1&&!cue.fired(a)&&!cue.fired(b));
 }
-int main(){testTone();testMixAnalysis();testLaunchQuantize();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testBroadcastAutomation(){
+ using namespace pulse::bcauto;
+ Lanes L;L.resize(2);float db;bool m;
+ assert(!L.has(0)&&!L.valueAt(0,1.0,db,m));
+ // Write a pass 1..3 s at 30 Hz: ramp -20 -> -10 dB, mute from 2.5 s.
+ for(int k=0;k<=60;++k){double t=1.0+k/30.0;assert(L.write(0,t,-20.f+10.f*(float)(k/60.0),t>=2.5,"Pastor"));}
+ assert(L.writing(0));const int raw=(int)L.lane(0)->points.size();L.endPass(0);assert(!L.writing(0));
+ const int thin=(int)L.lane(0)->points.size();assert(thin<raw&&thin<=5);           // straight ramp collapses
+ assert(L.valueAt(0,2.0,db,m)&&std::abs(db+15.f)<.1f&&!m);
+ assert(L.valueAt(0,2.6,db,m)&&m);
+ assert(L.valueAt(0,0.0,db,m)&&std::abs(db+20.f)<1e-4f&&!m);                       // before first point: first value
+ assert(L.valueAt(0,9.0,db,m)&&std::abs(db+10.f)<1e-4f&&m);                        // after last: last value
+ // Overwrite 1.5..2.0 s at -30 dB; outside that stretch the old curve stays.
+ for(int k=0;k<=15;++k)L.write(0,1.5+k/30.0,-30.f,false);L.endPass(0);
+ assert(L.valueAt(0,1.75,db,m)&&std::abs(db+30.f)<1e-3f);
+ assert(L.valueAt(0,1.0,db,m)&&std::abs(db+20.f)<1e-3f);
+ assert(L.valueAt(0,2.9,db,m)&&std::abs(db+10.5f)<.1f&&m);
+ // A jump backwards starts a new pass instead of erasing everything between.
+ const int before=(int)L.lane(0)->points.size();L.write(0,2.8,-6.f,true);L.write(0,0.5,-6.f,false);L.endAllPasses();
+ assert((int)L.lane(0)->points.size()==before+2);
+ // Rejects bad input; clamps range.
+ assert(!L.write(5,1.0,0.f,false)&&!L.write(1,-1.0,0.f,false)&&!L.write(1,1.0,std::nanf(""),false));
+ assert(L.write(1,1.0,40.f,false)&&L.valueAt(1,1.0,db,m)&&db==maxDb);L.endAllPasses();
+ // Encode/decode round trip and strict decoding.
+ std::vector<Point> back;assert(Lanes::decode(Lanes::encode(L.lane(0)->points),back)&&back.size()==L.lane(0)->points.size());
+ for(std::size_t i=0;i<back.size();++i)assert(std::abs(back[i].t-L.lane(0)->points[i].t)<1e-6&&std::abs(back[i].db-L.lane(0)->points[i].db)<.01f&&back[i].mute==L.lane(0)->points[i].mute);
+ assert(Lanes::decode("",back)&&back.empty());
+ assert(!Lanes::decode("1:0:0 0.5:0:0",back)&&!Lanes::decode("1:0:2",back)&&!Lanes::decode("1:99:0",back)&&!Lanes::decode("x",back)&&!Lanes::decode("1:0:0z",back));
+ // Reconcile keeps lanes with their channel names across reordering.
+ L.reconcile({"Choir","Pastor","New"});assert(L.size()==3&&!L.has(0)&&L.has(1)&&!L.has(2)&&L.lane(1)->name=="Pastor");
+ L.clear(1);assert(!L.has(1));
+ // Ride journal: one snapshot a second; "before riding" and N seconds ago.
+ RideJournal J;assert(!J.at(10,30));
+ J.record(0,{1.f});assert(!J.active()&&!J.at(0,-1));
+ J.markStart(100,{.5f,.5f});
+ for(int s=101;s<=160;++s)J.record(s,{(float)s,(float)s});
+ J.record(160.5,{9.f,9.f});                                                         // under a second: ignored
+ assert(J.at(160,-1)&&(*J.at(160,-1))[0]==.5f);
+ assert(J.at(160,10)&&(*J.at(160,10))[0]==150.f);
+ assert(J.at(160,60)&&(*J.at(160,60))[0]==.5f);
+ assert(!J.at(160,120));                                                             // before the journal began
+ for(int s=161;s<=400;++s)J.record(s,{(float)s});assert(!J.at(400,200)&&J.at(400,170));
+ J.stop();assert(!J.active());
+}
+int main(){testTone();testMixAnalysis();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
