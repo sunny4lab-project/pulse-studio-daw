@@ -184,6 +184,12 @@ Low-latency mode is the default: channel/bus effects reporting nonzero latency a
 
 In the Arrangement, press **M** or click **+ Marker** to mark the playhead position, or double-click the ruler to add a marker there. With Snap on, markers land on bar lines. Drag a marker flag to move it. Right-click it to rename or delete it, or double-click it to rename. Press **[** and **]**, or use the ◀ ▶ buttons, to jump between markers. The Dashboard's Session markers card lists each section with its start (bar.beat) and length in bars, and clicking a row jumps there. Markers are saved in project format 13. Older projects load without markers, and builds before format 13 cannot open format 13 projects.
 
+## Plugin automation and crash-safe hosting
+
+**Automate an effect parameter:** in the Arrangement, open a track's MIDI / Automation editor. The lane menu lists every automatable parameter of that track's effects under *Effect parameters*. Click to add points, right-click to remove them, then choose Apply to track. Values update once per render block. Projects store lanes in format 14.
+
+**Run an effect in a separate process:** in Plugin Manager, tick *Load in a separate process (crash-safe)* before loading an effect into a mixer, bus, master or broadcast slot. If that effect crashes or hangs, only its slot stops: it passes audio through, its insert turns red, and Pulse Studio keeps running. Right-click the slot and choose *Restart separate process* to relaunch it with its last saved state. Its editor opens in its own window. Each sandboxed effect adds about 15 µs per block, and all sandboxed effects in one audio callback share a single time budget.
+
 ## Projects
 Version 8 .pulse projects store the variable channel count, routing, ten bus settings, expanded insert slots, compensation mode, output pair assignments, effects, stem paths and plugin state. Version 1–7 projects remain readable; version 8 additionally stores arrangement bus destinations. Older builds cannot read version 8. Older 32-channel projects can be migrated; routes to buses 11–32 are assigned to bus 10, and removed bus settings are not recalled. Projects containing plugins on removed buses are rejected until those plugins are moved or removed in an older version. Save a copy of the original project before migration. Original media and compatible plugins must remain available.
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "AudioEngine.h"
 #include "ConsolidatedTests.h"
+#include "PluginSandbox.h"
 #include <chrono>
 #include <vector>
 #include "Platform.h"
@@ -14,7 +15,7 @@
 // acceptance protocol (driver behaviour, real plugins, physical dropouts).
 namespace pulse::bench {
 
-struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false;};
+struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false;}; // sandbox: plugins run in helper processes
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
@@ -68,7 +69,9 @@ inline Result run(const Config& requested){
  // Live-mix workload: every channel active with filter, EQ, dynamics and a bus; sends, limiter and analysis on.
  for(int i=0;i<c.channels;++i){auto& ch=e.ch[i];ch.gain=.4f;ch.mute=false;ch.pan=(float)((i%7)-3)/3.f;ch.hp=80.f;ch.ratio=3.f;ch.threshold=-24.f;
   ch.bus=i%B;ch.eqGain[1]=3.f;ch.eqGain[6]=-2.f;ch.deessThreshold=-30.f;
-  for(int k=0;k<c.pluginsPerChannel;++k)e.channelInserts[i].slots[(size_t)k].plugin=std::make_unique<TestDelayEffect>(0,1.f);}
+  for(int k=0;k<c.pluginsPerChannel;++k){
+   if(c.sandbox){juce::String err;auto p=sandbox::SandboxedPlugin::create(sandbox::TestSandboxEffect::description("gain"),c.rate,c.block,err);if(!p){r.failures.add("Sandbox: "+err);return r;}e.channelInserts[i].slots[(size_t)k].plugin=std::move(p);}
+   else e.channelInserts[i].slots[(size_t)k].plugin=std::make_unique<TestDelayEffect>(0,1.f);}}
  for(int b=0;b<B;++b){e.sends.reverbSend[b]=.2f;e.sends.delaySend[b]=.1f;}
  e.sends.enabled=true;e.limiterEnabled=true;e.analyzeMix=true;e.master=.8f;
  SyntheticDevice device(c.rate,c.block,ins,outs);e.audioDeviceAboutToStart(&device);e.enabled=true;
@@ -110,7 +113,7 @@ inline Result run(const Config& requested){
 inline juce::String toJson(const Result& r){
  auto* o=new juce::DynamicObject();juce::var root(o);
  auto* cfg=new juce::DynamicObject();cfg->setProperty("channels",r.config.channels);cfg->setProperty("block",r.config.block);cfg->setProperty("rate",r.config.rate);
- cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);o->setProperty("config",juce::var(cfg));
+ cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);o->setProperty("config",juce::var(cfg));
  o->setProperty("platform",juce::SystemStats::getOperatingSystemName());o->setProperty("cpu",juce::SystemStats::getCpuModel());
  o->setProperty("logicalCores",juce::SystemStats::getNumCpus());o->setProperty("juce",juce::SystemStats::getJUCEVersion());
  o->setProperty("timestamp",juce::Time::getCurrentTime().toISO8601(true));
@@ -126,7 +129,7 @@ inline juce::String toJson(const Result& r){
  return juce::JSON::toString(root,false);
 }
 inline juce::String summary(const Result& r){
- juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<" plugin(s)/channel, "<<r.config.seconds<<" s audio\n";
+ juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio\n";
  s<<"  callback % of deadline: mean "<<juce::String(r.mean,2)<<"  p50 "<<juce::String(r.p50,2)<<"  p95 "<<juce::String(r.p95,2)<<"  p99 "<<juce::String(r.p99,2)<<"  p99.9 "<<juce::String(r.p999,2)<<"  max "<<juce::String(r.max,2)<<"\n";
  s<<"  over deadline: "<<r.overBudget<<"  over half: "<<r.overHalf<<"  realtime factor: "<<juce::String(r.wallSeconds>0?r.audioSeconds/r.wallSeconds:0,1)<<"x\n";
  s<<"  process CPU: "<<juce::String(r.audioSeconds>0?r.cpuSeconds/r.audioSeconds*100:0,2)<<"% of audio time;  RSS "<<r.rssWarmKb/1024<<" MB -> "<<r.rssEndKb/1024<<" MB (growth "<<juce::String((r.rssEndKb-r.rssWarmKb)/1024.0,2)<<" MB, peak "<<r.rssPeakKb/1024<<" MB)\n";
@@ -140,7 +143,8 @@ inline Config parse(const juce::StringArray& args){
   else if(a.startsWith("--block="))c.block=val("--block=").getIntValue();
   else if(a.startsWith("--rate="))c.rate=val("--rate=").getDoubleValue();
   else if(a.startsWith("--plugins="))c.pluginsPerChannel=val("--plugins=").getIntValue();
-  else if(a=="--gate")c.gate=true;}
+  else if(a=="--gate")c.gate=true;
+  else if(a=="--sandbox")c.sandbox=true;}
  return c;
 }
 // Native regression: the benchmark path runs, produces finite audio and does not grow memory.

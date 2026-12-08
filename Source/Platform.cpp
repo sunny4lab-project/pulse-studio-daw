@@ -23,6 +23,10 @@
  #include <unistd.h>
  #if defined(__APPLE__)
   #include <mach/mach.h>
+  #if __has_include(<os/os_sync_wait_on_address.h>)
+   #include <os/os_sync_wait_on_address.h>   // macOS 14.4+: futex-style wait/wake, usable across processes
+   #define PULSE_HAS_OS_SYNC 1
+  #endif
  #endif
  #if defined(__linux__)
   #include <fstream>
@@ -124,11 +128,13 @@ void Doorbell::ring(std::atomic<std::uint32_t>& word){
  syscall(SYS_futex,reinterpret_cast<std::uint32_t*>(&word),FUTEX_WAKE,1,nullptr,nullptr,0);
 #elif defined(_WIN32)
  (void)word;SetEvent((HANDLE)event);
+#elif defined(PULSE_HAS_OS_SYNC)
+ if(__builtin_available(macOS 14.4,*))os_sync_wake_by_address_any(&word,sizeof(std::uint32_t),OS_SYNC_WAKE_BY_ADDRESS_SHARED);
 #else
  (void)word;
 #endif
 }
-bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec){
+bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,double timeoutSec,bool precise){
  const auto start=std::chrono::steady_clock::now();
  auto left=[&]{return timeoutSec-std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();};
  for(int i=0;i<64;++i)if(word.load(std::memory_order_acquire)!=seen)return true;   // brief spin
@@ -138,9 +144,23 @@ bool Doorbell::waitChange(std::atomic<std::uint32_t>& word,std::uint32_t seen,do
   timespec ts{(time_t)remaining,(long)((remaining-(double)(time_t)remaining)*1e9)};
   syscall(SYS_futex,reinterpret_cast<std::uint32_t*>(&word),FUTEX_WAIT,seen,&ts,nullptr,0);
 #elif defined(_WIN32)
-  WaitForSingleObject((HANDLE)event,(DWORD)std::max(1.0,std::ceil(remaining*1000.0)));
+  // A timed wait is rounded to the system timer tick (up to 15.6 ms), far longer than an audio
+  // budget. Signals wake immediately, so use the event only when there is time to spare and
+  // yield-spin through the last stretch before the deadline.
+  if(!precise)WaitForSingleObject((HANDLE)event,(DWORD)std::max(1.0,std::ceil(remaining*1000.0)));
+  else if(remaining>0.020)WaitForSingleObject((HANDLE)event,(DWORD)((remaining-0.017)*1000.0));
+  else SwitchToThread();
 #else
-  std::this_thread::sleep_for(std::chrono::microseconds(remaining>0.002?50:10));
+ #if defined(PULSE_HAS_OS_SYNC)
+  if(__builtin_available(macOS 14.4,*)){
+   os_sync_wait_on_address_with_timeout(&word,seen,sizeof(std::uint32_t),OS_SYNC_WAIT_ON_ADDRESS_SHARED,OS_CLOCK_MACH_ABSOLUTE_TIME,(std::uint64_t)(remaining*1e9));
+   continue;
+  }
+ #endif
+  // Fallback: sleeps that can oversleep are kept to a quarter of the time left; near the deadline, yield-spin.
+  if(!precise)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(.005,remaining)));
+  else if(remaining>0.001)std::this_thread::sleep_for(std::chrono::duration<double>(std::min(100e-6,remaining*.25)));
+  else std::this_thread::yield();
 #endif
  }
  return true;
