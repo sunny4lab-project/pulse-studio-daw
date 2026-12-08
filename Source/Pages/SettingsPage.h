@@ -1,13 +1,19 @@
 #pragma once
 #include "../UI/WorkspaceCards.h"
+#include "../OnlineUpdate.h"
 
 // Native workspace preferences. Callbacks delegate to the existing Main
 // controls rather than maintaining a second source of truth.
-class SettingsPage : public juce::Component {
+class SettingsPage : public juce::Component, private juce::Timer {
  juce::ComboBox appearance,navigation,density,inspector,browser,mixMode;
  juce::TextButton toggleBrowser{"Toggle browser"},toggleInspector{"Toggle inspector"};
  juce::TextButton autosave{"Enable idle autosave"},recover{"Recover last snapshot"},save{"Save preferences"};
  juce::Label status;
+ // Online update (About card). Checks, downloads and installs only on request and never while audio is live.
+ juce::TextButton checkUpdate{"Check for updates"},updateAction{"Download"};
+ juce::ToggleButton updateCandidates{"Include release candidates"},updateAtStartup{"Check when Pulse Studio starts"};
+ juce::Label updateStatus;
+ void timerCallback()override{refreshUpdate();}
  juce::Rectangle<int> preferencesPanel,safetyPanel,aboutPanel;
  bool syncing=false;
  static void choices(juce::ComboBox& box,std::initializer_list<std::pair<const char*,int>> values){
@@ -18,6 +24,23 @@ public:
  std::function<void(bool)> onAutosave;
  std::function<void()> onRecover;
  std::function<juce::String()> onSave;
+ std::function<void()> onUpdatePreferences,onQuitForUpdate;
+ pulse::update::Updater updater;
+ bool updateCandidatesEnabled()const{return updateCandidates.getToggleState();}
+ bool updateAtStartupEnabled()const{return updateAtStartup.getToggleState();}
+ void setUpdatePreferences(bool candidates,bool atStartup){updateCandidates.setToggleState(candidates,juce::dontSendNotification);updateAtStartup.setToggleState(atStartup,juce::dontSendNotification);updater.includePrereleases=candidates;}
+ // Startup check (opt-in): only reports; downloading and installing stay manual.
+ void checkForUpdatesQuietly(){if(updateAtStartup.getToggleState()&&updater.check().isEmpty())startTimer(250);}
+ void refreshUpdate(){
+  using S=pulse::update::Updater::State;const auto u=updater.snapshot();
+  juce::String text=u.message;if(u.state==S::Downloading)text<<" "<<juce::String(juce::roundToInt(u.progress*100))<<"%";
+  updateStatus.setText(text.isEmpty()?"Installed: Pulse Studio "+pulse::update::currentVersion()+". Updates are checked only when you ask.":text,juce::dontSendNotification);
+  updateStatus.setTooltip(u.notes.isNotEmpty()?u.notes:u.page);
+  updateAction.setVisible(u.state==S::Available||u.state==S::Downloading||u.state==S::Ready);
+  updateAction.setButtonText(u.state==S::Downloading?"Cancel":u.state==S::Ready?"Install...":"Download");
+  checkUpdate.setEnabled(!updater.busy());
+  if(!updater.busy())stopTimer();
+ }
  SettingsPage(){
   for(auto* c:std::array<juce::Component*,11>{&appearance,&navigation,&density,&inspector,&browser,&mixMode,&toggleBrowser,&toggleInspector,&autosave,&recover,&save})addAndMakeVisible(c);
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);
@@ -42,6 +65,25 @@ public:
   recover.onClick=[this]{if(onRecover)onRecover();};
   save.setColour(juce::TextButton::buttonColourId,PulseTheme::active);
   save.onClick=[this]{status.setText(onSave?onSave():"Preferences are not connected.",juce::dontSendNotification);};
+  for(auto* c:std::array<juce::Component*,5>{&checkUpdate,&updateAction,&updateCandidates,&updateAtStartup,&updateStatus})addAndMakeVisible(c);
+  PulseTheme::style(updateStatus,11,false,PulseTheme::muted);updateAction.setVisible(false);
+  checkUpdate.setTooltip("Looks for a newer published release on GitHub. Not available while LIVE is on, audio is playing or recording.");
+  updateCandidates.setTooltip("Also offer release candidates (pre-releases). Leave off on a show computer.");
+  updateAtStartup.setTooltip("Check once at startup and report here. Nothing is downloaded or installed automatically.");
+  checkUpdate.onClick=[this]{updater.includePrereleases=updateCandidates.getToggleState();const auto r=updater.check();if(r.isNotEmpty())updateStatus.setText(r,juce::dontSendNotification);else startTimer(250);refreshUpdate();};
+  updateAction.onClick=[this]{
+   using S=pulse::update::Updater::State;const auto st=updater.snapshot().state;
+   if(st==S::Downloading){updater.cancel();return;}
+   if(st==S::Available){const auto r=updater.download();if(r.isNotEmpty())updateStatus.setText(r,juce::dontSendNotification);else startTimer(250);refreshUpdate();return;}
+   if(st==S::Ready){
+    auto options=juce::MessageBoxOptions::makeOptionsOkCancel(juce::MessageBoxIconType::QuestionIcon,"Install update",
+     "Install Pulse Studio "+updater.snapshot().version+" now?\n\nSave your project first. Projects saved by a newer version may not open in older versions.","Install","Cancel",this);
+    juce::AlertWindow::showAsync(options,[safe=juce::Component::SafePointer<SettingsPage>(this)](int result){
+     if(!safe||result!=1)return;safe->updateStatus.setText(safe->updater.install(safe->onQuitForUpdate),juce::dontSendNotification);});
+   }};
+  updateCandidates.onClick=[this]{updater.includePrereleases=updateCandidates.getToggleState();if(onUpdatePreferences)onUpdatePreferences();};
+  updateAtStartup.onClick=[this]{if(onUpdatePreferences)onUpdatePreferences();};
+  refreshUpdate();
  }
  void refresh(int rail,bool detailed,bool inspectorVisible,bool browserVisible,bool autosaveEnabled,int engineMode,bool lowGraphics,bool narrow=false){
   syncing=true;
@@ -72,13 +114,17 @@ public:
   auto a=aboutPanel.reduced(10).withTrimmedTop(36);
   g.setColour(PulseTheme::cyan.withAlpha(.09f));g.fillRoundedRectangle(a.removeFromTop(std::min(42,a.getHeight())).toFloat(),3);
   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11));
-  g.drawFittedText("Native JUCE audio workstation. Live input routing, plugin scanning and hardware setup require a connected device; the UI never simulates real audio activity.",aboutPanel.reduced(18).withTrimmedTop(39).removeFromTop(40),juce::Justification::centredLeft,2);
+  g.drawFittedText("Pulse Studio "+pulse::update::currentVersion()+". Native JUCE audio workstation. Live input routing, plugin scanning and hardware setup require a connected device; the UI never simulates real audio activity.",aboutPanel.reduced(18).withTrimmedTop(39).removeFromTop(40),juce::Justification::centredLeft,2);
  }
  void resized()override{
   auto r=getLocalBounds().reduced(4);const int gap=6;
   auto top=r.removeFromTop(std::min(282,std::max(238,r.getHeight()*55/100)));
   preferencesPanel=top.removeFromLeft((top.getWidth()-gap)/2);top.removeFromLeft(gap);safetyPanel=top;
-  r.removeFromTop(std::min(gap,r.getHeight()));aboutPanel=r.removeFromTop(std::min(95,r.getHeight()));
+  r.removeFromTop(std::min(gap,r.getHeight()));aboutPanel=r.removeFromTop(std::min(160,r.getHeight()));
+  {auto u=aboutPanel.reduced(10).withTrimmedTop(92);auto row=u.removeFromTop(28);
+   checkUpdate.setBounds(row.removeFromLeft(150).reduced(2));updateAction.setBounds(row.removeFromLeft(110).reduced(2));
+   updateCandidates.setBounds(row.removeFromLeft(200).reduced(2));updateAtStartup.setBounds(row.removeFromLeft(230).reduced(2));
+   updateStatus.setBounds(u.removeFromTop(22));}
   auto p=preferencesPanel.reduced(10).withTrimmedTop(35);
   auto setRow=[&](juce::ComboBox& box){auto cell=p.removeFromTop(33);cell.removeFromLeft(cell.getWidth()*35/100);box.setBounds(cell.reduced(2,3));};
   setRow(appearance);setRow(navigation);setRow(density);setRow(inspector);setRow(browser);

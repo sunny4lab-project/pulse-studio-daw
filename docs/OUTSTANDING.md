@@ -56,5 +56,6 @@ Status words:
 | Windows installer with install / upgrade / uninstall check | Verified in CI |
 | Rollback (installing an older version over a newer one) | Verified in CI on Windows, macOS and Ubuntu |
 | macOS `.dmg` and Ubuntu `.deb` with install / upgrade / rollback / uninstall check | Verified in CI |
+| Online update (check, download, SHA-256 verification, install hand-off) | Verified with a local release feed; end-to-end from a published GitHub release pending the first publication |
 | Code signing (Windows Authenticode, macOS Developer ID and notarization) | Credential-blocked |
 | Production release | Not published; needs the hardware items above and signing |

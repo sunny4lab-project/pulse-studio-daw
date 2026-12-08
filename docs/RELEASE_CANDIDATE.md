@@ -1,4 +1,4 @@
-# Pulse Studio 0.29.0 · release candidate 1
+# Pulse Studio 0.29.0 · release candidate 1 (0.29.0-rc1)
 
 **Status: release candidate, not a production release.** Unsigned. Qualify it on the
 show PC with the [hardware checklist](HARDWARE_ACCEPTANCE.md) before live use.
@@ -39,3 +39,12 @@ The full list is [OUTSTANDING.md](OUTSTANDING.md). In short:
   of about ten runs); measure on a physical Mac before live use.
 - One live instrument; quantized timing assumes one project tempo; Broadcast automation
   covers channel fader and mute only.
+
+## Publishing a release for the online updater
+
+1. Set the version in `CMakeLists.txt` (`project(... VERSION x.y.z)` and `PULSE_PRERELEASE`, empty for a final release) and merge to `release-candidate`.
+2. After CI passes on that commit, push the tag `v<version>` (for example `v0.29.0-rc1`). The tag must match the source version or the job stops.
+3. CI rebuilds, tests and packages the tag and creates a **draft** GitHub release with `PulseStudio-<v>-Windows-Setup.exe`, `PulseStudio-<v>-macOS.dmg`, `pulse-studio_<v>_amd64.deb` and `SHA256SUMS.txt` (release candidates are marked pre-release).
+4. Review the draft and publish it. Only then does **Check for updates** offer it: stable releases to everyone, pre-releases only with **Include release candidates**.
+
+Nothing is tagged or published yet.

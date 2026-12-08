@@ -40,7 +40,7 @@ Priority: optional
 Architecture: $arch
 Installed-Size: $size
 Depends: libasound2t64 | libasound2, libfreetype6, libfontconfig1, libx11-6, libxext6, libgl1
-Recommends: libjack-jackd2-0 | libjack0
+Recommends: libjack-jackd2-0 | libjack0, libcurl4t64 | libcurl4
 Maintainer: Pulse Studio <noreply@users.noreply.github.com>
 Description: Pulse Studio native DAW (release candidate, unsigned)
  Live FOH mixing, multitrack recording, arrangement and an independent
