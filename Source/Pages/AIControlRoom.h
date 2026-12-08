@@ -2,6 +2,7 @@
 #include "../MixerStrip.h"
 #include "../MixCommands.h"
 #include "../UI/EnterpriseTheme.h"
+#include "../UI/WorkspaceCards.h"
 // AI Control Room: the AI Engineer's command bar. The operator types a request ("tighten the
 // vocals", "balance the band", "get the stream ready", "master to -14"); Preview builds a plan
 // from the current measurements without changing anything; the plan is listed for review (click a
@@ -14,7 +15,7 @@ class AIControlRoom final : public juce::Component {
  Engine& e;juce::OwnedArray<Strip>& strips;
  juce::Label heading{{},"AI CONTROL ROOM"},status;
  juce::TextEditor command;juce::ComboBox quick;
- juce::TextButton preview{"Preview"},applyButton{"Apply"},undoButton{"Undo"};
+ juce::TextButton preview{"Preview changes"},keep{"Keep current mix"},applyButton{"Apply"},undoButton{"Undo"},send{"Send"};juce::Label listHeading{{},"PROPOSED CHANGES"};
  pulse::mixai::commands::Planner planner;Plan plan;
  struct Applied{std::vector<Change> changes;bool broadcastEqWasEnabled=false;bool valid()const{return !changes.empty();}} last;
  struct PlanView final : juce::Component {
@@ -50,7 +51,7 @@ class AIControlRoom final : public juce::Component {
  }
  void refreshButtons(){
   const bool idle=plan.acceptedCount()>0;
-  applyButton.setEnabled(idle);undoButton.setEnabled(last.valid());
+  applyButton.setEnabled(idle);undoButton.setEnabled(last.valid());keep.setEnabled(!plan.changes.empty()||!plan.notes.empty()||!plan.error.empty());
   applyButton.setButtonText(liveProcessing()?"Apply (live)...":"Apply");
   view.setSize(std::max(1,viewport.getWidth()-10),std::max(viewport.getHeight(),view.heightFor()));view.repaint();
  }
@@ -73,6 +74,10 @@ public:
   command.setTextToShowWhenEmpty("Ask the AI Engineer, e.g. \"tighten the vocals\" or \"master to -14\"",PulseTheme::muted);
   command.setTooltip("Type a mixing request and press Enter or Preview. Nothing changes until you review the plan and press Apply.");
   command.onReturnKey=[this]{previewCommand(command.getText());};addAndMakeVisible(command);
+  send.setTooltip("Plan this request (same as Preview changes)");send.onClick=[this]{previewCommand(command.getText());};addAndMakeVisible(send);
+  keep.setTooltip("Discard the proposed changes and keep the current mix");keep.onClick=[this]{plan={};status.setText("Kept the current mix. Nothing was changed.",juce::dontSendNotification);refreshButtons();};
+  listHeading.setFont(PulseTheme::font(10.f,true));listHeading.setColour(juce::Label::textColourId,PulseTheme::muted);addAndMakeVisible(listHeading);
+  preview.setColour(juce::TextButton::buttonColourId,PulseTheme::accent);preview.setColour(juce::TextButton::textColourOffId,juce::Colour(0xff15181c));
   int id=1;for(auto* q:{"Vocal processing","Balance the instruments","Fix muddy or harsh EQ","Control dynamics","Prepare the broadcast mix","Master to -16 LUFS"})quick.addItem(q,id++);
   quick.setTextWhenNothingSelected("Quick request");quick.setTooltip("Fill in a common request");
   quick.onChange=[this]{static const char* text[]={"vocal processing","balance the instruments","fix the muddy and harsh EQ","compress and control dynamics","prepare the broadcast mix","master to -16 LUFS"};
@@ -81,9 +86,9 @@ public:
   preview.setTooltip("Build a plan from the current measurements. Nothing changes.");preview.onClick=[this]{previewCommand(command.getText());};
   applyButton.setTooltip("Apply the accepted changes. While live, you are asked to approve first.");applyButton.onClick=[this]{requestApply();};
   undoButton.setTooltip("Restore every value the last Apply changed");undoButton.onClick=[this]{undo();};
-  for(auto* b:{&preview,&applyButton,&undoButton})addAndMakeVisible(b);
+  for(auto* b:{&preview,&keep,&applyButton,&undoButton})addAndMakeVisible(b);
   viewport.setViewedComponent(&view,false);viewport.setScrollBarsShown(true,false);addAndMakeVisible(viewport);
-  status.setText("Preview, review, apply, undo. Live changes need your approval.",juce::dontSendNotification);
+  status.setText("Read-only until approved. Preview first, apply only what you accept.",juce::dontSendNotification);
   refreshButtons();
  }
  bool liveProcessing()const{return e.enabled.load()||e.transport.isPlaying()||e.trackRecorder.active();}
@@ -171,12 +176,15 @@ public:
    case Param::broadcastSendDb:ch.broadcastGain=jlimit(0.f,1.5f,juce::Decibels::decibelsToGain(v,-60.f));return true;
    default:return false;}
  }
- void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::panel);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),4.f,1.f);}
+ void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,getLocalBounds(),"AI Control Room");}   /* same card as the rest of the page */
  void resized()override{
-  auto r=getLocalBounds().reduced(8);heading.setBounds(r.removeFromTop(18));
-  auto row=r.removeFromTop(26);quick.setBounds(row.removeFromRight(std::min(150,row.getWidth()/3)).reduced(1));command.setBounds(row.reduced(1));
-  r.removeFromTop(4);row=r.removeFromTop(26);
-  for(auto* b:{&preview,&applyButton,&undoButton})b->setBounds(row.removeFromLeft(std::min(110,row.getWidth())).reduced(1));
-  status.setBounds(r.removeFromBottom(18));viewport.setBounds(r.reduced(0,4));refreshButtons();
+  /* Approved AI Engineer frame: proposed changes, review actions, then the ask box at the bottom. */
+  heading.setVisible(false);auto r=getLocalBounds().reduced(10).withTrimmedTop(26);
+  auto ask=r.removeFromBottom(28);send.setBounds(ask.removeFromRight(64).reduced(1));quick.setBounds(ask.removeFromRight(std::min(150,ask.getWidth()/3)).reduced(1));command.setBounds(ask.reduced(1));
+  status.setBounds(r.removeFromBottom(18));r.removeFromBottom(4);
+  auto row=r.removeFromBottom(28);
+  preview.setBounds(row.removeFromLeft(std::min(124,row.getWidth())).reduced(1));keep.setBounds(row.removeFromLeft(std::min(124,row.getWidth())).reduced(1));
+  undoButton.setBounds(row.removeFromRight(std::min(70,row.getWidth())).reduced(1));applyButton.setBounds(row.removeFromRight(std::min(110,row.getWidth())).reduced(1));
+  listHeading.setBounds(r.removeFromTop(18));viewport.setBounds(r.reduced(0,2));refreshButtons();
  }
 };
