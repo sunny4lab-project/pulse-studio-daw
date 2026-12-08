@@ -29,12 +29,12 @@ Status words:
 | Additional independent Broadcast destinations | Verified | `testBroadcastCopies` (Broadcast 2 and 3) |
 | MIDI overdub of sustain, pitch bend and controllers | Verified | `testLiveInstrument` |
 | Arrangement visual parity (approved frame) | Implemented | MIDI parts and track kind; captured at three sizes in CI and compared by eye with the frame (no automated image comparison) |
-| Context menus (Ableton-style) | Implemented | Arrangement clip, track-header and lane menus with edit shortcuts and undo: `testArrangementContextMenus`. Project, ruler, marker, insert, channel and broadcast menus as before. |
-| Visual parity of the other eleven Figma frames | Implemented | Compared at 1700 × 1000 with native captures (`design/UI_PARITY.md`, 2026-12-08). Corrected: page title with description; AI Engineer review layout. Remaining differences are operator-approved overrides or truthful engine content, listed there. |
-| Broadcast automation for pan, buses and broadcast master | Implemented | Channel pan, ten buses, broadcast master and lane editing: `testBroadcastAutomation` (BC-04). |
-| Multiple independent virtual instruments | Implemented | Eight-slot rack: MIDI assignment, tracks, routing, gain/pan/mute/solo, editors, state recall, automation, crash isolation: `testInstrumentRack` (MIDI-01). |
-| Tempo changes in quantized transitions | Implemented | Tempo map for cues, markers, scenes and click: `testTempoTransitions`, DSP tests (LAUNCH-01). |
-| AI Control Room (command-driven mixing) | Implemented | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
+| Context menus (Ableton-style) | Verified | Arrangement clip, track-header and lane menus with edit shortcuts and undo: `testArrangementContextMenus`. Project, ruler, marker, insert, channel and broadcast menus as before. |
+| Visual parity of the other eleven Figma frames | Verified | Compared at 1700 × 1000 with native captures (`design/UI_PARITY.md`, 2026-12-08). Corrected: page title with description; AI Engineer review layout. Remaining differences are operator-approved overrides or truthful engine content, listed there. |
+| Broadcast automation for pan, buses and broadcast master | Verified | Channel pan, ten buses, broadcast master and lane editing: `testBroadcastAutomation` (BC-04). |
+| Multiple independent virtual instruments | Verified | Eight-slot rack: MIDI assignment, tracks, routing, gain/pan/mute/solo, editors, state recall, automation, crash isolation: `testInstrumentRack` (MIDI-01). |
+| Tempo changes in quantized transitions | Verified | Tempo map for cues, markers, scenes and click: `testTempoTransitions`, DSP tests (LAUNCH-01). |
+| AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
 
@@ -59,5 +59,5 @@ Status words:
 | macOS `.dmg` and Ubuntu `.deb` with install / upgrade / rollback / uninstall check | Verified in CI |
 | Online update (check, download, SHA-256 verification, install hand-off) | Verified with a local release feed; end-to-end from a published GitHub release pending the first publication |
 | Code signing (Windows Authenticode, macOS Developer ID and notarization) | Credential-blocked |
-| Release candidate 2 (0.29.0-rc2) | Pending CI qualification on Windows, macOS and Ubuntu; rc1 packages (run 48011772762) kept as rollback packages |
+| Release candidate 2 (0.29.0-rc2) | Qualified in CI at `4a3050e` (run 48186606400) on Windows, macOS and Ubuntu; rc1 packages (run 48011772762) kept as rollback packages |
 | Production release | Not published; needs the hardware items above and signing |

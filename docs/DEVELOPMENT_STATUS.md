@@ -187,4 +187,14 @@ PR #6 (online update) passed Windows, macOS and Ubuntu CI at `65c175014e211da277
 | `cb00121` | AI Control Room commands | `testAiControlRoom`, DSP `testMixCommands` |
 | `4a58588` | UI parity with the eleven outstanding frames | `--capture-ui` at 864, 1360 and 1700 px |
 
-Full local native suite: 36/36 groups passed; CTest passed. CI qualification on all three platforms is the next step; hashes are recorded here once the run passes. rc1 (run 48011772762, `198fd41`) packages remain the rollback packages.
+Full local native suite: 36/36 groups passed; CTest passed.
+
+**Qualified revision `4a3050eaa7d1032105ec406c9632eaf52d6713ab`**, run [48186606400](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48186606400) (push to `rc2`):
+
+| Platform | Build, CTest, native groups | Packaging check | Artifact SHA-256 (this run only) |
+| --- | --- | --- | --- |
+| Windows (windows-latest) | Passed; 36/36 groups | Install, upgrade in place, rollback to release, uninstall: passed | `PulseStudio-Setup.exe` A8FDE1F509A1DFE0BCFEC23A6580051FD36919476B98937AEFDFEE3EFBDE92B8; `Pulse Studio.exe` 583E734CED62E024317A23A181A333A593BB80279C8C8A8EA8367546A6C195B1 |
+| macOS (macos-latest, virtual M1) | Passed; 36/36 groups | Install, upgrade, rollback, removal: passed | `PulseStudio-0.29.0-macOS.dmg` 345FE4D3EB66616E46DC66E980BE95409D15E44F069D20E7A25BB097AC71B06F; executable 53D4C5167B0AEE3142A365C585A174E972A1313619DDB1048DC7430AD15631FD |
+| Ubuntu 24.04 | Passed; 36/36 groups | Install, upgrade, rollback, removal: passed | `pulse-studio_0.29.0~rc2_amd64.deb` B1FF75603A8822704998DCEDCB8846AFF3285B6162BEC529F22C4FB666B84ECB; executable BB73D38DA2785C341753B497B703A90FFEC9F89ADE5394D01D85F949E9F5E996 |
+
+Hashes were read from the run's job logs (the build.json manifests inside the artifacts carry the same values). Packages are unsigned. Rollback packages: rc1 from run [48011772762](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48011772762) (`198fd41`) and 0.28.0. Artifacts expire with the run's retention period; download and archive them before then. Nothing was tagged or published.
