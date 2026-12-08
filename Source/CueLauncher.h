@@ -38,7 +38,7 @@ class CueLauncher final : private juce::Timer {
       return false;
     }
     const double now = e.transport.getCurrentPosition();
-    at = boundaryAfter(now, (double)e.projectBpm.load(), e.projectBeats.load(), q, r.sectionEnd);
+    at = boundaryAfter(now, e.tempo(), q, r.sectionEnd);   // follows tempo changes; constant tempo unchanged
     pending = std::move(r);
     id = e.launchCue.arm(at, pending.jumpTo);
     startTimer(5);
@@ -61,10 +61,8 @@ class CueLauncher final : private juce::Timer {
   // "Chorus at bar 17", "Scene 2 at bar 9, beat 3"
   juce::String pendingText() const {
     if (!id) return {};
-    const double bpm = (double)e.projectBpm.load();
-    const int beats = std::max(1, e.projectBeats.load());
-    const int bar = barAt(at + 1e-6, bpm, beats);
-    const int beat = (int)std::floor(std::fmod((at + 1e-6) * bpm / 60.0, (double)beats)) + 1;
+    int bar = 1, beat = 1;
+    e.tempo().barBeatAt(at + 1e-6, bar, beat);
     return pending.label + " at bar " + juce::String(bar) + (beat > 1 ? ", beat " + juce::String(beat) : juce::String());
   }
 

@@ -52,6 +52,14 @@ public:
  pulse::LiveInstrument instrument; /* live VSTi: virtual inputs 257/258, see LiveInstrument.h */
  pulse::bcauto::Lanes broadcastAutomation; int broadcastAutomationMode=0; /* message thread only; see BroadcastAutomation.h */
  std::atomic<bool> broadcastDirectEnabled{false};std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};
+ /* Tempo changes after bar 1 (message thread); the base tempo and meter stay in projectBpm/projectBeats.
+    tempo() is the full map; the audio thread reads tempoShared (click). See LaunchQuantize.h. */
+ pulse::launch::TempoMap tempoChanges;pulse::launch::SharedTempo tempoShared;pulse::launch::TempoMap clickTempo;
+ pulse::launch::TempoMap tempo()const{auto m=tempoChanges;m.bpm=(double)std::max(1,projectBpm.load());m.beatsPerBar=std::max(1,projectBeats.load());return m;}
+ std::uint32_t tempoRevision=0;void publishTempo(){tempoShared.write(tempoChanges);++tempoRevision;}
+ bool setTempoChange(int bar,double bpm,int beats){if(!tempoChanges.set(bar,bpm,beats))return false;publishTempo();return true;}
+ bool removeTempoChange(int bar){if(!tempoChanges.remove(bar))return false;publishTempo();return true;}
+ void setTempoChanges(const pulse::launch::TempoMap& m){tempoChanges=m;tempoChanges.bpm=120;tempoChanges.beatsPerBar=4;publishTempo();}
  pulse::launch::PendingCue launchCue; std::atomic<int> launchQuantize{0}; /* see LaunchQuantize.h / CueLauncher.h */std::atomic<bool> playbackClick{false},stereoRecording{false};
  std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;
  std::atomic<float> broadcastLeftPeak{0},broadcastRightPeak{0},broadcastShortLufs{-100},broadcastIntegratedLufs{-100},broadcastTruePeakEstimate{0};
@@ -531,7 +539,11 @@ public:
   }
   sends.addTrackSends(playback,sendBase,n);
   sends.render(mixOut[0],mixOut[1],n);
-  if(clickActive){const double sr=rate.load(),beatLength=60.0/std::clamp(projectBpm.load(),40,240);const int beats=std::clamp(projectBeats.load(),2,7);if(sr>0)for(int i=0;i<n;++i){double t=clickStart+i/sr;auto beatIndex=(int64)std::floor(t/beatLength);double phase=t-beatIndex*beatLength;if(phase>=0&&phase<.016){float tick=(float)(.045*(1.0-phase/.016)*std::sin(6.283185307179586*(beatIndex%beats==0?1500.0:1000.0)*phase));mixOut[0][i]+=tick;mixOut[1][i]+=tick;}}}
+  if(clickActive){const double sr=rate.load();{pulse::launch::TempoMap m;if(tempoShared.read(m))clickTempo=m;}clickTempo.bpm=std::clamp(projectBpm.load(),40,240);clickTempo.beatsPerBar=std::clamp(projectBeats.load(),2,7);
+   /* follows the tempo map; with no changes this is the original constant-tempo click */
+   if(sr>0){int k=clickTempo.segmentAt(clickStart);auto seg=clickTempo.segment(k);double nextStart=k+1<clickTempo.segments()?clickTempo.segment(k+1).start:1e300;
+    for(int i=0;i<n;++i){double t=clickStart+i/sr;if(t>=nextStart){++k;seg=clickTempo.segment(k);nextStart=k+1<clickTempo.segments()?clickTempo.segment(k+1).start:1e300;}
+     const double beatLength=60.0/seg.bpm,rel=t-seg.start;auto beatIndex=(int64)std::floor(rel/beatLength);double phase=rel-beatIndex*beatLength;if(phase>=0&&phase<.016){float tick=(float)(.045*(1.0-phase/.016)*std::sin(6.283185307179586*(beatIndex%std::max(1,seg.beats)==0?1500.0:1000.0)*phase));mixOut[0][i]+=tick;mixOut[1][i]+=tick;}}}}
   if(pdc){int delay=alignmentSamples.load()-timelineLatency;if(delay!=playbackDelay){playbackAlignment.configure(delay);playbackDelay=delay;}playbackAlignment.process(playback.getWritePointer(0),playback.getWritePointer(1),n);}
   for(int c=0;c<2;++c)FloatVectorOperations::add(mixOut[c],playback.getReadPointer(c),n);masterInserts.process(mixOut[0],mixOut[1],n,pluginMidi,true);float p=0;double squares=0;const bool muteMaster=masterMute.load();float masterGain=muteMaster?0.f:master.load();for(int c=0;c<2;++c)FloatVectorOperations::multiply(mixOut[c],masterGain,n);
   limiter.process(mixOut[0],mixOut[1],n,rate.load(),limiterCeiling.load(),limiterRelease.load(),limiterEnabled.load());limiterReduction=limiter.reduction;

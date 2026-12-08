@@ -230,6 +230,27 @@ static void testLaunchQuantize(){
  assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,9.0)-9.0)<1e-9);
  assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,3.0)-4.0)<1e-9);   // section already ended: next bar
  assert(std::abs(boundaryAfter(1.0,90,3,Quantize::Bar)-2.0)<1e-9);           // 3/4 at 90: bar = 2 s
+ {// tempo map: constant map matches the constant-tempo function exactly
+  TempoMap c;c.bpm=120;c.beatsPerBar=4;
+  for(double t:{0.0,0.3,3.1,4.0,7.99,123.456})for(auto q:{Quantize::Beat,Quantize::Bar,Quantize::Immediate})assert(boundaryAfter(t,c,q)==boundaryAfter(t,120,4,q));
+  assert(boundaryAfter(3.1,c,Quantize::Section,9.0)==9.0);
+  // 120 bpm 4/4 for bars 1-4 (8 s), then 60 bpm 3/4 from bar 5 (bar = 3 s), then 240 bpm 4/4 from bar 7
+  TempoMap m=c;assert(m.set(5,60,3));assert(m.set(7,240,4));assert(!m.set(1,100,4));assert(!m.set(9,10,4));assert(m.count==2);
+  assert(m.segment(1).start==8.0&&m.segment(2).start==14.0);
+  assert(std::abs(m.secondsAtBar(5)-8.0)<1e-12&&std::abs(m.secondsAtBar(6)-11.0)<1e-12&&std::abs(m.secondsAtBar(7)-14.0)<1e-12&&std::abs(m.secondsAtBar(8)-15.0)<1e-12);
+  assert(boundaryAfter(3.1,m,Quantize::Bar)==4.0);                    // before the change: unchanged
+  assert(boundaryAfter(7.6,m,Quantize::Beat)==8.0);                   // a change is a beat boundary
+  assert(boundaryAfter(7.9,m,Quantize::Bar)==8.0);
+  assert(std::abs(boundaryAfter(8.2,m,Quantize::Beat)-9.0)<1e-9);     // 60 bpm beats
+  assert(std::abs(boundaryAfter(8.2,m,Quantize::Bar)-11.0)<1e-9);     // 3/4 bar at 60 bpm
+  assert(std::abs(boundaryAfter(12.5,m,Quantize::Bar)-14.0)<1e-9);    // capped at the next change
+  assert(std::abs(boundaryAfter(14.1,m,Quantize::Beat)-14.25)<1e-9);  // 240 bpm
+  assert(std::abs(boundaryAfter(14.1,m,Quantize::Section,20.0)-20.0)<1e-9);
+  int bar=0,beat=0;m.barBeatAt(9.5,bar,beat);assert(bar==5&&beat==2);m.barBeatAt(14.6,bar,beat);assert(bar==7&&beat==3);m.barBeatAt(15.1,bar,beat);assert(bar==8&&beat==1);m.barBeatAt(3.9,bar,beat);assert(bar==2&&beat==4);
+  assert(m.tempoAt(10.0)==60.0&&m.beatsAt(10.0)==3&&m.tempoAt(1.0)==120.0);
+  assert(m.remove(5)&&m.count==1&&m.changes[0].bar==7&&std::abs(m.secondsAtBar(7)-12.0)<1e-12);
+  SharedTempo shared;shared.write(m);TempoMap copy;assert(shared.read(copy)&&copy==m);
+ }
  assert(barAt(0,120,4)==1&&barAt(1.999,120,4)==1&&barAt(2.0,120,4)==2&&barAt(33.0,120,4)==17);
  assert(quantizeFromInt(9)==Quantize::Section&&quantizeFromInt(-2)==Quantize::Immediate);
  // Block split: boundary 100 samples into a 256-sample block; jump to 10 s.

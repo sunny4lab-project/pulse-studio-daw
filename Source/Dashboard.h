@@ -27,7 +27,7 @@ public:
   // Lean UI: repaint only when a displayed value changes.
   // Layout and labels repaint the page; live levels repaint only the output card or the bus row that changed.
   auto* d=e.devices.getCurrentAudioDevice();const bool ready=d&&d->isPlaying();pulse::DisplaySignature s;
-  s.flag(ready).integer(e.channelCount()).integer((long long)e.markers.revision()).integer(e.markers.sectionAt(e.transport.getCurrentPosition())).num(e.transport.getLengthInSeconds(),.5).text(project).text(mixMode).integer(e.projectBpm.load()).flag(e.enabled.load()).integer(getWidth()).integer(getHeight());
+  s.flag(ready).integer(e.channelCount()).integer((long long)e.markers.revision()).integer((long long)e.tempoRevision).integer(e.markers.sectionAt(e.transport.getCurrentPosition())).num(e.transport.getLengthInSeconds(),.5).text(project).text(mixMode).integer(e.projectBpm.load()).flag(e.enabled.load()).integer(getWidth()).integer(getHeight());
   for(auto& n:busNames)s.text(n);
   if(gate.changed(s)){repaint();outputGate.invalidate();for(auto& g:busGates)g.invalidate();outputGate.changed(outputSignature(ready));for(int b=0;b<B;++b)busGates[(size_t)b].changed(busSignature(ready,b));return;}
   outputGate.repaintIfChanged(*this,outputSignature(ready),output);
@@ -67,15 +67,15 @@ public:
     g.setColour(done[i]?PulseTheme::cyan:PulseTheme::text);g.setFont(PulseTheme::font(12.5f,true));g.drawFittedText(titles[i],top,Justification::centredLeft,1);
     g.setColour(juce::Colour(0xffa3aeb8));g.setFont(PulseTheme::font(11.f));g.drawFittedText(notes[i],c.removeFromTop(32),Justification::topLeft,2);}}
   if(e.markers.empty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(11));g.drawFittedText("No session markers yet. In the Arrangement, press M or double-click the ruler to mark song sections.",a.removeFromTop(45).reduced(6,3),Justification::centredLeft,2);}
-  else{const int current=e.markers.sectionAt(e.transport.getCurrentPosition());const double end=e.transport.getLengthInSeconds();const int bpm=e.projectBpm.load(),beats=e.projectBeats.load();
+  else{const int current=e.markers.sectionAt(e.transport.getCurrentPosition());const double end=e.transport.getLengthInSeconds();const auto tempoMap=e.tempo();
    const int rows=std::max(0,a.getHeight()/markerRowHeight);const int shown=std::min(e.markers.size(),rows-(e.markers.size()>rows?1:0));
    for(int i=0;i<shown;++i){auto row=a.removeFromTop(markerRowHeight);const auto& m=*e.markers.at(i);
     if(i==current){g.setColour(PulseTheme::active);g.fillRect(row);g.setColour(PulseTheme::cyan);g.fillRect(row.withWidth(2));}
     g.setColour(juce::Colour(0xff1a2636));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
     auto c1=row.removeFromLeft(row.getWidth()/2),c2=row.removeFromLeft(row.getWidth()*2/3);
     g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11.5f,i==current));g.drawFittedText(m.name,c1.reduced(8,0),Justification::centredLeft,1);
-    g.setColour(PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.drawText(pulse::barBeatAt(m.seconds,bpm,beats),c2.reduced(6,0),Justification::centredLeft);
-    const double len=e.markers.sectionLength(i,end);g.drawText(len>0?String(pulse::barsIn(len,bpm,beats),1):String("--"),row.reduced(6,0),Justification::centredLeft);}
+    g.setColour(PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.drawText(pulse::barBeatAt(m.seconds,tempoMap),c2.reduced(6,0),Justification::centredLeft);
+    const double len=e.markers.sectionLength(i,end);g.drawText(len>0?String(pulse::barsBetween(m.seconds,m.seconds+len,tempoMap),1):String("--"),row.reduced(6,0),Justification::centredLeft);}
    if(shown<e.markers.size()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(10.5f));g.drawText("+ "+String(e.markers.size()-shown)+" more in the Arrangement",a.removeFromTop(markerRowHeight).reduced(8,0),Justification::centredLeft);}}
  }
 };

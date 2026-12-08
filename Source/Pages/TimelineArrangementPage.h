@@ -170,7 +170,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  double secondsAtX(int x)const{auto r=rulerArea();return juce::jlimit(0.0,std::max(0.0,seconds),(double)(x-r.getX())/std::max(1,r.getWidth())*seconds);}
  int xAtSeconds(double s)const{auto r=rulerArea();return r.getX()+(int)std::lround(r.getWidth()*s/std::max(1e-9,seconds));}
  double barSeconds()const{return 60.0/std::max(1,e.projectBpm.load())*std::max(1,e.projectBeats.load());}
- double snapped(double s)const{return snap?std::floor(s/barSeconds()+.5)*barSeconds():s;}
+ double snapped(double s)const{return snap?e.tempo().nearestBar(s):s;}   /* nearest bar line, following tempo changes */
  juce::Rectangle<int> markerFlag(int i)const{
   const auto* m=e.markers.at(i);if(!m)return {};auto r=rulerArea();const int x=xAtSeconds(m->seconds);
   const int w=juce::jlimit(18,120,juce::GlyphArrangement::getStringWidthInt(juce::Font(10.f,juce::Font::bold),m->name)+12);
@@ -218,6 +218,18 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
   for(int k=0;k<pulse::launch::quantizeCount;++k){auto v=pulse::launch::quantizeFromInt(k);t.addItem(20+k,pulse::launch::quantizeName(v),true,v==q);}
   m.addSeparator();m.addSubMenu("Jump while playing",t);
   if(launcher->isPending())m.addItem(4,"Cancel queued jump ("+launcher->pendingText()+")");}
+ // Tempo / meter change starting at `bar` (> 1). Not while LIVE, playing or recording.
+ void editTempoChange(int bar){
+  if(bar<=1||!e.canEditInserts())return;const auto map=e.tempo();const auto here=map.segment(map.segmentContainingBar(bar));
+  auto* w=new juce::AlertWindow("Tempo change","From bar "+juce::String(bar)+". Cues, scenes and marker jumps follow it; earlier bars keep their timing.",juce::MessageBoxIconType::NoIcon,this);
+  w->addTextEditor("bpm",juce::String(here.bpm,here.bpm==std::floor(here.bpm)?0:2),"Tempo (BPM, 20-400)");w->addTextEditor("beats",juce::String(here.beats),"Beats per bar (1-16)");
+  w->addButton("Set",1,juce::KeyPress(juce::KeyPress::returnKey));w->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+  juce::Component::SafePointer<TimelineArrangementPage> self(this);
+  w->enterModalState(true,juce::ModalCallbackFunction::create([self,w,bar](int r){
+   if(!self||r!=1)return;const double bpm=w->getTextEditorContents("bpm").getDoubleValue();const int beats=w->getTextEditorContents("beats").getIntValue();
+   if(!self->e.canEditInserts()||!self->e.setTempoChange(bar,bpm,beats))juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Tempo change","Use 20-400 BPM and 1-16 beats, with audio stopped.");
+   self->repaint();}),true);
+ }
  void showMarkerMenu(int i,double at){
   juce::PopupMenu m;juce::Component::SafePointer<TimelineArrangementPage> self(this);
   if(const auto* marker=e.markers.at(i)){
@@ -226,8 +238,13 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,spot](int id){if(!self)return;if(id==4){if(self->launcher)self->launcher->cancel();return;}    if(id>=20&&id<20+pulse::launch::quantizeCount){if(self->launcher)self->launcher->setQuantize(pulse::launch::quantizeFromInt(id-20));return;}const int now=self->e.markers.indexNear(spot);if(now<0)return;
     if(id==1)self->jumpTo(spot,self->e.markers.at(now)->name);else if(id==2)self->renameMarker(now);else if(id==3){self->e.markers.remove(now);self->repaint();}});
   }else{
-   m.addItem(1,"Add marker here");m.addItem(2,"Add marker at playhead");addTimingMenu(m);
-   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,at](int id){if(!self)return;if(id==4){if(self->launcher)self->launcher->cancel();return;}if(id>=20&&id<20+pulse::launch::quantizeCount){if(self->launcher)self->launcher->setQuantize(pulse::launch::quantizeFromInt(id-20));}else if(id==1)self->addMarkerAt(at);else if(id==2)self->addMarkerAtPlayhead();});
+   m.addItem(1,"Add marker here");m.addItem(2,"Add marker at playhead");
+   /* tempo and meter changes, at the nearest bar line (bar 1 is the project tempo) */
+   const auto map=e.tempo();const int bar=(int)std::floor(map.barPosition(map.nearestBar(at))+1e-6)+1;bool exists=false;for(int k=0;k<map.count;++k)exists|=map.changes[k].bar==bar;
+   m.addSeparator();m.addItem(5,bar>1?(exists?"Edit tempo change at bar ":"Tempo change at bar ")+juce::String(bar)+"...":juce::String("Tempo change (from bar 2 onwards)"),bar>1&&e.canEditInserts());
+   if(exists)m.addItem(6,"Remove tempo change at bar "+juce::String(bar),e.canEditInserts());
+   addTimingMenu(m);
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),[self,at,bar](int id){if(!self)return;if(id==4){if(self->launcher)self->launcher->cancel();return;}if(id>=20&&id<20+pulse::launch::quantizeCount){if(self->launcher)self->launcher->setQuantize(pulse::launch::quantizeFromInt(id-20));}else if(id==1)self->addMarkerAt(at);else if(id==2)self->addMarkerAtPlayhead();else if(id==5)self->editTempoChange(bar);else if(id==6&&self->e.canEditInserts()){self->e.removeTempoChange(bar);self->repaint();}});
   }
  }
 public:
@@ -303,7 +320,7 @@ public:
  juce::Rectangle<int> playheadColumn(int x)const{return {x-1,lanes.getY(),3,lanes.getHeight()};}
  void repaintChanged(){
   pulse::DisplaySignature s;
-  s.integer((long long)modelRevision).integer(e.projectBpm.load()).integer(e.projectBeats.load()).num(seconds,1e-6).integer(zoom)
+  s.integer((long long)modelRevision).integer((long long)e.tempoRevision).integer(e.projectBpm.load()).integer(e.projectBeats.load()).num(seconds,1e-6).integer(zoom)
    .integer(firstVisibleTrack).integer(rowPixels).integer(selectedTrack).integer(selectedClip).integer(dragTrack).flag(snap)
    .integer(lanes.getWidth()).integer(lanes.getHeight()).integer((long long)e.markers.revision()).integer(dragMarker)
    .flag(launcher&&launcher->isPending()).num(launcher?launcher->pendingTime():0.0,1e-6);
@@ -330,9 +347,13 @@ public:
   g.setColour(PulseTheme::trackHeading);g.fillRect(label);g.setColour(juce::Colour(0xff373e46));g.drawRect(label);
   g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText(juce::String(model.tracks.size())+" AUDIO / MIDI TRACKS",label.reduced(7,0),juce::Justification::centredLeft,1);
   g.setColour(PulseTheme::trackHeading);g.fillRect(ruler);
-  const double barSeconds=60.0/std::max(1,e.projectBpm.load())*std::max(1,e.projectBeats.load());
-  const int bars=std::max(1,(int)std::ceil(seconds/barSeconds));const int interval=std::max(1,bars/23);
-  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*i*barSeconds/seconds);if(x>ruler.getRight())break;g.setColour(juce::Colour(0xff373e46));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(i+1),x+3,ruler.getY()+12,40,15,juce::Justification::centredLeft);}
+  /* Bar lines follow the tempo map (tempo and meter changes); with no changes they are evenly spaced as before. */
+  const auto tempoMap=e.tempo();const double barSeconds=tempoMap.segment(0).beats*60.0/tempoMap.segment(0).bpm;
+  const int bars=std::max(1,(int)std::ceil(tempoMap.barPosition(seconds)-1e-9));const int interval=std::max(1,bars/23);
+  std::vector<double> barStart;barStart.reserve((size_t)bars+2);for(int i=0;i<=bars+1;++i)barStart.push_back(tempoMap.secondsAtBar(i+1));
+  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*barStart[(size_t)i]/seconds);if(x>ruler.getRight())break;g.setColour(juce::Colour(0xff373e46));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(i+1),x+3,ruler.getY()+12,40,15,juce::Justification::centredLeft);}
+  for(int k=0;k<tempoMap.count;++k){const auto& c=tempoMap.changes[k];const double at=tempoMap.secondsAtBar(c.bar);if(at>seconds)break;   /* tempo change flags under the bar numbers */
+   const int x=ruler.getX()+(int)std::lround(ruler.getWidth()*at/seconds);g.setColour(juce::Colour(0xffe0a84a));g.fillRect(x,ruler.getBottom()-4,2,4);g.setFont(9.f);g.drawText(juce::String(c.bpm,c.bpm==std::floor(c.bpm)?0:1)+" | "+juce::String(c.beatsPerBar)+"/4",x+3,ruler.getBottom()-13,70,11,juce::Justification::centredLeft);}
   const int visible=visibleRows();
   for(int slot=0;slot<visible;++slot){int index=slot+firstVisibleTrack;const int rowHeight=heightFor(index);auto row=body.removeFromTop(rowHeight);if(row.isEmpty())break;
    auto head=row.removeFromLeft(headingWidth());g.setColour(selectedTrack==index?PulseTheme::selectedTrack:PulseTheme::trackSurface);g.fillRect(head);g.setColour(juce::Colour(0xff373e46));g.drawRect(head);
@@ -349,8 +370,9 @@ public:
    }
    g.setColour(index%2?juce::Colour(0xff1a1d21):juce::Colour(0xff181a1e));g.fillRect(row);
    // Draw the beat grid after filling each lane, before painting any clips.
-   const int subdivisions=(row.getWidth()*barSeconds/seconds>=40)?std::max(1,e.projectBeats.load()):1;
-   for(int i=0;i<=bars;i+=interval){for(int beat=0;beat<subdivisions;++beat){double at=(i+(double)beat/subdivisions)*barSeconds;if(at>=seconds)break;int x=row.getX()+(int)std::lround(row.getWidth()*at/seconds);g.setColour(juce::Colour(beat==0?0xff30353b:0xff23272c));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
+   const bool showBeats=row.getWidth()*barSeconds/seconds>=40;
+   for(int i=0;i<=bars;i+=interval){const double a=barStart[(size_t)i],b=barStart[(size_t)std::min(i+1,bars+1)];const int subdivisions=showBeats?std::max(1,tempoMap.beatsAt(a+1e-9)):1;
+    for(int beat=0;beat<subdivisions;++beat){double at=a+(b-a)*beat/subdivisions;if(at>=seconds)break;int x=row.getX()+(int)std::lround(row.getWidth()*at/seconds);g.setColour(juce::Colour(beat==0?0xff30353b:0xff23272c));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
    g.setColour(juce::Colour(0xff373e46));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
    if(index>=(int)model.tracks.size())continue;
    const auto& t=model.tracks[(size_t)index];auto colour=palette[(size_t)index%palette.size()];
@@ -419,7 +441,7 @@ public:
   int row=trackAt(ev.y);selectedTrack=juce::isPositiveAndBelow(row,(int)model.tracks.size())?row:-1;selectedClip=-1;
   double sec=(double)(ev.x-area.getX())/std::max(1,area.getWidth())*seconds;
   if(selectedTrack>=0){const auto& clips=model.tracks[(size_t)selectedTrack].clips;for(int c=0;c<(int)clips.size();++c){if(sec>=clips[(size_t)c].start/pulse::timelineRate&&sec<=(clips[(size_t)c].start+clips[(size_t)c].length)/pulse::timelineRate){selectedClip=c;break;}}}
-  if(e.transport.getLengthInSeconds()>0){if(snap){double bar=60.0/std::max(1,e.projectBpm.load())*std::max(1,e.projectBeats.load());sec=std::floor(sec/bar+.5)*bar;}e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),sec));}
+  if(e.transport.getLengthInSeconds()>0){if(snap)sec=e.tempo().nearestBar(sec);e.transport.setPosition(juce::jlimit(0.0,e.transport.getLengthInSeconds(),sec));}
   updateActions();repaint();
  }
  void mouseMove(const juce::MouseEvent& ev)override{const auto header=lanes.withTrimmedTop(rulerHeight).withWidth(headingWidth());setMouseCursor(header.contains(ev.getPosition())&&trackAt(ev.y,true)>=0?juce::MouseCursor::UpDownResizeCursor:juce::MouseCursor::NormalCursor);}

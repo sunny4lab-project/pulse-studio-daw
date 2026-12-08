@@ -48,6 +48,135 @@ inline int barAt(double seconds, double bpm, int beatsPerBar) {
   return (int)std::floor(std::max(0.0, seconds) * bpm / 60.0 / std::max(1, beatsPerBar) + 1e-9) + 1;
 }
 
+// Tempo map: the project tempo and meter from bar 1, plus changes that take effect at the
+// start of a later bar (a change is always on a bar line, so it is also a beat). Fixed size
+// and trivially copyable so the audio thread can read a consistent copy (SharedTempo).
+struct TempoChange { int bar = 1; double bpm = 120.0; int beatsPerBar = 4; };
+
+struct TempoMap {
+  static constexpr int maxChanges = 64;
+  double bpm = 120.0;          // from bar 1
+  int beatsPerBar = 4;
+  int count = 0;               // changes in use, sorted by bar, each bar > 1 and unique
+  TempoChange changes[maxChanges]{};
+
+  static bool validTempo(double b, int beats) { return std::isfinite(b) && b >= 20.0 && b <= 400.0 && beats >= 1 && beats <= 16; }
+  bool constant() const { return count == 0; }
+
+  // Segment k (0 = from bar 1): first bar, tempo, meter, start time in seconds.
+  struct Segment { int bar; double bpm; int beats; double start; };
+  int segments() const { return count + 1; }
+  Segment segment(int k) const {
+    Segment s{1, bpm, std::max(1, beatsPerBar), 0.0};
+    for (int i = 0; i < k && i < count; ++i) {
+      const auto& c = changes[i];
+      s.start += (double)(c.bar - s.bar) * s.beats * 60.0 / s.bpm;
+      s = {c.bar, c.bpm, std::max(1, c.beatsPerBar), s.start};
+    }
+    return s;
+  }
+  // Index of the segment containing `seconds`.
+  int segmentAt(double seconds) const {
+    int k = 0;
+    double start = 0.0; int bar = 1; double b = bpm; int beats = std::max(1, beatsPerBar);
+    for (int i = 0; i < count; ++i) {
+      const double next = start + (double)(changes[i].bar - bar) * beats * 60.0 / b;
+      if (seconds + 1e-9 < next) break;
+      start = next; bar = changes[i].bar; b = changes[i].bpm; beats = std::max(1, changes[i].beatsPerBar); k = i + 1;
+    }
+    return k;
+  }
+  double secondsAtBar(int bar) const {
+    const auto s = segment(segmentContainingBar(bar));
+    return s.start + (double)(std::max(1, bar) - s.bar) * s.beats * 60.0 / s.bpm;
+  }
+  int segmentContainingBar(int bar) const { int k = 0; for (int i = 0; i < count; ++i) if (changes[i].bar <= bar) k = i + 1; return k; }
+
+  // Bar and beat (1-based) and fraction of a beat at a time.
+  void barBeatAt(double seconds, int& bar, int& beat) const {
+    const auto s = segment(segmentAt(std::max(0.0, seconds)));
+    const double beatLength = 60.0 / s.bpm;
+    const auto total = (long long)std::floor((std::max(0.0, seconds) - s.start) / beatLength + 1e-6);
+    bar = s.bar + (int)(total / s.beats);
+    beat = (int)(total % s.beats) + 1;
+  }
+  // Position in bars from bar 1 (0 = start of bar 1), fractional.
+  double barPosition(double seconds) const {
+    const auto s = segment(segmentAt(std::max(0.0, seconds)));
+    return (double)(s.bar - 1) + (std::max(0.0, seconds) - s.start) / (s.beats * 60.0 / s.bpm);
+  }
+  // Nearest bar line to `seconds`.
+  double nearestBar(double seconds) const {
+    const double p = barPosition(seconds);
+    const int lo = (int)std::floor(p) + 1;
+    const double a = secondsAtBar(lo), b = secondsAtBar(lo + 1);
+    return seconds - a < b - seconds ? a : b;   // a tie goes to the later bar, like floor(x + .5)
+  }
+  double tempoAt(double seconds) const { return segment(segmentAt(seconds)).bpm; }
+  int beatsAt(double seconds) const { return segment(segmentAt(seconds)).beats; }
+
+  // Adds or replaces the change at `bar` (> 1). False if invalid or full.
+  bool set(int bar, double b, int beats) {
+    if (bar <= 1 || bar > 100000 || !validTempo(b, beats)) return false;
+    for (int i = 0; i < count; ++i) if (changes[i].bar == bar) { changes[i] = {bar, b, beats}; return true; }
+    if (count >= maxChanges) return false;
+    int i = count++;
+    while (i > 0 && changes[i - 1].bar > bar) { changes[i] = changes[i - 1]; --i; }
+    changes[i] = {bar, b, beats};
+    return true;
+  }
+  bool remove(int bar) {
+    for (int i = 0; i < count; ++i) if (changes[i].bar == bar) { for (int j = i; j + 1 < count; ++j) changes[j] = changes[j + 1]; --count; return true; }
+    return false;
+  }
+  bool operator==(const TempoMap& o) const {
+    if (bpm != o.bpm || beatsPerBar != o.beatsPerBar || count != o.count) return false;
+    for (int i = 0; i < count; ++i) if (changes[i].bar != o.changes[i].bar || changes[i].bpm != o.changes[i].bpm || changes[i].beatsPerBar != o.changes[i].beatsPerBar) return false;
+    return true;
+  }
+};
+
+// First boundary strictly after `now` with a tempo map. With no changes this is exactly
+// the constant-tempo boundaryAfter(); otherwise boundaries follow each segment's own beat
+// and bar length, and a tempo change (always on a bar line) is itself a boundary.
+inline double boundaryAfter(double now, const TempoMap& map, Quantize q, double sectionEnd = -1.0) {
+  if (map.constant()) return boundaryAfter(now, map.bpm, map.beatsPerBar, q, sectionEnd);
+  if (q == Quantize::Immediate || !std::isfinite(now)) return now;
+  if (q == Quantize::Section) {
+    if (sectionEnd > now + 1e-6) return sectionEnd;
+    q = Quantize::Bar;
+  }
+  const int k = map.segmentAt(std::max(0.0, now));
+  const auto s = map.segment(k);
+  const double beat = 60.0 / s.bpm;
+  const double unit = q == Quantize::Beat ? beat : beat * s.beats;
+  const double n = std::floor((std::max(0.0, now) - s.start) / unit + 1e-9) + 1.0;
+  double at = s.start + n * unit;
+  if (k + 1 < map.segments()) at = std::min(at, map.segment(k + 1).start);
+  return at;
+}
+
+// Audio-thread copy of the tempo map: a sequence lock, the reader never waits. If a write
+// is in progress the reader keeps the copy it already has.
+struct SharedTempo {
+  std::atomic<std::uint32_t> seq{0};
+  TempoMap map;
+  void write(const TempoMap& m) {
+    seq.fetch_add(1, std::memory_order_acq_rel);
+    std::atomic_thread_fence(std::memory_order_release);
+    map = m;
+    std::atomic_thread_fence(std::memory_order_release);
+    seq.fetch_add(1, std::memory_order_release);
+  }
+  bool read(TempoMap& out) const {
+    const auto s = seq.load(std::memory_order_acquire);
+    if (s & 1u) return false;
+    out = map;
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return seq.load(std::memory_order_relaxed) == s;
+  }
+};
+
 // One pending cue shared between the message thread and the audio callback.
 // A small sequence lock keeps the time, target and id consistent: writers and
 // the audio thread's "fired" update both claim it by moving seq to odd. The
