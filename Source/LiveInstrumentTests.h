@@ -6,6 +6,8 @@
 #include <atomic>
 #include <bitset>
 #include <vector>
+#include "AudioEngine.h"
+#include "PerformanceBench.h"
 
 namespace pulse {
 
@@ -48,5 +50,55 @@ class TestSynth final : public juce::AudioPluginInstance {
   juce::int64 clock = 0;
   std::atomic<bool> broken{false};
 };
+
+// Crash-safe live instrument: MIDI reaches an instrument in a helper process and its sound
+// comes back; when the instrument crashes, only it goes silent, the callback stays within
+// its deadline, and it can be loaded again.
+inline bool testSandboxInstrument() {
+  using namespace juce;
+  auto fail = [](int line) { return testFailure(__FILE__, line); };
+  Engine e;
+  bench::SyntheticDevice device(48000, 256, 2, 2);
+  e.audioDeviceAboutToStart(&device);
+  std::vector<float> zero(256), l(256), r(256);
+  const float* ins[2]{zero.data(), zero.data()};
+  float* outs[2]{l.data(), r.data()};
+  double worstMs = 0;
+  auto block = [&] {
+    const auto t0 = Time::getMillisecondCounterHiRes();
+    e.audioDeviceIOCallbackWithContext(ins, 2, outs, 2, 256, {});
+    worstMs = std::max(worstMs, Time::getMillisecondCounterHiRes() - t0);
+    Thread::sleep(5);
+  };
+  auto now = [] { return Time::getMillisecondCounterHiRes() * 0.001; };
+  auto play = [&](bool on) { e.instrument.collector.addMessageToQueue((on ? MidiMessage::noteOn(1, 60, .8f) : MidiMessage::noteOff(1, 60)).withTimeStamp(now())); };
+  if (e.instrument.load(e.pluginFormats, sandbox::TestSandboxEffect::description("synth"), true).isNotEmpty() || !e.instrument.sandboxed()) return fail(__LINE__);
+  for (int k = 0; k < 5; ++k) block();
+  if (e.instrument.peak.load() > 1e-6f) return fail(__LINE__);
+  play(true);
+  int k = 0;
+  for (; k < 50 && std::abs(e.instrument.leftChannel()[128] - .25f) > 1e-6f; ++k) block();
+  if (k >= 50) return fail(__LINE__);
+  play(false);
+  for (k = 0; k < 50 && e.instrument.leftChannel()[128] != 0.f; ++k) block();
+  if (k >= 50 || e.instrument.stopped()) return fail(__LINE__);
+  testLogLine("sandboxed instrument: note on/off through the helper, worst callback " + String(worstMs, 2) + " ms (block 5.33 ms)");
+  // A crashing instrument: the helper dies on the next note; the host keeps running.
+  if (e.instrument.load(e.pluginFormats, sandbox::TestSandboxEffect::description("synthcrash"), true).isNotEmpty()) return fail(__LINE__);
+  for (int i = 0; i < 5; ++i) block();
+  worstMs = 0;
+  play(true);
+  for (k = 0; k < 200 && !e.instrument.stopped(); ++k) block();
+  testLogLine("crashing instrument: stopped after " + String(k) + " blocks, worst callback " + String(worstMs, 2) + " ms");
+  if (!e.instrument.stopped() || e.instrument.leftChannel()[0] != 0.f) return fail(__LINE__);
+  if (worstMs > 256 / 48.0 * .9) return fail(__LINE__);                      // never past the device deadline
+  if (e.instrument.load(e.pluginFormats, sandbox::TestSandboxEffect::description("synth"), true).isNotEmpty() || e.instrument.stopped()) return fail(__LINE__);
+  play(true);
+  for (k = 0; k < 50 && std::abs(e.instrument.leftChannel()[128] - .25f) > 1e-6f; ++k) block();
+  if (k >= 50) return fail(__LINE__);
+  e.instrument.unload();
+  e.audioDeviceStopped();
+  return true;
+}
 
 }  // namespace pulse

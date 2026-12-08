@@ -454,6 +454,9 @@ public:
  // when one is loaded; hardware-only paths (recorders) still see the device inputs.
  void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext& context) override {
   hardwareIn=in;hardwareInputs=ni;
+  // One budget for the whole callback: crash-safe effects and a crash-safe live instrument
+  // share it, so several slow helpers can never add up past the device deadline.
+  pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load());
   if(!instrument.loaded()||n>pulse::LiveInstrument::maxBlock||ni>pulse::LiveInstrument::inputIndex){processDevice(in,ni,out,no,n,context);return;}
   instrument.render(n,transport.isPlaying(),transport.getCurrentPosition());
   for(int i=0;i<ni;++i)extendedInputs[(size_t)i]=in?in[i]:nullptr;
@@ -462,7 +465,7 @@ public:
   processDevice(extendedInputs.data(),pulse::LiveInstrument::inputIndex+2,out,no,n,context);
  }
  std::array<const float*,pulse::LiveInstrument::inputIndex+2> extendedInputs{};const float* const* hardwareIn=nullptr;int hardwareInputs=0;
- void processDevice(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&){pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load());
+ void processDevice(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&){
   ScopedNoDenormals noDenormals;
   pulse::CallbackDeadline::Scope callbackTiming(callbackDeadline,n,rate.load());
   if(n<=0)return;if(deviceFault.load()){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);return;}multitrack.push(hardwareIn,hardwareInputs,n);trackRecorder.push(hardwareIn,hardwareInputs,n);if(!out)return;

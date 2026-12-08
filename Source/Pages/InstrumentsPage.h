@@ -12,7 +12,7 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  juce::TextButton edit{"Open MIDI / Automation"},import{"Import MIDI / edit notes"};
  juce::Label status,midiInput,grid,voice;
  // Live instrument (VSTi) and transport-locked MIDI overdub.
- juce::Label liveName,liveStatus,overdubStatus;juce::TextButton loadLive{"Load instrument..."},editorLive{"Editor"},unloadLive{"Unload"},overdub{"Overdub"},undoOverdub{"Undo overdub"};juce::ComboBox target;
+ juce::Label liveName,liveStatus,overdubStatus;juce::ToggleButton liveSandbox{"Load in a separate process (crash-safe)"};juce::TextButton loadLive{"Load instrument..."},editorLive{"Editor"},unloadLive{"Unload"},overdub{"Overdub"},undoOverdub{"Undo overdub"};juce::ComboBox target;
  pulse::MidiOverdub recorder;std::vector<pulse::RecordedMidiEvent> incoming;bool wasPlaying=false;double lastPosition=0;std::vector<pulse::MidiNote> pendingTake;int pendingTrack=-1;
  struct UndoOverdub{int track;std::vector<pulse::MidiNote> notes;int instrument;};std::optional<UndoOverdub> undoState;
  std::unique_ptr<juce::DocumentWindow> editorWindow;juce::Component::SafePointer<juce::DialogWindow> browserDialog;juce::StringArray trackNames;
@@ -35,7 +35,8 @@ public:
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);status.setJustificationType(juce::Justification::centredLeft);
   for(auto* field:{&midiInput,&grid,&voice}){addAndMakeVisible(field);PulseTheme::style(*field,12);field->setColour(juce::Label::backgroundColourId,PulseTheme::header);field->setColour(juce::Label::outlineColourId,PulseTheme::border);}
   for(auto* field:{&midiInput,&grid,&voice})field->setVisible(false);
-  for(auto* c:std::array<juce::Component*,9>{&liveName,&liveStatus,&overdubStatus,&loadLive,&editorLive,&unloadLive,&overdub,&undoOverdub,&target})addAndMakeVisible(c);
+  for(auto* c:std::array<juce::Component*,10>{&liveName,&liveStatus,&overdubStatus,&loadLive,&editorLive,&unloadLive,&overdub,&undoOverdub,&target,&liveSandbox})addAndMakeVisible(c);
+  liveSandbox.setTooltip("Run the instrument in a helper process: if it crashes or hangs, only the instrument goes silent and Pulse Studio keeps running. Costs a little CPU per block.");
   PulseTheme::style(liveName,13,true);for(auto* l:{&liveStatus,&overdubStatus}){PulseTheme::style(*l,11,false,PulseTheme::muted);l->setJustificationType(juce::Justification::centredLeft);}
   loadLive.setTooltip("Choose a VST3/AU instrument. It plays from every enabled MIDI input and from Arrangement tracks set to Live instrument, and appears in the mixer as the inputs Live instrument L/R.");
   loadLive.onClick=[this]{openInstrumentBrowser();};unloadLive.onClick=[this]{closeEditor();e.instrument.unload();updateLive();};editorLive.onClick=[this]{openEditor();};
@@ -87,11 +88,13 @@ public:
   o.content.setOwned(new PluginBrowser(e,[safe](const juce::PluginDescription& d){if(!safe)return;if(safe->browserDialog!=nullptr)safe->browserDialog->exitModalState(0);safe->loadInstrument(d);},true));
   o.content->setSize(760,520);o.dialogTitle="Choose live instrument";o.dialogBackgroundColour=PulseTheme::bgPrimary;o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;browserDialog=o.launchAsync();}
  juce::String loadInstrument(const juce::PluginDescription& d){
-  closeEditor();const auto error=e.instrument.load(e.pluginFormats,d);
+  closeEditor();const auto error=e.instrument.load(e.pluginFormats,d,liveSandbox.getToggleState());
   if(error.isEmpty())for(auto& device:juce::MidiInput::getAvailableDevices())e.devices.setMidiInputDeviceEnabled(device.identifier,true);
   if(error.isEmpty())overdubStatus.setText("To hear it, set a mixer channel's input to Live instrument L (and R).",juce::dontSendNotification);else liveStatus.setText(error,juce::dontSendNotification);updateLive();return error;}
  void openEditor(){
-  auto* plugin=e.instrument.instance();if(!plugin)return;if(editorWindow){editorWindow->toFront(true);return;}
+  auto* plugin=e.instrument.instance();if(!plugin)return;
+  if(auto* remote=e.instrument.sandboxed()){liveStatus.setText(remote->showEditorWindow()?"The editor opened in its own window (separate process).":"This instrument has no editor.",juce::dontSendNotification);return;}
+  if(editorWindow){editorWindow->toFront(true);return;}
   auto* editor=plugin->createEditorIfNeeded();if(!editor){liveStatus.setText("This instrument has no editor.",juce::dontSendNotification);return;}
   struct Window final:juce::DocumentWindow{std::function<void()> onClose;Window(const juce::String& n):DocumentWindow(n,PulseTheme::bgPrimary,closeButton){}void closeButtonPressed()override{if(onClose)onClose();}};
   auto w=std::make_unique<Window>(e.instrument.name());w->setUsingNativeTitleBar(true);w->setContentOwned(editor,true);juce::Component::SafePointer<InstrumentsPage> self(this);w->onClose=[self]{juce::MessageManager::callAsync([self]{if(self)self->closeEditor();});};
@@ -132,7 +135,7 @@ public:
   if(wasPlaying&&!playing)finishTake();else if(!playing)commitPending();
   wasPlaying=playing;
   if(e.instrument.loaded()){const auto devices=juce::MidiInput::getAvailableDevices();int enabled=0;for(auto& d:devices)if(e.devices.isMidiInputDeviceEnabled(d.identifier))++enabled;
-   const juce::String text=e.instrument.fault.load()?juce::String("Output invalid - muted. Check the instrument."):juce::String(enabled)+" MIDI input"+(enabled==1?"":"s")+" | "+juce::String(e.instrument.playbackNoteCount())+" arrangement notes | level "+juce::String(juce::Decibels::gainToDecibels(e.instrument.peak.load(),-100.f),0)+" dB";
+   const juce::String text=e.instrument.stopped()?juce::String("Instrument process stopped (crashed or not responding). Load it again to restart."):e.instrument.fault.load()?juce::String("Output invalid - muted. Check the instrument."):juce::String(enabled)+" MIDI input"+(enabled==1?"":"s")+" | "+juce::String(e.instrument.playbackNoteCount())+" arrangement notes | level "+juce::String(juce::Decibels::gainToDecibels(e.instrument.peak.load(),-100.f),0)+" dB";
    if(liveStatus.getText()!=text)liveStatus.setText(text,juce::dontSendNotification);}
   if(overdub.getToggleState()&&playing){const auto t="Recording into track "+juce::String(target.getSelectedId())+" - "+juce::String(recorder.noteCount())+" notes so far";if(overdubStatus.getText()!=t)overdubStatus.setText(t,juce::dontSendNotification);}
   undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());}
@@ -147,7 +150,7 @@ public:
   auto rows=libraryRect.reduced(12);rows.removeFromTop(45+26);
   for(auto& button:select){auto line=rows.removeFromTop(37);button.setBounds(line.removeFromRight(86).reduced(3,5));}
   auto controls=controlRect.reduced(12);controls.removeFromTop(45);{auto row=controls.removeFromTop(28);unloadLive.setBounds(row.removeFromRight(64).reduced(1));editorLive.setBounds(row.removeFromRight(64).reduced(1));loadLive.setBounds(row.removeFromRight(124).reduced(1));liveName.setBounds(row.reduced(2,0));}
-  liveStatus.setBounds(controls.removeFromTop(24));controls.removeFromTop(6);
+  {auto row=controls.removeFromTop(24);liveSandbox.setBounds(row.removeFromRight(std::min(270,row.getWidth()/2)));liveStatus.setBounds(row);}controls.removeFromTop(6);
   {auto row=controls.removeFromTop(28);undoOverdub.setBounds(row.removeFromRight(104).reduced(1));overdub.setBounds(row.removeFromRight(84).reduced(1));target.setBounds(row.reduced(1));}
   overdubStatus.setBounds(controls.removeFromTop(24));controls.removeFromTop(6);edit.setBounds(controls.removeFromTop(28));
   auto bottom=rollRect.reduced(12).removeFromBottom(31);import.setBounds(bottom.removeFromLeft(std::min(190,bottom.getWidth())));status.setBounds(bottom.reduced(8,0));

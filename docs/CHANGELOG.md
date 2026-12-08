@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Crash-safe live instruments: on the Instruments page, **Load in a separate process (crash-safe)** hosts the live instrument in a helper process, with MIDI passed through shared memory. If it crashes or stops responding, only the instrument goes silent, the audio callback stays within its deadline, and the page says so; load it again to restart. Its editor opens in its own window.
+
 - Additional broadcast destinations: **Routing → Output patch** has Broadcast 2 and Broadcast 3. Each copies the finished broadcast output (AUX 1, after A/V delay and limiter) to another hardware pair, for example a stream encoder or a recorder, with its own level and arming. They never carry FOH, are disarmed with the auxiliaries, refuse a pair that is already in use, and are saved with the project (always disarmed on load).
 - Scenes are saved with the project and now hold the full FOH mix: levels, pan, every channel process, DCA, bus routing and levels, and the master. Recall still needs LIVE off and does not touch broadcast settings.
 - Recording round trip verified: a native test records per-track takes and the raw multichannel file through the audio callback, saves, reopens and checks every sample.

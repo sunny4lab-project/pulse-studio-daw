@@ -22,6 +22,7 @@
 #include "TimelineMusic.h"
 #include "PluginSafety.h"
 #include "InsertRack.h"
+#include "PluginSandbox.h"
 
 namespace pulse {
 
@@ -50,12 +51,14 @@ class LiveInstrument {
   ~LiveInstrument() { unload(); }
 
   // ---------------------------------------------------------------- message thread
-  juce::String load(juce::AudioPluginFormatManager& formats, const juce::PluginDescription& d) {
+  // sandboxed: host it in a helper process (PluginSandbox.h) so a crash or hang only silences it.
+  juce::String load(juce::AudioPluginFormatManager& formats, const juce::PluginDescription& d, bool sandboxed = false) {
     if (!d.isInstrument) return "Choose a virtual instrument (a VST3 or AU instrument).";
     if (pluginsafety::isQuarantined(d)) return pluginsafety::quarantineMessage(d);
     juce::String error;
     std::unique_ptr<juce::AudioPluginInstance> next;
-    {
+    if (sandboxed) next = sandbox::SandboxedPlugin::create(d, rate, block, error);
+    else {
       pluginsafety::LoadGuard guard(d);
       next = formats.createPluginInstance(d, rate, block, error);
     }
@@ -100,6 +103,9 @@ class LiveInstrument {
   bool loaded() const { return present.load(std::memory_order_acquire); }
   juce::String name() const { return loaded() ? description.name : juce::String(); }
   juce::AudioPluginInstance* instance() const { return plugin.get(); }
+  // Crash-safe hosting state (message thread).
+  sandbox::SandboxedPlugin* sandboxed() const { return dynamic_cast<sandbox::SandboxedPlugin*>(plugin.get()); }
+  bool stopped() const { auto* s = sandboxed(); return s && s->stopped(); }
   const juce::PluginDescription& loadedDescription() const { return description; }
 
   // From audioDeviceAboutToStart (message thread, audio stopped).
