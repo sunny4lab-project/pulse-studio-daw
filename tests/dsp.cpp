@@ -1,4 +1,5 @@
 #include "Dsp.h"
+#include "MixCommands.h"
 #include "ToneDSP.h"
 #include "BroadcastEq.h"
 #include "MasterDSP.h"
@@ -385,4 +386,47 @@ static void testChannelSpectrum(){
  v.spectrum={.01f,.02f,.05f,.1f,.2f,.05f,.05f,.02f,.01f};
  list=evaluate({v,g},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.channel==1&&s.action==Action::setPresenceCut&&s.detail.find("1.25-5 kHz")!=std::string::npos;}));
 }
-int main(){testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testMixCommands(){
+ using namespace pulse::mixai;using namespace pulse::mixai::commands;
+ auto ch=[](const char* name,int role,float peak,float ms){ChannelState c;c.name=name;c.role=role;c.peak=peak;c.meanSquare=ms;c.band={1,1,1};c.fader=1.f;c.onBroadcast=true;c.broadcastGain=1.f;return c;};
+ MixState s;s.channels={ch("Lead",leadVocal,.5f,.01f),ch("Kick",drums,.9f,.02f),ch("Bass",bass,.6f,.0001f),ch("Keys",keysGuitar,.4f,.05f)};
+ s.channels[0].band={1,1,3};   // bright voice
+ s.plugins={{"Pulse Master","Pulse Audio","Mastering",false},{"Fab EQ","Vendor","EQ",false},{"Big Synth","Vendor","Synth",true}};
+ Planner planner;
+ // Unknown request: no plan, explanation.
+ auto none=planner.plan("make it nice",s);assert(none.changes.empty()&&!none.error.empty());
+ // Vocal processing: HPF, compressor, de-esser on the voice only.
+ auto v=planner.plan("Tighten up the vocals",s);assert(v.intents.size()==1&&v.intents[0]==Intent::vocal);
+ auto find=[](const Plan& p,Param x,int channel=-2){return std::find_if(p.changes.begin(),p.changes.end(),[&](const Change& c){return c.param==x&&(channel==-2||c.channel==channel);});};
+ assert(find(v,Param::highPassHz,0)!=v.changes.end()&&find(v,Param::highPassHz,0)->value==90.f);
+ assert(find(v,Param::compRatio,0)!=v.changes.end()&&find(v,Param::deEssDb,0)!=v.changes.end());
+ assert(std::all_of(v.changes.begin(),v.changes.end(),[](const Change& c){return c.channel==0;}));
+ // Locked channels are never planned.
+ {auto l=s;l.channels[0].locked=true;auto p=planner.plan("vocal processing",l);assert(p.changes.empty()&&!p.notes.empty());}
+ // Balance: the quiet bass is raised toward its role level, at most 6 dB.
+ auto b=planner.plan("balance the band",s);auto bass=find(b,Param::faderDb,2);assert(bass!=b.changes.end()&&bass->value>0.f&&bass->value<=3.5f);
+ assert(find(b,Param::faderDb,0)==b.changes.end());   // the reference voice is not moved
+ auto keys=find(b,Param::faderDb,3);assert(keys!=b.changes.end()&&keys->value<0.f&&keys->value>=-6.f);
+ // Named louder: +3 dB on that channel only.
+ auto up=planner.plan("make the keys louder",s);assert(up.changes.size()==1&&up.changes[0].channel==3&&std::abs(up.changes[0].value-3.f)<1e-4f);
+ // EQ correction: muddy keys get a 250 Hz cut within bounds.
+ auto e=planner.plan("the keys sound muddy",s);auto mud=find(e,Param::eqGainDb,3);assert(mud!=e.changes.end()&&mud->band==4&&mud->value==-2.5f);
+ // Dynamics: role ratios.
+ auto d=planner.plan("compress everything",s);assert(find(d,Param::compRatio,2)->value==4.f&&find(d,Param::compRatio,1)->value==2.5f);
+ // Broadcast: speech-forward sends, broadcast master toward -16 LUFS, never past -1 dBTP.
+ s.broadcastActive=true;s.broadcastShortLufs=-22.f;s.broadcastTruePeakDb=-2.f;
+ auto bc=planner.plan("get the broadcast mix ready",s);auto bm=std::find_if(bc.changes.begin(),bc.changes.end(),[](const Change& c){return c.param==Param::broadcastMasterDb;});
+ assert(bm!=bc.changes.end()&&std::abs(bm->value-1.f)<1e-4f);   // limited by 1 dB of true-peak headroom
+ // Mastering: limiter on, ceiling -1, bounded master step, installed mastering plugin recommended (not instruments).
+ s.master.shortLufs=-24.f;s.master.truePeakDb=-8.f;s.masterDb=-6.f;
+ auto m=planner.plan("master to -14 LUFS",s);
+ assert(find(m,Param::limiterOn)!=m.changes.end()&&find(m,Param::masterDb)->value==-3.f);
+ assert(std::any_of(m.notes.begin(),m.notes.end(),[](const std::string& n){return n.find("Pulse Master")!=std::string::npos;}));
+ assert(std::none_of(m.notes.begin(),m.notes.end(),[](const std::string& n){return n.find("Big Synth")!=std::string::npos;}));
+ // Several intents in one command; a parameter appears once, keeping its original previous value.
+ auto all=planner.plan("vocal clarity and compress the vocals",s);
+ assert(std::count_if(all.changes.begin(),all.changes.end(),[](const Change& c){return c.channel==0&&c.param==Param::compRatio;})==1);
+ assert(find(all,Param::compRatio,0)->previous==1.f);
+}
+
+int main(){testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
