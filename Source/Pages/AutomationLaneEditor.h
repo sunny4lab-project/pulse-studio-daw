@@ -3,6 +3,7 @@
 // broadcast master. Double-click to add a point, drag to move it (it stays between its
 // neighbours), right-click for delete / mute, Delete removes the selected point.
 // Edits take effect at once in Read and Touch; a lane being recorded cannot be edited.
+// "Follow tempo (bars)" makes a lane tempo-relative: its points stay on their bars when tempo or meter changes.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
@@ -11,10 +12,12 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
  public:
   static constexpr int busTarget = 1000, masterTarget = 2000;
   AutomationLaneEditor(Engine& engine, std::function<juce::String(int)> names) : e(engine), channelName(std::move(names)) {
-    for (auto* c : std::array<juce::Component*, 4>{&target, &parameter, &clear, &hint}) addAndMakeVisible(c);
+    for (auto* c : std::array<juce::Component*, 5>{&target, &parameter, &clear, &hint, &followTempo}) addAndMakeVisible(c);
+    followTempo.setTooltip("Keep this lane's points on their bars when the tempo or meter changes (points are stored in bars)");
+    followTempo.onClick = [this] { setFollowTempo(followTempo.getToggleState()); };
     PulseTheme::style(hint, 11, false, PulseTheme::muted);
     hint.setText("Double-click to add a point. Drag to move. Right-click a point to delete it or toggle mute.", juce::dontSendNotification);
-    target.onChange = [this] { selected = -1; fillParameters(); repaint(); };
+    target.onChange = [this] { selected = -1; fillParameters(); refreshFollow(); repaint(); };
     parameter.onChange = [this] { selected = -1; repaint(); };
     clear.onClick = [this] { if (auto* L = lanes()) { if (L->writing(lane())) return; L->clearRange(lane(), 0.0, pulse::bcauto::maxSeconds); selected = -1; repaint(); } };
     fillTargets();
@@ -46,6 +49,15 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
     repaint();
     return ok;
   }
+  // Tempo-relative lane (bars) or time-based (seconds); points keep their current time when switched.
+  bool setFollowTempo(bool on) {
+    auto* L = lanes(); if (!L) return false;
+    e.syncAutomationTempo();
+    const bool ok = L->setTempoRelative(lane(), on);
+    if (ok) nameLane();
+    refreshFollow(); repaint();
+    return ok;
+  }
   bool deleteSelected() {
     auto* L = lanes(); if (!L || selected < 0) return false;
     const bool ok = L->removePoint(lane(), selected);
@@ -63,7 +75,9 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
     for (int k = 0; k <= 10; ++k) {
       const double t = span * k / 10.0; const int x = xAt(t);
       g.setColour(juce::Colour(0xff262b31)); g.drawVerticalLine(x, (float)r.getY(), (float)r.getBottom());
-      g.setColour(PulseTheme::muted); g.drawText(juce::String(t, 1) + " s", x + 2, r.getBottom() + 2, 60, 12, juce::Justification::centredLeft);
+      juce::String label = juce::String(t, 1) + " s";
+      if (followTempo.getToggleState()) { int bar = 1, beat = 1; e.tempo().barBeatAt(t, bar, beat); label = "bar " + juce::String(bar) + "." + juce::String(beat); }
+      g.setColour(PulseTheme::muted); g.drawText(label, x + 2, r.getBottom() + 2, 60, 12, juce::Justification::centredLeft);
     }
     for (float v : panLane() ? std::vector<float>{-1.f, 0.f, 1.f} : std::vector<float>{0.f, -12.f, -24.f, -48.f}) {
       const int y = yAt(v);
@@ -71,15 +85,16 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
       g.setColour(PulseTheme::muted);
       g.drawText(panLane() ? (v < 0 ? "L" : v > 0 ? "R" : "C") : juce::String((int)v) + " dB", r.getX() + 3, y - 12, 50, 12, juce::Justification::centredLeft);
     }
+    e.syncAutomationTempo();
     auto* L = lanes(); auto* l = L ? L->lane(lane()) : nullptr;
     if (l && !l->points.empty()) {
       juce::Path path; bool first = true;
-      for (auto& q : l->points) { const float x = (float)xAt(q.t), y = (float)yAt(value(q)); if (first) { path.startNewSubPath((float)r.getX(), y); first = false; } path.lineTo(x, y); }
+      for (auto& q : l->points) { const float x = (float)xAt(L->secondsOf(*l, q.t)), y = (float)yAt(value(q)); if (first) { path.startNewSubPath((float)r.getX(), y); first = false; } path.lineTo(x, y); }
       path.lineTo((float)r.getRight(), (float)yAt(value(l->points.back())));
       g.setColour(PulseTheme::cyan); g.strokePath(path, juce::PathStrokeType(1.6f));
       for (int i = 0; i < (int)l->points.size(); ++i) {
         const auto& q = l->points[(std::size_t)i];
-        auto dot = juce::Rectangle<float>(7, 7).withCentre({(float)xAt(q.t), (float)yAt(value(q))});
+        auto dot = juce::Rectangle<float>(7, 7).withCentre({(float)xAt(L->secondsOf(*l, q.t)), (float)yAt(value(q))});
         g.setColour(q.mute ? juce::Colour(0xffd65b5b) : i == selected ? PulseTheme::accent : PulseTheme::text);
         g.fillEllipse(dot);
       }
@@ -96,6 +111,7 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
     target.setBounds(top.removeFromLeft(260).reduced(2));
     parameter.setBounds(top.removeFromLeft(120).reduced(2));
     clear.setBounds(top.removeFromRight(110).reduced(2));
+    followTempo.setBounds(top.removeFromRight(170).reduced(2));
     hint.setBounds(r.removeFromBottom(20));
   }
   void mouseDown(const juce::MouseEvent& ev) override {
@@ -109,7 +125,7 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
         if (!self || self->lanes() != lanesAt || self->lane() != ch) return;
         auto* L2 = self->lanes(); auto* l = L2->lane(ch); if (!l || which >= (int)l->points.size()) return;
         if (id == 1) { self->selected = which; self->deleteSelected(); }
-        else if (id == 2) { auto q = l->points[(std::size_t)which]; q.mute = !q.mute; L2->setPoint(ch, q); self->repaint(); }
+        else if (id == 2) { auto q = l->points[(std::size_t)which]; q.t = L2->secondsOf(*l, q.t); q.mute = !q.mute; L2->setPoint(ch, q); self->repaint(); }
       });
       return;
     }
@@ -147,6 +163,7 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
   std::function<juce::String(int)> channelName;
   juce::ComboBox target, parameter;
   juce::TextButton clear{"Clear lane"};
+  juce::ToggleButton followTempo{"Follow tempo (bars)"};
   juce::Label hint;
   int selected = -1;
   unsigned shownRevision = 0;
@@ -154,6 +171,7 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
     const unsigned rev = e.broadcastAutomation.revision() * 31u + e.broadcastMixAutomation.revision();
     if (rev != shownRevision || e.transport.isPlaying()) { shownRevision = rev; repaint(); }
     if (target.getNumItems() != e.broadcastChannelCount() + B + 1) fillTargets();
+    refreshFollow();
   }
   void fillTargets() {
     const int keep = target.getSelectedId();
@@ -183,12 +201,17 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
     return juce::Decibels::gainToDecibels(g, -60.f);
   }
   float currentPan() const { const int id = target.getSelectedId(); return id >= 1 && id < busTarget && lane() < e.broadcastChannelCount() ? e.broadcastChannel(lane()).broadcastPan.load() : 0.f; }
+  void refreshFollow() {
+    auto* L = lanes();
+    followTempo.setToggleState(L && L->tempoRelative(lane()), juce::dontSendNotification);
+    followTempo.setEnabled(L && !L->writing(lane()));
+  }
   float value(const pulse::bcauto::Point& q) const { return panLane() ? q.pan : q.db; }
   juce::Rectangle<int> graph() const { return getLocalBounds().reduced(10).withTrimmedTop(36).withTrimmedBottom(36); }
   double timeSpan() const {
     double span = std::max(30.0, e.transport.getLengthInSeconds());
     auto* self = const_cast<AutomationLaneEditor*>(this);
-    if (auto* L = self->lanes()) if (auto* l = L->lane(lane())) if (!l->points.empty()) span = std::max(span, l->points.back().t + 5.0);
+    if (auto* L = self->lanes()) if (auto* l = L->lane(lane())) if (!l->points.empty()) span = std::max(span, L->secondsOf(*l, l->points.back().t) + 5.0);
     return span;
   }
   int xAt(double t) const { auto r = graph(); return r.getX() + (int)std::lround(r.getWidth() * t / timeSpan()); }
@@ -201,7 +224,7 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
     auto* L = lanes(); auto* l = L ? L->lane(lane()) : nullptr; if (!l) return -1;
     for (int i = (int)l->points.size() - 1; i >= 0; --i) {
       const auto& q = l->points[(std::size_t)i];
-      if (std::abs(xAt(q.t) - p.x) <= 6 && std::abs(yAt(value(q)) - p.y) <= 6) return i;
+      if (std::abs(xAt(L->secondsOf(*l, q.t)) - p.x) <= 6 && std::abs(yAt(value(q)) - p.y) <= 6) return i;
     }
     return -1;
   }

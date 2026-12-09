@@ -21,6 +21,13 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "LaunchQuantize.h"
+
+// Tempo-relative lanes (format 16, attribute tempo="1"): points are stored in bars from the start
+// (fractional, 0 = start of bar 1) and follow the project's tempo map, so a ride recorded over
+// "bar 9 to bar 17" stays there when tempo or meter changes. The public API stays in transport
+// seconds; only stored point times (Lane::points[i].t) are in lane units, see secondsOf().
+// Time-based lanes (the default, and every older project) are unchanged.
 
 namespace pulse::bcauto {
 
@@ -53,6 +60,7 @@ struct Lane {
   std::string name;              // channel name when recorded, for reconciling
   std::vector<Point> points;     // sorted by t, no duplicates
   bool panAutomated = false;     // pan was recorded or edited: playback also sets pan (format 16)
+  bool tempoRelative = false;    // points in bars, following the tempo map (format 16)
 };
 
 class Lanes {
@@ -64,12 +72,32 @@ class Lanes {
   int pointCount() const { std::size_t n = 0; for (auto& l : lanes) n += l.points.size(); return (int)n; }
   unsigned revision() const { return changes; }
 
+  // Tempo map used by tempo-relative lanes (message thread; set before reading or writing).
+  void setTempo(const launch::TempoMap& m) { if (!(m == tempo)) { tempo = m; ++changes; } }
+  const launch::TempoMap& tempoMap() const { return tempo; }
+  // Lane units <-> transport seconds.
+  double toLane(const Lane& l, double seconds) const { return l.tempoRelative ? tempo.barPosition(seconds) : seconds; }
+  double secondsOf(const Lane& l, double t) const { return l.tempoRelative ? tempo.secondsAtBarPosition(t) : t; }
+  double pointSeconds(int ch, int index) const { auto* l = lane(ch); return l && index >= 0 && index < (int)l->points.size() ? secondsOf(*l, l->points[(std::size_t)index].t) : 0.0; }
+  bool tempoRelative(int ch) const { auto* l = lane(ch); return l && l->tempoRelative; }
+  // Switches a lane between seconds and bars; points keep their current time.
+  bool setTempoRelative(int ch, bool on) {
+    if (ch < 0 || ch >= size() || writing(ch)) return false;
+    auto& l = lanes[(std::size_t)ch];
+    if (l.tempoRelative == on) return true;
+    std::vector<Point> next;
+    for (auto q : l.points) { const double s = secondsOf(l, q.t); q.t = on ? tempo.barPosition(s) : s; if (!next.empty() && q.t <= next.back().t + 1e-9) continue; next.push_back(q); }
+    l.points.swap(next); l.tempoRelative = on; ++changes;
+    return true;
+  }
+
   // Value at time t: holds the first/last value outside the recorded range.
   bool valueAt(int ch, double t, float& db, bool& mute) const { float pan; return valueAt(ch, t, db, mute, pan); }
   // Gain and pan interpolate linearly; mute steps.
   bool valueAt(int ch, double t, float& db, bool& mute, float& pan) const {
     auto* l = lane(ch);
     if (!l || l->points.empty()) return false;
+    t = toLane(*l, t);
     const auto& p = l->points;
     auto it = std::upper_bound(p.begin(), p.end(), t, [](double v, const Point& q) { return v < q.t; });
     if (it == p.begin()) { db = p.front().db; mute = p.front().mute; pan = p.front().pan; return true; }
@@ -99,10 +127,12 @@ class Lanes {
     pan = std::clamp(pan, -1.0f, 1.0f);
     auto& l = lanes[(std::size_t)ch];
     auto& w = writers[(std::size_t)ch];
-    if (w.active && (t < w.last - 1e-6 || t - w.last > 0.5)) endPass(ch);
+    if (w.active && (t < w.lastSeconds - 1e-6 || t - w.lastSeconds > 0.5)) endPass(ch);   // jumps are judged in seconds
+    const double seconds = t;
+    t = toLane(l, t);
     auto& p = l.points;
     if (!w.active) {
-      w = {true, t, t};
+      w = {true, t, t, seconds};
       if (!name.empty()) l.name = name;
       erase(p, t - 1e-6, t + 1e-6);
     } else {
@@ -111,7 +141,7 @@ class Lanes {
     if (p.size() >= maxPoints) return false;
     insert(p, {t, db, mute, pan});
     if (withPan) l.panAutomated = true;
-    w.last = t;
+    w.last = t; w.lastSeconds = seconds;
     ++changes;
     return true;
   }
@@ -165,7 +195,7 @@ class Lanes {
     for (std::size_t i = 0; i < next.size(); ++i) {
       next[i].name = names[i];
       for (std::size_t j = 0; j < lanes.size(); ++j)
-        if (!used[j] && !lanes[j].points.empty() && lanes[j].name == names[i]) { next[i].points = std::move(lanes[j].points); next[i].panAutomated = lanes[j].panAutomated; used[j] = true; break; }
+        if (!used[j] && !lanes[j].points.empty() && lanes[j].name == names[i]) { next[i].points = std::move(lanes[j].points); next[i].panAutomated = lanes[j].panAutomated; next[i].tempoRelative = lanes[j].tempoRelative; used[j] = true; break; }
     }
     lanes.swap(next);
     writers.assign(lanes.size(), {});
@@ -206,6 +236,7 @@ class Lanes {
   bool setPoint(int ch, Point q) {
     if (ch < 0 || ch >= size() || writing(ch) || !std::isfinite(q.t) || q.t < 0 || q.t > maxSeconds || !std::isfinite(q.db) || !std::isfinite(q.pan)) return false;
     auto& p = lanes[(std::size_t)ch].points;
+    q.t = toLane(lanes[(std::size_t)ch], q.t);   // q.t is given in seconds
     q.db = std::clamp(q.db, minDb, maxDb); q.pan = std::clamp(q.pan, -1.0f, 1.0f);
     erase(p, q.t - 1e-6, q.t + 1e-6);
     if (p.size() >= maxPoints) return false;
@@ -218,6 +249,7 @@ class Lanes {
     if (ch < 0 || ch >= size() || writing(ch)) return false;
     auto& p = lanes[(std::size_t)ch].points;
     if (index < 0 || index >= (int)p.size() || !std::isfinite(t) || !std::isfinite(db) || !std::isfinite(pan)) return false;
+    t = toLane(lanes[(std::size_t)ch], t);
     const double lo = index > 0 ? p[(std::size_t)index - 1].t + 1e-3 : 0.0;
     const double hi = index + 1 < (int)p.size() ? p[(std::size_t)index + 1].t - 1e-3 : maxSeconds;
     if (lo > hi) return false;
@@ -239,6 +271,7 @@ class Lanes {
     if (ch < 0 || ch >= size() || writing(ch) || !(to >= from)) return 0;
     auto& p = lanes[(std::size_t)ch].points;
     const auto before = p.size();
+    if (lanes[(std::size_t)ch].tempoRelative) { from = toLane(lanes[(std::size_t)ch], from); to = to >= maxSeconds ? maxSeconds : toLane(lanes[(std::size_t)ch], to); }
     erase(p, from, to);
     const int removed = (int)(before - p.size());
     if (removed) ++changes;
@@ -249,21 +282,22 @@ class Lanes {
     auto* l = lane(ch);
     if (!l) return -1;
     int best = -1; double distance = tolerance;
-    for (std::size_t i = 0; i < l->points.size(); ++i) { const double d = std::abs(l->points[i].t - t); if (d <= distance) { distance = d; best = (int)i; } }
+    for (std::size_t i = 0; i < l->points.size(); ++i) { const double d = std::abs(secondsOf(*l, l->points[i].t) - t); if (d <= distance) { distance = d; best = (int)i; } }
     return best;
   }
 
   void setName(int ch, std::string name) { if (ch >= 0 && ch < size()) lanes[(std::size_t)ch].name = std::move(name); }
-  void setLane(int ch, std::string name, std::vector<Point> points, bool pan = false) {
+  // Points are in lane units (bars when tempoRelative), as stored in the project.
+  void setLane(int ch, std::string name, std::vector<Point> points, bool pan = false, bool tempoRelativeLane = false) {
     if (ch < 0 || ch >= size()) return;
     for (auto& q : points) pan = pan || q.pan != 0.0f;
-    lanes[(std::size_t)ch] = {std::move(name), std::move(points), pan};
+    lanes[(std::size_t)ch] = {std::move(name), std::move(points), pan, tempoRelativeLane};
     writers[(std::size_t)ch] = {};
     ++changes;
   }
 
  private:
-  struct Writer { bool active = false; double start = 0, last = 0; };
+  struct Writer { bool active = false; double start = 0, last = 0, lastSeconds = 0; };   // start/last in lane units
   static void erase(std::vector<Point>& p, double from, double to) {
     p.erase(std::remove_if(p.begin(), p.end(), [&](const Point& q) { return q.t >= from && q.t <= to; }), p.end());
   }
@@ -273,6 +307,7 @@ class Lanes {
   }
   std::vector<Lane> lanes;
   std::vector<Writer> writers;
+  launch::TempoMap tempo;
   unsigned changes = 0;
 };
 

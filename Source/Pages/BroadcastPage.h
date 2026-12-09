@@ -392,7 +392,7 @@ class BroadcastPage : public juce::Component {
  // the transport runs; Write records every channel, Touch records a channel while its
  // fader is held. Automatic riding leaves channels under automation alone.
  void automationStep(){
-  using pulse::bcauto::Mode;auto& A=e.broadcastAutomation;const auto m=pulse::bcauto::modeFromInt(e.broadcastAutomationMode);
+  using pulse::bcauto::Mode;e.syncAutomationTempo();auto& A=e.broadcastAutomation;const auto m=pulse::bcauto::modeFromInt(e.broadcastAutomationMode);
   const bool playing=e.transport.isPlaying();const double t=e.transport.getCurrentPosition();
   for(int i=0;i<rows.size()&&i<A.size()&&i<e.broadcastChannelCount();++i){
    auto* row=rows[i];auto& c=e.broadcastChannel(i);row->automationRead=false;
@@ -542,6 +542,8 @@ public:
  std::function<void(int)> onBusEffects,onTrackEffects;std::function<juce::String(int)> channelName;
  void setLauncher(pulse::launch::CueLauncher* l){launcher=l;}
  void tickForTest(){tick();}
+ void captureSceneForTest(int i){scenes[(size_t)std::clamp(i,0,3)]=captureSnapshot();scenes[(size_t)std::clamp(i,0,3)].saved=true;}
+ void recallSceneForTest(int i){recallSlot(i);}
  void setModeForTest(int id){mode.setSelectedId(id,juce::sendNotificationSync);}
  bool undoRidesForTest(double secondsAgo,double now){return undoRidesTo(secondsAgo,now);}
  void touchJournalForTest(double now,bool start){if(start)rideJournal.markStart(now,currentGains());else rideJournal.record(now,currentGains());}

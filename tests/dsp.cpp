@@ -429,4 +429,43 @@ static void testMixCommands(){
  assert(find(all,Param::compRatio,0)->previous==1.f);
 }
 
-int main(){testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+
+static void testTempoRelativeLanes(){
+ using namespace pulse::bcauto;namespace L=pulse::launch;
+ L::TempoMap map;map.bpm=120;map.beatsPerBar=4;   // 2 s bars
+ Lanes lanes;lanes.resize(2);lanes.setTempo(map);
+ // Inverse of barPosition, across a tempo change (bar 5 at 60 bpm: 4 s bars from 8 s) and a meter change (bar 7, 3/4 at 60).
+ assert(map.set(5,60,4));assert(map.set(7,60,3));lanes.setTempo(map);
+ for(double s:{0.0,1.0,7.9,8.0,10.0,15.9,16.0,17.5,40.0})assert(std::abs(map.secondsAtBarPosition(map.barPosition(s))-s)<1e-9);
+ assert(std::abs(map.secondsAtBarPosition(4.5)-10.0)<1e-9);assert(std::abs(map.secondsAtBarPosition(6.5)-17.5)<1e-9);
+ map=L::TempoMap{};map.bpm=120;map.beatsPerBar=4;lanes.setTempo(map);
+ // Lane 0 tempo-relative, lane 1 time-based; same write over 4..8 s (bars 3..5 at 120 bpm).
+ assert(lanes.setTempoRelative(0,true)&&lanes.tempoRelative(0)&&!lanes.tempoRelative(1));
+ for(int k=0;k<=40;++k){const double t=4.0+k*0.1;const float db=-30.f+20.f*k/40.f;assert(lanes.write(0,t,db,false));assert(lanes.write(1,t,db,false));}
+ lanes.endAllPasses();
+ assert(std::abs(lanes.lane(0)->points.front().t-2.0)<1e-9&&std::abs(lanes.lane(0)->points.back().t-4.0)<1e-9);   // stored in bars
+ float a,b;bool m;
+ assert(lanes.valueAt(0,6.0,a,m)&&lanes.valueAt(1,6.0,b,m)&&std::abs(a+20.f)<.01f&&std::abs(b+20.f)<.01f);
+ // Tempo halves from bar 2: bar 3 now starts at 6 s, bar 4 at 10 s. The tempo lane follows; the time lane does not.
+ map.set(2,60,4);lanes.setTempo(map);
+ assert(lanes.valueAt(0,10.0,a,m)&&std::abs(a+20.f)<.01f);   // middle of the ride is still at bar 4
+ assert(lanes.valueAt(1,6.0,b,m)&&std::abs(b+20.f)<.01f);     // time-based: unchanged
+ assert(std::abs(lanes.pointSeconds(0,0)-6.0)<1e-9);
+ // Meter change at bar 4 (3/4 at 60 bpm: 3 s bars): bar 4 starts at 10 s, bar 5 at 13 s.
+ map.set(4,60,3);lanes.setTempo(map);assert(lanes.valueAt(0,13.0,a,m)&&std::abs(a+10.f)<.01f);
+ // Editing in seconds on a tempo lane: setPoint / pointNear / movePoint / clearRange.
+ assert(lanes.setPoint(0,{11.5,-3.f,false,0.f}));const int i=lanes.pointNear(0,11.5,1e-6);assert(i>=0&&std::abs(lanes.lane(0)->points[(size_t)i].t-3.5)<1e-9);
+ assert(lanes.movePoint(0,i,11.0,-4.f,0.f)&&std::abs(lanes.pointSeconds(0,i)-11.0)<1e-6);
+ assert(lanes.clearRange(0,10.9,11.1)==1);
+ // A jump of more than half a second while writing starts a new pass (judged in seconds).
+ lanes.write(0,20.0,-6.f,false);lanes.write(0,20.1,-6.f,false);lanes.write(0,25.0,-1.f,false);assert(lanes.valueAt(0,20.05,a,m)&&std::abs(a+6.f)<.01f);
+ lanes.endAllPasses();
+ // Switching back to seconds keeps every point's time.
+ std::vector<double> before;for(int k=0;k<(int)lanes.lane(0)->points.size();++k)before.push_back(lanes.pointSeconds(0,k));
+ assert(lanes.setTempoRelative(0,false)&&!lanes.tempoRelative(0));
+ for(int k=0;k<(int)before.size();++k)assert(std::abs(lanes.lane(0)->points[(size_t)k].t-before[(size_t)k])<1e-6);
+ // reconcile keeps the flag.
+ lanes.setTempoRelative(1,true);lanes.setName(1,"Pastor");lanes.reconcile({"Other","Pastor"});assert(lanes.tempoRelative(1)&&!lanes.tempoRelative(0));
+}
+
+int main(){testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

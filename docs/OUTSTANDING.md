@@ -33,6 +33,7 @@ Status words:
 | Arrangement control acceptance (UI-02) | Verified | `testArrangementControls` |
 | Plugin scanning: crash, timeout, cancellation, clean-up (PLUG-01) | Verified | `testPluginScanning` |
 | Output spectrum reference styling (UI-04) | Verified | Approved-frame bars; `PulseStudio-UI-Spectrum.png` capture |
+| Tempo-relative Broadcast automation lanes (BC-04) | Implemented | DSP `testTempoRelativeLanes`; native `testTempoBroadcastAutomation` (recording, playback, tempo and meter changes, jumps, scene recall, project) |
 | Keyboard-only ruler operation (MRK-01) | Verified | `testArrangementControls` |
 | MIDI input latency measurement (MIDI-01) | Verified in software; hardware measurement pending | Instruments **Latency...**; `testMidiLatency`; physical measurement in HARDWARE_ACCEPTANCE §3b |
 | Context menus (Ableton-style) | Verified | Arrangement clip, track-header and lane menus with edit shortcuts and undo: `testArrangementContextMenus`. Project, ruler, marker, insert, channel and broadcast menus as before. |

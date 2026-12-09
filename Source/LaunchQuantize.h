@@ -105,6 +105,12 @@ struct TempoMap {
     const auto s = segment(segmentAt(std::max(0.0, seconds)));
     return (double)(s.bar - 1) + (std::max(0.0, seconds) - s.start) / (s.beats * 60.0 / s.bpm);
   }
+  // Inverse of barPosition: the time of a fractional bar position (0 = start of bar 1).
+  double secondsAtBarPosition(double position) const {
+    position = std::max(0.0, position);
+    const auto s = segment(segmentContainingBar((int)std::floor(position + 1e-9) + 1));
+    return s.start + (position - (double)(s.bar - 1)) * s.beats * 60.0 / s.bpm;
+  }
   // Nearest bar line to `seconds`.
   double nearestBar(double seconds) const {
     const double p = barPosition(seconds);

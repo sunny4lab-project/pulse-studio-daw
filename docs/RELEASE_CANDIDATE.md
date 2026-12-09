@@ -38,7 +38,7 @@ The full list is [OUTSTANDING.md](OUTSTANDING.md). In short:
 - macOS timing has been measured only on the hosted virtual machine, where occasional
   multi-millisecond stalls occur (including one crash-moment callback of 5–6.5 ms in two
   of about ten runs); measure on a physical Mac before live use.
-- Tempo-relative Broadcast lanes and MIDI input latency measurement are not implemented.
+- MIDI latency and tempo-relative Broadcast lanes are implemented; their physical acceptance is in HARDWARE_ACCEPTANCE.md.
 
 ## Publishing a release for the online updater
 

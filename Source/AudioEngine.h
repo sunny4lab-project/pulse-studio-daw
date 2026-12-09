@@ -72,7 +72,9 @@ public:
     tempo() is the full map; the audio thread reads tempoShared (click). See LaunchQuantize.h. */
  pulse::launch::TempoMap tempoChanges;pulse::launch::SharedTempo tempoShared;pulse::launch::TempoMap clickTempo;
  pulse::launch::TempoMap tempo()const{auto m=tempoChanges;m.bpm=(double)std::max(1,projectBpm.load());m.beatsPerBar=std::max(1,projectBeats.load());return m;}
- std::uint32_t tempoRevision=0;void publishTempo(){tempoShared.write(tempoChanges);++tempoRevision;}
+ std::uint32_t tempoRevision=0;void publishTempo(){tempoShared.write(tempoChanges);++tempoRevision;syncAutomationTempo();}
+ /* Tempo-relative Broadcast lanes follow the tempo map (message thread). */
+ void syncAutomationTempo(){const auto m=tempo();broadcastAutomation.setTempo(m);broadcastMixAutomation.setTempo(m);}
  bool setTempoChange(int bar,double bpm,int beats){if(!tempoChanges.set(bar,bpm,beats))return false;publishTempo();return true;}
  bool removeTempoChange(int bar){if(!tempoChanges.remove(bar))return false;publishTempo();return true;}
  void setTempoChanges(const pulse::launch::TempoMap& m){tempoChanges=m;tempoChanges.bpm=120;tempoChanges.beatsPerBar=4;publishTempo();}
