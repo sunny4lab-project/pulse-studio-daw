@@ -218,3 +218,17 @@ This run's packages supersede those of run 48186606400 as the rc2 candidate. Uns
 | Ubuntu 24.04 | `pulse-studio_0.29.0~rc2_amd64.deb` 5F13A85C7052991B7D3281B775A203B76D30B8261505E49463C762F0A1995766; executable 3BF6437FD7580397FF19043AC3A617E3F9E95B862D80AA09EDBB19E370ACF707 (install/upgrade/rollback/removal: passed) |
 
 These packages are now the rc2 candidate (they supersede runs 48191498663 and 48186606400). Unsigned; nothing tagged or published.
+
+### Integrated release candidate 0.29.0 rc2 · release-candidate freeze (2026-12-08)
+
+With the owner's authorization: PR #6 (`online-update` at `65c1750`) merged into `release-candidate` as `90f89e0`; `rc2` (qualified `fb2e5cd`, plus tempo-relative Broadcast lanes `4bcee3a`) merged as `452562d`; freeze documentation `6e50f62`. The integrated tree is identical to `rc2` apart from the documentation commit.
+
+**Final qualified revision `6e50f62672d41559d286dc497aa78e3ff1186371`**, run [48221416544](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48221416544) (push to `release-candidate`): 41/41 native groups (40 earlier groups plus `testTempoBroadcastAutomation`), CTest and package checks passed on all three platforms.
+
+| Platform | Package checks | Artifact (run 48221416544) | SHA-256 |
+| --- | --- | --- | --- |
+| Windows | Install, upgrade in place, rollback to release, uninstall: passed | `PulseStudio-Windows-Installer-6e50f62…` → `PulseStudio-Setup.exe` | 099A5CC7737B49025218ACC1F1A8DBF4686346CD8084D529F9F62882F5E44366 (exe 4360C57E8BE7B76A4D79A0F67C946851CECE625BBD4BA9E1DEFEB3FD308E5B93) |
+| macOS | Install, upgrade, rollback, removal: passed | `PulseStudio-macOS-Package-6e50f62…` → `PulseStudio-0.29.0-macOS.dmg` | 7F11A4A590202472B14EC74157FF5F7851760CFC1BEEDA4E4B760E072687C188 (exe 889874A1A08A0056B543563F41057B388B133FC457E6B95BC74495E97169CEDE) |
+| Ubuntu 24.04 | Install, upgrade, rollback, removal: passed | `PulseStudio-Linux-Package-6e50f62…` → `pulse-studio_0.29.0~rc2_amd64.deb` | 433AD5747C68109011E77F36071EF0C32990A1316D15BC97BC9FDAE96777C247 (exe D8B54111F3D1C2977B9BDEBE036D14850E20F9EA48C8102CB29ADAB3C3CA1C88) |
+
+These are the release-candidate packages for supervised acceptance. Artifacts expire on 2027-03-09; the rc2 packages of run 48216507845 (`fb2e5cd`) and the rc1 rollback packages of run 48011772762 are kept as earlier evidence. Packages are unsigned. Nothing is tagged or published. The branch is frozen: acceptance fixes, signing and documentation only.

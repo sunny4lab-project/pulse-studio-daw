@@ -33,7 +33,7 @@ Status words:
 | Arrangement control acceptance (UI-02) | Verified | `testArrangementControls` |
 | Plugin scanning: crash, timeout, cancellation, clean-up (PLUG-01) | Verified | `testPluginScanning` |
 | Output spectrum reference styling (UI-04) | Verified | Approved-frame bars; `PulseStudio-UI-Spectrum.png` capture |
-| Tempo-relative Broadcast automation lanes (BC-04) | Implemented | DSP `testTempoRelativeLanes`; native `testTempoBroadcastAutomation` (recording, playback, tempo and meter changes, jumps, scene recall, project) |
+| Tempo-relative Broadcast automation lanes (BC-04) | Verified | DSP `testTempoRelativeLanes`; native `testTempoBroadcastAutomation` (recording, playback, tempo and meter changes, jumps, scene recall, project) |
 | Keyboard-only ruler operation (MRK-01) | Verified | `testArrangementControls` |
 | MIDI input latency measurement (MIDI-01) | Verified in software; hardware measurement pending | Instruments **Latency...**; `testMidiLatency`; physical measurement in HARDWARE_ACCEPTANCE §3b |
 | Context menus (Ableton-style) | Verified | Arrangement clip, track-header and lane menus with edit shortcuts and undo: `testArrangementContextMenus`. Project, ruler, marker, insert, channel and broadcast menus as before. |
@@ -66,5 +66,5 @@ Status words:
 | macOS `.dmg` and Ubuntu `.deb` with install / upgrade / rollback / uninstall check | Verified in CI |
 | Online update (check, download, SHA-256 verification, install hand-off) | Verified with a local release feed; end-to-end from a published GitHub release pending the first publication |
 | Code signing (Windows Authenticode, macOS Developer ID and notarization) | Credential-blocked |
-| Release candidate 2 (0.29.0-rc2) | Qualified in CI at `fb2e5cd` (run 48216507845; earlier `30e9034` and `4a3050e`) on Windows, macOS and Ubuntu; rc1 packages (run 48011772762) kept as rollback packages |
+| Release candidate 2 (0.29.0-rc2) | Integrated into `release-candidate` and qualified at `6e50f62` (run 48221416544); branch frozen. Earlier rc2 runs: 48216507845 (`fb2e5cd`), 48191498663, 48186606400 on Windows, macOS and Ubuntu; rc1 packages (run 48011772762) kept as rollback packages |
 | Production release | Not published; needs the hardware items above and signing |
