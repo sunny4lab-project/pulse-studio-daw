@@ -638,6 +638,21 @@ public:
    a.clickForTest(a.rulerPointForTest(6.9));if(std::abs(e.transport.getCurrentPosition()-6.0)>1e-6)return (void)done(__LINE__);
    const int markers=e.markers.size();a.pressForTest(5);if(e.markers.size()!=markers+1)return (void)done(__LINE__);
    e.transport.setPosition(0);a.pressForTest(7);if(std::abs(e.transport.getCurrentPosition()-6.0)>1e-6)return (void)done(__LINE__);
+   // Keyboard-only ruler: bar steps (following a tempo change at bar 5: 60 bpm, 4 s bars), Home/End,
+   // marker jumps, moving the marker at the playhead, and F2/Shift+F10 only act where they apply.
+   if(!e.setTempoChange(5,60.0,4))return (void)done(__LINE__);
+   auto key=[&](int code,ModifierKeys m={}){return a.handleEditKey(KeyPress(code,m,0));};
+   auto pos=[&]{return e.transport.getCurrentPosition();};
+   key(KeyPress::homeKey);if(pos()!=0.0)return (void)done(__LINE__);
+   for(int i=0;i<4;++i)key(KeyPress::rightKey);if(std::abs(pos()-8.0)>1e-6)return (void)done(__LINE__);   /* bar 5 */
+   key(KeyPress::rightKey);if(std::abs(pos()-12.0)>1e-6)return (void)done(__LINE__);                       /* bar 6 at 60 bpm */
+   e.transport.setPosition(13.0);key(KeyPress::leftKey);if(std::abs(pos()-12.0)>1e-6)return (void)done(__LINE__);
+   key(KeyPress::leftKey);if(std::abs(pos()-8.0)>1e-6)return (void)done(__LINE__);
+   key(KeyPress::endKey);if(std::abs(pos()-e.transport.getLengthInSeconds())>1e-6)return (void)done(__LINE__);
+   key(KeyPress::leftKey,ModifierKeys::shiftModifier);if(std::abs(pos()-6.0)>1e-6)return (void)done(__LINE__);   /* previous marker */
+   if(!key(KeyPress::rightKey,ModifierKeys::altModifier)||std::abs(pos()-8.0)>1e-6||e.markers.at(0)->seconds!=8.0)return (void)done(__LINE__);
+   e.transport.setPosition(1.0);if(key(KeyPress::rightKey,ModifierKeys::altModifier)||key(KeyPress::F2Key))return (void)done(__LINE__);   /* no marker at the playhead */
+   e.removeTempoChange(5);
   }();
   e.transport.stop();e.setTransportSource(nullptr);wav.deleteFile();
   return ok;

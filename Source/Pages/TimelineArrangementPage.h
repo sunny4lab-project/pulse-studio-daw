@@ -276,9 +276,37 @@ public:
   if(cmd&&!shift&&c=='r')return perform(ctxRenameTrack,selectedTrack,-1,at);
   if(cmd&&!shift&&c=='t')return perform(ctxInsertAudio,selectedTrack,-1,at);
   if(cmd&&shift&&c=='t')return perform(ctxInsertMidi,selectedTrack,-1,at);
+  // Ruler from the keyboard: Left/Right move the playhead one bar (Shift: to the previous/next
+  // marker), Home/End go to the start/end, Alt+Left/Right move the marker at the playhead one bar,
+  // F2 renames it, Shift+F10 opens the ruler menu (marker, tempo change) at the playhead.
+  if(!cmd&&(k==juce::KeyPress::leftKey||k==juce::KeyPress::rightKey)){
+   const int dir=k==juce::KeyPress::rightKey?1:-1;
+   if(key.getModifiers().isAltDown())return moveMarkerAtPlayhead(dir);
+   if(shift){if(dir>0)gotoNextMarker();else gotoPreviousMarker();return true;}
+   return stepBars(dir);
+  }
+  if(!cmd&&k==juce::KeyPress::homeKey){locate(0);return true;}
+  if(!cmd&&k==juce::KeyPress::endKey){locate(e.transport.getLengthInSeconds());return true;}
+  if(!cmd&&k==juce::KeyPress::F2Key){const int m=markerAtPlayhead();if(m<0)return false;renameMarker(m);return true;}
+  if(!cmd&&shift&&k==juce::KeyPress::F10Key){showMarkerMenu(markerAtPlayhead(),e.transport.getCurrentPosition());return true;}
   if(!cmd&&(k==juce::KeyPress::deleteKey||k==juce::KeyPress::backspaceKey))
    return perform(clipValid(selectedTrack,selectedClip)?ctxDeleteClip:ctxDeleteTrack,selectedTrack,selectedClip,at);
   return false;
+ }
+ int markerAtPlayhead()const{const double now=e.transport.getCurrentPosition();for(int i=0;i<e.markers.size();++i)if(std::abs(e.markers.at(i)->seconds-now)<1e-3)return i;return -1;}
+ // Playhead to the previous/next bar line (tempo changes respected); from inside a bar, Left goes to its start.
+ bool stepBars(int dir){
+  if(e.transport.getLengthInSeconds()<=0)return false;
+  const auto& map=e.tempo();const double now=e.transport.getCurrentPosition(),p=map.barPosition(now);
+  int bar=dir>0?(int)std::floor(p+1e-6)+2:(int)std::ceil(p-1e-6);   /* 1-based target bar */
+  bar=std::max(1,bar);locate(map.secondsAtBar(bar));return true;
+ }
+ // Moves the marker at the playhead one bar (keyboard alternative to dragging it).
+ bool moveMarkerAtPlayhead(int dir){
+  const int m=markerAtPlayhead();if(m<0)return false;
+  const auto& map=e.tempo();const int bar=(int)std::lround(map.barPosition(e.markers.at(m)->seconds))+1+dir;if(bar<1)return false;
+  const int moved=e.markers.move(m,map.secondsAtBar(bar));if(moved<0)return false;
+  locate(e.markers.at(moved)->seconds);return true;
  }
  // Carries out one context-menu choice. `at` is the timeline position that was right-clicked.
  bool perform(int id,int track,int clip,double at){
