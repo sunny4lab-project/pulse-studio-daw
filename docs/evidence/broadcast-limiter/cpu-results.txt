@@ -1,0 +1,2 @@
+48 kHz: old 1.44 % of one core, new 1.45 % (limiter + output true-peak meter, incl. test-signal generation)
+96 kHz: old 1.61 % of one core, new 2.03 % (limiter + output true-peak meter, incl. test-signal generation)

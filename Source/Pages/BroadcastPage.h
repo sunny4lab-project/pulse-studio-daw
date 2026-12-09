@@ -772,13 +772,15 @@ public:
    const float target=suggestedGain(selectedIndex);
    const auto advice=mode.getSelectedId()==2?target>0.f?"Suggested "+db(target)+" dB":"Waiting for a useful level suggestion":"Independent fader, pan, mute and bus.";
    selectedLabel.setText(nameAt(selectedIndex)+"\n"+sourceName+"  ·  "+busTitle(c.broadcastBus.load())+"  ·  "+juce::String(juce::Decibels::gainToDecibels(c.broadcastGain.load(),-60.f),1)+" dB\n"+advice,juce::dontSendNotification);}
-  analysisLabel.setText("Short-term: "+(active&&shortTerm>-99?juce::String(shortTerm,1):juce::String("--"))+" LUFS\nIntegrated: "+(active&&integrated>-99?juce::String(integrated,1):juce::String("--"))+" LUFS",juce::dontSendNotification);flowLabel.setText(juce::String::fromUTF8("Hardware / follow mixer \xe2\x86\x92 broadcast strips \xe2\x86\x92 10 buses \xe2\x86\x92 stereo output"),juce::dontSendNotification);
+  {/* Limiter gain reduction: the largest reduction since the last refresh, held for about 1.5 s so short limiting stays readable. */
+   const float now=e.broadcastLimiterReductionDb.exchange(0.f);if(now>=limiterHoldDb){limiterHoldDb=now;limiterHoldTicks=22;}else if(limiterHoldTicks>0)--limiterHoldTicks;else limiterHoldDb=std::max(now,limiterHoldDb-1.f);}
+  analysisLabel.setText("Short-term: "+(active&&shortTerm>-99?juce::String(shortTerm,1):juce::String("--"))+" LUFS\nIntegrated: "+(active&&integrated>-99?juce::String(integrated,1):juce::String("--"))+" LUFS\nLimiter: "+(!active?juce::String("--"):limiterHoldDb<.05f?juce::String("not limiting"):"-"+juce::String(limiterHoldDb,1)+" dB"+(limiterHoldDb>=3.f?"  (mix is driving the limiter hard)":"")),juce::dontSendNotification);flowLabel.setText(juce::String::fromUTF8("Hardware / follow mixer \xe2\x86\x92 broadcast strips \xe2\x86\x92 10 buses \xe2\x86\x92 stereo output"),juce::dontSendNotification);
   // Lean UI: the page background only draws panels, the master meter and the loudness history.
   pulse::DisplaySignature s;s.flag(checks).integer(historyWrite).integer(historyCount).integer(masterMeter.getHeight())
    .integer(PulseMeter::litSegments(masterMeter,e.broadcastLeftPeak.load())).integer(PulseMeter::litSegments(masterMeter,e.broadcastRightPeak.load()));
   pageGate.repaintIfChanged(*this,s);
  }
- pulse::RepaintGate pageGate;
+ pulse::RepaintGate pageGate;float limiterHoldDb=0.f;int limiterHoldTicks=0;
  void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);
   if(!contextLabel.getBounds().isEmpty()){auto pill=contextLabel.getBounds().toFloat();g.setColour(PulseTheme::panel);g.fillRoundedRectangle(pill,3);g.setColour(PulseTheme::border);g.drawRoundedRectangle(pill,3,1);}
   for(auto [b,t]:std::array<std::pair<juce::Rectangle<int>,const char*>,3>{{{selectedPanel,"Selected channel"},{analysisPanel,"Broadcast analysis"},{flowPanel,"Signal flow"}}})pulseui::card(g,b,t);// same cards as every other page

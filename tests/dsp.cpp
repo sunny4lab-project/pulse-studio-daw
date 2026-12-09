@@ -4,6 +4,7 @@
 #include "BroadcastEq.h"
 #include "MasterDSP.h"
 #include "BroadcastTruePeakLimiter.h"
+#include <cstdint>
 #include "DelayAlignment.h"
 #include "CallbackDeadline.h"
 #include "AutoMixControl.h"
@@ -104,6 +105,24 @@ static void testBroadcastTruePeakLimiter(){
   limiter.measureOutput(l.data(),r.data(),128);
  }
  assert(limiter.heldPostPeak<.92f);
+ // Limiting must not distort: a 60 Hz bass note driven about 6 dB over the ceiling stays clean
+ // (the stepped gain with a 1 ms hold measured 1.2 % THD here).
+ {constexpr int N=48000*3;std::vector<float> bl(N),br(N);for(int i=0;i<N;++i)bl[(size_t)i]=br[(size_t)i]=(float)(1.78*std::sin(2*pi*60*i/rate));
+  pulse::BroadcastTruePeakLimiter bass;bass.prepare();for(int i=0;i<N;i+=256)bass.process(bl.data()+i,br.data()+i,std::min(256,N-i),rate,-1.f,100.f,true);
+  auto amp=[&](double f){double re=0,im=0;for(int i=N/2;i<N;++i){re+=bl[(size_t)i]*std::cos(2*pi*f*i/rate);im-=bl[(size_t)i]*std::sin(2*pi*f*i/rate);}return 2*std::sqrt(re*re+im*im)/(N/2);};
+  double h=0;for(int k=2;k<=8;++k){double a2=amp(60.0*k);h+=a2*a2;}assert(100*std::sqrt(h)/amp(60)<.1);}
+ // Independent true-peak check (16x, 128-tap Kaiser interpolation, not the limiter's own detector):
+ // full-band noise and an abrupt 19 kHz tone stay at or below -1 dBTP at 44.1, 48 and 96 kHz.
+ {auto truePeakDb=[&](const std::vector<float>& x){constexpr int half=64,over=16;double best=0;auto i0=[](double v){double s2=1,t=1;for(int k=1;k<40;++k){t*=(v/(2*k))*(v/(2*k));s2+=t;}return s2;};
+   std::vector<double> h((size_t)over*2*half);for(int f=0;f<over;++f)for(int k=-half;k<half;++k){double t=k-(double)f/over;double u=t/half;h[(size_t)(f*2*half+k+half)]=(std::abs(t)<1e-12?1:std::sin(pi*t)/(pi*t))*(std::abs(u)>=1?0:i0(9*std::sqrt(1-u*u))/i0(9));}
+   for(size_t n=half;n+half<x.size();++n)for(int f=0;f<over;++f){double v=0;for(int k=-half;k<half;++k)v+=h[(size_t)(f*2*half+k+half)]*x[n-(size_t)k];best=std::max(best,std::abs(v));}
+   return 20*std::log10(best);};
+  for(double fs:{44100.0,48000.0,96000.0}){const int N=(int)fs/2;std::vector<float> nl((size_t)N),nr((size_t)N),tl((size_t)N),tr((size_t)N);std::uint32_t noise=0x2468aceu;
+   for(int i=0;i<N;++i){noise=noise*1664525u+1013904223u;nl[(size_t)i]=1.6f*(((noise>>8)&0xffff)/32767.5f-1.f);noise=noise*1664525u+1013904223u;nr[(size_t)i]=1.6f*(((noise>>8)&0xffff)/32767.5f-1.f);
+    tl[(size_t)i]=(float)(1.41*std::sin(2*pi*19000*i/fs+.3));tr[(size_t)i]=-tl[(size_t)i];}
+   for(auto* pair:{&nl,&tl}){auto& L=*pair;auto& Rr=pair==&nl?nr:tr;pulse::BroadcastTruePeakLimiter tp;tp.prepare();
+    for(int i=0;i<N;i+=256)tp.process(L.data()+i,Rr.data()+i,std::min(256,N-i),fs,-1.f,100.f,true);
+    assert(truePeakDb(L)<=-1.0&&truePeakDb(Rr)<=-1.0);}}}
 }
 static void testDelayPlan(){
  auto p=pulse::DelayPlan<3,2>::calculate({10,40,8},{0,0,1},{20,5},0,100);

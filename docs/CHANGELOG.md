@@ -1,5 +1,9 @@
 # Changelog
 
+## Broadcast limiter fix (branch `broadcast-output-quality`, not merged)
+
+- Broadcast true-peak limiter: the gain ramps over 4 ms and holds 10 ms instead of stepping and recovering inside bass cycles; 96-tap peak detector. Bass distortion when limiting 1.2 % → 0.000 % (60 Hz), true peak now stays at or below −1 dBTP in all measured cases (worst −1.06; old worst +0.59). Broadcast latency 48 → 276 samples (5.75 ms at 48 kHz). Broadcast analysis shows the limiter's gain reduction. See `BROADCAST_LIMITER.md`.
+
 ## 0.29.0 release candidate 2 (unreleased)
 
 - Instrument rack: up to eight independent instruments, each crash-safe in its own helper process when chosen. Each slot has its own MIDI input (device and channel), its own pair of virtual mixer inputs (**Mixer channel** creates the strip), Arrangement tracks (voices *Instrument 1-8*) with gain, pan, mute, solo and automation, automation of the instrument's own parameters, its plugin editor and overdub. A crash in one slot leaves the others playing. The rack, MIDI assignments and plugin state are saved with the project. Slot 1 is the previous live instrument, so existing projects behave as before.

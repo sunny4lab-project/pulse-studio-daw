@@ -80,6 +80,7 @@ public:
  void setTempoChanges(const pulse::launch::TempoMap& m){tempoChanges=m;tempoChanges.bpm=120;tempoChanges.beatsPerBar=4;publishTempo();}
  pulse::launch::PendingCue launchCue; std::atomic<int> launchQuantize{0}; /* see LaunchQuantize.h / CueLauncher.h */std::atomic<bool> playbackClick{false},stereoRecording{false};
  std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;
+ std::atomic<float> broadcastLimiterReductionDb{0}; /* largest broadcast limiter gain reduction since the display last read it (dB, >= 0) */
  std::atomic<float> broadcastLeftPeak{0},broadcastRightPeak{0},broadcastShortLufs{-100},broadcastIntegratedLufs{-100},broadcastTruePeakEstimate{0};
  std::array<AudioBuffer<float>,B> broadcastBuses;std::array<std::atomic<float>,B> broadcastBusGain{},broadcastBusL{},broadcastBusR{};std::array<std::atomic<bool>,B> broadcastBusMute{},broadcastBusSolo{};pulse::LoudnessMeter broadcastLoudness{false}; bool broadcastMeterActive=false;
  pulse::StereoAlignDelay broadcastAVDelay;int broadcastDelayLastSamples=-1;bool broadcastDelayWasActive=false;
@@ -462,7 +463,8 @@ public:
    std::array<float,pulse::BroadcastEq::bands> eqDb{};for(int b=0;b<pulse::BroadcastEq::bands;++b)eqDb[(size_t)b]=broadcastEqGain[(size_t)b].load();
    broadcastEq.process(broadcastL,broadcastR,n,rate.load(),eqDb,broadcastEqEnabled.load());
    broadcastInserts.process(broadcastL,broadcastR,n,pluginMidi,false);
-   broadcastLimiter.process(broadcastL,broadcastR,n,rate.load(),-1.f,100.f,true);broadcastLimiterWasActive=true;}
+   broadcastLimiter.process(broadcastL,broadcastR,n,rate.load(),-1.f,100.f,true);broadcastLimiterWasActive=true;
+   if(broadcastLimiter.reduction>broadcastLimiterReductionDb.load(std::memory_order_relaxed))broadcastLimiterReductionDb.store(broadcastLimiter.reduction,std::memory_order_relaxed);}
  }
  void applyAuxLevel(float* left,float* right,int index,int n){
   const float gain=auxGain[index].load();
@@ -518,7 +520,7 @@ public:
   int mPair=masterPair.load();std::array<int,pulse::auxMixCount> pair{};std::array<bool,pulse::auxMixCount> auxActive{};
   for(int a=0;a<pulse::auxMixCount;++a){pair[a]=auxPair[a].load();bool available=pair[a]!=mPair&&pulse::outputPairAvailable(out,no,pair[a]);for(int j=0;j<a;++j)if(pair[j]==pair[a])available=false;auxAvailable[a]=available;auxActive[a]=available&&auxArmed[a].load()&&enabled.load();auxPeak[a]=0;}
   bool broadcastActive=auxActive[0]&&broadcastDirectEnabled.load()&&n<=broadcastBuses[0].getNumSamples();bool anyBroadcastSolo=false,anyBroadcastBusSolo=false;std::array<float,B> broadcastGains{};for(int i=0;i<broadcastChannelCount();++i)anyBroadcastSolo|=broadcastChannel(i).broadcastSolo.load();for(auto& b:broadcastBusSolo)anyBroadcastBusSolo|=b.load();for(int b=0;b<B;++b){broadcastBusL[b]=0;broadcastBusR[b]=0;broadcastGains[b]=broadcastBusMute[b].load()||(anyBroadcastBusSolo&&!broadcastBusSolo[b].load())?0.f:broadcastBusGain[b].load();if(broadcastActive)broadcastBuses[b].clear(0,n);}
-  if(!broadcastActive){if(broadcastEq.active)broadcastEq.reset();if(broadcastLimiterWasActive){broadcastLimiter.reset();broadcastLimiterWasActive=false;}broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;broadcastMeterActive=false;}
+  if(!broadcastActive){if(broadcastEq.active)broadcastEq.reset();if(broadcastLimiterWasActive){broadcastLimiter.reset();broadcastLimiterWasActive=false;}broadcastLimiterReductionDb=0.f;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;broadcastMeterActive=false;}
   float* broadcastL=broadcastActive?out[2*pair[0]]:nullptr;
   float* broadcastR=broadcastActive?out[2*pair[0]+1]:nullptr;
   if(!pulse::outputPairAvailable(out,no,mPair)||n>playback.getNumSamples()){

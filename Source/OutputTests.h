@@ -72,6 +72,15 @@ inline bool testOutputMixes(){
  d.broadcastGain=.2f;settle();if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(2,samples-1),.01f))return pulse::testFailure(__FILE__,__LINE__);
  d.mute=true;settle();if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.01f))return pulse::testFailure(__FILE__,__LINE__);
  d.broadcastMute=true;settle();if(!close(separated.getSample(2,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);
+ // The broadcast limiter's gain reduction reaches the Broadcast page: zero while the feed is quiet,
+ // above 3 dB when a hot feed drives the limiter, and the output stays under the -1 dBTP ceiling.
+ {const float fader=d.broadcastGain.load();dual.broadcastLimiterReductionDb=0.f;d.broadcastMute=false;settle();if(dual.broadcastLimiterReductionDb.exchange(0.f)!=0.f)return pulse::testFailure(__FILE__,__LINE__);
+  d.broadcastGain=1.5f;std::vector<float> hotL((size_t)samples),hotR((size_t)samples);const float* hot[2]={hotL.data(),hotR.data()};double phase=0;float outPeak=0.f;
+  for(int k=0;k<64;++k){for(int i=0;i<samples;++i){hotL[(size_t)i]=hotR[(size_t)i]=(float)(4.0*std::sin(phase));phase+=2*3.14159265358979323846*100/48000.0;}
+   dual.audioDeviceIOCallbackWithContext(hot,2,separateOut,defaultOutputChannels,samples,context);if(k>=8)for(int i=0;i<samples;++i)outPeak=std::max({outPeak,std::abs(separated.getSample(2,i)),std::abs(separated.getSample(3,i))});}
+  if(dual.broadcastLimiterReductionDb.load()<3.f||outPeak>juce::Decibels::decibelsToGain(-1.f))return pulse::testFailure(__FILE__,__LINE__);
+  pulse::testLogLine("broadcast limiter: "+juce::String(dual.broadcastLimiterReductionDb.load(),1)+" dB reduction reported, output after the broadcast master fader peaks at "+juce::String(juce::Decibels::gainToDecibels(outPeak),2)+" dBFS");
+  d.broadcastGain=fader;d.broadcastMute=true;settle();}
  // Independent raw hardware input: select input 2 while FOH remains on 1/2.
  d.broadcastMute=false;d.broadcastSource=1;d.broadcastRightSource=-1;d.broadcastPan=0;d.broadcastGain=1;d.gain=.2f;d.mute=false;settle();
  if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(1,samples-1),.04f)||!close(separated.getSample(2,samples-1),.4f*std::sqrt(.5f)*.25f)||!close(separated.getSample(3,samples-1),.4f*std::sqrt(.5f)*.25f))return pulse::testFailure(__FILE__,__LINE__);
