@@ -25,6 +25,7 @@
 #include "LaunchQuantize.h"
 #include "BroadcastAutomation.h"
 #include "LiveInstrument.h"
+#include "MidiLatency.h"
 #include "ChannelSpectrum.h"
 #include "ChannelColours.h"
 #include <atomic>
@@ -57,8 +58,10 @@ public:
  pulse::LiveInstrument& instrumentSlot(int k){return *instruments[(size_t)std::clamp(k,0,pulse::instrumentSlots-1)];}
  bool anyInstrumentLoaded()const{for(auto& i:instruments)if(i->loaded())return true;return false;}
  // Routes each MIDI message to the instruments whose input assignment matches (MIDI thread).
+ pulse::midilatency::Meter midiLatency;
  struct MidiRouter final:MidiInputCallback{Engine& e;explicit MidiRouter(Engine& engine):e(engine){}
   void handleIncomingMidiMessage(MidiInput* source,const MidiMessage& m)override{
+   if(e.midiLatency.received(m,Time::getMillisecondCounterHiRes()))return;   /* latency probe: never reaches an instrument */
    const juce::int64 h=source?source->getIdentifier().hashCode64():0;
    for(auto& i:e.instruments)if(i->loaded()&&i->acceptsMidi(h,m))i->collector.addMessageToQueue(m);}
  } midiRouter{*this};

@@ -9,6 +9,8 @@
 - AI Control Room on the AI Engineer page: type a request (vocal processing, instrument balance, EQ corrections, dynamics, broadcast mix, mastering). **Preview changes** lists bounded changes to the built-in processors with the measured reason and recommends installed plugins by name; reject rows, **Apply**, **Undo**. Nothing changes before Apply; while live, playing or recording, Apply asks for approval. Rule-based and local.
 - Page headers show the workspace description beside a larger title, as in the approved frames.
 - Output spectrum bars styled like the approved frame (narrow rounded bars, quieter bands dimmer, short release).
+- Arrangement ruler from the keyboard: Left/Right move one bar (tempo-aware), Shift+Left/Right jump between markers, Home/End, Alt+Left/Right move the marker at the playhead, F2 renames it, Shift+F10 opens the ruler menu.
+- **Latency...** on the Instruments page measures MIDI input latency with a MIDI loopback cable and estimates key-to-sound time at the current buffer.
 - New end-to-end tests: house mixer controls (`testMixerControls`), Arrangement controls (`testArrangementControls`) and plugin scanning with a crashing, hanging and cancelled helper (`testPluginScanning`). The Arrangement Delete dialog now goes through one guarded path that ignores a confirmation for an arrangement that changed meanwhile.
 - Project format 16 (tempo map, instrument rack, broadcast pan/bus/master lanes). Format 15 and older projects open unchanged; format 16 projects do not open in rc1.
 

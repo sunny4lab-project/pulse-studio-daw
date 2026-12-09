@@ -14,7 +14,7 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  // Live instrument (VSTi) and transport-locked MIDI overdub.
  // Instrument rack: the page works on one slot at a time (slot selector); each slot keeps its own
  // plugin, MIDI input assignment, editor window and crash-safe setting.
- int slot=0,recordSlot=0;juce::ComboBox slotBox,midiDevice,midiChannel;juce::TextButton mixerChannel{"Mixer channel"};juce::Array<juce::MidiDeviceInfo> midiDevices;
+ int slot=0,recordSlot=0;juce::ComboBox slotBox,midiDevice,midiChannel;juce::TextButton mixerChannel{"Mixer channel"},latency{"Latency..."};std::unique_ptr<juce::MidiOutput> probeOutput;juce::Array<juce::MidiDeviceInfo> midiDevices;
  pulse::LiveInstrument& live(){return e.instrumentSlot(slot);}
  juce::Label liveName,liveStatus,overdubStatus;juce::ToggleButton liveSandbox{"Load in a separate process (crash-safe)"};juce::TextButton loadLive{"Load instrument..."},editorLive{"Editor"},unloadLive{"Unload"},overdub{"Overdub"},undoOverdub{"Undo overdub"};juce::ComboBox target;
  pulse::MidiOverdub recorder;std::vector<pulse::RecordedMidiEvent> incoming;bool wasPlaying=false;double lastPosition=0;std::vector<pulse::MidiNote> pendingTake;std::vector<pulse::MidiControl> pendingControls;int pendingTrack=-1;
@@ -48,6 +48,9 @@ public:
   midiDevice.onChange=[this]{applyMidiAssignment();};midiChannel.onChange=[this]{applyMidiAssignment();};
   mixerChannel.setTooltip("Add a mixer channel patched to this instrument (gain, pan, mute, solo, inserts, buses, broadcast)");
   mixerChannel.onClick=[this]{if(onCreateChannel)overdubStatus.setText(onCreateChannel(slot),juce::dontSendNotification);};
+  latency.setTooltip("Measure MIDI input latency: connect a MIDI cable (or loopback port) from a MIDI output to this instrument's MIDI input, then choose that output");
+  latency.onClick=[this]{showLatencyMenu();};addAndMakeVisible(latency);
+  e.midiLatency.onFinished=[this](const pulse::midilatency::Stats& st){probeOutput.reset();overdubStatus.setText(latencyText(st),juce::dontSendNotification);latency.setButtonText("Latency...");};
   fillMidiDevices();showMidiAssignment();
   liveSandbox.setTooltip("Run the instrument in a helper process: if it crashes or hangs, only the instrument goes silent and Pulse Studio keeps running. Costs a little CPU per block.");
   PulseTheme::style(liveName,13,true);for(auto* l:{&liveStatus,&overdubStatus}){PulseTheme::style(*l,11,false,PulseTheme::muted);l->setJustificationType(juce::Justification::centredLeft);}
@@ -94,7 +97,7 @@ public:
    }
   }
  }
- ~InstrumentsPage()override{stopTimer();for(auto& w:editorWindows)w.reset();if(browserDialog!=nullptr)browserDialog->exitModalState(0);}
+ ~InstrumentsPage()override{stopTimer();e.midiLatency.cancel();e.midiLatency.onFinished=nullptr;for(auto& w:editorWindows)w.reset();if(browserDialog!=nullptr)browserDialog->exitModalState(0);}
  // ---- live instrument
  void openInstrumentBrowser(){
   if(browserDialog!=nullptr)return;juce::Component::SafePointer<InstrumentsPage> safe(this);juce::DialogWindow::LaunchOptions o;
@@ -180,12 +183,40 @@ public:
  void pollForTest(){timerCallback();}
  bool undoOverdubForTest(){return undoLastOverdub();}
  juce::String overdubStatusForTest()const{return overdubStatus.getText();}
+ // MIDI input latency (hardware acceptance): probes go out of the chosen MIDI output and come back
+ // through the same router as instrument input.
+ void showLatencyMenu(){
+  if(e.midiLatency.isRunning()){e.midiLatency.cancel();probeOutput.reset();latency.setButtonText("Latency...");overdubStatus.setText("MIDI latency measurement cancelled.",juce::dontSendNotification);return;}
+  juce::PopupMenu m;m.addSectionHeader("Send probe notes from (cable back to this input)");
+  const auto outs=juce::MidiOutput::getAvailableDevices();for(int i=0;i<outs.size();++i)m.addItem(i+1,outs[i].name);
+  if(outs.isEmpty())m.addItem(-1,"No MIDI outputs found",false);
+  juce::Component::SafePointer<InstrumentsPage> self(this);
+  m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&latency),[self,outs](int id){if(self&&id>0)self->startLatency(outs[id-1]);});
+ }
+ bool startLatency(const juce::MidiDeviceInfo& out){
+  probeOutput=juce::MidiOutput::openDevice(out.identifier);
+  if(!probeOutput){overdubStatus.setText("Could not open MIDI output "+out.name+".",juce::dontSendNotification);return false;}
+  auto* port=probeOutput.get();
+  if(!startLatencyWith([port](const juce::MidiMessage& m){port->sendMessageNow(m);}))return false;
+  overdubStatus.setText("Measuring MIDI latency through "+out.name+"...",juce::dontSendNotification);return true;
+ }
+ bool startLatencyWith(std::function<void(const juce::MidiMessage&)> send){
+  if(!e.midiLatency.start(std::move(send)))return false;latency.setButtonText("Cancel");return true;
+ }
+ juce::String latencyText(const pulse::midilatency::Stats& st)const{
+  if(!st.valid())return "No probe notes came back ("+juce::String(st.sent)+" sent). Check the cable from the MIDI output to this input and that the input is enabled.";
+  int buffer=0;double rate=0;if(auto* d=e.devices.getCurrentAudioDevice()){buffer=d->getCurrentBufferSizeSamples();rate=d->getCurrentSampleRate();}
+  const int out=e.instrumentSlot(slot).outputLatency.load();
+  auto t=juce::String::formatted("MIDI round trip %.2f ms median (%.2f-%.2f, jitter %.2f), %d/%d returned; input about %.2f ms",st.medianMs,st.minMs,st.maxMs,st.jitterMs,st.received,st.sent,st.inputMs());
+  if(rate>0)t<<juce::String::formatted("; key to sound about %.1f ms at %d samples",pulse::midilatency::playingLatencyMs(st,buffer,out,rate),buffer);
+  return t+".";
+ }
  void resized()override{
   auto r=getLocalBounds().reduced(4);auto top=r.removeFromTop(std::min(285,std::max(200,r.getHeight()*46/100)));auto left=top.removeFromLeft(top.getWidth()*51/100);libraryRect=left.reduced(2);controlRect=top.reduced(2);rollRect=r.reduced(2);
   auto rows=libraryRect.reduced(12);rows.removeFromTop(45+26);
   for(auto& button:select){auto line=rows.removeFromTop(37);button.setBounds(line.removeFromRight(86).reduced(3,5));}
   auto controls=controlRect.reduced(12);controls.removeFromTop(45);{auto row=controls.removeFromTop(28);unloadLive.setBounds(row.removeFromRight(64).reduced(1));editorLive.setBounds(row.removeFromRight(64).reduced(1));loadLive.setBounds(row.removeFromRight(124).reduced(1));slotBox.setBounds(row.reduced(1));liveName.setVisible(false);}
-  {auto row=controls.removeFromTop(28);mixerChannel.setBounds(row.removeFromRight(110).reduced(1));midiChannel.setBounds(row.removeFromRight(80).reduced(1));midiDevice.setBounds(row.reduced(1));}
+  {auto row=controls.removeFromTop(28);mixerChannel.setBounds(row.removeFromRight(110).reduced(1));latency.setBounds(row.removeFromRight(78).reduced(1));midiChannel.setBounds(row.removeFromRight(80).reduced(1));midiDevice.setBounds(row.reduced(1));}
   {auto row=controls.removeFromTop(24);liveSandbox.setBounds(row.removeFromRight(std::min(270,row.getWidth()/2)));liveStatus.setBounds(row);}controls.removeFromTop(6);
   {auto row=controls.removeFromTop(28);undoOverdub.setBounds(row.removeFromRight(104).reduced(1));overdub.setBounds(row.removeFromRight(84).reduced(1));target.setBounds(row.reduced(1));}
   overdubStatus.setBounds(controls.removeFromTop(24));controls.removeFromTop(6);edit.setBounds(controls.removeFromTop(28));

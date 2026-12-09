@@ -33,6 +33,8 @@ Status words:
 | Arrangement control acceptance (UI-02) | Verified | `testArrangementControls` |
 | Plugin scanning: crash, timeout, cancellation, clean-up (PLUG-01) | Verified | `testPluginScanning` |
 | Output spectrum reference styling (UI-04) | Verified | Approved-frame bars; `PulseStudio-UI-Spectrum.png` capture |
+| Keyboard-only ruler operation (MRK-01) | Implemented | `testArrangementControls` |
+| MIDI input latency measurement (MIDI-01) | Implemented | Instruments **Latency...**; `testMidiLatency`; physical measurement in HARDWARE_ACCEPTANCE §3b |
 | Context menus (Ableton-style) | Verified | Arrangement clip, track-header and lane menus with edit shortcuts and undo: `testArrangementContextMenus`. Project, ruler, marker, insert, channel and broadcast menus as before. |
 | Visual parity of the other eleven Figma frames | Verified | Compared at 1700 × 1000 with native captures (`design/UI_PARITY.md`, 2026-12-08). Corrected: page title with description; AI Engineer review layout. Remaining differences are operator-approved overrides or truthful engine content, listed there. |
 | Broadcast automation for pan, buses and broadcast master | Verified | Channel pan, ten buses, broadcast master and lane editing: `testBroadcastAutomation` (BC-04). |
