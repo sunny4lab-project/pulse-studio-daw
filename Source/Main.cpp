@@ -38,6 +38,7 @@
 #include "AutoMixHost.h"
 #include "Pages/AutoMixPanel.h"
 #include "AutoMixCompare.h"
+#include "UiProbe.h"
 #include "SendCompensationTests.h"
 #include "LiveAutomationTests.h"
 #include "EnterprisePanels.h"
@@ -1433,6 +1434,66 @@ public:
   return e.setTimeline(std::move(sample),0).isEmpty();
  }
  // Synthetic preview only. Never called from the normal application startup.
+ // --ui-latency: responsiveness probe (see UiProbe.h). Runs on the normal message loop.
+ struct UiProbeRun{pulse::uiprobe::LoopSampler sampler;std::unique_ptr<pulse::bench::SyntheticDevice> device;std::unique_ptr<pulse::uiprobe::PacedAudio> audio;
+  struct Phase{String name;int sampler=-1;pulse::uiprobe::Stats repaint,timer,clicks;int mismatches=0,noEffect=0;};std::vector<Phase> phases;std::vector<std::function<void()>> steps;size_t next=0;File out;std::function<void(bool)> done;};
+ std::unique_ptr<UiProbeRun> uiProbe;
+ void startUiProbe(File out,std::function<void(bool)> done){
+  using namespace pulse::uiprobe;auto P=std::make_unique<UiProbeRun>();auto& R=*P;R.out=out;R.done=std::move(done);
+  if(!prepareMixerSampleForCapture()){R.done(false);return;}
+  for(auto* s:strips){s->c.mute=false;s->mute.setToggleState(false,dontSendNotification);}
+  workspaces.select(Workspace::Mixer);resized();
+  auto phase=[this](const String& name,double seconds){auto& R=*uiProbe;R.steps.push_back([this,name]{auto& R=*uiProbe;R.phases.push_back({name});R.phases.back().sampler=R.sampler.begin();});
+   // While a phase runs: every 250 ms time a full-window repaint and one console refresh tick.
+   for(double t=0;t<seconds;t+=.25)R.steps.push_back([this]{auto& R=*uiProbe;auto& ph=R.phases.back();if(auto* peer=getPeer()){double t0=nowMs();getTopLevelComponent()->repaint();peer->performAnyPendingRepaintsNow();ph.repaint.add(nowMs()-t0);}
+    double t1=nowMs();timerCallback();ph.timer.add(nowMs()-t1);});
+   R.steps.push_back([this]{uiProbe->sampler.end();});};
+  auto action=[this](std::function<void()> f){uiProbe->steps.push_back(std::move(f));};
+  uiProbe=std::move(P);
+  phase("Mixer, audio stopped",3);
+  action([this]{auto& R=*uiProbe;int ins=16;R.device=std::make_unique<pulse::bench::SyntheticDevice>(48000,256,ins,pulse::defaultOutputChannels);e.audioDeviceAboutToStart(R.device.get());e.enabled=true;
+   R.audio=std::make_unique<pulse::uiprobe::PacedAudio>(e,ins,pulse::defaultOutputChannels,256,48000.0);});
+  phase("Mixer, audio running (48 kHz, 256)",3);
+  action([this]{aiMix.setFohAllowed(true);aiMix.start(pulse::aimix::Target::FOH,pulse::aimix::Mode::Live);aiMix.start(pulse::aimix::Target::Broadcast,pulse::aimix::Mode::Live);});
+  phase("Mixer, audio + AI Mix Live (FOH and Broadcast)",3);
+  // Every page on the navigation rail, opened by clicking its rail button.
+  action([this]{auto& R=*uiProbe;std::vector<Button*> rail;findButtons(navigationRail,rail);
+   std::vector<std::function<void()>> more;
+   for(auto* b:rail){const String name=b->getButtonText();if(name.isEmpty()||name.length()>24)continue;Component::SafePointer<Button> sp(b);
+    more.push_back([this,sp,name]{auto& R=*uiProbe;R.phases.push_back({"Open page: "+name});auto& ph=R.phases.back();ph.sampler=R.sampler.begin();
+     if(sp!=nullptr){const int before=workspaces.index();const bool rail=navigationRail.isVisible();const int railW=navigationRail.getWidth();ph.clicks.add(click(*sp,sp->getLocalBounds().getCentre()));if(workspaces.index()==before&&navigationRail.isVisible()==rail&&navigationRail.getWidth()==railW&&name!="Mixer")++ph.noEffect;}});
+    for(double t=0;t<1.5;t+=.25)more.push_back([this]{auto& R=*uiProbe;auto& ph=R.phases.back();if(auto* peer=getPeer()){double t0=nowMs();getTopLevelComponent()->repaint();peer->performAnyPendingRepaintsNow();ph.repaint.add(nowMs()-t0);}double t1=nowMs();timerCallback();ph.timer.add(nowMs()-t1);});
+    more.push_back([this]{uiProbe->sampler.end();});}
+   R.steps.insert(R.steps.begin()+(long)R.next,more.begin(),more.end());});
+  // Back to the mixer; click controls and check the engine agrees with the screen after each click.
+  action([this]{workspaces.select(Workspace::Mixer);resized();auto& R=*uiProbe;R.phases.push_back({"Mixer clicks: mute, solo, fader (audio + AI Live), "+String((int)visibleStripsForProbe().size())+" of "+String(strips.size())+" strips in view"});R.phases.back().sampler=R.sampler.begin();});
+  for(int k=0;k<40;++k)action([this,k]{auto& R=*uiProbe;auto& ph=R.phases.back();auto v=visibleStripsForProbe();if(v.empty())return;auto* s=v[(size_t)k%v.size()];auto& b=(k/(int)v.size())%2==0?s->mute:s->solo;
+   const bool was=b.getToggleState();ph.clicks.add(click(b,b.getLocalBounds().getCentre()));if(b.getToggleState()==was)++ph.noEffect;
+   if(s->mute.getToggleState()!=s->c.mute.load()||s->solo.getToggleState()!=s->c.solo.load())++ph.mismatches;});
+  for(int k=0;k<20;++k)action([this,k]{auto& R=*uiProbe;auto& ph=R.phases.back();auto v=visibleStripsForProbe();if(v.empty())return;auto* s=v[(size_t)k%v.size()];auto& g=s->gain;
+   const double was=g.getValue();ph.clicks.add(click(g,g.getLocalBounds().getCentre().translated(0,-20),{0,k%2?30:-30}));if(g.getValue()==was)++ph.noEffect;
+   const float shown=(float)g.getValue(),engine=Decibels::gainToDecibels(s->c.gain.load(),-60.f);if(std::abs(shown-engine)>.05f&&shown>-59.f)++ph.mismatches;});
+  for(double t=0;t<1;t+=.25)action([this]{auto& R=*uiProbe;auto& ph=R.phases.back();if(auto* peer=getPeer()){double t0=nowMs();getTopLevelComponent()->repaint();peer->performAnyPendingRepaintsNow();ph.repaint.add(nowMs()-t0);}double t1=nowMs();timerCallback();ph.timer.add(nowMs()-t1);});
+  action([this]{uiProbe->sampler.end();});
+  action([this]{finishUiProbe();});
+  runUiProbeStep();
+ }
+ // Strips whose mute, solo and fader are really under the mouse (not scrolled behind the output section).
+ std::vector<Strip*> visibleStripsForProbe(){std::vector<Strip*> v;auto* top=getTopLevelComponent();
+  auto under=[top](Component& c){auto* hit=top->getComponentAt(top->getLocalPoint(&c,c.getLocalBounds().getCentre()));return hit==&c||(hit!=nullptr&&c.isParentOf(hit));};
+  for(auto* s:strips)if(under(s->mute)&&under(s->solo)&&under(s->gain))v.push_back(s);return v;}
+ void runUiProbeStep(){if(!uiProbe||uiProbe->next>=uiProbe->steps.size())return;auto f=uiProbe->steps[uiProbe->next++];f();if(uiProbe)Timer::callAfterDelay(250,[sp=Component::SafePointer<Main>(this)]{if(sp)sp->runUiProbeStep();});}
+ void finishUiProbe(){using namespace pulse::uiprobe;auto& R=*uiProbe;R.audio.reset();e.audioDeviceStopped();aiMix.stop(pulse::aimix::Target::FOH);aiMix.stop(pulse::aimix::Target::Broadcast);aiMix.setFohAllowed(false);
+  juce::Array<var> list;String text;int mismatches=0,noEffect=0;double worstWait=0,worstClick=0;
+  for(auto& ph:R.phases){auto wait=R.sampler.get(ph.sampler);auto* o=new DynamicObject();o->setProperty("phase",ph.name);o->setProperty("messageLoopWait",wait.json());o->setProperty("fullWindowRepaint",ph.repaint.json());
+   o->setProperty("consoleRefreshTick",ph.timer.json());if(!ph.clicks.v.empty())o->setProperty("clickToRepaintedWindow",ph.clicks.json());o->setProperty("screenEngineMismatches",ph.mismatches);o->setProperty("clicksWithoutEffect",ph.noEffect);list.add(var(o));
+   mismatches+=ph.mismatches;worstWait=std::max(worstWait,wait.max());worstClick=std::max(worstClick,ph.clicks.max());
+   text<<ph.name<<"\n  input wait: "<<wait.line()<<"\n  full repaint: "<<ph.repaint.line()<<"\n  console tick: "<<ph.timer.line()<<"\n";
+   if(!ph.clicks.v.empty())text<<"  click to repainted window: "<<ph.clicks.line()<<"\n";if(ph.mismatches)text<<"  SCREEN/ENGINE MISMATCHES: "<<ph.mismatches<<"\n";if(ph.noEffect)text<<"  clicks without effect: "<<ph.noEffect<<"\n";noEffect+=ph.noEffect;}
+  DynamicObject::Ptr root=new DynamicObject();root->setProperty("phases",list);root->setProperty("windowWidth",getTopLevelComponent()->getWidth());root->setProperty("windowHeight",getTopLevelComponent()->getHeight());
+  root->setProperty("screenEngineMismatches",mismatches);root->setProperty("worstInputWaitMs",worstWait);root->setProperty("worstClickMs",worstClick);
+  root->setProperty("clicksWithoutEffect",noEffect);R.out.replaceWithText(JSON::toString(var(root.get())));text<<"TOTAL screen/engine mismatches: "<<mismatches<<", clicks without effect "<<noEffect<<", worst input wait "<<String(worstWait,1)<<" ms, worst click "<<String(worstClick,1)<<" ms\n";
+  std::cout<<text<<std::flush;R.out.withFileExtension(".txt").replaceWithText(text);auto done=R.done;Timer::callAfterDelay(50,[this,done]{uiProbe.reset();done(true);});}
  bool prepareMixerSampleForCapture(){
   if(watchDevices)return false;
   const char* labels[]={"Kick","Snare","Toms","Bass","Keys 1","Keys 2","Guitar","Lead","BGV 1","BGV 2","Pastor"};
@@ -1655,6 +1716,10 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
    const File in=k>=0&&k+1<a.size()?File::getCurrentWorkingDirectory().getChildFile(a[k+1].unquoted()):File{},outDir=k+2<a.size()&&!a[k+2].startsWith("--")?File::getCurrentWorkingDirectory().getChildFile(a[k+2].unquoted()):in.getChildFile("ai-mix-comparison");
    const auto r=in.isDirectory()?pulse::aimix::compare::run(in,outDir):pulse::aimix::compare::Report{{},"Usage: --automix-compare <stems folder> [output folder]",{}};
    std::cout<<(r.error.isNotEmpty()?r.error:r.text)<<std::endl;setApplicationReturnValue(r.error.isEmpty()?0:1);quit();});return;}
+  if(args.contains("--ui-latency")){MessageManager::callAsync([this]{auto a=getCommandLineParameterArray();const int at=a.indexOf("--ui-latency");
+    const File out=at>=0&&at+1<a.size()&&!a[at+1].startsWith("--")?File::getCurrentWorkingDirectory().getChildFile(a[at+1]):File::getCurrentWorkingDirectory().getChildFile("PulseStudio-ui-latency.json");
+    auto* w=new DocumentWindow("Pulse Studio (responsiveness probe)",Colour(0xff131a22),0);auto* m=new Main(false);w->setContentOwned(m,false);{auto sz=StringArray::fromTokens(SystemStats::getEnvironmentVariable("PULSE_PROBE_SIZE","1360x800"),"x","");w->setSize(jlimit(864,3840,sz[0].getIntValue()),jlimit(600,2160,sz[1].getIntValue()));}w->setVisible(true);window.reset(w);
+    Timer::callAfterDelay(1000,[this,m,out]{m->startUiProbe(out,[this](bool ok){setApplicationReturnValue(ok?0:1);quit();});});});return;}
   if(args.contains("--benchmark")){MessageManager::callAsync([this,args]{const auto r=pulse::bench::run(pulse::bench::parse(StringArray::fromTokens(args,true)));
    std::cout<<pulse::bench::summary(r)<<std::flush;File::getCurrentWorkingDirectory().getChildFile("PulseStudio-benchmark.json").replaceWithText(pulse::bench::toJson(r));
    setApplicationReturnValue(r.failures.isEmpty()&&r.callbacks>0?0:1);quit();});return;}if(args.contains("--capture-ui")){MessageManager::callAsync([this]{Main preview(false);PNGImageFormat png;bool ok=true;{MasterSpectrum sp(preview.spectrumSourceForCapture());sp.setSize(240,92);sp.setDeviceRate(48000);sp.setLevelsForCapture([](float x){return .25f+.5f*std::exp(-std::pow((x-.12f)/.09f,2.f))+.3f*std::exp(-std::pow((x-.45f)/.12f,2.f))+.15f*std::exp(-std::pow((x-.85f)/.08f,2.f))-.15f*x;});

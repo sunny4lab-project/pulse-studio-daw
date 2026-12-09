@@ -1,0 +1,880 @@
+{
+  "phases": [
+    {
+      "phase": "Mixer, audio stopped",
+      "messageLoopWait": {
+        "count": 1526,
+        "meanMs": 1.053213827656204,
+        "p50Ms": 0.065130000002682,
+        "p95Ms": 9.113790000090376,
+        "p99Ms": 18.317063000053167,
+        "maxMs": 26.603968000039458,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 12,
+        "meanMs": 17.284824500015628,
+        "p50Ms": 16.906682000029832,
+        "p95Ms": 20.974735999945551,
+        "p99Ms": 24.980625000083819,
+        "maxMs": 24.980625000083819,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 12,
+        "meanMs": 2.796653833356686,
+        "p50Ms": 2.641266999999061,
+        "p95Ms": 3.371810999931768,
+        "p99Ms": 4.179373000049964,
+        "maxMs": 4.179373000049964,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Mixer, audio running (48 kHz, 256)",
+      "messageLoopWait": {
+        "count": 1534,
+        "meanMs": 0.801522106259929,
+        "p50Ms": 0.057719000149518,
+        "p95Ms": 6.231422000098974,
+        "p99Ms": 16.836916000116616,
+        "maxMs": 24.097836000146344,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 12,
+        "meanMs": 15.690094499984601,
+        "p50Ms": 16.797719000140205,
+        "p95Ms": 21.876076000044122,
+        "p99Ms": 22.122587999794632,
+        "maxMs": 22.122587999794632,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 12,
+        "meanMs": 2.24386283334267,
+        "p50Ms": 2.19871100015007,
+        "p95Ms": 2.990143000148237,
+        "p99Ms": 3.372384999878705,
+        "maxMs": 3.372384999878705,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Mixer, audio + AI Mix Live (FOH and Broadcast)",
+      "messageLoopWait": {
+        "count": 1532,
+        "meanMs": 0.702101632507242,
+        "p50Ms": 0.055033000186086,
+        "p95Ms": 5.240211999975145,
+        "p99Ms": 15.735190000152215,
+        "maxMs": 22.048995999852195,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 12,
+        "meanMs": 14.393090750013167,
+        "p50Ms": 15.424867999972776,
+        "p95Ms": 17.124272000044584,
+        "p99Ms": 18.716372000053525,
+        "maxMs": 18.716372000053525,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 12,
+        "meanMs": 2.463966500014067,
+        "p50Ms": 2.394850000040606,
+        "p95Ms": 3.298509000102058,
+        "p99Ms": 3.722893999889493,
+        "maxMs": 3.722893999889493,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Dashboard",
+      "messageLoopWait": {
+        "count": 826,
+        "meanMs": 0.356782779658493,
+        "p50Ms": 0.053873999975622,
+        "p95Ms": 0.561523000011221,
+        "p99Ms": 8.915342000080273,
+        "maxMs": 12.341735000023618,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 10.977720000005016,
+        "p50Ms": 10.948712000157684,
+        "p95Ms": 12.423629000084475,
+        "p99Ms": 12.423629000084475,
+        "maxMs": 12.423629000084475,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.069892499983932,
+        "p50Ms": 0.071334999985993,
+        "p95Ms": 0.078834000043571,
+        "p99Ms": 0.078834000043571,
+        "maxMs": 0.078834000043571,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 11.39257699996233,
+        "p50Ms": 11.39257699996233,
+        "p95Ms": 11.39257699996233,
+        "p99Ms": 11.39257699996233,
+        "maxMs": 11.39257699996233,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Live Performance",
+      "messageLoopWait": {
+        "count": 823,
+        "meanMs": 0.362097639123143,
+        "p50Ms": 0.05762100010179,
+        "p95Ms": 0.333444999996573,
+        "p99Ms": 9.16989400004968,
+        "maxMs": 18.392431000014767,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 10.37035466672387,
+        "p50Ms": 10.788480000104755,
+        "p95Ms": 11.634852000046521,
+        "p99Ms": 11.634852000046521,
+        "maxMs": 11.634852000046521,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.082922499976121,
+        "p50Ms": 0.084880999987945,
+        "p95Ms": 0.100971999811009,
+        "p99Ms": 0.100971999811009,
+        "maxMs": 0.100971999811009,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 18.330651999916881,
+        "p50Ms": 18.330651999916881,
+        "p95Ms": 18.330651999916881,
+        "p99Ms": 18.330651999916881,
+        "maxMs": 18.330651999916881,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Mixer",
+      "messageLoopWait": {
+        "count": 822,
+        "meanMs": 1.046440593678495,
+        "p50Ms": 0.070115000009537,
+        "p95Ms": 9.539717999985442,
+        "p99Ms": 18.864748999942094,
+        "maxMs": 24.470483999932185,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 18.006356833347429,
+        "p50Ms": 18.930420000106096,
+        "p95Ms": 19.910651999991387,
+        "p99Ms": 19.910651999991387,
+        "maxMs": 19.910651999991387,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 2.578311333277573,
+        "p50Ms": 2.553595999954268,
+        "p95Ms": 3.322919999947771,
+        "p99Ms": 3.322919999947771,
+        "maxMs": 3.322919999947771,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 24.064638999989256,
+        "p50Ms": 24.064638999989256,
+        "p95Ms": 24.064638999989256,
+        "p99Ms": 24.064638999989256,
+        "maxMs": 24.064638999989256,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Routing Matrix",
+      "messageLoopWait": {
+        "count": 825,
+        "meanMs": 0.355599576962378,
+        "p50Ms": 0.051878999918699,
+        "p95Ms": 0.628934000153095,
+        "p99Ms": 9.60316800000146,
+        "maxMs": 12.324999999953434,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 11.402146166694971,
+        "p50Ms": 11.573900999967009,
+        "p95Ms": 12.952662999974564,
+        "p99Ms": 12.952662999974564,
+        "maxMs": 12.952662999974564,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.072506166606521,
+        "p50Ms": 0.069826999912038,
+        "p95Ms": 0.105205999920145,
+        "p99Ms": 0.105205999920145,
+        "maxMs": 0.105205999920145,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 11.57167199999094,
+        "p50Ms": 11.57167199999094,
+        "p95Ms": 11.57167199999094,
+        "p99Ms": 11.57167199999094,
+        "maxMs": 11.57167199999094,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Broadcast Control",
+      "messageLoopWait": {
+        "count": 827,
+        "meanMs": 1.139742272063648,
+        "p50Ms": 0.061749999877065,
+        "p95Ms": 10.300776999909431,
+        "p99Ms": 21.119166999822482,
+        "maxMs": 30.268239999888465,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 17.304183000039,
+        "p50Ms": 17.398284000111744,
+        "p95Ms": 21.618764000013471,
+        "p99Ms": 21.618764000013471,
+        "maxMs": 21.618764000013471,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 1.667934833327308,
+        "p50Ms": 1.771799999987707,
+        "p95Ms": 1.838733999989927,
+        "p99Ms": 1.838733999989927,
+        "maxMs": 1.838733999989927,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 30.63809600006789,
+        "p50Ms": 30.63809600006789,
+        "p95Ms": 30.63809600006789,
+        "p99Ms": 30.63809600006789,
+        "maxMs": 30.63809600006789,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Arrangement",
+      "messageLoopWait": {
+        "count": 827,
+        "meanMs": 1.122586662628257,
+        "p50Ms": 0.054343000054359,
+        "p95Ms": 9.551886999979615,
+        "p99Ms": 21.128890000050887,
+        "maxMs": 33.005943999858573,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 16.937175166754361,
+        "p50Ms": 18.811385000124574,
+        "p95Ms": 19.455545000033453,
+        "p99Ms": 19.455545000033453,
+        "maxMs": 19.455545000033453,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 2.451599333318882,
+        "p50Ms": 2.315385000081733,
+        "p95Ms": 3.515455999877304,
+        "p99Ms": 3.515455999877304,
+        "maxMs": 3.515455999877304,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 33.211230000015348,
+        "p50Ms": 33.211230000015348,
+        "p95Ms": 33.211230000015348,
+        "p99Ms": 33.211230000015348,
+        "maxMs": 33.211230000015348,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: AI Engineer",
+      "messageLoopWait": {
+        "count": 819,
+        "meanMs": 0.471770982907048,
+        "p50Ms": 0.074494999833405,
+        "p95Ms": 1.898449999978766,
+        "p99Ms": 10.553595999954268,
+        "maxMs": 15.973186999792233,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 12.877665499962555,
+        "p50Ms": 12.747414999874309,
+        "p95Ms": 15.971577999880537,
+        "p99Ms": 15.971577999880537,
+        "maxMs": 15.971577999880537,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.094231833393375,
+        "p50Ms": 0.086247000144795,
+        "p95Ms": 0.132774000056088,
+        "p99Ms": 0.132774000056088,
+        "maxMs": 0.132774000056088,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 14.550064999843016,
+        "p50Ms": 14.550064999843016,
+        "p95Ms": 14.550064999843016,
+        "p99Ms": 14.550064999843016,
+        "maxMs": 14.550064999843016,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Setlist Manager",
+      "messageLoopWait": {
+        "count": 821,
+        "meanMs": 0.386909775887122,
+        "p50Ms": 0.071754999924451,
+        "p95Ms": 0.339581999927759,
+        "p99Ms": 8.464510000078008,
+        "maxMs": 19.178501000162214,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 9.780345333390869,
+        "p50Ms": 9.88525200006552,
+        "p95Ms": 11.590114000020549,
+        "p99Ms": 11.590114000020549,
+        "maxMs": 11.590114000020549,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.097466499971536,
+        "p50Ms": 0.098413999890909,
+        "p95Ms": 0.169234000146389,
+        "p99Ms": 0.169234000146389,
+        "maxMs": 0.169234000146389,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 19.935342999873683,
+        "p50Ms": 19.935342999873683,
+        "p95Ms": 19.935342999873683,
+        "p99Ms": 19.935342999873683,
+        "maxMs": 19.935342999873683,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Snapshots & Scenes",
+      "messageLoopWait": {
+        "count": 828,
+        "meanMs": 0.228336780192837,
+        "p50Ms": 0.048258000053465,
+        "p95Ms": 0.153716999804601,
+        "p99Ms": 6.703529000049457,
+        "maxMs": 10.899367999983951,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 7.947100333364991,
+        "p50Ms": 8.18498899997212,
+        "p95Ms": 8.965573000023142,
+        "p99Ms": 8.965573000023142,
+        "maxMs": 8.965573000023142,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.067488166697634,
+        "p50Ms": 0.066287999972701,
+        "p95Ms": 0.079920000163838,
+        "p99Ms": 0.079920000163838,
+        "maxMs": 0.079920000163838,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 10.993448999943212,
+        "p50Ms": 10.993448999943212,
+        "p95Ms": 10.993448999943212,
+        "p99Ms": 10.993448999943212,
+        "maxMs": 10.993448999943212,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Settings",
+      "messageLoopWait": {
+        "count": 819,
+        "meanMs": 0.40422488644552,
+        "p50Ms": 0.073383999988437,
+        "p95Ms": 0.535079000052065,
+        "p99Ms": 9.82757500000298,
+        "maxMs": 17.211875000037253,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 11.216947000046881,
+        "p50Ms": 10.868033000035211,
+        "p95Ms": 14.118192999856547,
+        "p99Ms": 14.118192999856547,
+        "maxMs": 14.118192999856547,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.146244000061415,
+        "p50Ms": 0.100565999979153,
+        "p95Ms": 0.310483000008389,
+        "p99Ms": 0.310483000008389,
+        "maxMs": 0.310483000008389,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 17.133627000031993,
+        "p50Ms": 17.133627000031993,
+        "p95Ms": 17.133627000031993,
+        "p99Ms": 17.133627000031993,
+        "maxMs": 17.133627000031993,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Analytics",
+      "messageLoopWait": {
+        "count": 820,
+        "meanMs": 0.308410165850755,
+        "p50Ms": 0.065103000029922,
+        "p95Ms": 0.401432999875396,
+        "p99Ms": 7.124497000128031,
+        "maxMs": 10.848169999895617,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 10.062547666680379,
+        "p50Ms": 10.201468999963254,
+        "p95Ms": 11.511353000067174,
+        "p99Ms": 11.511353000067174,
+        "maxMs": 11.511353000067174,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.07390349994724,
+        "p50Ms": 0.07105699996464,
+        "p95Ms": 0.096631000051275,
+        "p99Ms": 0.096631000051275,
+        "maxMs": 0.096631000051275,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 11.420777000021189,
+        "p50Ms": 11.420777000021189,
+        "p95Ms": 11.420777000021189,
+        "p99Ms": 11.420777000021189,
+        "maxMs": 11.420777000021189,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Plugin Manager",
+      "messageLoopWait": {
+        "count": 825,
+        "meanMs": 0.5554370412143,
+        "p50Ms": 0.051939999917522,
+        "p95Ms": 2.828365999972448,
+        "p99Ms": 13.193454000167549,
+        "maxMs": 19.139105999842286,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 12.293588666672198,
+        "p50Ms": 11.692355000181124,
+        "p95Ms": 15.311158000025898,
+        "p99Ms": 15.311158000025898,
+        "maxMs": 15.311158000025898,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 1.869163499989857,
+        "p50Ms": 1.902092999778688,
+        "p95Ms": 2.15176900010556,
+        "p99Ms": 2.15176900010556,
+        "maxMs": 2.15176900010556,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 19.773973000003025,
+        "p50Ms": 19.773973000003025,
+        "p95Ms": 19.773973000003025,
+        "p99Ms": 19.773973000003025,
+        "maxMs": 19.773973000003025,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Instruments",
+      "messageLoopWait": {
+        "count": 823,
+        "meanMs": 0.429034408260836,
+        "p50Ms": 0.063536000205204,
+        "p95Ms": 1.204045000020415,
+        "p99Ms": 10.111834999872372,
+        "maxMs": 18.579616999952123,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 11.559544333295586,
+        "p50Ms": 10.823640999849886,
+        "p95Ms": 13.987112999893725,
+        "p99Ms": 13.987112999893725,
+        "maxMs": 13.987112999893725,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.088232499974159,
+        "p50Ms": 0.087231999961659,
+        "p95Ms": 0.105880999937654,
+        "p99Ms": 0.105880999937654,
+        "maxMs": 0.105880999937654,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 18.212415999965742,
+        "p50Ms": 18.212415999965742,
+        "p95Ms": 18.212415999965742,
+        "p99Ms": 18.212415999965742,
+        "maxMs": 18.212415999965742,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: Mastering",
+      "messageLoopWait": {
+        "count": 821,
+        "meanMs": 0.419079784410819,
+        "p50Ms": 0.068619000026956,
+        "p95Ms": 1.137702999869362,
+        "p99Ms": 10.330236000008881,
+        "maxMs": 13.381819000001997,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 11.816759666621996,
+        "p50Ms": 12.352113999892026,
+        "p95Ms": 12.415264999959618,
+        "p99Ms": 12.415264999959618,
+        "maxMs": 12.415264999959618,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.109482333335715,
+        "p50Ms": 0.109984999988228,
+        "p95Ms": 0.133974999887869,
+        "p99Ms": 0.133974999887869,
+        "maxMs": 0.133974999887869,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 13.499348999932408,
+        "p50Ms": 13.499348999932408,
+        "p95Ms": 13.499348999932408,
+        "p99Ms": 13.499348999932408,
+        "maxMs": 13.499348999932408,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: »",
+      "messageLoopWait": {
+        "count": 825,
+        "meanMs": 0.516804627880567,
+        "p50Ms": 0.055425999918953,
+        "p95Ms": 2.492682999931276,
+        "p99Ms": 11.107631999999285,
+        "maxMs": 25.535933000035584,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 11.301391333380403,
+        "p50Ms": 10.990348000079393,
+        "p95Ms": 13.292760000098497,
+        "p99Ms": 13.292760000098497,
+        "maxMs": 13.292760000098497,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.086093166649031,
+        "p50Ms": 0.084717999910936,
+        "p95Ms": 0.116795999929309,
+        "p99Ms": 0.116795999929309,
+        "maxMs": 0.116795999929309,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 24.995504999998957,
+        "p50Ms": 24.995504999998957,
+        "p95Ms": 24.995504999998957,
+        "p99Ms": 24.995504999998957,
+        "maxMs": 24.995504999998957,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Open page: «",
+      "messageLoopWait": {
+        "count": 824,
+        "meanMs": 0.410675849518015,
+        "p50Ms": 0.059419000055641,
+        "p95Ms": 1.183844000101089,
+        "p99Ms": 10.100886000087485,
+        "maxMs": 16.943989000050351,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 6,
+        "meanMs": 11.844513833406381,
+        "p50Ms": 11.778334000147879,
+        "p95Ms": 13.848340000025928,
+        "p99Ms": 13.848340000025928,
+        "maxMs": 13.848340000025928,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 6,
+        "meanMs": 0.085618000011891,
+        "p50Ms": 0.077959999907762,
+        "p95Ms": 0.114085000008345,
+        "p99Ms": 0.114085000008345,
+        "maxMs": 0.114085000008345,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 1,
+        "meanMs": 16.792518999893218,
+        "p50Ms": 16.792518999893218,
+        "p95Ms": 16.792518999893218,
+        "p99Ms": 16.792518999893218,
+        "maxMs": 16.792518999893218,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    },
+    {
+      "phase": "Mixer clicks: mute, solo, fader (audio + AI Live), 11 of 11 strips in view",
+      "messageLoopWait": {
+        "count": 7669,
+        "meanMs": 0.149888739732344,
+        "p50Ms": 0.053611000068486,
+        "p95Ms": 0.14373299991712,
+        "p99Ms": 2.006306999828666,
+        "maxMs": 19.416622000047937,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "fullWindowRepaint": {
+        "count": 4,
+        "meanMs": 15.86882924992824,
+        "p50Ms": 16.604755999986082,
+        "p95Ms": 17.105893000029027,
+        "p99Ms": 17.105893000029027,
+        "maxMs": 17.105893000029027,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "consoleRefreshTick": {
+        "count": 4,
+        "meanMs": 2.616830750077497,
+        "p50Ms": 2.663664000108838,
+        "p95Ms": 2.933785000117496,
+        "p99Ms": 2.933785000117496,
+        "maxMs": 2.933785000117496,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "clickToRepaintedWindow": {
+        "count": 60,
+        "meanMs": 1.592525150006016,
+        "p50Ms": 1.256959999911487,
+        "p95Ms": 2.847220999887213,
+        "p99Ms": 3.119500000029802,
+        "maxMs": 3.651084000011906,
+        "over50Ms": 0,
+        "over100Ms": 0
+      },
+      "screenEngineMismatches": 0,
+      "clicksWithoutEffect": 0
+    }
+  ],
+  "windowWidth": 1920,
+  "windowHeight": 1040,
+  "screenEngineMismatches": 0,
+  "worstInputWaitMs": 33.005943999858573,
+  "worstClickMs": 33.211230000015348,
+  "clicksWithoutEffect": 0
+}
