@@ -107,9 +107,12 @@ struct ChannelInput {
   bool automationOwned = false; // a recorded automation lane drives this fader now
   bool automationMoved = false; // a scene or cue recall moved the fader this tick (owned like automation for the hold time)
 };
+// Above this much output limiting or bus compression the AI holds its loudness share instead of pushing into it.
+constexpr float dynamicsGuardDb = 3.f;
 struct MixInput {
   double now = 0;           // seconds
   float shortLufs = -100.f, integratedLufs = -100.f, truePeakDb = -100.f;
+  float dynamicsReductionDb = 0.f;   // output limiter / bus compressor working now (dB); the AI never raises into it
 };
 struct ChannelState {
   float offsetDb = 0.f;          // applied AI balance offset (balance + ducking)
@@ -171,7 +174,8 @@ class Engine {
     const int anchor = anchorIndex(); lastAnchor = anchor;
     const bool voiceLeads = anchor >= 0 && voiceRole(in[(size_t)anchor].role) && signalPresent(state[(size_t)anchor]);
     // Output protection: near the ceiling (or far over the loudness target) nothing may rise.
-    const bool protect = mix.truePeakDb > settings.ceilingDbTP - 1.f || (mix.shortLufs > -99.f && mix.shortLufs > settings.targetLufs + 4.f);
+    const bool protect = mix.truePeakDb > settings.ceilingDbTP - 1.f || (mix.shortLufs > -99.f && mix.shortLufs > settings.targetLufs + 4.f)
+                      || mix.dynamicsReductionDb > dynamicsGuardDb;
     const bool over = mix.truePeakDb > settings.ceilingDbTP;
     updateCommon(mix, dt, protect, over);
     std::vector<Proposal> next;

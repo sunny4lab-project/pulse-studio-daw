@@ -261,8 +261,16 @@ class Host final : private juce::Timer {
       if (g.settings.mode == Mode::Live && legacyRiding && legacyRiding(t)) { g.settings.mode = Mode::Hold; log(t, "Held: the legacy Autonomous/Hybrid mode took over"); }
       measure(t);
       MixInput mix; mix.now = clockForTest >= 0 ? clockForTest : now();
-      if (isFoh(t)) { mix.shortLufs = e.shortLufs.load(); mix.integratedLufs = e.integratedLufs.load(); mix.truePeakDb = db(e.estimatedTruePeak.load()); }
-      else { mix.shortLufs = e.broadcastShortLufs.load(); mix.integratedLufs = e.broadcastIntegratedLufs.load(); mix.truePeakDb = db(e.broadcastTruePeakEstimate.load()); }
+      if (isFoh(t)) { mix.shortLufs = e.shortLufs.load(); mix.integratedLufs = e.integratedLufs.load(); mix.truePeakDb = db(e.estimatedTruePeak.load()); mix.dynamicsReductionDb = e.limiterEnabled.load() ? e.limiterReduction.load() : 0.f; }
+      else {
+        // Broadcast loudness is metered after the Program Master output gain. Remove that gain so turning the output
+        // down is not answered by the AI pushing the channels up; muted output (gain 0) reads as no measurement.
+        const float out = e.auxGain[0].load(), outDb = out > 1.0e-4f ? db(out) : -200.f;
+        const auto fromOutput = [&](float v) { return v > -99.f && outDb > -100.f ? v - outDb : -100.f; };
+        mix.shortLufs = fromOutput(e.broadcastShortLufs.load()); mix.integratedLufs = fromOutput(e.broadcastIntegratedLufs.load());
+        mix.truePeakDb = db(e.broadcastTruePeakEstimate.load()) - (outDb > -100.f ? outDb : 0.f);
+        mix.dynamicsReductionDb = std::max(e.broadcastLimiterCurrentDb.load(), e.broadcastGlueCurrentDb.load() * .5f);
+      }
       g.step(in[(size_t)k], mix, dt);
       apply(t);
     }

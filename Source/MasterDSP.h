@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -34,13 +35,15 @@ class LoudnessMeter {
  std::array<double,30> chunks{};int cursor=0,filled=0,samples=0,hop=4800;
  double energy=0;
  float momentary=-100,shortTerm=-100,integrated=-100,peakEstimate=0,heldPeak=0;
+ // Loudness range (EBU Tech 3342 method): short-term values every 100 ms in 0.1 LU bins; read on the message thread.
+ std::array<std::atomic<unsigned>,bins> shortTermCounts{};
  // Four-phase cubic interpolation estimate. Not IEC/ITU conformance tested.
  std::array<std::array<float,4>,2> prev{};
  static float lufs(double mean){return mean>1e-12?(float)(-.691+10*std::log10(mean)):-100.f;}
  void step(){
   chunks[cursor]=energy/hop;cursor=(cursor+1)%30;filled=std::min(30,filled+1);energy=0;samples=0;
   double m=0,s=0;for(int j=0;j<filled;++j){double v=chunks[(cursor+29-j)%30];s+=v;if(j<4)m+=v;}
-  if(filled>=30)shortTerm=lufs(s/30.);
+  if(filled>=30){shortTerm=lufs(s/30.);if(shortTerm>=-70.f)shortTermCounts[(size_t)std::clamp((int)std::floor((shortTerm+70)*10),0,bins-1)].fetch_add(1,std::memory_order_relaxed);}
   if(filled<4)return;
   double block=m/4.;momentary=lufs(block);
   if(momentary>=-70){int index=std::clamp((int)std::floor((momentary+70)*10),0,bins-1);power[index]+=block;++counts[index];}
@@ -52,7 +55,7 @@ class LoudnessMeter {
  }
 public:
  explicit LoudnessMeter(bool estimatePeakIn=true):estimatePeak(estimatePeakIn){}
- void reset(double rate){rate=std::max(8000.,rate);for(int c=0;c<2;++c){shelf[c].shelf(rate);hp[c].highpass(rate);}power.fill(0);counts.fill(0);chunks.fill(0);prev={};cursor=filled=samples=0;hop=std::max(1,(int)std::round(rate*.1));energy=0;momentary=shortTerm=integrated=-100;peakEstimate=heldPeak=0;}
+ void reset(double rate){for(auto& c:shortTermCounts)c.store(0,std::memory_order_relaxed);rate=std::max(8000.,rate);for(int c=0;c<2;++c){shelf[c].shelf(rate);hp[c].highpass(rate);}power.fill(0);counts.fill(0);chunks.fill(0);prev={};cursor=filled=samples=0;hop=std::max(1,(int)std::round(rate*.1));energy=0;momentary=shortTerm=integrated=-100;peakEstimate=heldPeak=0;}
  void process(const float* l,const float* r,int n){
   peakEstimate=0;
   for(int i=0;i<n;++i){for(int c=0;c<2;++c){float x=c?r[i]:l[i];if(!std::isfinite(x))x=0;double y=hp[c].process(shelf[c].process(x));energy+=y*y;if(!estimatePeak)continue;
@@ -62,6 +65,15 @@ public:
   }
   heldPeak=std::max(heldPeak,peakEstimate);
  }
+ // LRA in LU, or -1 before there are enough short-term values. Relative gate 20 LU below the power mean, then 10th..95th percentile.
+ float loudnessRange()const{
+  std::array<unsigned,bins> c{};unsigned long long total=0;double power=0;
+  for(int i=0;i<bins;++i){c[(size_t)i]=shortTermCounts[(size_t)i].load(std::memory_order_relaxed);total+=c[(size_t)i];power+=c[(size_t)i]*std::pow(10.0,((i+.5)/10.0-70.0+.691)/10.0);}
+  if(total<30)return -1.f;
+  const double gate=10*std::log10(power/(double)total)-.691-20.0;const int first=std::clamp((int)std::ceil((gate+70)*10),0,bins-1);
+  unsigned long long kept=0;for(int i=first;i<bins;++i)kept+=c[(size_t)i];if(kept<2)return 0.f;
+  auto at=[&](double q){const unsigned long long want=(unsigned long long)std::ceil(q*(double)kept);unsigned long long run=0;for(int i=first;i<bins;++i){run+=c[(size_t)i];if(run>=std::max(1ull,want))return (i+.5f)/10.f-70.f;}return 10.f;};
+  return std::max(0.f,at(.95)-at(.10));}
  float getMomentary()const{return momentary;}float getShortTerm()const{return shortTerm;}float getIntegrated()const{return integrated;}float getPeakEstimate()const{return peakEstimate;}float getHeldPeak()const{return heldPeak;}
 };
 }
