@@ -1,4 +1,4 @@
-# Broadcast output limiter — corrective fix (BC-LIM-01)
+# Broadcast output: limiter fix (BC-LIM-01) and bus compressor (BC-DYN-01)
 
 Branch `broadcast-output-quality`, based on the frozen release candidate `6478b8c`. The limiter file is
 identical on `ai-automix`, so the fix applies to both lines unchanged.
@@ -28,9 +28,9 @@ the limiter was working hard.
   the detector's delay and a 36-sample margin, so the gain applied to each sample accounts for every
   peak detected from 203 samples before it to 85 samples after it. The ceiling keeps 0.25 dB in hand
   (was 0.15 dB).
-- Broadcast latency: **276 samples** (5.75 ms at 48 kHz, 2.9 ms at 96 kHz; was 48 samples). The Audio
-  Devices report shows the value. If video sync was set by ear, reduce the Broadcast A/V delay by
-  about 5 ms.
+- Limiter latency: **276 samples** (5.75 ms at 48 kHz, 2.9 ms at 96 kHz; was 48 samples). The Audio
+  Devices report shows the value. With the compressor's look-ahead the broadcast path totals 516
+  samples (10.75 ms at 48 kHz).
 - CPU is unchanged at 48 kHz: the detector runs single-precision partial sums over a mirrored history.
 - **Broadcast page → Broadcast analysis** has a third line, *Limiter*: `not limiting`, or the largest
   gain reduction (held about 1.5 s), with a note when it is 3 dB or more. No other layout change.
@@ -63,8 +63,44 @@ Regression tests:
   quiet, 16.8 dB on a hot feed).
 - DSP tests pass; native 41/41 groups pass locally (Ubuntu, Xvfb).
 
-## What this does not change
+## Broadcast bus compressor (BC-DYN-01, new feature, off by default)
 
-The voice still dips under loud kicks: one full-band limiter pulls the whole mix down when it acts. That
-needs a broadcast bus compressor and a separate low band ahead of the limiter (not part of this fix).
-The broadcast EQ is still 3 fixed bands, editable with LIVE off. Not yet heard on a real service feed.
+A single full-band limiter pulls the whole mix down whenever a kick or bass note drives it, so the
+vocals dip on every hit. The broadcast master now has a two-band compressor just before the limiter:
+
+- **Crossover** 4th-order Linkwitz-Riley at 120 Hz; the bands sum back flat (measured within 0.01 dB,
+  30 Hz – 15 kHz, when not compressing).
+- **Low band** (kick, bass): 4:1, 5 ms attack, 150 ms release, 20 ms RMS detector.
+- **Glue band** (everything above 120 Hz): 2:1, 30 ms attack, 250 ms release, 10 ms RMS detector.
+- Soft 6 dB knee, stereo-linked, **5 ms look-ahead** so the low band acts before a kick reaches the
+  limiter. The look-ahead delay is always in the broadcast path (on or off), so A/V sync never jumps
+  when the compressor is toggled. Broadcast latency is now 276 + 240 = 516 samples (10.75 ms at 48 kHz).
+- Controls in **Broadcast → Setup**, the row under the EQ: **Comp on/off**, **Low** threshold, **Glue**
+  threshold (−40 to 0 dBFS, default −18), **Makeup** (0 to +12 dB). Usable during LIVE: switching
+  crossfades over 20 ms after a 50 ms silent warm-up; threshold and makeup changes are smoothed.
+- **Broadcast analysis** shows *Compressor: low −x / glue −y dB* (held about 1.5 s) under the limiter.
+- Saved in the project (`broadcastCompressor*` attributes, project version unchanged). Projects without
+  them load with the compressor off; RC2 ignores the attributes.
+
+Measured (`compressor-*-results.txt`, programs alongside), 48 kHz:
+
+| Measure | Result |
+| --- | --- |
+| Frequency response, not compressing | within 0.01 dB, 30 Hz – 15 kHz |
+| Bass THD at about 7 dB low-band reduction (−6 dBFS note) | 30 Hz 0.139 %, 40 Hz 0.072 %, 60 Hz 0.021 %, 100 Hz 0.007 % |
+| Voice dip under kicks, kick + bass + voice test, similar loudness | limiter only 9.69 dB (−10.30 dB RMS); compressor + limiter 7.02 dB (−9.65 dB RMS), 5.45 dB (−11.11 dB RMS) |
+| CPU, compressor on | 0.22 – 0.29 % of one core (48 kHz), 0.46 – 0.52 % (96 kHz); off: 0.02 % |
+| Toggle while playing | largest sample step 0.013 on a 200 Hz sine at 0.5 (no click) |
+
+Tests: `testBroadcastBusDynamics` in `tests/dsp.cpp` (exact delayed pass-through when off, flat when
+idle, bass THD limits, smaller voice dip at similar loudness, click-free toggle, clamped settings);
+native `testBroadcastCompressor` (page controls → engine; low-band reduction reported on a hot feed;
+FOH output unchanged; project save/reload; old projects and invalid values load safely). DSP tests
+pass; native 42/42 groups pass locally.
+
+## Limits
+
+- Measured with synthetic signals; not yet heard on a real service feed. A very loud kick still costs
+  the voice a few dB; the compressor reduces the dip, it does not remove it.
+- The broadcast EQ is still 3 fixed bands, editable with LIVE off.
+- If A/V sync was set by ear, reduce the Broadcast A/V delay by about 10 ms (latency 48 → 516 samples).

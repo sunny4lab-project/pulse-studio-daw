@@ -4,6 +4,7 @@
 #include "BroadcastEq.h"
 #include "MasterDSP.h"
 #include "BroadcastTruePeakLimiter.h"
+#include "BroadcastBusDynamics.h"
 #include <cstdint>
 #include "DelayAlignment.h"
 #include "CallbackDeadline.h"
@@ -70,6 +71,40 @@ static void testMaster(){
  assert(meter.getMomentary()>-21&&meter.getShortTerm()<-19);
  assert(meter.getHeldPeak()>=.0999f&&meter.getHeldPeak()<.12f);
  meter.reset(48000);a.fill(0);meter.process(a.data(),a.data(),480);assert(meter.getIntegrated()==-100);
+}
+// Broadcast bus compressor (two bands at 120 Hz, look-ahead, ahead of the limiter).
+static void testBroadcastBusDynamics(){
+ using D=pulse::BroadcastBusDynamics;constexpr double pi=3.14159265358979323846,rate=48000.0;
+ auto amp=[&](const std::vector<float>& x,double f,size_t from,size_t to){double re=0,im=0;for(size_t i=from;i<to;++i){re+=x[i]*std::cos(2*pi*f*i/rate);im-=x[i]*std::sin(2*pi*f*i/rate);}return 2*std::sqrt(re*re+im*im)/(double)(to-from);};
+ auto run=[&](D& d,std::vector<float>& l,std::vector<float>& r,D::Settings s){for(size_t i=0;i<l.size();i+=256)d.process(l.data()+i,r.data()+i,(int)std::min<size_t>(256,l.size()-i),rate,s);};
+ const int look=D::lookaheadSamples(rate);assert(look==240);
+ // Off: an exact copy, delayed by the fixed look-ahead (A/V sync does not change when it is toggled).
+ {std::vector<float> l(4096),r(4096);for(int i=0;i<4096;++i){l[(size_t)i]=(float)std::sin(i*.37);r[(size_t)i]=(float)std::cos(i*.11);}auto l0=l,r0=r;D d;run(d,l,r,{});
+  for(int i=0;i<4096;++i){const float el=i<look?0.f:l0[(size_t)(i-look)],er=i<look?0.f:r0[(size_t)(i-look)];assert(l[(size_t)i]==el&&r[(size_t)i]==er);}}
+ // On, but nothing over threshold: the two bands sum back flat from 30 Hz to 15 kHz.
+ for(double f:{30.,60.,120.,250.,1000.,5000.,15000.}){const int N=(int)rate;std::vector<float> l((size_t)N),r((size_t)N);for(int i=0;i<N;++i)l[(size_t)i]=r[(size_t)i]=(float)(.05*std::sin(2*pi*f*i/rate));
+  D d;D::Settings s;s.enabled=true;s.lowThresholdDb=0;s.glueThresholdDb=0;run(d,l,r,s);assert(std::abs(20*std::log10(amp(l,f,(size_t)N/2,(size_t)N)/.05))<.01);}
+ // Bass stays clean while the low band is reducing (about 7 dB on a -6 dBFS note).
+ for(auto [f,limit]:{std::pair<double,double>{30.,.2},{60.,.08},{100.,.05}}){const int N=(int)rate*3;std::vector<float> l((size_t)N),r((size_t)N);for(int i=0;i<N;++i)l[(size_t)i]=r[(size_t)i]=(float)(.5*std::sin(2*pi*f*i/rate));
+  D d;D::Settings s;s.enabled=true;run(d,l,r,s);assert(d.low.reductionDb<-4.f);
+  double h=0;for(int k=2;k<=8;++k){double a=amp(l,f*k,(size_t)N/2,(size_t)N);h+=a*a;}assert(100*std::sqrt(h)/amp(l,f,(size_t)N/2,(size_t)N)<limit);}
+ // Kick, bass and a voice: at about the same loudness, the voice dips far less under each kick
+ // with the compressor ahead of the limiter than with the limiter alone.
+ {const int N=(int)rate*8;std::vector<float> src((size_t)N);for(int i=0;i<N;++i){double tk=std::fmod(i/rate,.5);src[(size_t)i]=(float)(std::exp(-tk*18)*std::sin(2*pi*55*tk)+.25*std::sin(2*pi*82*i/rate)+.12*(std::sin(2*pi*440*i/rate)+.5*std::sin(2*pi*880*i/rate)+.3*std::sin(2*pi*1320*i/rate)));}
+  auto measure=[&](bool on,float driveDb,float makeupDb,double& levelDb,double& dipDb){std::vector<float> l((size_t)N),r((size_t)N);const float g=std::pow(10.f,driveDb/20);for(int i=0;i<N;++i)l[(size_t)i]=r[(size_t)i]=src[(size_t)i]*g;
+   D d;D::Settings s;s.enabled=on;s.makeupDb=makeupDb;pulse::BroadcastTruePeakLimiter lim;lim.prepare();
+   for(int i=0;i<N;i+=256){const int n=std::min(256,N-i);d.process(l.data()+i,r.data()+i,n,rate,s);lim.process(l.data()+i,r.data()+i,n,rate,-1.f,100.f,true);}
+   double sum=0;for(int i=N/2;i<N;++i)sum+=l[(size_t)i]*l[(size_t)i];levelDb=10*std::log10(sum/(N/2));
+   double lo=1e9,hi=0;for(int w=N/2;w+480<N;w+=480){double a=amp(l,440,(size_t)w,(size_t)w+480);lo=std::min(lo,a);hi=std::max(hi,a);}dipDb=20*std::log10(hi/lo);};
+  double limLevel,limDip,compLevel,compDip;measure(false,4.f,0.f,limLevel,limDip);measure(true,8.f,3.f,compLevel,compDip);
+  assert(compLevel>limLevel-.5&&compDip<limDip-2.5);}
+ // Switching on and off is smooth (20 ms crossfade) and settles back to the exact delayed copy.
+ {const int N=48000;std::vector<float> l((size_t)N),r((size_t)N);for(int i=0;i<N;++i)l[(size_t)i]=r[(size_t)i]=(float)(.5*std::sin(2*pi*200*i/rate));auto l0=l;D d;D::Settings s;
+  for(int i=0;i<N;i+=256){s.enabled=(i/256)%40>=10&&(i/256)%40<30;d.process(l.data()+i,r.data()+i,std::min(256,N-i),rate,s);}
+  float jump=0;for(int i=1;i<N;++i)jump=std::max(jump,std::abs(l[(size_t)i]-l[(size_t)i-1]));assert(jump<.05f);   // a 200 Hz sine at 0.5 moves at most 0.013 per sample
+  for(int i=N-1000;i<N;++i)assert(std::isfinite(l[(size_t)i]));}
+ // Out-of-range or non-finite settings are clamped.
+ {D::Settings s;s.lowThresholdDb=NAN;s.glueThresholdDb=-90.f;s.makeupDb=99.f;s=D::sanitise(s);assert(s.lowThresholdDb==-18.f&&s.glueThresholdDb==D::minThresholdDb&&s.makeupDb==D::maxMakeupDb);}
 }
 static void testBroadcastTruePeakLimiter(){
  pulse::BroadcastTruePeakLimiter limiter;limiter.prepare();
@@ -487,4 +522,4 @@ static void testTempoRelativeLanes(){
  lanes.setTempoRelative(1,true);lanes.setName(1,"Pastor");lanes.reconcile({"Other","Pastor"});assert(lanes.tempoRelative(1)&&!lanes.tempoRelative(0));
 }
 
-int main(){testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+int main(){testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testBroadcastBusDynamics();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

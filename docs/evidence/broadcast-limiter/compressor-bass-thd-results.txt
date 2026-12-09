@@ -1,0 +1,4 @@
+ 30 Hz at -6 dBFS, 7.0 dB reduction: THD 0.139 %
+ 40 Hz at -6 dBFS, 6.9 dB reduction: THD 0.072 %
+ 60 Hz at -6 dBFS, 6.5 dB reduction: THD 0.021 %
+100 Hz at -6 dBFS, 4.3 dB reduction: THD 0.007 %

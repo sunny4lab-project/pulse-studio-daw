@@ -35,6 +35,7 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   report<<"Broadcast AUX 1 output pair (zero based): "<<e.auxPair[0].load()<<"\n";
   report<<"Broadcast A/V audio delay (ms): "<<e.broadcastDelayMs.load()<<"\n";
   report<<"Broadcast limiter: 4x FIR intersample guard, 48-sample lookahead (not certified)\n";
+  report<<"Broadcast bus compressor: "<<(e.broadcastDynamicsEnabled.load()?"On":"Off")<<" (look-ahead "<<juce::String(pulse::BroadcastBusDynamics::lookaheadMs,1)+" ms, always in the broadcast path)\n";
   report<<"Broadcast limiter lookahead (ms): "<<juce::String(1000.0*pulse::BroadcastTruePeakLimiter::latencySamples/std::max(8000.0,e.rate.load()),3)<<"\n";
   report<<"Broadcast EQ enabled: "<<(e.broadcastEqEnabled.load()?"Yes":"No")<<"\n";
   int inserts=0,activeInserts=0;for(const auto& slot:e.broadcastInserts.slots)if(slot.plugin){++inserts;if(!slot.bypass.load()&&slot.plugin->getLatencySamples()==0)++activeInserts;}

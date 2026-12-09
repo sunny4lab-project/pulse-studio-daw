@@ -1,0 +1,2 @@
+48 kHz: compressor off 0.02 % of one core, on 0.22 % (incl. test-signal generation)
+96 kHz: compressor off 0.03 % of one core, on 0.46 % (incl. test-signal generation)
