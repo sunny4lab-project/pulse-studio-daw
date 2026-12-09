@@ -195,6 +195,43 @@ Findings on the **114.2 %** event:
   (2.93 ms against a 4.8 ms limit); it does not touch AI Mix and its timing sensitivity is already
   recorded under PLUG-03.
 
+## Cross-platform CI qualification (run 48253153233, source `99afd38`)
+
+One authorized `workflow_dispatch` of the standard workflow on `ai-automix`:
+https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48253153233 (artifacts kept
+until 2027-03-09). Every job verified that it built exactly `99afd38b81eb7e565db69ad3c95d3248147b567d`.
+
+| Check | Ubuntu 24.04 | macOS | Windows |
+| --- | --- | --- | --- |
+| Build | pass | pass | pass |
+| CTest (`pulse_dsp_tests`, incl. `testAutoMix` 1–19) | pass | pass | pass |
+| Native groups | **42/42 pass** | **42/42 pass** | **41/42**: `testPluginScanning` failed (see below) |
+| `testAiAutoMix`: ownership, manual override, locks, automation and scene-recall protection, FOH/Broadcast isolation, RC2 export | pass | pass | pass |
+| Cumulative channel + bus limit | 6.00 dB total | 6.00 dB total | 6.00 dB total |
+| Added latency | none (impulse at sample 17 with and without AI offset) | none | none |
+| Install, upgrade, rollback, uninstall | pass (`.deb`) | pass (`.dmg`) | **not run** (step stopped at the native suite) |
+| Installer / package | `pulse-studio_0.29.0~rc2_amd64.deb` | `PulseStudio-0.29.0-macOS.dmg` | **none produced** |
+| UI captures (Windows-only step) | — | — | **not run** |
+
+Package SHA-256 (unsigned; artifacts `PulseStudio-Linux-Package-99afd38…`, `PulseStudio-macOS-Package-99afd38…`):
+
+- Ubuntu `.deb` `3645E47EF0776DAAC0BF11228CED09306E25E7FBD1905DAB4078BE33B8FC04DA`, executable `CD268E443E1C9D14438DF5317D6349CA9259897EC3656EA086944708B07FDC34`
+- macOS `.dmg` `A79C96EDB2DE1FF620ABDCCEEE6CA69EE22A867FFD31AD6838C5FF88C34F0F45`, executable `FFC14D64AD97DFA040C89548DD67974C07E90411BB964728D640D8835FC63D0F`
+
+**Windows failure.** `testPluginScanning` (PLUG-01) asserts that a scan helper which deliberately
+aborts is reported as *crashed*; on this runner it was reported as *Timed out* (the test gives each
+helper 1.5 s), so the assertion at `PluginScanTests.h:37` failed. The scan code and test are
+unchanged from the frozen candidate (`git diff 6478b8c 99afd38` is empty for them), the helper
+process exits before the mixer or AI Mix is created, and the frozen candidate's Windows run
+classified the same helper as crashed. It is most likely Windows crash handling delaying the
+aborted process beyond 1.5 s on that runner, but that is not proven. The threshold was not changed.
+Re-running only the failed Windows job would complete the Windows installer, install / upgrade /
+rollback / uninstall and UI capture checks; that needs the owner's approval.
+
+Same version number: these packages report 0.29.0 / 0.29.0~rc2, the same as the frozen candidate.
+Installed over rc2 they are treated as the same version; use rollback by reinstalling the rc2
+package if needed.
+
 ## Not done / limits
 
 - No recordings of real performances were available; every comparison so far uses synthetic
@@ -202,7 +239,8 @@ Findings on the **114.2 %** event:
 - No loudness-matched listening test has been performed. The blind files and listening sheet are
   produced by the tool, but **listening approval has not been given and no claim of mixing quality
   is made**.
-- 64-sample behaviour with AI on, and every timing figure, must be confirmed on the show PC.
+- 64-sample behaviour with AI on, and every timing figure, must be confirmed on the show PC
+  (`AI_AUTOMIX_ACCEPTANCE.md`); it is **not resolved**.
 - Speech/singing detection uses level patterns, roles and a coarse spectrum, not pitch tracking:
   general-role channels will often ask for classification. That is by design.
 - Spectral masking is handled through capped ducking and priorities; the AI does not change EQ.
