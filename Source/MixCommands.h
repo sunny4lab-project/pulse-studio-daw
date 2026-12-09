@@ -15,15 +15,17 @@
 // Rule-based and local: no network, no model download. Standard library only (unit-tested).
 namespace pulse::mixai::commands {
 
-enum class Intent { vocal, balance, eq, dynamics, broadcast, mastering };
+enum class Intent { vocal, balance, eq, dynamics, broadcast, mastering, autoMix };
 inline const char* intentName(Intent i){
  switch(i){case Intent::vocal:return "Vocal processing";case Intent::balance:return "Instrument balance";case Intent::eq:return "EQ correction";
-  case Intent::dynamics:return "Dynamics";case Intent::broadcast:return "Broadcast mix";case Intent::mastering:return "Mastering";}
+  case Intent::dynamics:return "Dynamics";case Intent::broadcast:return "Broadcast mix";case Intent::mastering:return "Mastering";case Intent::autoMix:return "AI auto mix";}
  return "";
 }
 enum class Param { faderDb, trimDb, highPassHz, eqGainDb, deEssDb, compThresholdDb, compRatio, gateDb,
-                   broadcastSendDb, broadcastEqDb, broadcastMasterDb, masterDb, limiterOn, limiterCeilingDb };
-enum class Scope { channel, broadcastMaster, master };
+                   broadcastSendDb, broadcastEqDb, broadcastMasterDb, masterDb, limiterOn, limiterCeilingDb,
+                   // AI auto mix (Scope::autoMix; band = mixer: 0 Broadcast, 1 FOH; channel -1 = whole mixer)
+                   aiBalance, aiMode, aiPriority, aiLock, aiHoldLoudness, aiTargetLufs };
+enum class Scope { channel, broadcastMaster, master, autoMix };
 
 struct Change {
  Scope scope=Scope::channel;
@@ -48,6 +50,13 @@ struct MixState {
  float broadcastShortLufs=-100.f,broadcastTruePeakDb=-100.f,broadcastMasterDb=0.f;bool broadcastActive=false;
  std::array<float,3> broadcastEq{};
  std::vector<Processor> plugins;
+ // AI auto mix: channels of each mixer's AI engine (0 Broadcast, 1 FOH) and their settings.
+ struct AiChannel { std::string name; int role = general; bool locked = false; int priority = 3; };
+ std::array<std::vector<AiChannel>,2> aiChannels;
+ std::array<int,2> aiMode{{0,0}};            // aimix::Mode values
+ std::array<float,2> aiTargetLufs{{-16.f,-16.f}};std::array<bool,2> aiHoldLoudness{{false,false}};
+ bool fohAiAllowed = false;
+ float broadcastIntegratedLufs = -100.f;
 };
 struct Plan {
  std::string command;
@@ -98,8 +107,16 @@ inline std::vector<int> namedChannels(const std::string& text,const MixState& s)
  std::sort(out.begin(),out.end());out.erase(std::unique(out.begin(),out.end()),out.end());
  return out;
 }
+// Requests addressed to the AI auto mix engines rather than to one-off processor changes.
+inline bool autoMixRequest(const std::string& t){
+ return has(t,{"entire mix","whole mix","auto mix","automix","ai mix","maintain my","keep my mix","hold my mix","maintain the current","vocal clarity","the choir","choir balance","instrument presence",
+  "maintain the selected","maintain the broadcast loudness","maintain broadcast loudness","keep the loudness","maintain loudness","maintain the loudness"," lock ","stop automatic","stop auto","stop ai","stop the ai","stop adjust"});
+}
 inline std::vector<Intent> intentsOf(const std::string& t){
  std::vector<Intent> v;auto add=[&](Intent i){if(std::find(v.begin(),v.end(),i)==v.end())v.push_back(i);};
+ // AI auto mix requests: exclusive when the ordinary planners would misread them (a whole-mix
+ // balance would otherwise move faders directly); "vocal clarity" also keeps the vocal/EQ plan.
+ if(autoMixRequest(t)){add(Intent::autoMix);if(!has(t,{"vocal clarity"}))return v;}
  if(has(t,{"vocal","vox","voice","singer","speech","pastor","sermon","sibilan","de-ess","deess","essy"}))add(Intent::vocal);
  if(has(t,{"balance","level","louder","quieter","softer","turn up","turn down","sit","blend","instrument","band"}))add(Intent::balance);
  if(has(t,{" eq","eq ","equali","muddy","mud","boomy","boom","rumble","harsh","thin","dull","bright","tone","clarity","presence"})||t.rfind("eq",0)==0)add(Intent::eq);
@@ -114,7 +131,7 @@ public:
  Plan plan(const std::string& command,const MixState& s){
   Plan p;p.command=command;const auto text=" "+lower(command)+" ";
   p.intents=intentsOf(text);
-  if(p.intents.empty()){p.error="Say what to work on: vocals, balance, EQ, dynamics, broadcast mix or mastering.";return p;}
+  if(p.intents.empty()){p.error="Say what to work on: vocals, balance, EQ, dynamics, broadcast mix or mastering (or the AI auto mix: balance the entire mix, maintain my current mix, balance the choir, lock a channel, stop automatic adjustments).";return p;}
   const auto named=namedChannels(text,s);
   for(auto intent:p.intents){
    switch(intent){
@@ -124,6 +141,7 @@ public:
     case Intent::dynamics:dynamics(p,s,text,named);break;
     case Intent::broadcast:broadcast(p,s,text,named);break;
     case Intent::mastering:mastering(p,s,text);break;
+    case Intent::autoMix:autoMix(p,s,text);break;
    }
    recommendPlugins(p,s,intent);
   }
@@ -254,6 +272,42 @@ private:
     if(std::abs(error)>Bounds::masterStep)p.notes.push_back(mixai::fmt("The remaining %.1f LU should come from the mix itself or a mastering processor, not a larger fader move.",std::abs(error)-Bounds::masterStep));}
   }else p.notes.push_back("Play the programme with the engine live to measure master loudness; only protection changes are planned.");
  }
+ // AI auto mix commands: actions on the chosen mixer's engine. Nothing happens until Apply.
+ static void autoMix(Plan& p,const MixState& s,const std::string& t){
+  const int m=has(t,{"foh","front of house","house mix","room mix"})?1:0;const char* mixer=m?"FOH mixer":"Broadcast mixer";
+  const auto& list=s.aiChannels[(size_t)m];
+  auto action=[&](Param param,int ch,float prev,float value,const std::string& label,const std::string& reason){Change c;c.scope=Scope::autoMix;c.band=m;c.channel=ch;c.param=param;c.previous=prev;c.value=value;
+   c.target=ch>=0&&ch<(int)list.size()?list[(size_t)ch].name:std::string(mixer);c.label=label;c.reason=reason;p.changes.push_back(c);};
+  const bool stopping=has(t,{"stop automatic","stop auto","stop ai","stop the ai","stop adjust"});
+  if(m==1&&!s.fohAiAllowed&&!stopping&&!has(t,{" lock "})){p.notes.push_back("FOH automatic control is disabled. Allow AI on FOH in the AI Mix Assistant first; nothing is planned for FOH.");return;}
+  if(stopping){action(Param::aiMode,-1,(float)s.aiMode[(size_t)m],0.f,"Stop automatic adjustments","Offsets stay where they are; use Restore in the AI Mix Assistant to glide back");return;}
+  if(has(t,{" lock "})){
+   bool any=false;for(int i=0;i<(int)list.size();++i){const auto n=lower(list[(size_t)i].name);if(n.size()>=2&&t.find(" "+n)!=std::string::npos){action(Param::aiLock,i,list[(size_t)i].locked?1.f:0.f,1.f,"Lock "+list[(size_t)i].name,"The AI will not change this channel");any=true;}}
+   if(!any)p.error="Name the channel to lock, for example \"lock Pastor\".";
+   return;}
+  if(has(t,{"maintain my","keep my mix","hold my mix","maintain the current"})){
+   action(Param::aiMode,-1,(float)s.aiMode[(size_t)m],2.f,std::string("Learn the current mix and keep it (")+mixer+")","Learns each channel's level relative to the leading voice now, then makes small, slow corrections when sources drift");return;}
+  if(has(t,{"loudness"})){
+   float target=s.aiTargetLufs[(size_t)m];
+   for(const char* v:{"-14","-16","-18","-20","-23","-24"})if(t.find(v)!=std::string::npos)target=(float)std::atof(v);
+   if(has(t,{"selected","current"})&&m==0&&s.broadcastIntegratedLufs>-60.f&&t.find("-1")==std::string::npos&&t.find("-2")==std::string::npos)target=std::round(s.broadcastIntegratedLufs*2.f)/2.f;
+   action(Param::aiTargetLufs,-1,s.aiTargetLufs[(size_t)m],target,mixer+std::string(" target ")+fmt("%.1f LUFS",target),"One slow common offset (0.3 dB/s, bounded) keeps the output near the target");
+   action(Param::aiHoldLoudness,-1,s.aiHoldLoudness[(size_t)m]?1.f:0.f,1.f,"Hold loudness on","Needs Live auto mix to act");
+   if(s.aiMode[(size_t)m]!=3)action(Param::aiMode,-1,(float)s.aiMode[(size_t)m],3.f,std::string("Start Live auto mix (")+mixer+")","Loudness is only held while Live auto mix runs");
+   return;}
+  if(has(t,{"vocal clarity","clarity"})){
+   for(int i=0;i<(int)list.size();++i)if(isVoice(list[(size_t)i].role)&&list[(size_t)i].priority<5&&!list[(size_t)i].locked)action(Param::aiPriority,i,(float)list[(size_t)i].priority,5.f,"Priority 5 for "+list[(size_t)i].name,"Voices lead the balance; instruments make room up to the 4 dB ducking limit");
+   action(Param::aiBalance,-1,0.f,1.f,std::string("Apply the recommended balance (")+mixer+")","At most 3 dB per channel, with the reasons shown in the AI Mix Assistant");
+   p.notes.push_back("For tone, also try \"vocal processing\" (high-pass, de-esser, presence EQ).");return;}
+  if(has(t,{"the choir","choir balance"})){
+   bool any=false;for(int i=0;i<(int)list.size();++i)if(list[(size_t)i].role==backingVocal&&!list[(size_t)i].locked){action(Param::aiBalance,i,0.f,1.f,"Balance "+list[(size_t)i].name,"Choir members brought closer to each other, partially (natural blend kept)");any=true;}
+   if(!any)p.notes.push_back("No unlocked channel has the Backing vocal (choir) role.");return;}
+  if(has(t,{"instrument presence","presence"})){
+   for(int i=0;i<(int)list.size();++i){const int r=list[(size_t)i].role;if((r==drums||r==bass||r==keysGuitar)&&list[(size_t)i].priority<5&&!list[(size_t)i].locked)action(Param::aiPriority,i,(float)list[(size_t)i].priority,5.f,"Priority 5 for "+list[(size_t)i].name,"Instruments no longer duck under the vocals");}
+   action(Param::aiBalance,-1,0.f,1.f,std::string("Apply the recommended balance (")+mixer+")","At most 3 dB per channel");return;}
+  // Balance the entire mix
+  action(Param::aiBalance,-1,0.f,1.f,std::string("Apply the recommended balance (")+mixer+")","Each channel moves at most 3 dB toward its profile or learned level relative to the leading voice; locked, excluded, manual and automated channels are left alone");
+ }
  static void recommendPlugins(Plan& p,const MixState& s,Intent intent){
   std::vector<const char*> words;
   switch(intent){
@@ -262,7 +316,7 @@ private:
    case Intent::dynamics:words={"comp","dynamic","gate","leveler"};break;
    case Intent::mastering:words={"master","limit","maxim","ozone","loud"};break;
    case Intent::broadcast:words={"loud","broadcast","limit","leveler"};break;
-   case Intent::balance:return;
+   case Intent::balance:case Intent::autoMix:return;
   }
   int n=0;
   for(auto& pl:s.plugins){if(pl.instrument)continue;const auto key=lower(pl.name+" "+pl.category);if(!hasAny(key,words))continue;

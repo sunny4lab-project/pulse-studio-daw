@@ -28,7 +28,10 @@ class AIEngineerPage : public juce::Component {
    if(const int next=spectra.next(active,now);next>=0&&cap.request(next))captureStarted=now;}
  }
  int spectraMeasured()const{int n=0;const double now=clockSeconds();for(int i=0;i<strips.size();++i)if(spectra.get(i,now))++n;return n;}
- pulse::mixai::Analyzer analyzer;double lastAnalysis=0;public:AIControlRoom controlRoom{e,strips};private:int currentMode=1;pulse::RepaintGate suggestGate;
+ pulse::mixai::Analyzer analyzer;double lastAnalysis=0;public:AIControlRoom controlRoom{e,strips};
+ void setAiPanel(Component* p){aiPanel=p;if(p){addChildComponent(p);addAndMakeVisible(aiTab);aiTab.setClickingTogglesState(true);aiTab.setTooltip("Show the AI Mix Assistant in place of the channel analysis");aiTab.onClick=[this]{resized();repaint();};}}
+ void showAiPanelForTest(bool on){aiTab.setToggleState(on,dontSendNotification);resized();}
+private:Component* aiPanel=nullptr;TextButton aiTab{"AI Mix"};int currentMode=1;pulse::RepaintGate suggestGate;
  static constexpr int maxRows=6,rowHeight=36;
  struct Row{TextButton apply{"Apply"},dismiss;};std::array<Row,maxRows> rows;
  struct Undo{int channel=-2;pulse::mixai::Action action=pulse::mixai::Action::none;float previous=0;String channelName,label;bool valid()const{return channel>-2;}} undo;
@@ -187,5 +190,6 @@ public:
  }
  void resized()override{auto r=getLocalBounds().reduced(5);auto row=r.removeFromTop(std::min(170,r.getHeight()/3));stateBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);loudBox=row;r.removeFromTop(6);row=r.removeFromTop(std::min(260,r.getHeight()*3/5));spectrumBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);suggestBox=row;r.removeFromTop(6);channelBox=r;auto a=stateBox.reduced(8).withTrimmedTop(32).removeFromTop(28);for(int i=0;i<4;++i)modes[i].setBounds(a.removeFromLeft(a.getWidth()/(4-i)).reduced(1));a=loudBox.reduced(8).withTrimmedTop(82);auto t=a.removeFromTop(25);target.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));profile.setBounds(t.reduced(1));t=a.removeFromTop(25);learn.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));autoMaster.setBounds(t.reduced(1));apply.setBounds(suggestFooter().removeFromRight(130));recommendation.setVisible(false);layoutRows();{auto room=channelBox;const bool side=channelBox.getWidth()>=760;   /* AI Control Room beside the channel analysis, or below it when narrow */
    if(side){controlRoom.setBounds(room.removeFromRight(std::max(380,channelBox.getWidth()*2/5)).withTrimmedLeft(6));}else{controlRoom.setBounds(room.removeFromBottom(std::max(170,channelBox.getHeight()/2)).withTrimmedTop(6));}
-   channelArea=room;channelViewport.setBounds(room.reduced(6).withTrimmedTop(30));}modeCard.setVisible(false);guard.setVisible(false);}
+   channelArea=room;channelViewport.setBounds(room.reduced(6).withTrimmedTop(30));
+   if(aiPanel){aiTab.setBounds(room.reduced(6).removeFromTop(24).removeFromRight(70));const bool on=aiTab.getToggleState();aiPanel->setVisible(on);channelViewport.setVisible(!on);if(on)aiPanel->setBounds(room);aiTab.toFront(false);}}modeCard.setVisible(false);guard.setVisible(false);}
 };

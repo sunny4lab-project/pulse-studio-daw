@@ -1,5 +1,9 @@
 # Changelog
 
+## AI Auto Mix test candidate (branch `ai-automix`, not merged)
+
+- AI Mix Assistant: automatic fader balancing and gain riding through a separate AI gain offset per channel (faders never move, no added latency), independent engines for FOH (off by default), Broadcast and their buses; Suggest only, Learn and balance, Live, Hold, Manual override, Restore, Undo; profiles, Gentle/Balanced/Strong, priorities, locks, exclusion, speech/singing detection with confidence and operator classification; AI Control Room commands. See `docs/AI_AUTOMIX_REPORT.md`.
+
 ## 0.29.0 release candidate 2 (unreleased)
 
 - Instrument rack: up to eight independent instruments, each crash-safe in its own helper process when chosen. Each slot has its own MIDI input (device and channel), its own pair of virtual mixer inputs (**Mixer channel** creates the strip), Arrangement tracks (voices *Instrument 1-8*) with gain, pan, mute, solo and automation, automation of the instrument's own parameters, its plugin editor and overdub. A crash in one slot leaves the others playing. The rack, MIDI assignments and plugin state are saved with the project. Slot 1 is the previous live instrument, so existing projects behave as before.

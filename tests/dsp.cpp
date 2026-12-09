@@ -1,5 +1,9 @@
 #include "Dsp.h"
 #include "MixCommands.h"
+#include "AutoMixEngine.h"
+#include <functional>
+#include <chrono>
+#include <random>
 #include "ToneDSP.h"
 #include "BroadcastEq.h"
 #include "MasterDSP.h"
@@ -468,4 +472,206 @@ static void testTempoRelativeLanes(){
  lanes.setTempoRelative(1,true);lanes.setName(1,"Pastor");lanes.reconcile({"Other","Pastor"});assert(lanes.tempoRelative(1)&&!lanes.tempoRelative(0));
 }
 
-int main(){testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+
+// ---- AI auto mix: synthetic multitrack scenarios ----
+namespace automixtest {
+using namespace pulse::aimix;
+constexpr double dt = 1.0 / 15.0;
+struct Track { const char* name; int role; std::function<float(double)> level; float fader = 0.f; float peakOver = 6.f; };
+struct Run { std::vector<std::vector<float>> offsets; int reversals = 0; float maxStep = 0; };
+// Runs an engine over `seconds` of synthetic levels; returns offset traces.
+inline Run run(Engine& e, std::vector<Track>& tracks, double seconds, double t0 = 0, std::function<void(double, std::vector<ChannelInput>&, MixInput&)> tweak = nullptr) {
+  Run r; r.offsets.assign(tracks.size(), {}); std::vector<int> lastDir(tracks.size(), 0);
+  std::vector<ChannelInput> in(tracks.size());
+  for (double t = t0; t < t0 + seconds; t += dt) {
+    MixInput mix; mix.now = t;
+    for (size_t i = 0; i < tracks.size(); ++i) {
+      auto& c = in[i]; c = {}; c.name = tracks[i].name; c.role = tracks[i].role; c.levelDb = tracks[i].level(t); c.peakDb = c.levelDb + tracks[i].peakOver; c.faderDb = tracks[i].fader;
+    }
+    if (tweak) tweak(t, in, mix);
+    std::vector<float> before; for (int i = 0; i < e.size(); ++i) before.push_back(e.states()[(size_t)i].offsetDb);
+    e.step(in, mix, dt);
+    for (size_t i = 0; i < tracks.size(); ++i) {
+      const float o = e.states()[i].offsetDb, d = o - (i < before.size() ? before[i] : 0.f);
+      r.offsets[i].push_back(o); r.maxStep = std::max(r.maxStep, std::abs(d));
+      const int dir = d > 1e-4f ? 1 : d < -1e-4f ? -1 : 0;
+      if (dir != 0) { if (lastDir[i] != 0 && dir != lastDir[i]) ++r.reversals; lastDir[i] = dir; }
+    }
+  }
+  return r;
+}
+inline float vocal(double t, double from, double to, float db) { if (t < from || t >= to) return -120.f; return db + 3.f * (float)std::sin(t * 2.1) ; }   // sung phrase, sustained
+inline float speechLevel(double t, float db) { const double ph = std::fmod(t * 4.0, 1.0); return ph < .55 ? db + 4.f * (float)std::sin(t * 25.0) : -80.f; }   // syllables and gaps
+}
+
+static void testAutoMix(){
+ using namespace pulse::aimix;using namespace automixtest;
+ // Profile maths and defaults.
+ {Settings s;assert(s.mode==Mode::Off&&s.speed()==1.f&&s.maxMove()==6.f&&s.correction()==.6f);}
+ // 1. Lead vocal enters over a band that is too loud, then leaves (Worship band, Balanced).
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,20,60,-22.f);}},{"Keys",keys,[](double){return -12.f;}},{"Bass",bass,[](double){return -16.f;}},{"Drums",drums,[](double t){return std::fmod(t,.5)<.05?-6.f:-30.f;},0.f,12.f}};
+  e.resize(4);for(int i=0;i<3;++i)e.config[(size_t)i].priority=i==0?4:3;
+  auto r=run(e,tr,90);
+  const float keysDuringVocal=r.offsets[1][(size_t)(55/dt)],keysAfter=r.offsets[1].back();
+  assert(keysDuringVocal<-2.f&&keysDuringVocal>=-6.f);           // pulled down toward the vocal balance, bounded
+  assert(keysAfter>keysDuringVocal);                               // eases back after the vocal leaves
+  assert(r.maxStep<=1.f*dt+1e-4f);                                 // bounded rate (cuts 1 dB/s)
+  for(auto& o:r.offsets)for(float v:o)assert(std::abs(v)<=6.f+1e-4f);
+  assert(r.offsets[0].back()==0.f||std::abs(r.offsets[0].back())<.01f);   // the lead is never moved
+  assert(r.reversals<=8);
+  std::printf("automix lead in/out: keys %.2f dB under vocal, %.2f dB after; max step %.3f dB/tick; reversals %d\n",keysDuringVocal,keysAfter,r.maxStep,r.reversals);
+ }
+ // 2. Quiet and loud singers in a choir (no lead): the gap shrinks, not to zero (dynamics kept).
+ {
+  Engine e;e.settings.mode=Mode::Live;e.settings.profile=2;
+  std::vector<Track> tr{{"Alto",backingVocal,[](double t){return -16.f+2.f*(float)std::sin(t);}},{"Tenor",backingVocal,[](double t){return -28.f+2.f*(float)std::sin(t+1);}},{"Sop",backingVocal,[](double t){return -20.f+2.f*(float)std::sin(t+2);}}};
+  auto r=run(e,tr,120);
+  const float gapBefore=12.f,gapAfter=(-16.f+r.offsets[0].back())-(-28.f+r.offsets[1].back());
+  assert(gapAfter<gapBefore-3.f&&gapAfter>1.f);
+  std::printf("automix choir: loud-quiet gap %.1f -> %.1f dB\n",gapBefore,gapAfter);
+ }
+ // 3. Multiple simultaneous lead vocals of similar level: the leading channel does not flip-flop.
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead A",leadVocal,[](double t){return -20.f+1.5f*(float)std::sin(t*3);}},{"Lead B",leadVocal,[](double t){return -20.f+1.5f*(float)std::sin(t*3+3.14);}},{"Keys",keys,[](double){return -14.f;}}};
+  auto r=run(e,tr,90);assert(r.reversals<=4);
+  assert(std::abs(r.offsets[0].back())<3.5f&&std::abs(r.offsets[1].back())<3.5f);
+ }
+ // 4. Speech over music (Speech profile): music ducks under speech, capped; speech detected with confidence.
+ {
+  Engine e;e.settings.mode=Mode::Live;e.settings.profile=1;
+  std::vector<Track> tr{{"Pastor",speech,[](double t){return speechLevel(t,-24.f);}},{"Pad",keys,[](double){return -18.f;}}};
+  auto r=run(e,tr,60);
+  assert(e.states()[0].content==Content::Speech&&e.states()[0].confidence>=.6f);
+  assert(r.offsets[1].back()<-3.f&&r.offsets[1].back()>=-6.f);
+  std::printf("automix speech over music: pad %.2f dB, speech confidence %.0f%%\n",r.offsets[1].back(),e.states()[0].confidence*100);
+ }
+ // 5. Sudden drum transients: slow levels ignore single hits; no hunting.
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-20.f);}},{"Drums",drums,[](double t){return std::fmod(t,2.0)<.07?0.f:-28.f;},0.f,6.f}};
+  auto r=run(e,tr,120);assert(r.reversals<=4);
+  float lo=1e9,hi=-1e9;for(size_t k=(size_t)(60/dt);k<r.offsets[1].size();++k){lo=std::min(lo,r.offsets[1][k]);hi=std::max(hi,r.offsets[1][k]);}
+  assert(hi-lo<1.f);   // steady once settled
+ }
+ // 6. Silent channel and background noise: never raised; classified.
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-12.f);}},{"Spare",general,[](double){return -120.f;}},{"Hiss",general,[](double t){return -58.f+.3f*(float)std::sin(t*7);}}};
+  auto r=run(e,tr,60);
+  for(float v:r.offsets[1])assert(v<=0.f);for(float v:r.offsets[2])assert(v<=0.f);
+  assert(e.states()[1].content==Content::Silent&&e.states()[2].content==Content::Noise);
+ }
+ // 7. Manual override: a fader move freezes that channel's AI offset for the hold time; 8. lock; exclusion.
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-22.f);}},{"Keys",keys,[](double){return -10.f;}},{"Gtr",keys,[](double){return -10.f;}},{"Org",keys,[](double){return -10.f;}}};
+  e.resize(4);e.config[2].locked=true;
+  auto r=run(e,tr,30,0,[](double t,std::vector<ChannelInput>& in,MixInput&){if(t>=10&&t<10.1)in[1].faderMoved=true;});
+  const size_t a=(size_t)(10.2/dt),b=(size_t)(17.5/dt);
+  assert(std::abs(r.offsets[1][b]-r.offsets[1][a])<1e-4f);           // frozen during the manual hold
+  assert(e.states()[1].owner==Owner::AI);                             // AI resumes after the hold
+  for(float v:r.offsets[2])assert(v==0.f);                           // locked from the start: untouched
+  e.config[3].excluded=true;auto r2=run(e,tr,20,30);assert(std::abs(r2.offsets[3].back())<.01f&&e.states()[3].owner==Owner::Excluded);
+ }
+ // 9. Automation conflicts: a channel driven by a recorded lane is not moved by the AI.
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-22.f);}},{"Keys",keys,[](double){return -10.f;}}};
+  auto r=run(e,tr,30,0,[](double,std::vector<ChannelInput>& in,MixInput&){in[1].automationOwned=true;});
+  for(float v:r.offsets[1])assert(v==0.f);assert(e.states()[1].owner==Owner::Automation);
+ }
+ // 10. Output protection: near the ceiling nothing rises; over it the AI eases down.
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-12.f);}},{"Keys",keys,[](double){return -40.f;}}};
+  auto r=run(e,tr,30,0,[](double,std::vector<ChannelInput>&,MixInput& m){m.truePeakDb=-1.5f;});
+  for(float v:r.offsets[1])assert(v<=0.f);
+  auto r2=run(e,tr,10,30,[](double,std::vector<ChannelInput>&,MixInput& m){m.truePeakDb=.5f;});
+  assert(r2.offsets[1].back()<r2.offsets[1].front()||r2.offsets[1].back()<=-5.f);
+ }
+ // 11. Maintain loudness: common offset climbs slowly toward the target, bounded.
+ {
+  Engine e;e.settings.mode=Mode::Live;e.settings.maintainLoudness=true;e.settings.targetLufs=-16.f;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-20.f);}}};
+  run(e,tr,10,0,[](double,std::vector<ChannelInput>&,MixInput& m){m.shortLufs=-22.f;m.truePeakDb=-10.f;});
+  assert(e.commonOffsetDb()>2.5f&&e.commonOffsetDb()<=3.1f);   // 0.3 dB/s
+  run(e,tr,60,10,[](double,std::vector<ChannelInput>&,MixInput& m){m.shortLufs=-22.f;m.truePeakDb=-10.f;});assert(e.commonOffsetDb()<=6.f);
+ }
+ // 12. Learn the operator's reference mix, then hold it when the sources drift (Learn and Balance).
+ {
+  Engine e;e.settings.mode=Mode::Live;float keysLevel=-14.f;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-20.f);}},{"Keys",keys,[&](double){return keysLevel;}}};
+  e.settings.mode=Mode::Hold;run(e,tr,10);assert(e.learnNow()==2);
+  const float ref=e.config[1].referenceDb;assert(std::abs(ref-6.f)<1.5f);   // operator keeps keys about 6 dB over the vocal
+  e.start(Mode::Live);keysLevel=-8.f;auto r=run(e,tr,60,10);
+  assert(r.offsets[1].back()<-2.f&&r.offsets[1].back()>-6.f);              // pulls back toward the learned balance, partially
+  // Learn over time: startLearning collects for 5 s then balances.
+  Engine f;f.start(Mode::LearnBalance);f.startLearning(0,5);auto r2=run(f,tr,4);assert(f.learning());for(float v:r2.offsets[1])assert(v==0.f);
+  run(f,tr,3,4);assert(!f.learning()&&f.config[1].hasReference);
+ }
+ // 13. Suggest only: nothing moves; proposals with reasons; Apply is bounded to 3 dB; Undo; Restore.
+ {
+  Engine e;e.settings.mode=Mode::Suggest;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-22.f);}},{"Keys",keys,[](double){return -8.f;}}};
+  auto r=run(e,tr,20);for(float v:r.offsets[1])assert(v==0.f);
+  assert(!e.suggestions().empty()&&e.suggestions()[0].channel==1&&!e.suggestions()[0].reason.empty());
+  assert(e.applyRecommendations()==1&&e.states()[1].offsetDb>=-3.f-1e-4f&&e.states()[1].offsetDb<-.5f);
+  assert(e.undo()&&e.states()[1].offsetDb==0.f);
+  e.start(Mode::Live);run(e,tr,30,20);assert(e.states()[1].offsetDb<-1.f);
+  e.restorePrevious();run(e,tr,30,50);assert(std::abs(e.states()[1].offsetDb)<.01f&&!e.restoringPrevious()&&e.settings.mode==Mode::Hold);
+ }
+ // 14. Uncertain general-role channels ask for classification instead of guessing; the answer sticks.
+ {
+  Engine e;e.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-20.f);}},{"Ch 7",general,[](double t){return -18.f+3.f*(float)std::sin(t*1.3);}}};
+  run(e,tr,10);assert(e.states()[1].needsClassification&&e.states()[1].confidence<.6f);
+  e.config[1].classification=Content::Singing;run(e,tr,2,10);assert(!e.states()[1].needsClassification&&e.states()[1].content==Content::Singing);
+ }
+ // 15. Isolation: two engines (FOH and Broadcast) never share state.
+ {
+  Engine foh,bc;bc.settings.mode=Mode::Live;
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-22.f);}},{"Keys",keys,[](double){return -8.f;}}};
+  run(bc,tr,30);auto r=run(foh,tr,30);for(float v:r.offsets[1])assert(v==0.f);assert(bc.states()[1].offsetDb<-1.f);
+ }
+ // 16. Persistence: strict, by name, and loading never starts automatic control.
+ {
+  Engine e;e.settings.mode=Mode::Live;e.settings.strength=Strength::Strong;e.settings.profile=2;e.settings.targetLufs=-18.f;e.resize(3);
+  e.config[1].locked=true;e.config[2].priority=5;e.config[2].hasReference=true;e.config[2].referenceDb=-4.5f;e.config[0].classification=Content::Speech;
+  const auto text=e.save({"Lead","Keys","Choir L"});
+  Engine f;Mode was=Mode::Off;assert(f.load(text,{"Choir L","Lead","New"},&was));
+  assert(was==Mode::Live&&f.settings.mode==Mode::Off&&f.settings.strength==Strength::Strong&&f.settings.profile==2&&f.settings.targetLufs==-18.f);
+  assert(f.config[0].priority==5&&f.config[0].hasReference&&f.config[0].referenceDb==-4.5f&&f.config[1].classification==Content::Speech&&!f.config[2].locked);
+  Engine g;assert(!g.load("v1 3 1 0 0 0 0 -16 0 -1\nch 9 0 0 0 0 0 X\n",{"X"}));assert(!g.load("ch 3 0 0 0 0 0 X\n",{"X"}));assert(!g.load("v1 3 1 0 0 0 0 -99 0 -1\n",{}));
+ }
+ // 17. Extended stability: two simulated hours of a varied multitrack, every tick checked.
+ {
+  Engine e;e.settings.mode=Mode::Live;e.settings.maintainLoudness=true;std::mt19937 rng(7);std::normal_distribution<float> n(0.f,1.f);
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,std::fmod(t,300)<200?0:1e9,1e9,-20.f);}},{"BV1",backingVocal,[](double t){return vocal(t,0,1e9,-26.f);}},
+   {"Pastor",speech,[](double t){return std::fmod(t,600)>450?speechLevel(t,-22.f):-120.f;}},{"Keys",keys,[](double t){return -14.f+4.f*(float)std::sin(t/40);}},
+   {"Bass",bass,[](double){return -16.f;}},{"Drums",drums,[](double t){return std::fmod(t,.5)<.05?-4.f:-26.f;},0.f,10.f},{"Hiss",general,[](double){return -62.f;}}};
+  const auto t0=std::chrono::steady_clock::now();
+  auto r=run(e,tr,7200,0,[&](double,std::vector<ChannelInput>& in,MixInput& m){for(auto& c:in)if(c.levelDb>-100)c.levelDb+=n(rng)*.8f;m.shortLufs=-17.f+n(rng);m.truePeakDb=-4.f;});
+  const double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t0).count()/r.offsets[0].size();
+  for(auto& o:r.offsets)for(float v:o)assert(std::isfinite(v)&&std::abs(v)<=6.f+1e-4f);
+  assert(r.maxStep<=1.f*dt+1e-4f);
+  const double reversalsPerMinute=r.reversals/120.0;assert(reversalsPerMinute<2.0);
+  std::printf("automix 2 h stability: %.1f us per tick for 7 channels, %.2f direction changes per minute (all channels), common %.2f dB\n",us,reversalsPerMinute,e.commonOffsetDb());
+ }
+ // 18. Objective comparison: original vs AI-balanced vs operator reference (synthetic multitrack).
+ {
+  // Operator reference: keys 8 dB under the vocal, bass 6 dB under, drums 4 dB under.
+  // Original: the sources drift (keys +6 dB, bass -4 dB) after the reference was learned.
+  Engine e;e.settings.mode=Mode::Hold;
+  auto mk=[](float keysDb,float bassDb){return std::vector<Track>{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-20.f);}},{"Keys",keys,[=](double){return keysDb;}},{"Bass",bass,[=](double){return bassDb;}},{"Drums",drums,[](double t){return std::fmod(t,.5)<.05?-12.f:-26.f;},0.f,10.f}};};
+  auto ref=mk(-28.f,-26.f);run(e,ref,10);e.learnNow();
+  auto drift=mk(-22.f,-30.f);e.start(Mode::Live);auto r=run(e,drift,90,10);
+  auto err=[&](bool withAi){double sum=0;int n=0;for(size_t i=1;i<3;++i){const float lvl=(i==1?-22.f:-30.f)+(withAi?r.offsets[i].back():0.f);const float refLvl=i==1?-28.f:-26.f;sum+=std::pow(lvl-refLvl,2.0);++n;}return std::sqrt(sum/n);};
+  const double before=err(false),after=err(true);assert(after<before*0.6);
+  std::printf("automix vs reference: balance error %.2f dB (original) -> %.2f dB (AI), max offset %.2f dB\n",before,after,std::min(r.offsets[1].back(),r.offsets[2].back()));
+ }
+}
+
+int main(){testAutoMix();testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

@@ -1,6 +1,7 @@
 #pragma once
 #include "../MixerStrip.h"
 #include "../MixCommands.h"
+#include "../AutoMixEngine.h"
 #include "../UI/EnterpriseTheme.h"
 #include "../UI/WorkspaceCards.h"
 // AI Control Room: the AI Engineer's command bar. The operator types a request ("tighten the
@@ -67,6 +68,9 @@ class AIControlRoom final : public juce::Component {
 public:
  std::function<std::vector<pulse::mixai::ChannelMetrics>()> measure;   // the AI Engineer's measurements
  std::function<float()> targetLufs;std::function<void(float)> onMasterStep;
+ // AI auto mix engines (AutoMixHost): state for planning, and the actions behind Scope::autoMix changes.
+ std::function<void(pulse::mixai::commands::MixState&)> addAutoMixState;
+ std::function<float(const Change&)> readAutoMix;std::function<bool(const Change&,float)> writeAutoMix;
  std::function<std::vector<pulse::mixai::commands::Processor>()> processors=[]{return installedProcessors();};
  AIControlRoom(Engine& engine,juce::OwnedArray<Strip>& s):e(engine),strips(s){
   heading.setFont(PulseTheme::font(10.5f,true));heading.setColour(juce::Label::textColourId,PulseTheme::muted);addAndMakeVisible(heading);
@@ -94,7 +98,12 @@ public:
  bool liveProcessing()const{return e.enabled.load()||e.transport.isPlaying()||e.trackRecorder.active();}
  juce::String valueText(Param p,float v)const{
   switch(p){case Param::highPassHz:return v<1?juce::String("off"):juce::String(v,0)+" Hz";case Param::compRatio:return juce::String(v,1)+":1";
-   case Param::limiterOn:return v>.5f?"on":"off";case Param::deEssDb:case Param::gateDb:return v<=-79.f?juce::String("off"):juce::String(v,1)+" dB";
+   case Param::limiterOn:case Param::aiHoldLoudness:return v>.5f?"on":"off";
+   case Param::aiLock:return v>.5f?"locked":"unlocked";
+   case Param::aiMode:return pulse::aimix::modeName((pulse::aimix::Mode)juce::jlimit(0,pulse::aimix::modeCount-1,juce::roundToInt(v)));
+   case Param::aiPriority:return "priority "+juce::String(juce::roundToInt(v));
+   case Param::aiBalance:return "current levels";
+   case Param::aiTargetLufs:return juce::String(v,1)+" LUFS";case Param::deEssDb:case Param::gateDb:return v<=-79.f?juce::String("off"):juce::String(v,1)+" dB";
    default:return juce::String(v,1)+" dB";}
  }
  pulse::mixai::commands::MixState state()const{
@@ -111,6 +120,7 @@ public:
   s.broadcastActive=e.broadcastShortLufs.load()>-99.f;s.broadcastShortLufs=e.broadcastShortLufs.load();s.broadcastTruePeakDb=gainDb(e.broadcastTruePeakEstimate.load());s.broadcastMasterDb=gainDb(e.auxGain[0].load());
   for(int b=0;b<3;++b)s.broadcastEq[(size_t)b]=e.broadcastEqEnabled.load()?e.broadcastEqGain[(size_t)b].load():0.f;
   if(processors)s.plugins=processors();
+  if(addAutoMixState)addAutoMixState(s);
   return s;
  }
  // Preview: plan only. Returns the plan for tests.
@@ -145,6 +155,7 @@ public:
  }
  bool canUndo()const{return last.valid();}
  float read(const Change& c)const{
+  if(c.scope==Scope::autoMix)return readAutoMix?readAutoMix(c):c.previous;
   if(c.scope==Scope::master){if(c.param==Param::limiterOn)return e.limiterEnabled.load()?1.f:0.f;if(c.param==Param::limiterCeilingDb)return e.limiterCeiling.load();return gainDb(e.master.load());}
   if(c.scope==Scope::broadcastMaster){if(c.param==Param::broadcastEqDb)return e.broadcastEqGain[(size_t)juce::jlimit(0,2,c.band)].load();return gainDb(e.auxGain[0].load());}
   auto* s=stripFor(c);if(!s)return c.previous;auto& ch=s->c;
@@ -154,6 +165,7 @@ public:
  }
  bool write(const Change& c,float v){
   using juce::jlimit;
+  if(c.scope==Scope::autoMix)return writeAutoMix&&writeAutoMix(c,v);
   if(c.scope==Scope::master){
    if(c.param==Param::limiterOn){e.limiterEnabled=v>.5f;return true;}
    if(c.param==Param::limiterCeilingDb){e.limiterCeiling=jlimit(-12.f,0.f,v);return true;}

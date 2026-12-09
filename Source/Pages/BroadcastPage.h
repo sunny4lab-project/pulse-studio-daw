@@ -220,7 +220,7 @@ class BroadcastPage : public juce::Component {
    const auto area=meterArea();pulse::DisplaySignature m;m.integer(area.getHeight()).integer(PulseMeter::litSegments(area,e.broadcastBusL[i].load())).integer(PulseMeter::litSegments(area,e.broadcastBusR[i].load()));meterGate.repaintIfChanged(*this,m,area);}
   juce::Rectangle<int> meterArea()const{return {getWidth()-20,gain.getY()+5,15,std::max(1,gain.getHeight()-26)};}pulse::RepaintGate meterGate;
   void paint(juce::Graphics& g)override{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),5,1);g.setColour(PulseTheme::cyan);g.fillRoundedRectangle(title.getBounds().toFloat(),3);drawStereo(g,meterArea(),e.broadcastBusL[i].load(),e.broadcastBusR[i].load());if(automationState){auto badge=juce::Rectangle<int>(getWidth()-24,title.getBottom()+26,18,13);g.setColour(automationState=='W'?juce::Colour(0xffd65b5b):automationState=='R'?PulseTheme::cyan:juce::Colour(0xff4a525c));g.fillRoundedRectangle(badge.toFloat(),3);g.setColour(juce::Colour(0xff080c11));g.setFont(9.f);g.drawText(juce::String::charToString((juce::juce_wchar)automationState),badge,juce::Justification::centred);}}void resized()override{auto r=getLocalBounds().reduced(5);title.setBounds(r.removeFromTop(22));auto fx=r.removeFromTop(22);effects.setBounds(fx.removeFromLeft(fx.getWidth()/2).reduced(1));sends.setBounds(fx.reduced(1));auto b=r.removeFromBottom(24);mute.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));solo.setBounds(b.reduced(1));r.removeFromRight(18);gain.setBounds(r);}};
- Engine& e;EnterpriseCard route,loudness;juce::OwnedArray<BusRow> busRows;juce::TextButton inputsTab{"Inputs"},busesTab{"Buses"},addChannel{"+ Channel"},patch{"Patch / I/O"},fxShortcut{"Broadcast FX"},browserToggle{"Browser"},consoleTab{"Console"},checksTab{"Metering & checks"},settingsTab{"Setup"};EmptyState emptyHint;juce::Label deviceLabel,deviceCaption,contextLabel,consoleHeading,selectedLabel,analysisLabel,flowLabel,masterTitle,outputLabel;bool busView=false,checks=false,setupVisible=false;int selectedIndex=0;juce::Rectangle<int> masterMeter,masterPanel,selectedPanel,analysisPanel,flowPanel,historyGraph;juce::Label meterHelp;std::array<float,120> loudnessHistory{};int historyWrite=0,historyCount=0,historyTick=0;MeterWidget output;juce::ComboBox outputPair;juce::StringArray outputNames;juce::Slider masterGain;juce::Label peakInfo;juce::TextButton masterMute{"Mute master"};float restoreGain=1.f;
+ Engine& e;juce::Component* aiPanel=nullptr;juce::TextButton aiTab{"AI Mix"};EnterpriseCard route,loudness;juce::OwnedArray<BusRow> busRows;juce::TextButton inputsTab{"Inputs"},busesTab{"Buses"},addChannel{"+ Channel"},patch{"Patch / I/O"},fxShortcut{"Broadcast FX"},browserToggle{"Browser"},consoleTab{"Console"},checksTab{"Metering & checks"},settingsTab{"Setup"};EmptyState emptyHint;juce::Label deviceLabel,deviceCaption,contextLabel,consoleHeading,selectedLabel,analysisLabel,flowLabel,masterTitle,outputLabel;bool busView=false,checks=false,setupVisible=false;int selectedIndex=0;juce::Rectangle<int> masterMeter,masterPanel,selectedPanel,analysisPanel,flowPanel,historyGraph;juce::Label meterHelp;std::array<float,120> loudnessHistory{};int historyWrite=0,historyCount=0,historyTick=0;MeterWidget output;juce::ComboBox outputPair;juce::StringArray outputNames;juce::Slider masterGain;juce::Label peakInfo;juce::TextButton masterMute{"Mute master"};float restoreGain=1.f;
  pulse::launch::CueLauncher* launcher=nullptr;juce::ComboBox mode,profile,slot;juce::TextButton enable{"Enable broadcast feed"},arm{"Arm broadcast"},save{"Save scene"},recall{"Recall scene"};
  juce::Label avDelayLabel;juce::Slider avDelay;
  juce::TextButton eqToggle{"EQ off"},eqFlat{"Flat"},returns{"FX returns"};std::array<juce::Label,pulse::BroadcastEq::bands> eqCaption;std::array<juce::Slider,pulse::BroadcastEq::bands> eqGain;
@@ -542,6 +542,10 @@ public:
  std::function<void(int)> onBusEffects,onTrackEffects;std::function<juce::String(int)> channelName;
  void setLauncher(pulse::launch::CueLauncher* l){launcher=l;}
  void tickForTest(){tick();}
+ bool legacyRiding()const{return mode.getSelectedId()==3||mode.getSelectedId()==4;}   /* Autonomous / Hybrid move the broadcast faders */
+ // AI Mix Assistant panel (owned by the window), shown under the console when "AI Mix" is on.
+ void setAiPanel(juce::Component* p){aiPanel=p;if(p){addChildComponent(p);addAndMakeVisible(aiTab);aiTab.setClickingTogglesState(true);aiTab.setTooltip("AI Mix Assistant for the broadcast mix");aiTab.onClick=[this]{resized();};}}
+ void showAiPanelForTest(bool on){aiTab.setToggleState(on,juce::dontSendNotification);resized();}
  void captureSceneForTest(int i){scenes[(size_t)std::clamp(i,0,3)]=captureSnapshot();scenes[(size_t)std::clamp(i,0,3)].saved=true;}
  void recallSceneForTest(int i){recallSlot(i);}
  void setModeForTest(int id){mode.setSelectedId(id,juce::sendNotificationSync);}
@@ -790,6 +794,7 @@ public:
   consoleTab.setBounds(top.removeFromLeft(std::min(70,top.getWidth())).reduced(1));
   checksTab.setBounds(top.removeFromLeft(std::min(123,top.getWidth())).reduced(1));
   browserToggle.setBounds(top.removeFromRight(std::min(69,top.getWidth())).reduced(1));
+  if(aiPanel)aiTab.setBounds(top.removeFromRight(std::min(64,top.getWidth())).reduced(1));
   patch.setBounds(top.removeFromRight(std::min(87,top.getWidth())).reduced(1));
   settingsTab.setBounds(top.removeFromRight(std::min(83,top.getWidth())).reduced(1));
   fxShortcut.setBounds(top.removeFromRight(std::min(99,top.getWidth())).reduced(1));
@@ -813,6 +818,7 @@ public:
    for(int i=0;i<pulse::BroadcastEq::bands;++i){auto band=eqRow.removeFromLeft(eqRow.getWidth()/(pulse::BroadcastEq::bands-i));eqCaption[(size_t)i].setBounds(band.removeFromLeft(std::min(33,band.getWidth()/3)).reduced(1));eqGain[(size_t)i].setBounds(band.reduced(1));}
   }
 
+  if(aiPanel){const bool on=aiTab.getToggleState();aiPanel->setVisible(on);if(on)aiPanel->setBounds(r.removeFromBottom(std::min(std::max(200,r.getHeight()*2/5),std::max(0,r.getHeight()-220))).reduced(1));}
   const int consoleHeight=std::min(r.getHeight(),std::max(410,r.getHeight()-120));
   auto console=r.removeFromTop(consoleHeight);
   masterPanel=console.removeFromRight(std::min(184,console.getWidth()/3)).reduced(1);
