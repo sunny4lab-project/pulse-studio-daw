@@ -61,6 +61,7 @@ class PluginRackPanel : public Component, private ListBoxModel {
  void message(const String& error){if(error.isNotEmpty())AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Plugin rack",error);}
 public:
  int selectedRackIndex()const{return rackIndex();}
+ bool setBypassForTest(bool on){if(!bypass.isEnabled())return false;bypass.setToggleState(on,dontSendNotification);bypass.onClick();return true;}
  void closeEditor(){chooser.reset();window.reset();editorRack.reset();if(browserDialog!=nullptr){if(auto* p=dynamic_cast<PluginBrowser*>(browserDialog->getContentComponent()))p->shutdown();browserDialog->exitModalState(0);browserDialog=nullptr;}}
  ~PluginRackPanel()override{closeEditor();if(library)library->shutdown();rackList.setModel(nullptr);}
  void visibilityChanged()override{if(isShowing()){bool existed=library!=nullptr;ensureLibrary();if(existed)library->reloadLibrary();refresh();}}

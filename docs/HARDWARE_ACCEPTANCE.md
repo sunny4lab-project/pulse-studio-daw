@@ -147,6 +147,25 @@ synthetic DSP unit-test results for these measurements.
 | 8 real plugins | | | | | | |
 | Intended livestream chain, 10 min | | | | | | |
 
+## 3b. MIDI input latency (instruments)
+
+Needs a MIDI interface with an output and an input (or a driver loopback port) and one MIDI cable.
+
+1. Connect a MIDI cable from the interface's MIDI OUT to the MIDI IN the instrument will use.
+2. Open **Instruments**, choose the slot, set its MIDI input to that device (any channel).
+3. Press **Latency...** and choose the MIDI output the cable comes from. Twenty probe notes
+   (channel 16, velocity 1) are sent; instruments never play them. Press **Cancel** to stop.
+4. Record the result line: MIDI round trip (median, min-max, jitter), probes returned, estimated
+   input latency (half the round trip) and key-to-sound time at the current buffer.
+5. Repeat at the show buffer size and with the show instruments loaded.
+
+| Interface / driver | MIDI input | Buffer | Round trip median (ms) | Jitter (ms) | Returned | Key to sound (ms) | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| | | | | | /20 | | Pending physical test |
+
+Pass if every probe returns, jitter stays under 2 ms and key to sound is under 12 ms at the show buffer
+(or the value the operator accepts for playing).
+
 ## 4. Save a diagnostic report
 
 Open **Settings → Audio devices → Diagnostics → Export diagnostics** and save the generated

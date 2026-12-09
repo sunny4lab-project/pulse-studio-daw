@@ -23,6 +23,7 @@
 #include "PluginSafety.h"
 #include "InsertRack.h"
 #include "PluginSandbox.h"
+#include "TimelineSource.h"
 
 namespace pulse {
 
@@ -35,9 +36,16 @@ struct RecordedMidiEvent {
   int value = 0;
 };
 
+// Instrument rack: independent live instruments (slots). Slot k is played by Arrangement
+// tracks whose voice is liveInstrumentVoice + k, appears to the mixer as virtual inputs
+// inputFor(k), +1, takes MIDI from its own input assignment, and can run crash-safe.
+// (instrumentSlots, instrumentAutomationSlot and isInstrumentVoice() are in TimelineMusic.h.)
+
 class LiveInstrument {
  public:
-  static constexpr int inputIndex = 256;  // virtual input L; R is inputIndex + 1
+  static constexpr int inputIndex = 256;  // slot 0 virtual input L; R is inputIndex + 1
+  static constexpr int inputFor(int slot) { return inputIndex + 2 * slot; }
+  static constexpr int virtualInputs = 2 * instrumentSlots;
   static constexpr int maxBlock = 8192;
   static constexpr double clock = 48000.0;  // timeline frames per second
 
@@ -54,7 +62,8 @@ class LiveInstrument {
 
   // ---------------------------------------------------------------- message thread
   // sandboxed: host it in a helper process (PluginSandbox.h) so a crash or hang only silences it.
-  juce::String load(juce::AudioPluginFormatManager& formats, const juce::PluginDescription& d, bool sandboxed = false) {
+  // state: restored before the instrument goes live (project recall), so it is never set while it plays.
+  juce::String load(juce::AudioPluginFormatManager& formats, const juce::PluginDescription& d, bool sandboxed, const juce::MemoryBlock* state) {
     if (!d.isInstrument) return "Choose a virtual instrument (a VST3 or AU instrument).";
     if (pluginsafety::isQuarantined(d)) return pluginsafety::quarantineMessage(d);
     juce::String error;
@@ -65,9 +74,12 @@ class LiveInstrument {
       next = formats.createPluginInstance(d, rate, block, error);
     }
     if (!next) return error.isEmpty() ? juce::String("The instrument could not be opened.") : error;
+    if (state && state->getSize() > 0) { next->prepareToPlay(rate, block); next->setStateInformation(state->getData(), (int)state->getSize()); }
     return adopt(std::move(next), d);
   }
-
+  juce::String load(juce::AudioPluginFormatManager& formats, const juce::PluginDescription& d, bool sandboxed = false) {
+    return load(formats, d, sandboxed, nullptr);
+  }
   // Takes an already created instance (also used by tests with a synthetic synth).
   juce::String adopt(std::unique_ptr<juce::AudioPluginInstance> next, const juce::PluginDescription& d) {
     if (!next) return "No instrument.";
@@ -120,14 +132,26 @@ class LiveInstrument {
     resetPlayback = true;
   }
 
+  // The instrument track's mix: gain, pan, mute (mute also covers "another track is soloed"),
+  // gain/pan automation and automation of the instrument's own parameters. Defaults are unity.
+  struct TrackMix {
+    float gain = 1.f, pan = 0.f;
+    bool mute = false;
+    std::vector<AutomationPoint> gainAutomation, panAutomation;
+    std::vector<PluginAutomation> parameters;   // slot == instrumentAutomationSlot
+  };
   // Notes the Arrangement plays through this instrument (all tracks set to it).
-  void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls = {}) {
+  void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls = {}) { setNotes(std::move(notes), std::move(controls), TrackMix()); }
+  void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls, TrackMix mix) {
     std::sort(notes.begin(), notes.end(), [](const MidiNote& a, const MidiNote& b) { return a.start < b.start; });
     std::stable_sort(controls.begin(), controls.end(), [](const MidiControl& a, const MidiControl& b) { return a.frame < b.frame; });
     auto set = std::make_shared<NoteSet>();
     for (auto& n : notes) set->maxLength = std::max(set->maxLength, n.length);
     set->notes = std::move(notes);
     set->controls = std::move(controls);
+    mix.parameters.erase(std::remove_if(mix.parameters.begin(), mix.parameters.end(), [](const PluginAutomation& l) { return l.slot != instrumentAutomationSlot; }), mix.parameters.end());
+    if ((int)mix.parameters.size() > maxParameterLanes) mix.parameters.resize((std::size_t)maxParameterLanes);
+    set->mix = std::move(mix);
     std::shared_ptr<const NoteSet> old;
     {
       const juce::SpinLock::ScopedLockType lock(mutex);
@@ -136,6 +160,24 @@ class LiveInstrument {
       resetPlayback = true;
     }
   }
+  // Replaces only the track mix and parameter lanes (live automation edits while playing):
+  // sounding notes are left alone.
+  void setMix(TrackMix mix) {
+    mix.parameters.erase(std::remove_if(mix.parameters.begin(), mix.parameters.end(), [](const PluginAutomation& l) { return l.slot != instrumentAutomationSlot; }), mix.parameters.end());
+    if ((int)mix.parameters.size() > maxParameterLanes) mix.parameters.resize((std::size_t)maxParameterLanes);
+    auto set = std::make_shared<NoteSet>();
+    {
+      const juce::SpinLock::ScopedLockType lock(mutex);
+      if (playbackNotes) { set->notes = playbackNotes->notes; set->controls = playbackNotes->controls; set->maxLength = playbackNotes->maxLength; }
+    }
+    set->mix = std::move(mix);
+    std::shared_ptr<const NoteSet> old;
+    const juce::SpinLock::ScopedLockType lock(mutex);
+    old = std::move(playbackNotes);
+    playbackNotes = std::move(set);
+    parametersChanged = true;
+  }
+  TrackMix trackMix() const { const juce::SpinLock::ScopedLockType lock(mutex); return playbackNotes ? playbackNotes->mix : TrackMix(); }
   int playbackNoteCount() const { return playbackNotes ? (int)playbackNotes->notes.size() : 0; }
   int playbackControlCount() const { return playbackNotes ? (int)playbackNotes->controls.size() : 0; }
 
@@ -144,6 +186,24 @@ class LiveInstrument {
     const auto scope = fifo.read(fifo.getNumReady());
     for (int i = 0; i < scope.blockSize1; ++i) out.push_back(events[(std::size_t)(scope.startIndex1 + i)]);
     for (int i = 0; i < scope.blockSize2; ++i) out.push_back(events[(std::size_t)(scope.startIndex2 + i)]);
+  }
+
+  // MIDI input assignment (message thread writes, MIDI thread reads): device identifier hash
+  // (0 = every enabled input) and channel (0 = omni, 1-16).
+  std::atomic<juce::int64> midiDeviceHash{0};
+  std::atomic<int> midiChannel{0};
+  juce::String midiDevice;   // identifier, message thread (UI, project)
+  void setMidiInput(const juce::String& deviceIdentifier, int channel) {
+    midiDevice = deviceIdentifier;
+    midiDeviceHash = deviceIdentifier.isEmpty() ? 0 : (juce::int64)deviceIdentifier.hashCode64() | 1;
+    midiChannel = std::clamp(channel, 0, 16);
+  }
+  // MIDI thread: does a message from `sourceHash` belong to this instrument?
+  bool acceptsMidi(juce::int64 sourceHash, const juce::MidiMessage& m) const {
+    const auto want = midiDeviceHash.load(std::memory_order_relaxed);
+    if (want != 0 && want != (sourceHash | 1)) return false;
+    const int channel = midiChannel.load(std::memory_order_relaxed);
+    return channel == 0 || m.getChannel() == 0 || m.getChannel() == channel;
   }
 
   std::atomic<bool> recording{false};
@@ -202,7 +262,9 @@ class LiveInstrument {
         controlsSent = false;
       }
       resetPlayback = false;
+      lastParameter.fill(-1.f);
     }
+    if (parametersChanged) { lastParameter.fill(-1.f); parametersChanged = false; }
     if (playing && !stalled && playbackNotes && !playbackNotes->controls.empty()) {
       const auto& v = playbackNotes->controls;
       auto it = std::lower_bound(v.begin(), v.end(), from, [](const MidiControl& c, Frame f) { return c.frame < f; });
@@ -237,6 +299,18 @@ class LiveInstrument {
     heldFrames = stalled && held ? heldFrames + (end - start) : 0;
     wasPlaying = playing;
 
+    // Automation of the instrument's own parameters, at the start of the block while playing.
+    if (playing && !stalled && playbackNotes && !playbackNotes->mix.parameters.empty()) {
+      const auto& params = plugin->getParameters();
+      const auto& lanes = playbackNotes->mix.parameters;
+      for (std::size_t i = 0; i < lanes.size() && i < lastParameter.size(); ++i) {
+        if (!juce::isPositiveAndBelow(lanes[i].parameter, params.size())) continue;
+        auto* param = params[lanes[i].parameter];
+        const float v = std::clamp(automationAt(lanes[i].points, from, param->getValue()), 0.f, 1.f);
+        if (std::abs(v - lastParameter[i]) > 1e-5f) { param->setValue(v); lastParameter[i] = v; }
+      }
+    }
+
     juce::AudioBuffer<float> view(work.getArrayOfWritePointers(), work.getNumChannels(), n);
     view.clear();
     plugin->processBlock(view, midi);
@@ -246,6 +320,22 @@ class LiveInstrument {
     fault = false;
     std::copy(ptrs[0], ptrs[0] + n, left.begin());
     std::copy(ptrs[1], ptrs[1] + n, right.begin());
+    // Track gain / pan / mute (and their automation), ramped across the block. Unity by default,
+    // so an instrument without a track sounds exactly as before.
+    {
+      float g = 1.f, pan = 0.f;
+      if (playbackNotes) {
+        const auto& mx = playbackNotes->mix;
+        g = mx.mute ? 0.f : (playing ? automationAt(mx.gainAutomation, start, mx.gain) : mx.gain);
+        pan = std::clamp(playing ? automationAt(mx.panAutomation, start, mx.pan) : mx.pan, -1.f, 1.f);
+      }
+      const float targetL = g * std::min(1.f, 1.f - pan), targetR = g * std::min(1.f, 1.f + pan);
+      if (targetL != 1.f || targetR != 1.f || mixL != 1.f || mixR != 1.f) {
+        const float stepL = (targetL - mixL) / (float)n, stepR = (targetR - mixR) / (float)n;
+        for (int i = 0; i < n; ++i) { mixL += stepL; mixR += stepR; left[(std::size_t)i] *= mixL; right[(std::size_t)i] *= mixR; }
+      }
+      mixL = targetL; mixR = targetR;
+    }
     float p = 0.f;
     for (int i = 0; i < n; ++i) p = std::max(p, std::max(std::abs(left[(std::size_t)i]), std::abs(right[(std::size_t)i])));
     peak = std::max(p, peak.load() * 0.9f);
@@ -255,7 +345,11 @@ class LiveInstrument {
   const float* rightChannel() const { return right.data(); }
 
  private:
-  struct NoteSet { std::vector<MidiNote> notes; std::vector<MidiControl> controls; Frame maxLength = 0; };
+  static constexpr int maxParameterLanes = 64;
+  struct NoteSet { std::vector<MidiNote> notes; std::vector<MidiControl> controls; Frame maxLength = 0; TrackMix mix; };
+  float mixL = 1.f, mixR = 1.f;
+  bool parametersChanged = false;
+  std::array<float, maxParameterLanes> lastParameter = [] { std::array<float, maxParameterLanes> a{}; a.fill(-1.f); return a; }();
   bool controlsSent = false;
   void push(const RecordedMidiEvent& e) {
     const auto scope = fifo.write(1);
@@ -263,7 +357,7 @@ class LiveInstrument {
     else droppedEvents.fetch_add(1, std::memory_order_relaxed);
   }
 
-  juce::SpinLock mutex;
+  mutable juce::SpinLock mutex;
   std::unique_ptr<juce::AudioPluginInstance> plugin;
   std::atomic<bool> present{false};
   juce::PluginDescription description;

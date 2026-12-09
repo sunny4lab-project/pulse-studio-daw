@@ -12,10 +12,14 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  juce::TextButton edit{"Open MIDI / Automation"},import{"Import MIDI / edit notes"};
  juce::Label status,midiInput,grid,voice;
  // Live instrument (VSTi) and transport-locked MIDI overdub.
+ // Instrument rack: the page works on one slot at a time (slot selector); each slot keeps its own
+ // plugin, MIDI input assignment, editor window and crash-safe setting.
+ int slot=0,recordSlot=0;juce::ComboBox slotBox,midiDevice,midiChannel;juce::TextButton mixerChannel{"Mixer channel"},latency{"Latency..."};std::unique_ptr<juce::MidiOutput> probeOutput;juce::Array<juce::MidiDeviceInfo> midiDevices;
+ pulse::LiveInstrument& live(){return e.instrumentSlot(slot);}
  juce::Label liveName,liveStatus,overdubStatus;juce::ToggleButton liveSandbox{"Load in a separate process (crash-safe)"};juce::TextButton loadLive{"Load instrument..."},editorLive{"Editor"},unloadLive{"Unload"},overdub{"Overdub"},undoOverdub{"Undo overdub"};juce::ComboBox target;
  pulse::MidiOverdub recorder;std::vector<pulse::RecordedMidiEvent> incoming;bool wasPlaying=false;double lastPosition=0;std::vector<pulse::MidiNote> pendingTake;std::vector<pulse::MidiControl> pendingControls;int pendingTrack=-1;
  struct UndoOverdub{int track;std::vector<pulse::MidiNote> notes;int instrument;std::vector<pulse::MidiControl> controls;};std::optional<UndoOverdub> undoState;
- std::unique_ptr<juce::DocumentWindow> editorWindow;juce::Component::SafePointer<juce::DialogWindow> browserDialog;juce::StringArray trackNames;
+ std::array<std::unique_ptr<juce::DocumentWindow>,pulse::instrumentSlots> editorWindows;juce::Component::SafePointer<juce::DialogWindow> browserDialog;juce::StringArray trackNames;
  struct Note {float start=0,length=0;int pitch=60;};
  std::vector<Note> notes;
  int trackCount=0;
@@ -29,20 +33,32 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  }
 public:
  std::function<void()> onEdit;
+ std::function<juce::String(int)> onCreateChannel;   // adds a mixer channel patched to slot k (app)
  explicit InstrumentsPage(Engine& engine):e(engine){
   for(auto& b:select){addAndMakeVisible(b);b.onClick=[this]{if(onEdit)onEdit();};}
   for(auto* b:{&edit,&import}){addAndMakeVisible(b);b->onClick=[this]{if(onEdit)onEdit();};}
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);status.setJustificationType(juce::Justification::centredLeft);
   for(auto* field:{&midiInput,&grid,&voice}){addAndMakeVisible(field);PulseTheme::style(*field,12);field->setColour(juce::Label::backgroundColourId,PulseTheme::header);field->setColour(juce::Label::outlineColourId,PulseTheme::border);}
   for(auto* field:{&midiInput,&grid,&voice})field->setVisible(false);
-  for(auto* c:std::array<juce::Component*,10>{&liveName,&liveStatus,&overdubStatus,&loadLive,&editorLive,&unloadLive,&overdub,&undoOverdub,&target,&liveSandbox})addAndMakeVisible(c);
+  for(auto* c:std::array<juce::Component*,14>{&liveName,&liveStatus,&overdubStatus,&loadLive,&editorLive,&unloadLive,&overdub,&undoOverdub,&target,&liveSandbox,&slotBox,&midiDevice,&midiChannel,&mixerChannel})addAndMakeVisible(c);
+  slotBox.setTooltip("Instrument rack: each instrument has its own plugin, MIDI input, mixer inputs and Arrangement tracks");fillSlots();slotBox.setSelectedId(1,juce::dontSendNotification);
+  slotBox.onChange=[this]{if(live().recording.load()){slotBox.setSelectedId(slot+1,juce::dontSendNotification);overdubStatus.setText("Stop the overdub before switching instruments.",juce::dontSendNotification);return;}slot=juce::jlimit(0,pulse::instrumentSlots-1,slotBox.getSelectedId()-1);showMidiAssignment();updateLive();};
+  midiDevice.setTooltip("MIDI input that plays this instrument");midiChannel.setTooltip("MIDI channel (Omni = all channels)");
+  midiChannel.addItem("Omni",1);for(int c=1;c<=16;++c)midiChannel.addItem("Ch "+juce::String(c),c+1);
+  midiDevice.onChange=[this]{applyMidiAssignment();};midiChannel.onChange=[this]{applyMidiAssignment();};
+  mixerChannel.setTooltip("Add a mixer channel patched to this instrument (gain, pan, mute, solo, inserts, buses, broadcast)");
+  mixerChannel.onClick=[this]{if(onCreateChannel)overdubStatus.setText(onCreateChannel(slot),juce::dontSendNotification);};
+  latency.setTooltip("Measure MIDI input latency: connect a MIDI cable (or loopback port) from a MIDI output to this instrument's MIDI input, then choose that output");
+  latency.onClick=[this]{showLatencyMenu();};addAndMakeVisible(latency);
+  e.midiLatency.onFinished=[this](const pulse::midilatency::Stats& st){probeOutput.reset();overdubStatus.setText(latencyText(st),juce::dontSendNotification);latency.setButtonText("Latency...");};
+  fillMidiDevices();showMidiAssignment();
   liveSandbox.setTooltip("Run the instrument in a helper process: if it crashes or hangs, only the instrument goes silent and Pulse Studio keeps running. Costs a little CPU per block.");
   PulseTheme::style(liveName,13,true);for(auto* l:{&liveStatus,&overdubStatus}){PulseTheme::style(*l,11,false,PulseTheme::muted);l->setJustificationType(juce::Justification::centredLeft);}
   loadLive.setTooltip("Choose a VST3/AU instrument. It plays from every enabled MIDI input and from Arrangement tracks set to Live instrument, and appears in the mixer as the inputs Live instrument L/R.");
-  loadLive.onClick=[this]{openInstrumentBrowser();};unloadLive.onClick=[this]{closeEditor();e.instrument.unload();updateLive();};editorLive.onClick=[this]{openEditor();};
+  loadLive.onClick=[this]{openInstrumentBrowser();};unloadLive.onClick=[this]{closeEditor();live().unload();fillSlots();updateLive();};editorLive.onClick=[this]{openEditor();};
   overdub.setClickingTogglesState(true);overdub.setTooltip("While the transport plays, record what you play into the selected track. The take is added when the transport stops (existing notes are kept).");
   overdub.onClick=[this]{const bool on=overdub.getToggleState();if(on&&target.getSelectedId()<1){overdub.setToggleState(false,juce::dontSendNotification);overdubStatus.setText("Choose the track to record into.",juce::dontSendNotification);return;}
-   e.instrument.recording=on;if(!on&&!e.transport.isPlaying())finishTake();updateLive();};
+   if(on)recordSlot=slot;live().recording=on;if(!on&&!e.transport.isPlaying())finishTake();updateLive();};
   undoOverdub.setTooltip("Remove the last overdub take");undoOverdub.onClick=[this]{undoLastOverdub();};
   target.setTextWhenNothingSelected("Record into track...");target.setTooltip("Arrangement track that overdubs are added to");
   startTimerHz(15);liveStatus.setText("Load a VST3/AU instrument to play it from a MIDI keyboard.",juce::dontSendNotification);updateLive();
@@ -59,7 +75,7 @@ public:
   repaint();
  }
  void paint(juce::Graphics& g)override{
-  g.fillAll(PulseTheme::bgPrimary);card(g,libraryRect,"Instrument library");card(g,controlRect,"Live instrument & MIDI overdub");card(g,rollRect,"Piano roll - current arrangement");
+  g.fillAll(PulseTheme::bgPrimary);card(g,libraryRect,"Instrument library");card(g,controlRect,"Instrument rack & MIDI overdub");card(g,rollRect,"Piano roll - current arrangement");
   auto table=libraryRect.reduced(12);table.removeFromTop(45);auto head=table.removeFromTop(26);
   g.setColour(PulseTheme::muted);g.setFont(11.f);g.drawText("Instrument",head.removeFromLeft(head.getWidth()/2),juce::Justification::centredLeft);g.drawText("Engine",head,juce::Justification::centredLeft);
   constexpr const char* names[]={"Sine Synth","Electric Keys","Organ","Pluck"};
@@ -81,25 +97,43 @@ public:
    }
   }
  }
- ~InstrumentsPage()override{stopTimer();closeEditor();if(browserDialog!=nullptr)browserDialog->exitModalState(0);}
+ ~InstrumentsPage()override{stopTimer();e.midiLatency.cancel();e.midiLatency.onFinished=nullptr;for(auto& w:editorWindows)w.reset();if(browserDialog!=nullptr)browserDialog->exitModalState(0);}
  // ---- live instrument
  void openInstrumentBrowser(){
   if(browserDialog!=nullptr)return;juce::Component::SafePointer<InstrumentsPage> safe(this);juce::DialogWindow::LaunchOptions o;
   o.content.setOwned(new PluginBrowser(e,[safe](const juce::PluginDescription& d){if(!safe)return;if(safe->browserDialog!=nullptr)safe->browserDialog->exitModalState(0);safe->loadInstrument(d);},true));
-  o.content->setSize(760,520);o.dialogTitle="Choose live instrument";o.dialogBackgroundColour=PulseTheme::bgPrimary;o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;browserDialog=o.launchAsync();}
+  o.content->setSize(760,520);o.dialogTitle="Choose instrument "+juce::String(slot+1);o.dialogBackgroundColour=PulseTheme::bgPrimary;o.escapeKeyTriggersCloseButton=true;o.useNativeTitleBar=true;o.resizable=true;browserDialog=o.launchAsync();}
  juce::String loadInstrument(const juce::PluginDescription& d){
-  closeEditor();const auto error=e.instrument.load(e.pluginFormats,d,liveSandbox.getToggleState());
+  closeEditor();const auto error=live().load(e.pluginFormats,d,liveSandbox.getToggleState());
   if(error.isEmpty())for(auto& device:juce::MidiInput::getAvailableDevices())e.devices.setMidiInputDeviceEnabled(device.identifier,true);
-  if(error.isEmpty())overdubStatus.setText("To hear it, set a mixer channel's input to Live instrument L (and R).",juce::dontSendNotification);else liveStatus.setText(error,juce::dontSendNotification);updateLive();return error;}
+  if(error.isEmpty())overdubStatus.setText("To hear it, use Mixer channel (or set a channel's input to "+inputName(slot)+" L and R).",juce::dontSendNotification);else liveStatus.setText(error,juce::dontSendNotification);fillSlots();updateLive();return error;}
+ static juce::String inputName(int k){return k==0?juce::String("Live instrument"):"Instrument "+juce::String(k+1);}
+ void fillSlots(){const int keep=slotBox.getSelectedId();slotBox.clear(juce::dontSendNotification);
+  for(int k=0;k<pulse::instrumentSlots;++k){auto& i=e.instrumentSlot(k);slotBox.addItem("Instrument "+juce::String(k+1)+(i.loaded()?" - "+i.name():juce::String(" (empty)")),k+1);}
+  slotBox.setSelectedId(keep>0?keep:slot+1,juce::dontSendNotification);}
+ void fillMidiDevices(){midiDevices=juce::MidiInput::getAvailableDevices();const auto keep=live().midiDevice;midiDevice.clear(juce::dontSendNotification);midiDevice.addItem("All MIDI inputs",1);
+  for(int i=0;i<midiDevices.size();++i)midiDevice.addItem(midiDevices[i].name,i+2);}
+ void showMidiAssignment(){const auto& id=live().midiDevice;int sel=1;for(int i=0;i<midiDevices.size();++i)if(midiDevices[i].identifier==id)sel=i+2;
+  if(id.isNotEmpty()&&sel==1){midiDevice.addItem("(not connected) "+id,999);sel=999;}
+  midiDevice.setSelectedId(sel,juce::dontSendNotification);midiChannel.setSelectedId(live().midiChannel.load()+1,juce::dontSendNotification);}
+ void applyMidiAssignment(){const int d=midiDevice.getSelectedId();if(d==999)return;const auto id=d>=2&&d-2<midiDevices.size()?midiDevices[d-2].identifier:juce::String();
+  live().setMidiInput(id,midiChannel.getSelectedId()-1);if(id.isNotEmpty())e.devices.setMidiInputDeviceEnabled(id,true);updateLive();}
+ // Test hooks for the rack.
+ void closeAllEditors(){for(auto& w:editorWindows)w.reset();}
+ void rackChanged(){fillSlots();fillMidiDevices();showMidiAssignment();updateLive();}
+ void selectSlotForTest(int k){slotBox.setSelectedId(k+1,juce::sendNotificationSync);}
+ void setMidiForTest(const juce::String& device,int channel){live().setMidiInput(device,channel);showMidiAssignment();}
  void openEditor(){
-  auto* plugin=e.instrument.instance();if(!plugin)return;
-  if(auto* remote=e.instrument.sandboxed()){liveStatus.setText(remote->showEditorWindow()?"The editor opened in its own window (separate process).":"This instrument has no editor.",juce::dontSendNotification);return;}
+  auto* plugin=live().instance();if(!plugin)return;
+  if(auto* remote=live().sandboxed()){liveStatus.setText(remote->showEditorWindow()?"The editor opened in its own window (separate process).":"This instrument has no editor.",juce::dontSendNotification);return;}
+  auto& editorWindow=editorWindows[(size_t)slot];
   if(editorWindow){editorWindow->toFront(true);return;}
   auto* editor=plugin->createEditorIfNeeded();if(!editor){liveStatus.setText("This instrument has no editor.",juce::dontSendNotification);return;}
   struct Window final:juce::DocumentWindow{std::function<void()> onClose;Window(const juce::String& n):DocumentWindow(n,PulseTheme::bgPrimary,closeButton){}void closeButtonPressed()override{if(onClose)onClose();}};
-  auto w=std::make_unique<Window>(e.instrument.name());w->setUsingNativeTitleBar(true);w->setContentOwned(editor,true);juce::Component::SafePointer<InstrumentsPage> self(this);w->onClose=[self]{juce::MessageManager::callAsync([self]{if(self)self->closeEditor();});};
+  auto w=std::make_unique<Window>("Instrument "+juce::String(slot+1)+" - "+live().name());const int editorSlot=slot;w->setUsingNativeTitleBar(true);w->setContentOwned(editor,true);juce::Component::SafePointer<InstrumentsPage> self(this);w->onClose=[self,editorSlot]{juce::MessageManager::callAsync([self,editorSlot]{if(self)self->closeEditor(editorSlot);});};
   w->centreWithSize(w->getWidth(),w->getHeight());w->setVisible(true);editorWindow=std::move(w);}
- void closeEditor(){editorWindow.reset();}
+ void closeEditor(){editorWindows[(size_t)slot].reset();}
+ void closeEditor(int k){editorWindows[(size_t)juce::jlimit(0,pulse::instrumentSlots-1,k)].reset();}
  // ---- overdub
  void refreshTargets(){
   juce::StringArray names;auto session=e.timelineSession();for(auto& t:session.tracks)names.add(t.name.isEmpty()?juce::String("Track"):t.name);
@@ -115,7 +149,7 @@ public:
   auto session=e.timelineSession();if(!juce::isPositiveAndBelow(pendingTrack,(int)session.tracks.size())){overdubStatus.setText("The overdub track no longer exists; take discarded.",juce::dontSendNotification);pendingTake.clear();pendingControls.clear();return;}
   auto& t=session.tracks[(size_t)pendingTrack];UndoOverdub undo{pendingTrack,t.notes,t.instrument,t.controls};
   for(auto n:pendingTake){n.start=std::clamp<pulse::Frame>(n.start,0,pulse::timelineLimit-1);n.length=std::clamp<pulse::Frame>(n.length,1,pulse::timelineLimit-n.start);t.notes.push_back(n);}
-  std::sort(t.notes.begin(),t.notes.end(),[](auto& a,auto& b){return a.start<b.start;});t.instrument=pulse::liveInstrumentVoice;
+  std::sort(t.notes.begin(),t.notes.end(),[](auto& a,auto& b){return a.start<b.start;});t.instrument=pulse::liveInstrumentVoice+recordSlot;
   for(auto c:pendingControls){c.frame=std::clamp<pulse::Frame>(c.frame,0,pulse::timelineLimit-1);t.controls.push_back(c);}
   std::stable_sort(t.controls.begin(),t.controls.end(),[](auto& a,auto& b){return a.frame<b.frame;});const auto controlCount=pendingControls.size();
   const auto count=pendingTake.size();const auto error=e.setTimeline(std::move(session),e.transport.getCurrentPosition());
@@ -128,16 +162,18 @@ public:
   if(e.setTimeline(std::move(session),e.transport.getCurrentPosition()).isNotEmpty())return false;
   overdubStatus.setText("Removed the last overdub take",juce::dontSendNotification);undoState.reset();refresh();updateLive();return true;}
  void updateLive(){
-  const bool loaded=e.instrument.loaded();liveName.setText(loaded?e.instrument.name():juce::String("No live instrument"),juce::dontSendNotification);
-  editorLive.setEnabled(loaded);unloadLive.setEnabled(loaded);undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());
+  const bool loaded=live().loaded();liveName.setText(loaded?live().name():juce::String("No live instrument"),juce::dontSendNotification);
+  editorLive.setEnabled(loaded);unloadLive.setEnabled(loaded);mixerChannel.setEnabled(loaded);undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());
   overdub.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xffb23b3b));}
  void timerCallback()override{
-  refreshTargets();incoming.clear();e.instrument.drain(incoming);for(auto& ev:incoming)recorder.add(ev);
+  refreshTargets();incoming.clear();e.instrumentSlot(recordSlot).drain(incoming);for(auto& ev:incoming)recorder.add(ev);
+  for(int k=0;k<pulse::instrumentSlots;++k)if(k!=recordSlot){incoming.clear();e.instrumentSlot(k).drain(incoming);}   /* keep the other recorders' queues empty */
+  incoming.clear();
   const bool playing=e.transport.isPlaying();if(playing)lastPosition=e.transport.getCurrentPosition();
   if(wasPlaying&&!playing)finishTake();else if(!playing)commitPending();
   wasPlaying=playing;
-  if(e.instrument.loaded()){const auto devices=juce::MidiInput::getAvailableDevices();int enabled=0;for(auto& d:devices)if(e.devices.isMidiInputDeviceEnabled(d.identifier))++enabled;
-   const juce::String text=e.instrument.stopped()?juce::String("Instrument process stopped (crashed or not responding). Load it again to restart."):e.instrument.fault.load()?juce::String("Output invalid - muted. Check the instrument."):juce::String(enabled)+" MIDI input"+(enabled==1?"":"s")+" | "+juce::String(e.instrument.playbackNoteCount())+" arrangement notes | level "+juce::String(juce::Decibels::gainToDecibels(e.instrument.peak.load(),-100.f),0)+" dB";
+  if(live().loaded()){const auto devices=juce::MidiInput::getAvailableDevices();int enabled=0;for(auto& d:devices)if(e.devices.isMidiInputDeviceEnabled(d.identifier))++enabled;
+   const juce::String text=live().stopped()?juce::String("Instrument process stopped (crashed or not responding). Load it again to restart."):live().fault.load()?juce::String("Output invalid - muted. Check the instrument."):juce::String(enabled)+" MIDI input"+(enabled==1?"":"s")+" | "+juce::String(live().playbackNoteCount())+" arrangement notes | level "+juce::String(juce::Decibels::gainToDecibels(live().peak.load(),-100.f),0)+" dB";
    if(liveStatus.getText()!=text)liveStatus.setText(text,juce::dontSendNotification);}
   if(overdub.getToggleState()&&playing){const auto t="Recording into track "+juce::String(target.getSelectedId())+" - "+juce::String(recorder.noteCount())+" notes so far";if(overdubStatus.getText()!=t)overdubStatus.setText(t,juce::dontSendNotification);}
   undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());}
@@ -147,11 +183,40 @@ public:
  void pollForTest(){timerCallback();}
  bool undoOverdubForTest(){return undoLastOverdub();}
  juce::String overdubStatusForTest()const{return overdubStatus.getText();}
+ // MIDI input latency (hardware acceptance): probes go out of the chosen MIDI output and come back
+ // through the same router as instrument input.
+ void showLatencyMenu(){
+  if(e.midiLatency.isRunning()){e.midiLatency.cancel();probeOutput.reset();latency.setButtonText("Latency...");overdubStatus.setText("MIDI latency measurement cancelled.",juce::dontSendNotification);return;}
+  juce::PopupMenu m;m.addSectionHeader("Send probe notes from (cable back to this input)");
+  const auto outs=juce::MidiOutput::getAvailableDevices();for(int i=0;i<outs.size();++i)m.addItem(i+1,outs[i].name);
+  if(outs.isEmpty())m.addItem(-1,"No MIDI outputs found",false);
+  juce::Component::SafePointer<InstrumentsPage> self(this);
+  m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&latency),[self,outs](int id){if(self&&id>0)self->startLatency(outs[id-1]);});
+ }
+ bool startLatency(const juce::MidiDeviceInfo& out){
+  probeOutput=juce::MidiOutput::openDevice(out.identifier);
+  if(!probeOutput){overdubStatus.setText("Could not open MIDI output "+out.name+".",juce::dontSendNotification);return false;}
+  auto* port=probeOutput.get();
+  if(!startLatencyWith([port](const juce::MidiMessage& m){port->sendMessageNow(m);}))return false;
+  overdubStatus.setText("Measuring MIDI latency through "+out.name+"...",juce::dontSendNotification);return true;
+ }
+ bool startLatencyWith(std::function<void(const juce::MidiMessage&)> send){
+  if(!e.midiLatency.start(std::move(send)))return false;latency.setButtonText("Cancel");return true;
+ }
+ juce::String latencyText(const pulse::midilatency::Stats& st)const{
+  if(!st.valid())return "No probe notes came back ("+juce::String(st.sent)+" sent). Check the cable from the MIDI output to this input and that the input is enabled.";
+  int buffer=0;double rate=0;if(auto* d=e.devices.getCurrentAudioDevice()){buffer=d->getCurrentBufferSizeSamples();rate=d->getCurrentSampleRate();}
+  const int out=e.instrumentSlot(slot).outputLatency.load();
+  auto t=juce::String::formatted("MIDI round trip %.2f ms median (%.2f-%.2f, jitter %.2f), %d/%d returned; input about %.2f ms",st.medianMs,st.minMs,st.maxMs,st.jitterMs,st.received,st.sent,st.inputMs());
+  if(rate>0)t<<juce::String::formatted("; key to sound about %.1f ms at %d samples",pulse::midilatency::playingLatencyMs(st,buffer,out,rate),buffer);
+  return t+".";
+ }
  void resized()override{
   auto r=getLocalBounds().reduced(4);auto top=r.removeFromTop(std::min(285,std::max(200,r.getHeight()*46/100)));auto left=top.removeFromLeft(top.getWidth()*51/100);libraryRect=left.reduced(2);controlRect=top.reduced(2);rollRect=r.reduced(2);
   auto rows=libraryRect.reduced(12);rows.removeFromTop(45+26);
   for(auto& button:select){auto line=rows.removeFromTop(37);button.setBounds(line.removeFromRight(86).reduced(3,5));}
-  auto controls=controlRect.reduced(12);controls.removeFromTop(45);{auto row=controls.removeFromTop(28);unloadLive.setBounds(row.removeFromRight(64).reduced(1));editorLive.setBounds(row.removeFromRight(64).reduced(1));loadLive.setBounds(row.removeFromRight(124).reduced(1));liveName.setBounds(row.reduced(2,0));}
+  auto controls=controlRect.reduced(12);controls.removeFromTop(45);{auto row=controls.removeFromTop(28);unloadLive.setBounds(row.removeFromRight(64).reduced(1));editorLive.setBounds(row.removeFromRight(64).reduced(1));loadLive.setBounds(row.removeFromRight(124).reduced(1));slotBox.setBounds(row.reduced(1));liveName.setVisible(false);}
+  {auto row=controls.removeFromTop(28);mixerChannel.setBounds(row.removeFromRight(110).reduced(1));latency.setBounds(row.removeFromRight(78).reduced(1));midiChannel.setBounds(row.removeFromRight(80).reduced(1));midiDevice.setBounds(row.reduced(1));}
   {auto row=controls.removeFromTop(24);liveSandbox.setBounds(row.removeFromRight(std::min(270,row.getWidth()/2)));liveStatus.setBounds(row);}controls.removeFromTop(6);
   {auto row=controls.removeFromTop(28);undoOverdub.setBounds(row.removeFromRight(104).reduced(1));overdub.setBounds(row.removeFromRight(84).reduced(1));target.setBounds(row.reduced(1));}
   overdubStatus.setBounds(controls.removeFromTop(24));controls.removeFromTop(6);edit.setBounds(controls.removeFromTop(28));

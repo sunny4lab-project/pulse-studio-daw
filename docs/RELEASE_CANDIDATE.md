@@ -1,11 +1,12 @@
-# Pulse Studio 0.29.0 · release candidate 1 (0.29.0-rc1)
+# Pulse Studio 0.29.0 · release candidate 2 (0.29.0-rc2)
 
 **Status: release candidate, not a production release.** Unsigned. Qualify it on the
 show PC with the [hardware checklist](HARDWARE_ACCEPTANCE.md) before live use.
 
-- Branch: `release-candidate` (integrates PRs #2 → #3 → #4 → #5 on `corrective-audit`).
+- Branch: `rc2`, stacked on `online-update` (PR #6). Integrates into `release-candidate` only after PR #6 is authorized and merged.
+- Rollback packages: the rc1 packages from run [48011772762](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48011772762) (revision `198fd41`) and 0.28.0. Keep them.
 - Exact source revision, CI run and package hashes: see
-  [development status](DEVELOPMENT_STATUS.md), section *Release candidate 0.29.0 rc1*.
+  [development status](DEVELOPMENT_STATUS.md), section *Release candidate 0.29.0 rc2* (rc1 for the rollback packages).
   Hashes differ between CI runs (the builds are not bit-for-bit reproducible),
   so always compare a package against the manifest from the same run.
 
@@ -22,7 +23,7 @@ script (`showpc-check.ps1`, Windows PowerShell) and the known limitations
 ([OUTSTANDING.md](OUTSTANDING.md), installed as `KNOWN_LIMITATIONS.md`).
 
 **Upgrade from 0.28.0:** install over it. Projects from 0.28.0 open in 0.29.0. Projects
-saved by 0.29.0 use project format 15 and do not open in 0.28.0, so keep a copy of
+saved by 0.29.0-rc2 use project format 16 and do not open in 0.28.0 or rc1, so keep a copy of
 show files before upgrading. **Rollback (Windows):** run the 0.28.0 installer; it asks
 before replacing a newer version (silent installs do not ask). On macOS replace the app;
 on Ubuntu install the older package with `--allow-downgrades`.
@@ -37,8 +38,7 @@ The full list is [OUTSTANDING.md](OUTSTANDING.md). In short:
 - macOS timing has been measured only on the hosted virtual machine, where occasional
   multi-millisecond stalls occur (including one crash-moment callback of 5–6.5 ms in two
   of about ten runs); measure on a physical Mac before live use.
-- One live instrument; quantized timing assumes one project tempo; Broadcast automation
-  covers channel fader and mute only.
+- MIDI latency and tempo-relative Broadcast lanes are implemented; their physical acceptance is in HARDWARE_ACCEPTANCE.md.
 
 ## Publishing a release for the online updater
 
@@ -47,4 +47,4 @@ The full list is [OUTSTANDING.md](OUTSTANDING.md). In short:
 3. CI rebuilds, tests and packages the tag and creates a **draft** GitHub release with `PulseStudio-<v>-Windows-Setup.exe`, `PulseStudio-<v>-macOS.dmg`, `pulse-studio_<v>_amd64.deb` and `SHA256SUMS.txt` (release candidates are marked pre-release).
 4. Review the draft and publish it. Only then does **Check for updates** offer it: stable releases to everyone, pre-releases only with **Include release candidates**.
 
-Nothing is tagged or published yet.
+Nothing is tagged or published yet. rc2 is qualified at `fb2e5cd` (run 48216507845); publishing it needs PR #6 and this branch integrated into `release-candidate` and the owner's approval.

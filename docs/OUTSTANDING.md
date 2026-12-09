@@ -28,12 +28,20 @@ Status words:
 | Full project and scene persistence | Verified | `testScenePersistence` (reopened in a second instance) |
 | Additional independent Broadcast destinations | Verified | `testBroadcastCopies` (Broadcast 2 and 3) |
 | MIDI overdub of sustain, pitch bend and controllers | Verified | `testLiveInstrument` |
-| Arrangement visual parity (approved frame) | Implemented | MIDI parts and track kind; captured at three sizes in CI and compared by eye with the frame (no automated image comparison) |
-| Context menus | Complete as specified | The approved Figma and HTML define only the Project menu, which exists. No further menus are specified; none were invented. |
-| Visual parity of the other eleven Figma frames | Incomplete | Not re-compared in this pass. Recorded in `design/UI_PARITY.md`. |
-| Broadcast automation for pan, buses and broadcast master | Incomplete | Only per-channel fader and mute lanes exist (BC-04). |
-| More than one live instrument | Incomplete | One live instrument by design for now (MIDI-01). |
-| Tempo changes in quantized transitions | Incomplete | Timing assumes one project tempo (LAUNCH-01). |
+| Arrangement visual parity (approved frame) | Verified | MIDI parts and track kind; captured at three sizes in CI and compared by eye with the frame (no automated image comparison) |
+| House mixer controls end to end (MIX-01) | Verified | `testMixerControls` |
+| Arrangement control acceptance (UI-02) | Verified | `testArrangementControls` |
+| Plugin scanning: crash, timeout, cancellation, clean-up (PLUG-01) | Verified | `testPluginScanning` |
+| Output spectrum reference styling (UI-04) | Verified | Approved-frame bars; `PulseStudio-UI-Spectrum.png` capture |
+| Tempo-relative Broadcast automation lanes (BC-04) | Implemented | DSP `testTempoRelativeLanes`; native `testTempoBroadcastAutomation` (recording, playback, tempo and meter changes, jumps, scene recall, project) |
+| Keyboard-only ruler operation (MRK-01) | Verified | `testArrangementControls` |
+| MIDI input latency measurement (MIDI-01) | Verified in software; hardware measurement pending | Instruments **Latency...**; `testMidiLatency`; physical measurement in HARDWARE_ACCEPTANCE §3b |
+| Context menus (Ableton-style) | Verified | Arrangement clip, track-header and lane menus with edit shortcuts and undo: `testArrangementContextMenus`. Project, ruler, marker, insert, channel and broadcast menus as before. |
+| Visual parity of the other eleven Figma frames | Verified | Compared at 1700 × 1000 with native captures (`design/UI_PARITY.md`, 2026-12-08). Corrected: page title with description; AI Engineer review layout. Remaining differences are operator-approved overrides or truthful engine content, listed there. |
+| Broadcast automation for pan, buses and broadcast master | Verified | Channel pan, ten buses, broadcast master and lane editing: `testBroadcastAutomation` (BC-04). |
+| Multiple independent virtual instruments | Verified | Eight-slot rack: MIDI assignment, tracks, routing, gain/pan/mute/solo, editors, state recall, automation, crash isolation: `testInstrumentRack` (MIDI-01). |
+| Tempo changes in quantized transitions | Verified | Tempo map for cues, markers, scenes and click: `testTempoTransitions`, DSP tests (LAUNCH-01). |
+| AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
 
@@ -58,4 +66,5 @@ Status words:
 | macOS `.dmg` and Ubuntu `.deb` with install / upgrade / rollback / uninstall check | Verified in CI |
 | Online update (check, download, SHA-256 verification, install hand-off) | Verified with a local release feed; end-to-end from a published GitHub release pending the first publication |
 | Code signing (Windows Authenticode, macOS Developer ID and notarization) | Credential-blocked |
+| Release candidate 2 (0.29.0-rc2) | Qualified in CI at `fb2e5cd` (run 48216507845; earlier `30e9034` and `4a3050e`) on Windows, macOS and Ubuntu; rc1 packages (run 48011772762) kept as rollback packages |
 | Production release | Not published; needs the hardware items above and signing |

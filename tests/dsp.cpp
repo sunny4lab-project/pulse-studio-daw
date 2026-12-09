@@ -1,4 +1,5 @@
 #include "Dsp.h"
+#include "MixCommands.h"
 #include "ToneDSP.h"
 #include "BroadcastEq.h"
 #include "MasterDSP.h"
@@ -230,6 +231,27 @@ static void testLaunchQuantize(){
  assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,9.0)-9.0)<1e-9);
  assert(std::abs(boundaryAfter(3.1,120,4,Quantize::Section,3.0)-4.0)<1e-9);   // section already ended: next bar
  assert(std::abs(boundaryAfter(1.0,90,3,Quantize::Bar)-2.0)<1e-9);           // 3/4 at 90: bar = 2 s
+ {// tempo map: constant map matches the constant-tempo function exactly
+  TempoMap c;c.bpm=120;c.beatsPerBar=4;
+  for(double t:{0.0,0.3,3.1,4.0,7.99,123.456})for(auto q:{Quantize::Beat,Quantize::Bar,Quantize::Immediate})assert(boundaryAfter(t,c,q)==boundaryAfter(t,120,4,q));
+  assert(boundaryAfter(3.1,c,Quantize::Section,9.0)==9.0);
+  // 120 bpm 4/4 for bars 1-4 (8 s), then 60 bpm 3/4 from bar 5 (bar = 3 s), then 240 bpm 4/4 from bar 7
+  TempoMap m=c;assert(m.set(5,60,3));assert(m.set(7,240,4));assert(!m.set(1,100,4));assert(!m.set(9,10,4));assert(m.count==2);
+  assert(m.segment(1).start==8.0&&m.segment(2).start==14.0);
+  assert(std::abs(m.secondsAtBar(5)-8.0)<1e-12&&std::abs(m.secondsAtBar(6)-11.0)<1e-12&&std::abs(m.secondsAtBar(7)-14.0)<1e-12&&std::abs(m.secondsAtBar(8)-15.0)<1e-12);
+  assert(boundaryAfter(3.1,m,Quantize::Bar)==4.0);                    // before the change: unchanged
+  assert(boundaryAfter(7.6,m,Quantize::Beat)==8.0);                   // a change is a beat boundary
+  assert(boundaryAfter(7.9,m,Quantize::Bar)==8.0);
+  assert(std::abs(boundaryAfter(8.2,m,Quantize::Beat)-9.0)<1e-9);     // 60 bpm beats
+  assert(std::abs(boundaryAfter(8.2,m,Quantize::Bar)-11.0)<1e-9);     // 3/4 bar at 60 bpm
+  assert(std::abs(boundaryAfter(12.5,m,Quantize::Bar)-14.0)<1e-9);    // capped at the next change
+  assert(std::abs(boundaryAfter(14.1,m,Quantize::Beat)-14.25)<1e-9);  // 240 bpm
+  assert(std::abs(boundaryAfter(14.1,m,Quantize::Section,20.0)-20.0)<1e-9);
+  int bar=0,beat=0;m.barBeatAt(9.5,bar,beat);assert(bar==5&&beat==2);m.barBeatAt(14.6,bar,beat);assert(bar==7&&beat==3);m.barBeatAt(15.1,bar,beat);assert(bar==8&&beat==1);m.barBeatAt(3.9,bar,beat);assert(bar==2&&beat==4);
+  assert(m.tempoAt(10.0)==60.0&&m.beatsAt(10.0)==3&&m.tempoAt(1.0)==120.0);
+  assert(m.remove(5)&&m.count==1&&m.changes[0].bar==7&&std::abs(m.secondsAtBar(7)-12.0)<1e-12);
+  SharedTempo shared;shared.write(m);TempoMap copy;assert(shared.read(copy)&&copy==m);
+ }
  assert(barAt(0,120,4)==1&&barAt(1.999,120,4)==1&&barAt(2.0,120,4)==2&&barAt(33.0,120,4)==17);
  assert(quantizeFromInt(9)==Quantize::Section&&quantizeFromInt(-2)==Quantize::Immediate);
  // Block split: boundary 100 samples into a 256-sample block; jump to 10 s.
@@ -283,6 +305,29 @@ static void testBroadcastAutomation(){
  // Reconcile keeps lanes with their channel names across reordering.
  L.reconcile({"Choir","Pastor","New"});assert(L.size()==3&&!L.has(0)&&L.has(1)&&!L.has(2)&&L.lane(1)->name=="Pastor");
  L.clear(1);assert(!L.has(1));
+ {// Pan: written, interpolated, thinned with gain, encoded only when non-zero, decodes old 3-field points.
+  Lanes P;P.resize(1);float pdb,pan;bool pm;
+  for(int k=0;k<=30;++k){double t=k/30.0;assert(P.write(0,t,-6.f,false,-1.f+2.f*(float)(k/30.0),"Vox"));}
+  P.endPass(0);assert(P.lane(0)->points.size()<=3);
+  assert(P.valueAt(0,.5,pdb,pm,pan)&&std::abs(pan)<.02f&&std::abs(pdb+6.f)<1e-3f);
+  assert(P.valueAt(0,1.0,pdb,pm,pan)&&std::abs(pan-1.f)<1e-4f);
+  assert(!P.write(0,2.0,0.f,false,std::nanf(""),"Vox"));
+  std::vector<Point> q;assert(Lanes::decode(Lanes::encode(P.lane(0)->points),q)&&q.size()==P.lane(0)->points.size()&&std::abs(q.back().pan-1.f)<1e-3f);
+  assert(Lanes::decode("1.0:-3.00:0 2.0:-3.00:1:-0.500",q)&&q.size()==2&&q[0].pan==0.f&&std::abs(q[1].pan+.5f)<1e-6f);
+  assert(!Lanes::decode("1:0:0:2",q)&&!Lanes::decode("1:0:0:0.5x",q)&&!Lanes::decode("1:0:0:0.5:1",q));
+  assert(Lanes::encode({{1.0,-3.f,false,0.f}})=="1.000000:-3.00:0");                // unchanged format without pan
+  // Editing: add, replace, move between neighbours, remove, clear a range, find.
+  Lanes E;E.resize(1);
+  assert(E.setPoint(0,{1.0,-10.f,false,0.f})&&E.setPoint(0,{3.0,-20.f,false,.5f})&&E.setPoint(0,{2.0,-15.f,true,0.f}));
+  assert(E.lane(0)->points.size()==3&&E.lane(0)->points[1].t==2.0);
+  assert(E.setPoint(0,{2.0,-12.f,false,0.f})&&E.lane(0)->points.size()==3&&E.lane(0)->points[1].db==-12.f);
+  assert(E.setPoint(0,{4.0,99.f,false,9.f})&&E.lane(0)->points.back().db==maxDb&&E.lane(0)->points.back().pan==1.f);
+  assert(E.movePoint(0,1,9.0,-30.f,0.f)&&E.lane(0)->points[1].t<3.0&&E.lane(0)->points[1].t>2.99&&E.lane(0)->points[1].db==-30.f);  // stays before its neighbour
+  assert(E.pointNear(0,1.02,.05)==0&&E.pointNear(0,1.2,.05)==-1);
+  assert(E.removePoint(0,0)&&E.lane(0)->points.size()==3&&!E.removePoint(0,7));
+  assert(E.clearRange(0,2.5,3.5)==2&&E.lane(0)->points.size()==1);
+  E.write(0,10.0,0.f,false);assert(!E.setPoint(0,{11.0,0.f,false,0.f}));E.endAllPasses();   // not while a pass is recording
+ }
  // Ride journal: one snapshot a second; "before riding" and N seconds ago.
  RideJournal J;assert(!J.at(10,30));
  J.record(0,{1.f});assert(!J.active()&&!J.at(0,-1));
@@ -341,4 +386,86 @@ static void testChannelSpectrum(){
  v.spectrum={.01f,.02f,.05f,.1f,.2f,.05f,.05f,.02f,.01f};
  list=evaluate({v,g},{});assert(std::any_of(list.begin(),list.end(),[](const Suggestion& s){return s.channel==1&&s.action==Action::setPresenceCut&&s.detail.find("1.25-5 kHz")!=std::string::npos;}));
 }
-int main(){testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+static void testMixCommands(){
+ using namespace pulse::mixai;using namespace pulse::mixai::commands;
+ auto ch=[](const char* name,int role,float peak,float ms){ChannelState c;c.name=name;c.role=role;c.peak=peak;c.meanSquare=ms;c.band={1,1,1};c.fader=1.f;c.onBroadcast=true;c.broadcastGain=1.f;return c;};
+ MixState s;s.channels={ch("Lead",leadVocal,.5f,.01f),ch("Kick",drums,.9f,.02f),ch("Bass",bass,.6f,.0001f),ch("Keys",keysGuitar,.4f,.05f)};
+ s.channels[0].band={1,1,3};   // bright voice
+ s.plugins={{"Pulse Master","Pulse Audio","Mastering",false},{"Fab EQ","Vendor","EQ",false},{"Big Synth","Vendor","Synth",true}};
+ Planner planner;
+ // Unknown request: no plan, explanation.
+ auto none=planner.plan("make it nice",s);assert(none.changes.empty()&&!none.error.empty());
+ // Vocal processing: HPF, compressor, de-esser on the voice only.
+ auto v=planner.plan("Tighten up the vocals",s);assert(v.intents.size()==1&&v.intents[0]==Intent::vocal);
+ auto find=[](const Plan& p,Param x,int channel=-2){return std::find_if(p.changes.begin(),p.changes.end(),[&](const Change& c){return c.param==x&&(channel==-2||c.channel==channel);});};
+ assert(find(v,Param::highPassHz,0)!=v.changes.end()&&find(v,Param::highPassHz,0)->value==90.f);
+ assert(find(v,Param::compRatio,0)!=v.changes.end()&&find(v,Param::deEssDb,0)!=v.changes.end());
+ assert(std::all_of(v.changes.begin(),v.changes.end(),[](const Change& c){return c.channel==0;}));
+ // Locked channels are never planned.
+ {auto l=s;l.channels[0].locked=true;auto p=planner.plan("vocal processing",l);assert(p.changes.empty()&&!p.notes.empty());}
+ // Balance: the quiet bass is raised toward its role level, at most 6 dB.
+ auto b=planner.plan("balance the band",s);auto bass=find(b,Param::faderDb,2);assert(bass!=b.changes.end()&&bass->value>0.f&&bass->value<=3.5f);
+ assert(find(b,Param::faderDb,0)==b.changes.end());   // the reference voice is not moved
+ auto keys=find(b,Param::faderDb,3);assert(keys!=b.changes.end()&&keys->value<0.f&&keys->value>=-6.f);
+ // Named louder: +3 dB on that channel only.
+ auto up=planner.plan("make the keys louder",s);assert(up.changes.size()==1&&up.changes[0].channel==3&&std::abs(up.changes[0].value-3.f)<1e-4f);
+ // EQ correction: muddy keys get a 250 Hz cut within bounds.
+ auto e=planner.plan("the keys sound muddy",s);auto mud=find(e,Param::eqGainDb,3);assert(mud!=e.changes.end()&&mud->band==4&&mud->value==-2.5f);
+ // Dynamics: role ratios.
+ auto d=planner.plan("compress everything",s);assert(find(d,Param::compRatio,2)->value==4.f&&find(d,Param::compRatio,1)->value==2.5f);
+ // Broadcast: speech-forward sends, broadcast master toward -16 LUFS, never past -1 dBTP.
+ s.broadcastActive=true;s.broadcastShortLufs=-22.f;s.broadcastTruePeakDb=-2.f;
+ auto bc=planner.plan("get the broadcast mix ready",s);auto bm=std::find_if(bc.changes.begin(),bc.changes.end(),[](const Change& c){return c.param==Param::broadcastMasterDb;});
+ assert(bm!=bc.changes.end()&&std::abs(bm->value-1.f)<1e-4f);   // limited by 1 dB of true-peak headroom
+ // Mastering: limiter on, ceiling -1, bounded master step, installed mastering plugin recommended (not instruments).
+ s.master.shortLufs=-24.f;s.master.truePeakDb=-8.f;s.masterDb=-6.f;
+ auto m=planner.plan("master to -14 LUFS",s);
+ assert(find(m,Param::limiterOn)!=m.changes.end()&&find(m,Param::masterDb)->value==-3.f);
+ assert(std::any_of(m.notes.begin(),m.notes.end(),[](const std::string& n){return n.find("Pulse Master")!=std::string::npos;}));
+ assert(std::none_of(m.notes.begin(),m.notes.end(),[](const std::string& n){return n.find("Big Synth")!=std::string::npos;}));
+ // Several intents in one command; a parameter appears once, keeping its original previous value.
+ auto all=planner.plan("vocal clarity and compress the vocals",s);
+ assert(std::count_if(all.changes.begin(),all.changes.end(),[](const Change& c){return c.channel==0&&c.param==Param::compRatio;})==1);
+ assert(find(all,Param::compRatio,0)->previous==1.f);
+}
+
+
+static void testTempoRelativeLanes(){
+ using namespace pulse::bcauto;namespace L=pulse::launch;
+ L::TempoMap map;map.bpm=120;map.beatsPerBar=4;   // 2 s bars
+ Lanes lanes;lanes.resize(2);lanes.setTempo(map);
+ // Inverse of barPosition, across a tempo change (bar 5 at 60 bpm: 4 s bars from 8 s) and a meter change (bar 7, 3/4 at 60).
+ assert(map.set(5,60,4));assert(map.set(7,60,3));lanes.setTempo(map);
+ for(double s:{0.0,1.0,7.9,8.0,10.0,15.9,16.0,17.5,40.0})assert(std::abs(map.secondsAtBarPosition(map.barPosition(s))-s)<1e-9);
+ assert(std::abs(map.secondsAtBarPosition(4.5)-10.0)<1e-9);assert(std::abs(map.secondsAtBarPosition(6.5)-17.5)<1e-9);
+ map=L::TempoMap{};map.bpm=120;map.beatsPerBar=4;lanes.setTempo(map);
+ // Lane 0 tempo-relative, lane 1 time-based; same write over 4..8 s (bars 3..5 at 120 bpm).
+ assert(lanes.setTempoRelative(0,true)&&lanes.tempoRelative(0)&&!lanes.tempoRelative(1));
+ for(int k=0;k<=40;++k){const double t=4.0+k*0.1;const float db=-30.f+20.f*k/40.f;assert(lanes.write(0,t,db,false));assert(lanes.write(1,t,db,false));}
+ lanes.endAllPasses();
+ assert(std::abs(lanes.lane(0)->points.front().t-2.0)<1e-9&&std::abs(lanes.lane(0)->points.back().t-4.0)<1e-9);   // stored in bars
+ float a,b;bool m;
+ assert(lanes.valueAt(0,6.0,a,m)&&lanes.valueAt(1,6.0,b,m)&&std::abs(a+20.f)<.01f&&std::abs(b+20.f)<.01f);
+ // Tempo halves from bar 2: bar 3 now starts at 6 s, bar 4 at 10 s. The tempo lane follows; the time lane does not.
+ map.set(2,60,4);lanes.setTempo(map);
+ assert(lanes.valueAt(0,10.0,a,m)&&std::abs(a+20.f)<.01f);   // middle of the ride is still at bar 4
+ assert(lanes.valueAt(1,6.0,b,m)&&std::abs(b+20.f)<.01f);     // time-based: unchanged
+ assert(std::abs(lanes.pointSeconds(0,0)-6.0)<1e-9);
+ // Meter change at bar 4 (3/4 at 60 bpm: 3 s bars): bar 4 starts at 10 s, bar 5 at 13 s.
+ map.set(4,60,3);lanes.setTempo(map);assert(lanes.valueAt(0,13.0,a,m)&&std::abs(a+10.f)<.01f);
+ // Editing in seconds on a tempo lane: setPoint / pointNear / movePoint / clearRange.
+ assert(lanes.setPoint(0,{11.5,-3.f,false,0.f}));const int i=lanes.pointNear(0,11.5,1e-6);assert(i>=0&&std::abs(lanes.lane(0)->points[(size_t)i].t-3.5)<1e-9);
+ assert(lanes.movePoint(0,i,11.0,-4.f,0.f)&&std::abs(lanes.pointSeconds(0,i)-11.0)<1e-6);
+ assert(lanes.clearRange(0,10.9,11.1)==1);
+ // A jump of more than half a second while writing starts a new pass (judged in seconds).
+ lanes.write(0,20.0,-6.f,false);lanes.write(0,20.1,-6.f,false);lanes.write(0,25.0,-1.f,false);assert(lanes.valueAt(0,20.05,a,m)&&std::abs(a+6.f)<.01f);
+ lanes.endAllPasses();
+ // Switching back to seconds keeps every point's time.
+ std::vector<double> before;for(int k=0;k<(int)lanes.lane(0)->points.size();++k)before.push_back(lanes.pointSeconds(0,k));
+ assert(lanes.setTempoRelative(0,false)&&!lanes.tempoRelative(0));
+ for(int k=0;k<(int)before.size();++k)assert(std::abs(lanes.lane(0)->points[(size_t)k].t-before[(size_t)k])<1e-6);
+ // reconcile keeps the flag.
+ lanes.setTempoRelative(1,true);lanes.setName(1,"Pastor");lanes.reconcile({"Other","Pastor"});assert(lanes.tempoRelative(1)&&!lanes.tempoRelative(0));
+}
+
+int main(){testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

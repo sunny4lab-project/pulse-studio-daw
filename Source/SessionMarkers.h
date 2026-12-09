@@ -1,4 +1,5 @@
 #pragma once
+#include "LaunchQuantize.h"
 #include <juce_core/juce_core.h>
 #include <algorithm>
 #include <cmath>
@@ -133,5 +134,11 @@ inline juce::String barBeatAt(double seconds,int bpm,int beatsPerBar){
 inline double barsIn(double seconds,int bpm,int beatsPerBar){
  return std::max(0.0,seconds)/(60.0/std::max(1,bpm)*std::max(1,beatsPerBar));
 }
+
+// The same with a tempo map (tempo changes): bar.beat, and bars between two times.
+inline juce::String barBeatAt(double seconds,const pulse::launch::TempoMap& map){
+ int bar=1,beat=1;map.barBeatAt(seconds,bar,beat);return juce::String(bar)+"."+juce::String(beat);
+}
+inline double barsBetween(double from,double to,const pulse::launch::TempoMap& map){return std::max(0.0,map.barPosition(to)-map.barPosition(from));}
 
 } // namespace pulse

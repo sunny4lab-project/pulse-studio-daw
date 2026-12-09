@@ -173,3 +173,48 @@ The macOS outliers come from the shared virtual machine; re-measure on a physica
 All packages are unsigned (`code_signed: false`). Each artifact carries `build.json` with the source SHA, run, attempt, runner and these hashes.
 
 **Open timing observation (macOS VM).** At `ab00aa8` the corrective-audit push run 48007185471 failed `testSandboxInstrument` on macOS with one 5.05 ms callback at the moment the instrument helper crashed (limit 4.8 ms); the release-candidate run of the same SHA (48007202768) passed. Diagnostics added since show the time is spent inside the bounded spin for the helper's reply, so the thread was not running; the test now runs on a thread scheduled like a device callback (period = block). Four further hosted runs passed (worst 2.69–3.26 ms). The limit was not changed. Treat crash-moment timing on macOS as unqualified until measured on a physical Mac.
+
+### Release candidate 0.29.0 rc2 · 2026-12-08 (branch `rc2`, on `online-update` 65c1750)
+
+PR #6 (online update) passed Windows, macOS and Ubuntu CI at `65c175014e211da277393f16fb5f7ff35bafee7e`; it is prepared for integration into `release-candidate` but not merged (merging needs the owner's authorization). rc2 builds on it:
+
+| Commit | Change | Local evidence (Ubuntu, Xvfb) |
+| --- | --- | --- |
+| `eef94a8` | Tempo-aware transitions (tempo map, project format 16) | `testTempoTransitions`, `testCueLaunch`, `testSessionMarkers`, DSP tests |
+| `8a43fee` | Broadcast automation: pan, buses, master, lane editor | `testBroadcastAutomation`, DSP tests |
+| `ee87f0a` | Instrument rack (8 independent crash-safe instruments) | `testInstrumentRack`, `testLiveInstrument`, `testSandboxInstrument` |
+| `c861672` | Arrangement context menus, shortcuts, undo | `testArrangementContextMenus` |
+| `cb00121` | AI Control Room commands | `testAiControlRoom`, DSP `testMixCommands` |
+| `4a58588` | UI parity with the eleven outstanding frames | `--capture-ui` at 864, 1360 and 1700 px |
+
+Full local native suite: 36/36 groups passed; CTest passed.
+
+**Qualified revision `4a3050eaa7d1032105ec406c9632eaf52d6713ab`**, run [48186606400](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48186606400) (push to `rc2`):
+
+| Platform | Build, CTest, native groups | Packaging check | Artifact SHA-256 (this run only) |
+| --- | --- | --- | --- |
+| Windows (windows-latest) | Passed; 36/36 groups | Install, upgrade in place, rollback to release, uninstall: passed | `PulseStudio-Setup.exe` A8FDE1F509A1DFE0BCFEC23A6580051FD36919476B98937AEFDFEE3EFBDE92B8; `Pulse Studio.exe` 583E734CED62E024317A23A181A333A593BB80279C8C8A8EA8367546A6C195B1 |
+| macOS (macos-latest, virtual M1) | Passed; 36/36 groups | Install, upgrade, rollback, removal: passed | `PulseStudio-0.29.0-macOS.dmg` 345FE4D3EB66616E46DC66E980BE95409D15E44F069D20E7A25BB097AC71B06F; executable 53D4C5167B0AEE3142A365C585A174E972A1313619DDB1048DC7430AD15631FD |
+| Ubuntu 24.04 | Passed; 36/36 groups | Install, upgrade, rollback, removal: passed | `pulse-studio_0.29.0~rc2_amd64.deb` B1FF75603A8822704998DCEDCB8846AFF3285B6162BEC529F22C4FB666B84ECB; executable BB73D38DA2785C341753B497B703A90FFEC9F89ADE5394D01D85F949E9F5E996 |
+
+Hashes were read from the run's job logs (the build.json manifests inside the artifacts carry the same values). Packages are unsigned. Rollback packages: rc1 from run [48011772762](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48011772762) (`198fd41`) and 0.28.0. Artifacts expire with the run's retention period; download and archive them before then. Nothing was tagged or published.
+
+**Requalified at `30e9034` with the remaining software acceptance work**, run [48191498663](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48191498663): `2b39a98` plugin scanning test (PLUG-01), mixer controls test (MIX-01), `testArrangementControls` (UI-02), `30e9034` output spectrum styling (UI-04).
+
+| Platform | Native groups | Packaging check | Artifact SHA-256 (this run only) |
+| --- | --- | --- | --- |
+| Windows | 39/39 passed | Install, upgrade in place, rollback to release, uninstall: passed | `PulseStudio-Setup.exe` 77DF81A10457878DDDA2BE876A104B17070F2C52A8996018304EBCB7FE2A30AC; `Pulse Studio.exe` D16E5AF109461A0CCBECA40FB54DEF8E144B0030A5D348ED7B940FAA5FD88C33 |
+| macOS (virtual M1) | 39/39 passed | Install, upgrade, rollback, removal: passed | `PulseStudio-0.29.0-macOS.dmg` AFD5E25DCE85E78FE1AA60A214365EFFA5B2AD533DE4AD62CCC5ECA9B5AABD1B; executable 7214CD1A5A3CDA9CAE58CA356B15757D46CF1EAFFB6C24728F05C1FD02080AF7 |
+| Ubuntu 24.04 | 39/39 passed | Install, upgrade, rollback, removal: passed | `pulse-studio_0.29.0~rc2_amd64.deb` 5B108DADE61CA00DC171AEFB4748F8A8B41D610D5E66BB3AE8CEA389872F2391; executable 21C476B5870690AE321D813F3A0B176F67927FE6DA1CE8BBAAB70963A929A277 |
+
+This run's packages supersede those of run 48186606400 as the rc2 candidate. Unsigned; nothing tagged or published.
+
+**Requalified at `fb2e5cd`** (keyboard-operated ruler, MIDI input latency measurement), run [48216507845](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48216507845): 40/40 native groups and the package checks passed on all three platforms.
+
+| Platform | Artifact SHA-256 (this run only) |
+| --- | --- |
+| Windows | `PulseStudio-Setup.exe` EC8B3BF26F8EE3EFE897119397C16F1DF642678295CE6B9B5258796BA7BD9EA2; `Pulse Studio.exe` A2B21E6BA591243DDDB983C2CE786C308BBA4C5E407A823E371181B5EC16DD74 (install, upgrade, rollback to release: passed) |
+| macOS | `PulseStudio-0.29.0-macOS.dmg` 44687AA223685FFE6B3CF21D658A440903BAFC4AD234C7A6DF6B015C55673AFA; executable C8FD5AFE27300CE8C60A7FC209BC11C0FE1AB086C0A7F632D8FD3AECA6252711 (install/upgrade/rollback/removal: passed) |
+| Ubuntu 24.04 | `pulse-studio_0.29.0~rc2_amd64.deb` 5F13A85C7052991B7D3281B775A203B76D30B8261505E49463C762F0A1995766; executable 3BF6437FD7580397FF19043AC3A617E3F9E95B862D80AA09EDBB19E370ACF707 (install/upgrade/rollback/removal: passed) |
+
+These packages are now the rc2 candidate (they supersede runs 48191498663 and 48186606400). Unsigned; nothing tagged or published.

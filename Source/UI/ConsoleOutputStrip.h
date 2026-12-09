@@ -12,6 +12,11 @@ class ConsoleOutputStrip : public juce::Component {
  bool isMaster()const{return bus<0;}pulse::RepaintGate meterGate;PulseMeter::Hold hold;
 public:
  std::function<void()> onFX,onRename;
+ // Test hooks: run the same handlers a click or drag would.
+ void setMuteForTest(bool v){mute.setToggleState(v,juce::dontSendNotification);mute.onClick();}
+ void setSoloForTest(bool v){solo.setToggleState(v,juce::dontSendNotification);solo.onClick();}
+ void setPanForTest(float v){pan.setValue(v,juce::sendNotificationSync);}
+ void clickInsertForTest(){fx.onClick();}
  ConsoleOutputStrip(Engine& engine,int b,juce::Slider& slider):e(engine),bus(b),gain(slider){
   for(auto* c:std::array<juce::Component*,10>{&name,&panText,&pan,&mute,&solo,&fx,&gain,&peakReadout,&fx2,&fx3})addAndMakeVisible(c);
   name.setJustificationType(juce::Justification::centred);PulseTheme::style(name,11,true,juce::Colour(0xffd9e0e7));PulseTheme::style(peakReadout,12,true,juce::Colour(0xffc4f58a));peakReadout.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),12.f,juce::Font::bold));peakReadout.setTooltip("Master output peak");peakReadout.setJustificationType(juce::Justification::centred);name.addMouseListener(this,false);panText.setJustificationType(juce::Justification::centred);PulseTheme::style(panText,10,false,PulseTheme::muted);

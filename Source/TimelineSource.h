@@ -129,8 +129,8 @@ public:
    if(!std::isfinite(t.gain)||t.gain<0||t.gain>4||!std::isfinite(t.pan)||std::abs(t.pan)>1){error="Invalid track gain/pan.";return {};}
    if(t.bus<-1||t.bus>=10){error="Invalid arrangement bus.";return {};}
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
-   if(t.instrument<0||t.instrument>liveInstrumentVoice){error="Invalid instrument or automation.";return {};}
-   if(error=automationError(t.gainAutomation,t.panAutomation,t.pluginAutomation);error.isNotEmpty())return {};
+   if(t.instrument<0||t.instrument>=liveInstrumentVoice+instrumentSlots){error="Invalid instrument or automation.";return {};}
+   if(error=automationError(t.gainAutomation,t.panAutomation,t.pluginAutomation,isInstrumentVoice(t.instrument));error.isNotEmpty())return {};
    if(t.controls.size()>200000){error="Too many MIDI controller events.";return {};}
    for(std::size_t k=0;k<t.controls.size();++k)if(!validControl(t.controls[k],timelineLimit)||(k>0&&t.controls[k].frame<t.controls[k-1].frame)){error="Invalid MIDI controller event.";return {};}
    for(auto& n:t.notes)if(n.start<0||n.start>=timelineLimit||n.length<=0||n.length>timelineLimit-n.start||n.pitch<0||n.pitch>127||!std::isfinite(n.velocity)||n.velocity<0||n.velocity>1){error="Invalid MIDI note.";return {};}
@@ -160,11 +160,12 @@ public:
   {auto snap=std::make_unique<AutomationSnapshot>();for(auto& t:src->model.tracks)snap->tracks.push_back({t.gainAutomation,t.panAutomation,t.pluginAutomation});src->publishAutomation(std::move(snap));}
   src->total=src->model.length();error.clear();return src;
  }
- static juce::String automationError(const std::vector<AutomationPoint>& gain,const std::vector<AutomationPoint>& pan,const std::vector<PluginAutomation>& plugin){
+ static_assert(instrumentAutomationSlot==insertsPerRack,"instrument automation lanes sit just past the insert slots");
+ static juce::String automationError(const std::vector<AutomationPoint>& gain,const std::vector<AutomationPoint>& pan,const std::vector<PluginAutomation>& plugin,bool instrumentTrack){
   if(!validAutomation(gain,timelineLimit,0,4)||!validAutomation(pan,timelineLimit,-1,1))return "Invalid instrument or automation.";
   if((int)plugin.size()>maxPluginLanes)return "Too many plugin automation lanes.";
   for(std::size_t a=0;a<plugin.size();++a){const auto& lane=plugin[a];
-   if(lane.slot<0||lane.slot>=insertsPerRack||lane.parameter<0||lane.parameter>=4096||lane.points.empty()||!validAutomation(lane.points,timelineLimit,0,1))return "Invalid plugin automation.";
+   if(lane.slot<0||(lane.slot>=insertsPerRack&&!(instrumentTrack&&lane.slot==instrumentAutomationSlot))||lane.parameter<0||lane.parameter>=4096||lane.points.empty()||!validAutomation(lane.points,timelineLimit,0,1))return "Invalid plugin automation.";
    for(std::size_t b=0;b<a;++b)if(plugin[b].slot==lane.slot&&plugin[b].parameter==lane.parameter)return "Duplicate plugin automation lane.";}
   return {};}
  // Message thread, any time (also while playing): replaces one track's gain, pan and
@@ -172,7 +173,7 @@ public:
  // from the current values over 10 ms; nothing is reallocated or reset on the render thread.
  juce::String setTrackAutomation(int index,std::vector<AutomationPoint> gain,std::vector<AutomationPoint> pan,std::vector<PluginAutomation> plugin){
   if(index<0||index>=(int)model.tracks.size())return "Invalid track.";
-  if(auto error=automationError(gain,pan,plugin);error.isNotEmpty())return error;
+  if(auto error=automationError(gain,pan,plugin,isInstrumentVoice(model.tracks[(size_t)index].instrument));error.isNotEmpty())return error;
   const auto* current=automationPublished.load(std::memory_order_acquire);
   auto snap=std::make_unique<AutomationSnapshot>();
   if(current)snap->tracks=current->tracks;else snap->tracks.resize(model.tracks.size());
@@ -453,12 +454,12 @@ private:
      continue;
     }
     const auto first=i==0?0:trackItemEnds[i-1];
-    if(first==trackItemEnds[i]&&(track.notes.empty()||track.instrument==liveInstrumentVoice))continue;
+    if(first==trackItemEnds[i]&&(track.notes.empty()||isInstrumentVoice(track.instrument)))continue;
     const int output=outputStart(track);
     if(output>=info.buffer->getNumChannels())continue;
     trackScratch.clear();
     for(auto item=first;item<trackItemEnds[i];++item)renderClip(items[item],start,frames);
-    if(track.instrument!=liveInstrumentVoice)for(const auto& note:track.notes){
+    if(!isInstrumentVoice(track.instrument))for(const auto& note:track.notes){
      const auto begin=std::max(start,note.start);
      const auto end=std::min(start+frames,note.start+note.length);
      for(Frame frame=begin;frame<end;++frame){

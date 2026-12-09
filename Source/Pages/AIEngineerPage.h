@@ -4,6 +4,7 @@
 #include "../UI/WorkspaceCards.h"
 #include "../UI/RepaintGate.h"
 #include "../MixAnalysis.h"
+#include "AIControlRoom.h"
 // Advisory DSP, not a trained model. All EQ edits are opt-in and bounded.
 class AIEngineerPage : public juce::Component {
  Engine& e;OwnedArray<Strip>& strips;EnterpriseCard modeCard,guard;Label recommendation;pulse::RepaintGate pageGate,tableGate,loudGate,spectrumGate;
@@ -27,11 +28,11 @@ class AIEngineerPage : public juce::Component {
    if(const int next=spectra.next(active,now);next>=0&&cap.request(next))captureStarted=now;}
  }
  int spectraMeasured()const{int n=0;const double now=clockSeconds();for(int i=0;i<strips.size();++i)if(spectra.get(i,now))++n;return n;}
- pulse::mixai::Analyzer analyzer;double lastAnalysis=0;int currentMode=1;pulse::RepaintGate suggestGate;
+ pulse::mixai::Analyzer analyzer;double lastAnalysis=0;public:AIControlRoom controlRoom{e,strips};private:int currentMode=1;pulse::RepaintGate suggestGate;
  static constexpr int maxRows=6,rowHeight=36;
  struct Row{TextButton apply{"Apply"},dismiss;};std::array<Row,maxRows> rows;
  struct Undo{int channel=-2;pulse::mixai::Action action=pulse::mixai::Action::none;float previous=0;String channelName,label;bool valid()const{return channel>-2;}} undo;
- std::array<TextButton,4> modes;juce::Rectangle<int> stateBox,loudBox,spectrumBox,suggestBox,channelBox;Viewport channelViewport;struct ChannelTable:Component{OwnedArray<Strip>& strips;explicit ChannelTable(OwnedArray<Strip>& s):strips(s){setOpaque(true);/* paint() fills its whole area, so updates need not repaint the page behind it */}void paint(Graphics& g)override{g.fillAll(PulseTheme::panel);g.setFont(PulseTheme::font(11.5f));auto a=getLocalBounds().reduced(5);auto row=[&](juce::Rectangle<int> q,String n,String in,String out,String state){g.setColour(PulseTheme::border);g.drawHorizontalLine(q.getBottom()-1,0,(float)getWidth());g.setColour(PulseTheme::text);int w=q.getWidth()/4;for(auto t:{n,in,out,state})g.drawFittedText(t,q.removeFromLeft(w).reduced(3,0),Justification::centredLeft,1);};row(a.removeFromTop(23),"Channel","Input peak","Post-fader","State");if(strips.isEmpty()){auto m=a.removeFromTop(std::min(120,a.getHeight())).withSizeKeepingCentre(std::min(a.getWidth(),520),56);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(14.f,true));g.drawFittedText("No input channels yet",m.removeFromTop(22),Justification::centred,1);g.setColour(Colour(0xffa3aeb8));g.setFont(PulseTheme::font(12.f));g.drawFittedText("Levels and state for each channel appear here once you create mixer inputs in Settings > Audio devices.",m,Justification::centredTop,2);}for(auto* s:strips)row(a.removeFromTop(23),s->name.getText(),String(Decibels::gainToDecibels(s->c.peak.load(),-100.f),1)+" dBFS",String(Decibels::gainToDecibels(s->c.postPeak.load(),-100.f),1)+" dBFS",s->lock.getToggleState()?"Locked":s->c.mute.load()?"Muted":"Available");}} channelTable{strips};float anchor=0;int selected=-1;float cut=0;int lastMode=0;bool armed=false;
+ std::array<TextButton,4> modes;juce::Rectangle<int> channelArea,stateBox,loudBox,spectrumBox,suggestBox,channelBox;Viewport channelViewport;struct ChannelTable:Component{OwnedArray<Strip>& strips;explicit ChannelTable(OwnedArray<Strip>& s):strips(s){setOpaque(true);/* paint() fills its whole area, so updates need not repaint the page behind it */}void paint(Graphics& g)override{g.fillAll(PulseTheme::panel);g.setFont(PulseTheme::font(11.5f));auto a=getLocalBounds().reduced(5);auto row=[&](juce::Rectangle<int> q,String n,String in,String out,String state){g.setColour(PulseTheme::border);g.drawHorizontalLine(q.getBottom()-1,0,(float)getWidth());g.setColour(PulseTheme::text);int w=q.getWidth()/4;for(auto t:{n,in,out,state})g.drawFittedText(t,q.removeFromLeft(w).reduced(3,0),Justification::centredLeft,1);};row(a.removeFromTop(23),"Channel","Input peak","Post-fader","State");if(strips.isEmpty()){auto m=a.removeFromTop(std::min(120,a.getHeight())).withSizeKeepingCentre(std::min(a.getWidth(),520),56);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(14.f,true));g.drawFittedText("No input channels yet",m.removeFromTop(22),Justification::centred,1);g.setColour(Colour(0xffa3aeb8));g.setFont(PulseTheme::font(12.f));g.drawFittedText("Levels and state for each channel appear here once you create mixer inputs in Settings > Audio devices.",m,Justification::centredTop,2);}for(auto* s:strips)row(a.removeFromTop(23),s->name.getText(),String(Decibels::gainToDecibels(s->c.peak.load(),-100.f),1)+" dBFS",String(Decibels::gainToDecibels(s->c.postPeak.load(),-100.f),1)+" dBFS",s->lock.getToggleState()?"Locked":s->c.mute.load()?"Muted":"Available");}} channelTable{strips};float anchor=0;int selected=-1;float cut=0;int lastMode=0;bool armed=false;
 std::vector<pulse::mixai::ChannelMetrics> measure()const{
   std::vector<pulse::mixai::ChannelMetrics> out;out.reserve((size_t)strips.size());
   for(auto* s:strips){pulse::mixai::ChannelMetrics m;auto& c=s->c;m.name=s->name.getText().toStdString();m.role=s->role.getSelectedId();
@@ -97,6 +98,9 @@ public:
   learn.setTooltip("Measure each channel's level and low/mid/high balance and suggest fixes. Nothing changes until you click Apply.");
   autoMaster.setClickingTogglesState(true);autoMaster.onClick=[this]{armed=autoMaster.getToggleState();anchor=Decibels::gainToDecibels(e.master.load(),-60.f);};
   apply.onClick=[this]{undoLast();};
+  controlRoom.measure=[this]{return measure();};controlRoom.targetLufs=[this]{return targetLufs();};
+  controlRoom.onMasterStep=[this](float step){if(onMasterStep)onMasterStep(step);else e.master=Decibels::decibelsToGain(Decibels::gainToDecibels(e.master.load(),-60.f)+step,-60.f);};
+  addAndMakeVisible(controlRoom);
  }
  int getMixProfile()const{return profile.getSelectedId();}
  void refresh(int mode){
@@ -131,7 +135,7 @@ public:
  void paint(Graphics& g)override{
   g.fillAll(PulseTheme::bgPrimary);
   pulseui::card(g,stateBox,"AI Engineer / mode");pulseui::card(g,loudBox,"Output loudness target");
-  pulseui::card(g,spectrumBox,"Frequency balance");pulseui::card(g,suggestBox,"Mix recommendations");pulseui::card(g,channelBox,"Channel analysis");
+  pulseui::card(g,spectrumBox,"Frequency balance");pulseui::card(g,suggestBox,"Mix recommendations");pulseui::card(g,channelArea,"Channel analysis");
   auto a=stateBox.reduced(8).withTrimmedTop(65);
   pulseui::kv(g,a.removeFromTop(25),"Analysis",e.analyzeMix.load()?"Per-channel FFT: "+String(spectraShown)+" of "+String(strips.size())+" channels":"Off");
   pulseui::kv(g,a.removeFromTop(25),"Channel locks","Respected");
@@ -181,5 +185,7 @@ public:
    if(show){auto row=list.removeFromTop(rowHeight).reduced(0,6);r.dismiss.setBounds(row.removeFromRight(24));row.removeFromRight(6);r.apply.setBounds(row.removeFromRight(58));}}
   apply.setVisible(undo.valid());apply.setEnabled(undo.valid());
  }
- void resized()override{auto r=getLocalBounds().reduced(5);auto row=r.removeFromTop(std::min(170,r.getHeight()/3));stateBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);loudBox=row;r.removeFromTop(6);row=r.removeFromTop(std::min(260,r.getHeight()*3/5));spectrumBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);suggestBox=row;r.removeFromTop(6);channelBox=r;auto a=stateBox.reduced(8).withTrimmedTop(32).removeFromTop(28);for(int i=0;i<4;++i)modes[i].setBounds(a.removeFromLeft(a.getWidth()/(4-i)).reduced(1));a=loudBox.reduced(8).withTrimmedTop(82);auto t=a.removeFromTop(25);target.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));profile.setBounds(t.reduced(1));t=a.removeFromTop(25);learn.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));autoMaster.setBounds(t.reduced(1));apply.setBounds(suggestFooter().removeFromRight(130));recommendation.setVisible(false);layoutRows();channelViewport.setBounds(channelBox.reduced(6).withTrimmedTop(30));modeCard.setVisible(false);guard.setVisible(false);}
+ void resized()override{auto r=getLocalBounds().reduced(5);auto row=r.removeFromTop(std::min(170,r.getHeight()/3));stateBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);loudBox=row;r.removeFromTop(6);row=r.removeFromTop(std::min(260,r.getHeight()*3/5));spectrumBox=row.removeFromLeft((row.getWidth()-6)/2);row.removeFromLeft(6);suggestBox=row;r.removeFromTop(6);channelBox=r;auto a=stateBox.reduced(8).withTrimmedTop(32).removeFromTop(28);for(int i=0;i<4;++i)modes[i].setBounds(a.removeFromLeft(a.getWidth()/(4-i)).reduced(1));a=loudBox.reduced(8).withTrimmedTop(82);auto t=a.removeFromTop(25);target.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));profile.setBounds(t.reduced(1));t=a.removeFromTop(25);learn.setBounds(t.removeFromLeft(t.getWidth()/2).reduced(1));autoMaster.setBounds(t.reduced(1));apply.setBounds(suggestFooter().removeFromRight(130));recommendation.setVisible(false);layoutRows();{auto room=channelBox;const bool side=channelBox.getWidth()>=760;   /* AI Control Room beside the channel analysis, or below it when narrow */
+   if(side){controlRoom.setBounds(room.removeFromRight(std::max(380,channelBox.getWidth()*2/5)).withTrimmedLeft(6));}else{controlRoom.setBounds(room.removeFromBottom(std::max(170,channelBox.getHeight()/2)).withTrimmedTop(6));}
+   channelArea=room;channelViewport.setBounds(room.reduced(6).withTrimmedTop(30));}modeCard.setVisible(false);guard.setVisible(false);}
 };

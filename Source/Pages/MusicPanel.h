@@ -2,6 +2,8 @@
 #include "../TimelineSource.h"
 #include "../UI/EnterpriseTheme.h"
 #include <array>
+// Instrument rack lookup (set by the app): the plugin loaded in live instrument slot k, or null.
+inline std::function<juce::AudioPluginInstance*(int)>& musicInstrumentLookup(){static std::function<juce::AudioPluginInstance*(int)> f;return f;}
 class MusicPanel final : public juce::Component,private juce::MidiInputCallback,private juce::Timer {
  using Frame=pulse::Frame;
  pulse::TimelineTrack track;std::function<double()> cursor;std::function<bool(const pulse::TimelineTrack&)> applyTrack;
@@ -27,7 +29,9 @@ class MusicPanel final : public juce::Component,private juce::MidiInputCallback,
  bool pluginMode()const{return mode.getSelectedId()>=1000;}
  int laneSlot()const{return (mode.getSelectedId()-1000)/4096;}
  int laneParameter()const{return (mode.getSelectedId()-1000)%4096;}
+ juce::AudioPluginInstance* trackInstrument()const{return pulse::isInstrumentVoice(track.instrument)&&musicInstrumentLookup()?musicInstrumentLookup()(pulse::slotForVoice(track.instrument)):nullptr;}
  juce::AudioProcessorParameter* parameter()const{
+  if(pluginMode()&&laneSlot()==pulse::instrumentAutomationSlot){auto* p=trackInstrument();if(!p)return nullptr;const auto& ps=p->getParameters();return juce::isPositiveAndBelow(laneParameter(),ps.size())?ps[laneParameter()]:nullptr;}
   if(!pluginMode()||!track.inserts)return nullptr;const auto& slot=track.inserts->slots[(size_t)juce::jlimit(0,pulse::insertsPerRack-1,laneSlot())];
   if(!slot.plugin)return nullptr;const auto& ps=slot.plugin->getParameters();return juce::isPositiveAndBelow(laneParameter(),ps.size())?ps[laneParameter()]:nullptr;}
  std::vector<pulse::AutomationPoint>& points(){
@@ -40,6 +44,10 @@ class MusicPanel final : public juce::Component,private juce::MidiInputCallback,
  float fallback()const{if(pluginMode())if(auto* p=parameter())return p->getValue();return mode.getSelectedId()==2?track.gain:track.pan;}
  // Offers every automatable parameter of the track's loaded effects (first 128 per effect).
  void addPluginModes(){
+  if(auto* plugin=trackInstrument()){bool header=false;const auto& ps=plugin->getParameters();   /* the track's live instrument */
+   for(int i=0;i<std::min(ps.size(),128);++i){if(!ps[i]->isAutomatable())continue;
+    if(!header){mode.addSeparator();mode.addSectionHeading("Instrument parameters");header=true;}
+    mode.addItem("Instrument: "+plugin->getName()+": "+ps[i]->getName(40),1000+pulse::instrumentAutomationSlot*4096+i);}}
   if(!track.inserts)return;bool header=false;
   for(int slot=0;slot<pulse::insertsPerRack;++slot){const auto& fx=track.inserts->slots[(size_t)slot];if(!fx.plugin)continue;
    const auto& ps=fx.plugin->getParameters();
@@ -47,6 +55,8 @@ class MusicPanel final : public juce::Component,private juce::MidiInputCallback,
     if(!header){mode.addSeparator();mode.addSectionHeading("Effect parameters");header=true;}
     mode.addItem("FX "+juce::String(slot+1)+" "+fx.plugin->getName()+": "+ps[i]->getName(40),1000+slot*4096+i);}}
  }
+ void fillModes(){const int keep=mode.getSelectedId();mode.clear(juce::dontSendNotification);mode.addItem("Piano roll",1);mode.addItem("Gain automation",2);mode.addItem("Pan automation",3);addPluginModes();
+  mode.setSelectedId(keep>0&&mode.indexOfItemId(keep)>=0?keep:1,juce::dontSendNotification);canvas.repaint();}
  void message(juce::String s){status.setText(s,juce::dontSendNotification);}
  void draw(juce::Graphics& g,juce::Rectangle<int> r){
   g.fillAll(PulseTheme::bgPrimary);auto plot=r.withTrimmedLeft(52).reduced(1);
@@ -99,8 +109,10 @@ public:
  MusicPanel(pulse::TimelineTrack t,std::function<bool(const pulse::TimelineTrack&)> fn,std::function<double()> position={}):track(std::move(t)),cursor(std::move(position)),applyTrack(std::move(fn)){
   for(auto* c:std::array<juce::Component*,17>{&instrument,&mode,&device,&octave,&length,&velocity,&grid,&apply,&clear,&record,&stop,&title,&status,&prev,&next,&importMidi,&fromCursor})addAndMakeVisible(c);addAndMakeVisible(canvas);
   title.setText("PIANO ROLL / TRACK AUTOMATION",juce::dontSendNotification);PulseTheme::style(title,17,true);PulseTheme::style(status,12,false,PulseTheme::muted);
-  int id=1;for(auto* s:{"Sine","Electric keys","Organ","Pluck","Live instrument (plugin)"})instrument.addItem(s,id++);instrument.setSelectedId(track.instrument+1,juce::dontSendNotification);instrument.onChange=[this]{track.instrument=instrument.getSelectedId()-1;};
-  mode.addItem("Piano roll",1);mode.addItem("Gain automation",2);mode.addItem("Pan automation",3);addPluginModes();mode.setSelectedId(1,juce::dontSendNotification);mode.onChange=[this]{canvas.repaint();};
+  int id=1;for(auto* s:{"Sine","Electric keys","Organ","Pluck"})instrument.addItem(s,id++);
+  for(int k=0;k<pulse::instrumentSlots;++k){auto* p=musicInstrumentLookup()?musicInstrumentLookup()(k):nullptr;instrument.addItem("Instrument "+juce::String(k+1)+(p?" - "+p->getName():juce::String(" (plugin)")),id++);}
+  instrument.setSelectedId(track.instrument+1,juce::dontSendNotification);instrument.onChange=[this]{track.instrument=instrument.getSelectedId()-1;fillModes();};
+  fillModes();mode.onChange=[this]{canvas.repaint();};
   for(int i=0;i<=8;++i){int base=std::min(92,i*12);octave.addItem("Pitch "+juce::String(base)+"–"+juce::String(base+35),i+1);}octave.setSelectedId(5,juce::dontSendNotification);octave.onChange=[this]{canvas.repaint();};
   devices=juce::MidiInput::getAvailableDevices();for(int i=0;i<devices.size();++i)device.addItem(devices[i].name,i+1);device.setTextWhenNothingSelected("MIDI input");if(!devices.isEmpty())device.setSelectedId(1,juce::dontSendNotification);
   auto setup=[](juce::Slider& s,double lo,double hi,double step,double value,const char* suffix){s.setSliderStyle(juce::Slider::LinearHorizontal);s.setRange(lo,hi,step);s.setValue(value);s.setTextValueSuffix(suffix);s.setTextBoxStyle(juce::Slider::TextBoxRight,false,75,22);};
