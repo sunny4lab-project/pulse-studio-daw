@@ -3,6 +3,10 @@
 ## AI Auto Mix test candidate (branch `ai-automix`, not merged)
 
 - AI Mix Assistant: automatic fader balancing and gain riding through a separate AI gain offset per channel (faders never move, no added latency), independent engines for FOH (off by default), Broadcast and their buses; Suggest only, Learn and balance, Live, Hold, Manual override, Restore, Undo; profiles, Gentle/Balanced/Strong, priorities, locks, exclusion, speech/singing detection with confidence and operator classification; AI Control Room commands. See `docs/AI_AUTOMIX_REPORT.md`.
+- Final qualification round: configurable manual hold (1–600 s or until released) and a per-channel Manual override; loudness correction shared only by AI-owned channels (locked, excluded, manual and automation-owned channels keep theirs); scene recalls on FOH and Broadcast count as automation, DCA moves as manual; separate instrument-ducking and balance limits; channel + bus AI gain capped at +6 / −18 dB in total; compact AI pill on strips and Broadcast rows (offset and effective level, ownership colours, lime bar on channels being adjusted) with an AI on / Lock / Manual / Release menu.
+- **Project → Export RC2-compatible copy…** and **Make an RC2-compatible copy of a project file…**: removes only the AI Mix section; the original is never changed. Verified to open in the 0.29.0-rc2 code.
+- `--automix-compare <stems> [out]`: manual, AI-balanced and reference mixes from recorded stems, loudness-matched blind files, metrics and a listening sheet. Only synthetic stems have been run; listening approval is open.
+- `--benchmark` gains `--ai` (AI engines on a 15 Hz side thread, identical workload otherwise), `--paced` (device-paced callbacks), context-switch counts and the time of each over-deadline callback.
 
 ## 0.29.0 release candidate 2 (unreleased)
 

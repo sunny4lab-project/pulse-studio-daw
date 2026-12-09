@@ -33,11 +33,12 @@ class HeaderBar : public juce::Component {
  void projectMenu(){
   juce::PopupMenu m;m.addItem(1,"Save project...");m.addItem(2,"Load project...");m.addSeparator();
   m.addItem(3,"Load master effect...");m.addItem(4,"Bypass master effect",true,isMasterBypassed&&isMasterBypassed());
-  juce::Component::SafePointer<HeaderBar> self(this);m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&project),[self](int id){if(!self)return;switch(id){case 1:if(self->onSave)self->onSave();break;case 2:if(self->onLoad)self->onLoad();break;case 3:if(self->onMasterFX)self->onMasterFX();break;case 4:if(self->onBypassToggle)self->onBypassToggle();break;}});
+  m.addSeparator();m.addItem(5,"Export RC2-compatible copy...");m.addItem(6,"Make an RC2-compatible copy of a project file...");
+  juce::Component::SafePointer<HeaderBar> self(this);m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&project),[self](int id){if(!self)return;switch(id){case 1:if(self->onSave)self->onSave();break;case 5:if(self->onExportRc2)self->onExportRc2();break;case 6:if(self->onConvertRc2)self->onConvertRc2();break;case 2:if(self->onLoad)self->onLoad();break;case 3:if(self->onMasterFX)self->onMasterFX();break;case 4:if(self->onBypassToggle)self->onBypassToggle();break;}});
  }
  void applyTempo(){int n=juce::jlimit(40,240,tempo.getText().getIntValue());tempo.setText(juce::String(n),false);if(onTempo)onTempo(n);}
 public:
- std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset,onBypassToggle;
+ std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset,onBypassToggle,onExportRc2,onConvertRc2;
  std::function<bool()> isMasterBypassed;
  std::function<void(int)> onWorkspace,onTempo,onMeter;
  std::function<void(bool)> onLoop,onClick;

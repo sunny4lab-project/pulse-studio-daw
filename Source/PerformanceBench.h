@@ -5,17 +5,27 @@
 #include <chrono>
 #include <vector>
 #include "Platform.h"
+#include "AutoMixEngine.h"
+#include <thread>
+#include <atomic>
+#include <fstream>
+#if JUCE_LINUX || JUCE_MAC
+#include <sys/resource.h>
+#endif
 // PERF-01 baseline: repeatable, device-free measurement of the real audio callback under a
 // sustained live-mix load. A synthetic device prepares the engine exactly as a hardware start
 // would; the callback is then driven back-to-back (not paced) and every call is timed against
 // its buffer deadline. Process memory is sampled after warm-up and at the end to expose growth.
 // Run:  "Pulse Studio" --benchmark [--seconds=60] [--channels=32] [--block=256] [--rate=48000]
-//                       [--plugins=1] [--gate]       (report: PulseStudio-benchmark.json)
+//                       [--plugins=1] [--gate] [--ai] [--paced]   (report: PulseStudio-benchmark.json)
+// --ai runs the AI Auto Mix engines for FOH, Broadcast and both bus sets on a 15 Hz side thread with
+//      live, non-unity offsets, exactly as the host does (same workload otherwise).
+// --paced waits for each buffer deadline like a device would, so CPU figures are per real second.
 // Results describe compute cost on this machine; they are not a substitute for the hardware
 // acceptance protocol (driver behaviour, real plugins, physical dropouts).
 namespace pulse::bench {
 
-struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false;}; // sandbox: plugins run in helper processes
+struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false;}; // sandbox: plugins run in helper processes
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
@@ -23,9 +33,21 @@ struct Result {
  double cpuSeconds=0;                           // process user+system time during the run
  long long rssWarmKb=-1,rssEndKb=-1,rssPeakKb=-1;
  bool outputFinite=true;
+ long long voluntarySwitches=-1,involuntarySwitches=-1;   // context switches of the whole process during the run
+ long long worstIndex=-1;double worstAtSeconds=0;          // where the slowest callback happened
+ std::vector<double> overDeadlineAt;                       // audio time (s) of each callback over the deadline (first 20)
+ double systemCpuPercent=-1;                               // all cores, whole machine, during the run (Linux /proc/stat)
+ long long aiTicks=0;double aiTickMeanUs=0,aiTickMaxUs=0;  // --ai side thread
  juce::StringArray failures;                    // filled only for --gate
 };
 
+inline void switches(long long& vol,long long& invol){
+#if JUCE_LINUX || JUCE_MAC
+ rusage u{};if(getrusage(RUSAGE_SELF,&u)==0){vol=u.ru_nvcsw;invol=u.ru_nivcsw;return;}
+#endif
+ vol=invol=-1;}
+inline bool systemTicks(unsigned long long& busy,unsigned long long& total){std::ifstream f("/proc/stat");std::string cpu;unsigned long long v[10]{};
+ if(!(f>>cpu)||cpu!="cpu")return false;for(auto& x:v)f>>x;total=0;for(auto x:v)total+=x;busy=total-v[3]-v[4];return true;}
 using platform::residentKb;using platform::peakResidentKb;using platform::processCpuSeconds;
 
 // Minimal device so Engine::audioDeviceAboutToStart prepares everything as for real hardware.
@@ -75,6 +97,24 @@ inline Result run(const Config& requested){
  for(int b=0;b<B;++b){e.sends.reverbSend[b]=.2f;e.sends.delaySend[b]=.1f;}
  e.sends.enabled=true;e.limiterEnabled=true;e.analyzeMix=true;e.master=.8f;
  SyntheticDevice device(c.rate,c.block,ins,outs);e.audioDeviceAboutToStart(&device);e.enabled=true;
+ // --ai: the host's work on a side thread (meters -> engines -> gain atomics), never on the audio thread.
+ std::atomic<bool> aiRun{c.ai};std::thread aiThread;std::atomic<long long> aiTicks{0};std::atomic<double> aiSumUs{0},aiMaxUs{0};
+ if(c.ai)aiThread=std::thread([&]{using namespace pulse::aimix;
+  Engine foh,bc,fohBus,bcBus;for(auto* en:{&foh,&bc}){en->resize(c.channels);en->start(Mode::Live);}for(auto* en:{&fohBus,&bcBus}){en->resize(B);en->start(Mode::Live);}
+  std::vector<ChannelInput> ci((size_t)c.channels),bi((size_t)B);for(int i=0;i<c.channels;++i){ci[(size_t)i].name="CH "+std::to_string(i+1);ci[(size_t)i].role=i%7+1;}
+  for(int b=0;b<B;++b){bi[(size_t)b].name="Bus "+std::to_string(b+1);}
+  const auto start=std::chrono::steady_clock::now();auto next=start;double tick=0;
+  while(aiRun.load()){next+=std::chrono::microseconds(66667);std::this_thread::sleep_until(next);
+   const auto t0=std::chrono::steady_clock::now();tick=std::chrono::duration<double>(t0-start).count();
+   for(int i=0;i<c.channels;++i){auto& in=ci[(size_t)i];const float pk=e.ch[i].peak.load();in.peakDb=juce::Decibels::gainToDecibels(pk,-120.f);in.levelDb=in.peakDb-3.f;in.faderDb=juce::Decibels::gainToDecibels(e.ch[i].gain.load(),-120.f);}
+   for(int b=0;b<B;++b){auto& in=bi[(size_t)b];in.peakDb=juce::Decibels::gainToDecibels(e.busPeak[(size_t)b].load(),-120.f);in.levelDb=in.peakDb-3.f;}
+   MixInput mix;mix.now=tick;mix.shortLufs=e.shortLufs.load();mix.integratedLufs=e.integratedLufs.load();mix.truePeakDb=juce::Decibels::gainToDecibels(e.estimatedTruePeak.load(),-100.f);
+   fohBus.step(bi,mix,1.0/15);bcBus.step(bi,mix,1.0/15);foh.step(ci,mix,1.0/15);bc.step(ci,mix,1.0/15);
+   // Non-unity offsets on every channel and bus (at least +-1 dB) so the gain path is never the unity shortcut.
+   for(int i=0;i<c.channels;++i){const float o=foh.states()[(size_t)i].offsetDb+foh.states()[(size_t)i].commonDb;e.ch[i].aiGain=juce::Decibels::decibelsToGain(o!=0?o:(i&1?1.f:-1.f));e.ch[i].aiState=1;
+    const float ob=bc.states()[(size_t)i].offsetDb+bc.states()[(size_t)i].commonDb;e.ch[i].aiBroadcastGain=juce::Decibels::decibelsToGain(ob!=0?ob:(i&1?-1.f:1.f));}
+   for(int b=0;b<B;++b){e.busAiGain[(size_t)b]=juce::Decibels::decibelsToGain(fohBus.states()[(size_t)b].offsetDb!=0?fohBus.states()[(size_t)b].offsetDb:-.5f);e.broadcastBusAiGain[(size_t)b]=juce::Decibels::decibelsToGain(bcBus.states()[(size_t)b].offsetDb!=0?bcBus.states()[(size_t)b].offsetDb:.5f);}
+   const double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t0).count();aiTicks++;aiSumUs=aiSumUs.load()+us;if(us>aiMaxUs.load())aiMaxUs=us;}});
  // Input: a different tone and noise mix per channel so dynamics and analysis do real work.
  juce::AudioBuffer<float> input(ins,c.block),output(outs,c.block);juce::Random random(1234);
  std::vector<const float*> in((size_t)ins);std::vector<float*> out((size_t)outs);
@@ -86,18 +126,23 @@ inline Result run(const Config& requested){
   for(int s=0;s<c.block;++s)p[s]=.25f*(float)std::sin(6.283185307179586*f*(double)(phase+s)/c.rate)+.05f*(random.nextFloat()*2.f-1.f);}phase+=c.block;};
  for(long long k=0;k<warm;++k){fillInput();e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});}
  r.rssWarmKb=residentKb();const double cpu0=processCpuSeconds();const auto wall0=std::chrono::steady_clock::now();
+ long long v0,i0;switches(v0,i0);unsigned long long sb0=0,st0=0;const bool sys=systemTicks(sb0,st0);
  for(long long k=0;k<total;++k){
   fillInput();
+  if(c.paced)std::this_thread::sleep_until(wall0+std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>((double)k*c.block/c.rate)));
   const auto t0=std::chrono::steady_clock::now();
   e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});
   times.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count());
   if((k&255)==0)for(int o=0;o<2;++o)if(!std::isfinite(output.getSample(o,0)))r.outputFinite=false;
  }
  r.wallSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-wall0).count();
+ {long long v1,i1;switches(v1,i1);if(v0>=0&&v1>=0){r.voluntarySwitches=v1-v0;r.involuntarySwitches=i1-i0;}unsigned long long sb1,st1;if(sys&&systemTicks(sb1,st1)&&st1>st0)r.systemCpuPercent=100.0*(double)(sb1-sb0)/(double)(st1-st0);}
+ aiRun=false;if(aiThread.joinable())aiThread.join();r.aiTicks=aiTicks.load();r.aiTickMeanUs=r.aiTicks>0?aiSumUs.load()/(double)r.aiTicks:0;r.aiTickMaxUs=aiMaxUs.load();
  r.cpuSeconds=processCpuSeconds()-cpu0;r.rssEndKb=residentKb();r.rssPeakKb=peakResidentKb();
  e.audioDeviceStopped();
  r.callbacks=total;r.audioSeconds=total*budget;
- double sum=0;for(double t:times){sum+=t;if(t>budget)++r.overBudget;if(t>budget*.5)++r.overHalf;}
+ double sum=0;for(size_t k=0;k<times.size();++k){const double t=times[k];sum+=t;if(t>budget){++r.overBudget;if(r.overDeadlineAt.size()<20)r.overDeadlineAt.push_back((double)k*budget);}if(t>budget*.5)++r.overHalf;}
+ r.worstIndex=(long long)(std::max_element(times.begin(),times.end())-times.begin());r.worstAtSeconds=(double)r.worstIndex*budget;
  auto pct=[&](double t){return t/budget*100.0;};
  r.mean=pct(sum/(double)times.size());r.max=pct(*std::max_element(times.begin(),times.end()));
  r.p50=pct(percentile(times,.5));r.p95=pct(percentile(times,.95));r.p99=pct(percentile(times,.99));r.p999=pct(percentile(times,.999));
@@ -113,7 +158,7 @@ inline Result run(const Config& requested){
 inline juce::String toJson(const Result& r){
  auto* o=new juce::DynamicObject();juce::var root(o);
  auto* cfg=new juce::DynamicObject();cfg->setProperty("channels",r.config.channels);cfg->setProperty("block",r.config.block);cfg->setProperty("rate",r.config.rate);
- cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);o->setProperty("config",juce::var(cfg));
+ cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("paced",r.config.paced);o->setProperty("config",juce::var(cfg));
  o->setProperty("platform",juce::SystemStats::getOperatingSystemName());o->setProperty("cpu",juce::SystemStats::getCpuModel());
  o->setProperty("logicalCores",juce::SystemStats::getNumCpus());o->setProperty("juce",juce::SystemStats::getJUCEVersion());
  o->setProperty("timestamp",juce::Time::getCurrentTime().toISO8601(true));
@@ -124,15 +169,22 @@ inline juce::String toJson(const Result& r){
  o->setProperty("processCpuPercentOfAudioTime",r.audioSeconds>0?r.cpuSeconds/r.audioSeconds*100.0:0.0);
  auto* m=new juce::DynamicObject();m->setProperty("afterWarmupKb",(juce::int64)r.rssWarmKb);m->setProperty("endKb",(juce::int64)r.rssEndKb);
  m->setProperty("growthKb",(juce::int64)(r.rssEndKb-r.rssWarmKb));m->setProperty("peakKb",(juce::int64)r.rssPeakKb);o->setProperty("residentMemory",juce::var(m));
+ {auto* cs=new juce::DynamicObject();cs->setProperty("voluntary",(juce::int64)r.voluntarySwitches);cs->setProperty("involuntary",(juce::int64)r.involuntarySwitches);o->setProperty("contextSwitches",juce::var(cs));}
+ o->setProperty("worstCallbackAtSeconds",r.worstAtSeconds);{juce::Array<juce::var> a;for(auto t:r.overDeadlineAt)a.add(t);o->setProperty("overDeadlineAtSeconds",a);}
+ o->setProperty("systemCpuPercentAllCores",r.systemCpuPercent);
+ if(r.config.ai){auto* a=new juce::DynamicObject();a->setProperty("ticks",(juce::int64)r.aiTicks);a->setProperty("meanUs",r.aiTickMeanUs);a->setProperty("maxUs",r.aiTickMaxUs);o->setProperty("aiSideThread",juce::var(a));}
  o->setProperty("outputFinite",r.outputFinite);juce::Array<juce::var> f;for(auto& s:r.failures)f.add(s);o->setProperty("gateFailures",f);
  o->setProperty("note","Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately.");
  return juce::JSON::toString(root,false);
 }
 inline juce::String summary(const Result& r){
- juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio\n";
+ juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio"<<(r.config.ai?", AI Auto Mix ON":", AI Auto Mix off")<<(r.config.paced?", paced":"")<<"\n";
  s<<"  callback % of deadline: mean "<<juce::String(r.mean,2)<<"  p50 "<<juce::String(r.p50,2)<<"  p95 "<<juce::String(r.p95,2)<<"  p99 "<<juce::String(r.p99,2)<<"  p99.9 "<<juce::String(r.p999,2)<<"  max "<<juce::String(r.max,2)<<"\n";
  s<<"  over deadline: "<<r.overBudget<<"  over half: "<<r.overHalf<<"  realtime factor: "<<juce::String(r.wallSeconds>0?r.audioSeconds/r.wallSeconds:0,1)<<"x\n";
  s<<"  process CPU: "<<juce::String(r.audioSeconds>0?r.cpuSeconds/r.audioSeconds*100:0,2)<<"% of audio time;  RSS "<<r.rssWarmKb/1024<<" MB -> "<<r.rssEndKb/1024<<" MB (growth "<<juce::String((r.rssEndKb-r.rssWarmKb)/1024.0,2)<<" MB, peak "<<r.rssPeakKb/1024<<" MB)\n";
+ s<<"  context switches: voluntary "<<r.voluntarySwitches<<", involuntary "<<r.involuntarySwitches<<";  slowest callback at "<<juce::String(r.worstAtSeconds,2)<<" s;  whole-machine CPU "<<juce::String(r.systemCpuPercent,1)<<"%\n";
+ if(!r.overDeadlineAt.empty()){s<<"  over deadline at (s):";for(auto t:r.overDeadlineAt)s<<" "<<juce::String(t,2);s<<"\n";}
+ if(r.config.ai)s<<"  AI side thread: "<<r.aiTicks<<" ticks, mean "<<juce::String(r.aiTickMeanUs,1)<<" us, max "<<juce::String(r.aiTickMaxUs,1)<<" us\n";
  if(!r.failures.isEmpty())s<<"  GATE FAILED: "<<r.failures.joinIntoString("; ")<<"\n";
  return s;
 }
@@ -144,7 +196,9 @@ inline Config parse(const juce::StringArray& args){
   else if(a.startsWith("--rate="))c.rate=val("--rate=").getDoubleValue();
   else if(a.startsWith("--plugins="))c.pluginsPerChannel=val("--plugins=").getIntValue();
   else if(a=="--gate")c.gate=true;
-  else if(a=="--sandbox")c.sandbox=true;}
+  else if(a=="--sandbox")c.sandbox=true;
+  else if(a=="--ai")c.ai=true;
+  else if(a=="--paced")c.paced=true;}
  return c;
 }
 // Native regression: the benchmark path runs, produces finite audio and does not grow memory.

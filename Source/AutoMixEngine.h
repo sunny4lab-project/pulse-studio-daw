@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -62,7 +63,7 @@ inline const std::array<Profile, 4>& profiles() {
     {"Concert", {-5.f, 0.f, 0.f, -4.f, -2.f, -3.f, -4.f}, 1.f}}};
   return p;
 }
-constexpr float maxDuckDb = 4.f;   // instruments never duck further than this under vocals
+constexpr float maxDuckDb = 6.f;   // hard ceiling for the configurable instrument ducking limit
 
 struct Settings {
   Mode mode = Mode::Off;
@@ -74,7 +75,10 @@ struct Settings {
   float targetLufs = -16.f;
   bool maintainLoudness = false;  // keep the mix output near targetLufs with a common offset
   float ceilingDbTP = -1.f;
-  float manualHoldSeconds = 8.f;
+  float manualHoldSeconds = 8.f;  // after a fader move; 0 = manual ownership until released per channel
+  float duckLimitDb = 4.f;        // instrument ducking under a voice, enforced separately from maxMove
+  bool manualUntilReleased() const { return manualHoldSeconds <= 0.f; }
+  float duckLimit() const { return std::clamp(duckLimitDb, 0.f, maxDuckDb); }
   float speed() const { return speedDbPerSecond > 0 ? speedDbPerSecond : strength == Strength::Gentle ? 0.5f : strength == Strength::Strong ? 2.f : 1.f; }
   float deadband() const { return sensitivityDb > 0 ? sensitivityDb : strength == Strength::Gentle ? 2.f : strength == Strength::Strong ? 1.f : 1.5f; }
   float maxMove() const { return maxMoveDb > 0 ? maxMoveDb : strength == Strength::Gentle ? 3.f : strength == Strength::Strong ? 8.f : 6.f; }
@@ -85,6 +89,7 @@ struct Settings {
 struct ChannelConfig {
   int priority = 3;            // 1 (lowest) .. 5 (highest)
   bool locked = false, excluded = false;
+  bool manual = false;         // operator holds manual ownership until released
   Content classification = Content::Unknown;   // operator classification; Unknown = automatic
   bool hasReference = false; float referenceDb = 0.f;   // learned level relative to the anchor
 };
@@ -100,13 +105,17 @@ struct ChannelInput {
   bool muted = false;
   bool faderMoved = false;      // the operator moved the fader since the last tick
   bool automationOwned = false; // a recorded automation lane drives this fader now
+  bool automationMoved = false; // a scene or cue recall moved the fader this tick (owned like automation for the hold time)
 };
 struct MixInput {
   double now = 0;           // seconds
   float shortLufs = -100.f, integratedLufs = -100.f, truePeakDb = -100.f;
 };
 struct ChannelState {
-  float offsetDb = 0.f;          // applied AI offset
+  float offsetDb = 0.f;          // applied AI balance offset (balance + ducking)
+  float commonDb = 0.f;          // this channel's share of the loudness offset (frozen unless AI-owned)
+  float duckDb = 0.f;            // ducking part of the recommendation (0 .. -duckLimit)
+  float balanceDb = 0.f;         // balance part of the recommendation (within +-maxMove)
   float recommendedDb = 0.f;     // offset the engine would apply (Suggest shows this)
   Owner owner = Owner::AI;
   Content content = Content::Unknown;
@@ -117,7 +126,7 @@ struct ChannelState {
   std::array<float, 64> history{};   // slow tick levels (dBFS), ring
   int historyCount = 0, historyWrite = 0;
   float slowDb = -120.f, noiseFloorDb = -60.f;
-  double manualUntil = -1, lastReverse = -100;
+  double manualUntil = -1, automationUntil = -1, lastReverse = -100; bool manualLatched = false;
   int lastDirection = 0; bool moving = false;
   int role = general; float faderDb = 0.f; bool muted = false;   // last input, kept for learning and anchoring
 };
@@ -164,14 +173,16 @@ class Engine {
     // Output protection: near the ceiling (or far over the loudness target) nothing may rise.
     const bool protect = mix.truePeakDb > settings.ceilingDbTP - 1.f || (mix.shortLufs > -99.f && mix.shortLufs > settings.targetLufs + 4.f);
     const bool over = mix.truePeakDb > settings.ceilingDbTP;
-    updateCommon(mix, dt, protect);
+    updateCommon(mix, dt, protect, over);
     std::vector<Proposal> next;
     for (size_t i = 0; i < in.size(); ++i) {
       auto& s = state[i]; const auto& c = in[i]; const auto& k = config[i];
       // Ownership
-      if (c.faderMoved) s.manualUntil = mix.now + settings.manualHoldSeconds;
-      s.owner = k.excluded ? Owner::Excluded : k.locked ? Owner::Locked : mix.now < s.manualUntil ? Owner::Manual
-              : c.automationOwned ? Owner::Automation : (settings.mode == Mode::Hold || settings.mode == Mode::ManualOverride || settings.mode == Mode::Off) ? Owner::Paused : Owner::AI;
+      if (c.automationMoved) s.automationUntil = mix.now + std::max(1.f, settings.manualHoldSeconds > 0 ? settings.manualHoldSeconds : 8.f);
+      else if (c.faderMoved) { if (settings.manualUntilReleased()) s.manualLatched = true; else s.manualUntil = mix.now + settings.manualHoldSeconds; }
+      const bool manual = k.manual || s.manualLatched || mix.now < s.manualUntil;
+      s.owner = k.excluded ? Owner::Excluded : k.locked ? Owner::Locked : manual ? Owner::Manual
+              : (c.automationOwned || mix.now < s.automationUntil) ? Owner::Automation : (settings.mode == Mode::Hold || settings.mode == Mode::ManualOverride || settings.mode == Mode::Off) ? Owner::Paused : Owner::AI;
       // Desired offset
       float want = s.offsetDb; std::string why;
       if (s.owner == Owner::Excluded) { want = 0.f; why = "Excluded: returning to the fader level"; }
@@ -184,30 +195,41 @@ class Engine {
         auto roleRel = [&](size_t j) { return p.relative[(size_t)std::clamp(state[j].role, 1, 7) - 1]; };
         const bool learned = k.hasReference && config[(size_t)anchor].hasReference;
         float rel = learned ? k.referenceDb - config[(size_t)anchor].referenceDb : roleRel(i) - roleRel((size_t)anchor);
-        // Ducking under a leading voice: capped, only for instruments not above the voice's priority,
-        // and not when following a learned reference (that already holds the operator's balance).
-        if (!learned && voiceLeads && !voiceRole(c.role) && (size_t)anchor != i && k.priority <= config[(size_t)anchor].priority) rel -= std::min(p.duckDb, maxDuckDb);
         const float target = postLevel((size_t)anchor) + rel;
-        float error = target - (postLevel(i) - s.offsetDb);   // full offset that would put this channel on target
+        float error = target - (postLevel(i) - s.offsetDb);   // full balance offset that would put this channel on target
         if ((size_t)anchor == i) error = 0.f;                  // the leading channel is the reference
-        float desired = std::clamp(error * settings.correction(), -settings.maxMove(), settings.maxMove());
-        // Hysteresis: start beyond the dead band, settle inside half of it.
+        // Two separately limited parts: balance (partial correction, within +-maxMove) and ducking
+        // under a leading voice (only instruments not above its priority, never with a learned
+        // reference, within duckLimit).
+        const float balance = std::clamp(error * settings.correction(), -settings.maxMove(), settings.maxMove());
+        const bool ducks = !learned && voiceLeads && !voiceRole(c.role) && (size_t)anchor != i && k.priority <= config[(size_t)anchor].priority;
+        const float duck = ducks ? -std::min(p.duckDb, settings.duckLimit()) : 0.f;
+        s.balanceDb = balance; s.duckDb = duck;
+        float desired = balance + duck;
         const float gap = desired - s.offsetDb;
         if (!s.moving && std::abs(gap) < settings.deadband()) desired = s.offsetDb;
         // Never raise into the headroom limit (peaks), never raise while the output is protected.
         const float headroom = -3.f - (c.peakDb + c.faderDb);
         if (desired > s.offsetDb) desired = std::min(desired, std::max(s.offsetDb, headroom));
         if (protect && desired > s.offsetDb) desired = s.offsetDb;
+        if (s.needsClassification && desired > s.offsetDb) desired = s.offsetDb;   // uncertain content: ask, never raise
         want = desired;
-        why = describe(c, s, error - s.offsetDb, (size_t)anchor == i, voiceLeads, learned);
+        why = s.needsClassification && desired >= s.offsetDb && error - s.offsetDb > settings.deadband() ? std::string("Needs classification: not raised") : describe(c, s, error - s.offsetDb, (size_t)anchor == i, voiceLeads, learned);
       }
       if (over && s.owner == Owner::AI) { want = std::min(want, s.offsetDb - 0.5f); why = "Output over the ceiling: easing down"; }
-      want = std::clamp(want, -settings.maxMove(), settings.maxMove());
+      want = std::clamp(want, -settings.maxMove() - settings.duckLimit(), settings.maxMove());
       s.recommendedDb = want; s.reason = why;
       // Apply
       const bool may = s.owner == Owner::Excluded || (s.owner == Owner::AI && (settings.mode == Mode::Live || (settings.mode == Mode::LearnBalance && learnUntil <= 0)));
       if (may) moved += slew(s, want, dt, mix.now, over) ? 1 : 0;
       if (settings.mode == Mode::Suggest && std::abs(want - s.offsetDb) >= .5f) next.push_back({(int)i, s.offsetDb, want, why});
+    }
+    // Loudness offset: only AI-owned channels follow it (at its own slow rate); excluded channels
+    // return to 0; locked, manual and automation-owned channels keep their share frozen.
+    for (auto& s : state) {
+      const float rate = (float)(.3 * dt + 1e-6);
+      if (s.owner == Owner::AI) s.commonDb += std::clamp(common - s.commonDb, -rate * 4.f, rate * 4.f);
+      else if (s.owner == Owner::Excluded) s.commonDb += std::clamp(-s.commonDb, -rate * 4.f, rate * 4.f);
     }
     proposals.swap(next);
     status = summary(mix);
@@ -231,7 +253,7 @@ class Engine {
   }
   // Remembers the offsets before Live starts (Restore Previous Mix returns here).
   void start(Mode m) {
-    if (m == Mode::Live || m == Mode::LearnBalance) { previous.clear(); for (auto& s : state) previous.push_back(s.offsetDb); previousCommon = common; pushUndo(); }
+    if (m == Mode::Live || m == Mode::LearnBalance) { previous.clear(); previousCommonShare.clear(); for (auto& s : state) { previous.push_back(s.offsetDb); previousCommonShare.push_back(s.commonDb); } previousCommon = common; pushUndo(); }
     settings.mode = m;
   }
   // Restore Previous Mix: glide back to the offsets before Live started (0 dB if never started).
@@ -240,7 +262,7 @@ class Engine {
   bool undo() {
     if (undoStack.empty()) return false;
     const auto& u = undoStack.back();
-    for (size_t i = 0; i < state.size() && i < u.offsets.size(); ++i) state[i].offsetDb = u.offsets[i];
+    for (size_t i = 0; i < state.size() && i < u.offsets.size(); ++i) { state[i].offsetDb = u.offsets[i]; if (i < u.commons.size()) state[i].commonDb = u.commons[i]; }
     common = u.common; undoStack.pop_back(); return true;
   }
   bool canUndo() const { return !undoStack.empty(); }
@@ -251,18 +273,22 @@ class Engine {
   float appliedDb(int i) const {
     if (i < 0 || i >= size()) return 0.f;
     const auto& s = state[(size_t)i];
-    return s.offsetDb + (config[(size_t)i].excluded ? 0.f : common);
+    return s.offsetDb + s.commonDb;
   }
+  // Ends a channel's manual ownership (operator release, or a "until released" latch).
+  void releaseManual(int i) { if (i >= 0 && i < size()) { state[(size_t)i].manualLatched = false; state[(size_t)i].manualUntil = -1; config[(size_t)i].manual = false; } }
 
   // Persistence of settings and channel configuration (by channel name). The mode is saved for
   // information only: loading never starts automatic control.
   std::string save(const std::vector<std::string>& names) const {
     std::ostringstream o; o.precision(4);
+    o << "v2 " << settings.manualHoldSeconds << ' ' << settings.duckLimitDb << '\n';
     o << "v1 " << (int)settings.mode << ' ' << (int)settings.strength << ' ' << settings.profile << ' ' << settings.speedDbPerSecond << ' ' << settings.sensitivityDb
       << ' ' << settings.maxMoveDb << ' ' << settings.targetLufs << ' ' << (settings.maintainLoudness ? 1 : 0) << ' ' << settings.ceilingDbTP << '\n';
     for (size_t i = 0; i < config.size() && i < names.size(); ++i) {
       const auto& k = config[i];
-      if (k.priority == 3 && !k.locked && !k.excluded && k.classification == Content::Unknown && !k.hasReference) continue;
+      if (k.priority == 3 && !k.locked && !k.excluded && !k.manual && k.classification == Content::Unknown && !k.hasReference) continue;
+      if (k.manual) o << "manual " << escape(names[i]) << '\n';
       o << "ch " << k.priority << ' ' << (k.locked ? 1 : 0) << ' ' << (k.excluded ? 1 : 0) << ' ' << (int)k.classification << ' ' << (k.hasReference ? 1 : 0) << ' ' << k.referenceDb << ' ' << escape(names[i]) << '\n';
     }
     return o.str();
@@ -270,9 +296,16 @@ class Engine {
   // Strict; returns false (and changes nothing) on any error. Mode is restored as Off.
   bool load(const std::string& text, const std::vector<std::string>& names, Mode* savedMode = nullptr) {
     std::istringstream in(text); std::string line; Settings s; std::map<std::string, ChannelConfig> byName; bool header = false;
+    float v2hold = 8.f, v2duck = 4.f; std::set<std::string> manualNames;
     while (std::getline(in, line)) {
       if (line.empty()) continue;
       std::istringstream l(line); std::string tag; l >> tag;
+      if (tag == "v2") {
+        float hold, duck;
+        if (!(l >> hold >> duck) || !(hold >= 0 && hold <= 600) || !(duck >= 0 && duck <= maxDuckDb)) return false;
+        v2hold = hold; v2duck = duck; continue;
+      }
+      if (tag == "manual") { std::string name; std::getline(l >> std::ws, name); if (name.empty() || manualNames.count(name)) return false; manualNames.insert(name); continue; }
       if (tag == "v1") {
         int m, st, pr, ml; float sp, se, mm, tl, ce;
         if (!(l >> m >> st >> pr >> sp >> se >> mm >> tl >> ml >> ce) || m < 0 || m >= modeCount || st < 0 || st > 2 || pr < 0 || pr > 3
@@ -288,8 +321,9 @@ class Engine {
       } else return false;
     }
     if (!header) return false;
+    s.manualHoldSeconds = v2hold; s.duckLimitDb = v2duck;
     settings = s; resize((int)names.size());
-    for (size_t i = 0; i < names.size(); ++i) { auto it = byName.find(names[i]); config[i] = it == byName.end() ? ChannelConfig{} : it->second; state[i] = {}; }
+    for (size_t i = 0; i < names.size(); ++i) { auto it = byName.find(names[i]); config[i] = it == byName.end() ? ChannelConfig{} : it->second; config[i].manual = manualNames.count(names[i]) > 0; state[i] = {}; }
     common = 0.f; undoStack.clear(); proposals.clear(); learnUntil = -1; restoring = false;
     return true;
   }
@@ -305,15 +339,15 @@ class Engine {
  private:
   std::vector<ChannelState> state;
   std::vector<Proposal> proposals;
-  struct Undo { std::vector<float> offsets; float common; };
+  struct Undo { std::vector<float> offsets, commons; float common; };
   std::vector<Undo> undoStack;
-  std::vector<float> previous; float previousCommon = 0.f; bool restoring = false;
+  std::vector<float> previous, previousCommonShare; float previousCommon = 0.f; bool restoring = false;
   float common = 0.f;
   double learnUntil = -1; std::vector<double> learnSum; std::vector<int> learnCount;
 
-  void pushUndo() { Undo u; for (auto& s : state) u.offsets.push_back(s.offsetDb); u.common = common; undoStack.push_back(std::move(u)); if (undoStack.size() > 16) undoStack.erase(undoStack.begin()); }
+  void pushUndo() { Undo u; for (auto& s : state) { u.offsets.push_back(s.offsetDb); u.commons.push_back(s.commonDb); } u.common = common; undoStack.push_back(std::move(u)); if (undoStack.size() > 16) undoStack.erase(undoStack.begin()); }
   static bool signalPresent(const ChannelState& s) { return s.content != Content::Silent && s.content != Content::Noise; }
-  float postLevel(size_t i) const { return state[i].slowDb + state[i].faderDb + state[i].offsetDb + common; }
+  float postLevel(size_t i) const { return state[i].slowDb + state[i].faderDb + state[i].offsetDb + state[i].commonDb; }
 
   // Leading channel: the highest-priority voice with signal, else the loudest highest-priority channel.
   int anchorIndex() const {
@@ -360,7 +394,7 @@ class Engine {
     const float spread = (float)std::sqrt(var / std::max(1, frames)), pauseRatio = (float)pauses / std::max(1, frames), snr = s.slowDb - s.noiseFloorDb;
     const auto& k = config[i];
     if (s.muted || hi < -65.f || n * 4 < s.historyCount) { s.content = Content::Silent; s.confidence = 1.f; s.needsClassification = false; return; }
-    if (s.slowDb < -45.f && snr < 6.f && spread < 1.5f && hi - lo < 6.f) { s.content = Content::Noise; s.confidence = std::clamp((6.f - snr) / 6.f, .5f, 1.f); s.needsClassification = false; return; }
+    if ((s.slowDb < -45.f && snr < 6.f && spread < 1.5f && hi - lo < 6.f) || (s.slowDb < -40.f && spread < 1.f && hi - lo < 3.f && k.classification == Content::Unknown)) { /* steady and low: hiss or hum */ s.content = Content::Noise; s.confidence = std::clamp((6.f - snr) / 6.f, .5f, 1.f); s.needsClassification = false; return; }
     if (k.classification != Content::Unknown) { s.content = k.classification; s.confidence = 1.f; s.needsClassification = false; return; }
     // Voice evidence from the spectrum (300 Hz - 4 kHz share) when available.
     float voiceShare = -1.f; float total = 0.f; for (float b : c.spectrum) total += b;
@@ -394,14 +428,15 @@ class Engine {
   }
 
   // Common offset keeps the output near the target loudness (slow, bounded); protection lowers it.
-  void updateCommon(const MixInput& mix, double dt, bool protect) {
+  void updateCommon(const MixInput& mix, double dt, bool protect, bool over = false) {
     if (restoring) {
       bool done = true;
-      for (size_t i = 0; i < state.size(); ++i) { const float to = i < previous.size() ? previous[i] : 0.f; auto& s = state[i]; const float d = std::clamp(to - s.offsetDb, -(float)(settings.speed() * dt), (float)(settings.speed() * dt)); s.offsetDb += d; done = done && std::abs(to - s.offsetDb) < 1e-3f; }
+      for (size_t i = 0; i < state.size(); ++i) { const float to = i < previous.size() ? previous[i] : 0.f; auto& s = state[i]; const float step = (float)(settings.speed() * dt); s.offsetDb += std::clamp(to - s.offsetDb, -step, step); const float toC = i < previousCommonShare.size() ? previousCommonShare[i] : 0.f; s.commonDb += std::clamp(toC - s.commonDb, -step, step); done = done && std::abs(to - s.offsetDb) < 1e-3f && std::abs(toC - s.commonDb) < 1e-3f; }
       const float d = std::clamp(previousCommon - common, -(float)(settings.speed() * dt), (float)(settings.speed() * dt)); common += d; done = done && std::abs(previousCommon - common) < 1e-3f;
       if (done) restoring = false;
       return;
     }
+    if (over && common > -settings.maxMove()) { common = std::max(-settings.maxMove(), common - (float)(.5 * dt)); return; }   // over the ceiling: the shared offset eases down too
     if (!settings.maintainLoudness || settings.mode != Mode::Live || mix.shortLufs < -60.f) return;
     const float error = settings.targetLufs - mix.shortLufs;
     if (std::abs(error) < 1.f) return;

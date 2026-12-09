@@ -65,6 +65,10 @@ class Host final : private juce::Timer {
     if (n) log(t, "Applied " + juce::String(n) + " recommended level(s)");
     return n;
   }
+  // Per-channel operator controls (strip and row menus).
+  void setChannelEnabled(Target t, int i, bool on) { auto& g = engines[(size_t)t]; if (i >= 0 && i < g.size()) g.config[(size_t)i].excluded = !on; }
+  void setChannelLocked(Target t, int i, bool on) { auto& g = engines[(size_t)t]; if (i >= 0 && i < g.size()) g.config[(size_t)i].locked = on; }
+  void setChannelManual(Target t, int i, bool on) { auto& g = engines[(size_t)t]; if (i < 0 || i >= g.size()) return; if (on) g.config[(size_t)i].manual = true; else g.releaseManual(i); }
   // Runs one tick now (tests drive the host without a message loop).
   void tickForTest(double seconds = 1.0 / tickHz) { tick(seconds); }
   double clockForTest = -1;
@@ -139,6 +143,7 @@ class Host final : private juce::Timer {
   std::array<std::vector<ChannelInput>, targetCount> in;
   std::array<std::vector<float>, targetCount> lastFader;
   std::array<std::vector<std::string>, targetCount> lastNames;
+  std::array<unsigned, targetCount> lastRecalls{};
   bool allowFoh = false;
   juce::String restoredNote;
   double lastTick = -1;
@@ -148,8 +153,8 @@ class Host final : private juce::Timer {
   static float db(float linear) { return juce::Decibels::gainToDecibels(linear, -120.f); }
 
   void resetGains() {
-    for (int i = 0; i < e.channelCount(); ++i) e.ch[(size_t)i].aiGain = 1.f;
-    for (int i = 0; i < e.broadcastChannelCount(); ++i) e.broadcastChannel(i).aiBroadcastGain = 1.f;
+    for (int i = 0; i < e.channelCount(); ++i) { e.ch[(size_t)i].aiGain = 1.f; e.ch[(size_t)i].aiState = 0; }
+    for (int i = 0; i < e.broadcastChannelCount(); ++i) { e.broadcastChannel(i).aiBroadcastGain = 1.f; e.broadcastChannel(i).aiBroadcastState = 0; }
     for (auto& g : e.busAiGain) g = 1.f;
     for (auto& g : e.broadcastBusAiGain) g = 1.f;
     for (auto& f : lastFader) f.clear();
@@ -165,13 +170,16 @@ class Host final : private juce::Timer {
     auto& faders = lastFader[(size_t)t]; const bool first = (int)faders.size() != n; faders.resize((size_t)n);
     const auto& g = engines[(size_t)t];
     const auto bcMode = pulse::bcauto::modeFromInt(e.broadcastAutomationMode);
+    const unsigned recalls = isFoh(t) ? e.fohRecalls.load() : e.broadcastRecalls.load();
+    const bool recalled = recalls != lastRecalls[(size_t)t]; lastRecalls[(size_t)t] = recalls;
     for (int i = 0; i < n; ++i) {
       auto& c = v[(size_t)i]; c = {}; c.name = channelNames[(size_t)i];
       float fader = 1.f;
       if (t == Target::FOH) {
         const auto& ch = e.ch[(size_t)i];
         c.role = juce::jlimit(1, 7, ch.mixRole.load());
-        fader = ch.gain.load(); c.muted = ch.mute.load();
+        const int dca = ch.dca.load();   // a DCA move is an operator move of its member channels
+        fader = ch.gain.load() * (dca >= 0 && dca < ::Engine::dcaCount ? (e.dcaMute[(size_t)dca].load() ? 0.f : e.dcaGain[(size_t)dca].load()) : 1.f); c.muted = ch.mute.load();
         c.peakDb = db(ch.peak.load()); c.levelDb = c.peakDb - 3.f;   // input meter (peak); the engine averages it over seconds
         for (int b = 0; b < 3; ++b) c.spectrum[(size_t)b * 2 + 1] = ch.bandEnergy[(size_t)b].load();   // coarse low / mid / high
       } else if (t == Target::Broadcast) {
@@ -196,18 +204,49 @@ class Host final : private juce::Timer {
       }
       c.faderDb = db(fader);
       c.faderMoved = !first && std::abs(fader - faders[(size_t)i]) > 1e-6f && !c.automationOwned;
+      c.automationMoved = c.faderMoved && recalled;   // a scene or cue recall moved it, not the operator
       faders[(size_t)i] = fader;
     }
   }
+  // Channel + bus AI offsets together never exceed these (the bus part is shared, so the channel
+  // part gives way).
+  static constexpr float cumulativeRaiseDb = 6.f, cumulativeCutDb = -18.f;
+  float busOffsetFor(Target t, int i) const {
+    if (t == Target::FOH) { const int b = juce::jlimit(0, B - 1, e.ch[(size_t)i].bus.load()); return engines[(size_t)Target::FohBuses].appliedDb(b); }
+    if (t == Target::Broadcast) { const int b = juce::jlimit(0, B - 1, e.broadcastChannel(i).broadcastBus.load()); return engines[(size_t)Target::BroadcastBuses].appliedDb(b); }
+    return 0.f;
+  }
+ public:
+  // Channel offset actually applied (after the cumulative limit), for indicators and tests.
+  float appliedChannelDb(Target t, int i) const {
+    const auto& g = engines[(size_t)t]; if (i < 0 || i >= g.size()) return 0.f;
+    const float own = juce::jlimit(-12.f, 12.f, g.appliedDb(i)), bus = busOffsetFor(t, i);
+    return juce::jlimit(cumulativeCutDb - bus, cumulativeRaiseDb - bus, own);
+  }
+  bool limitedByBus(Target t, int i) const { const auto& g = engines[(size_t)t]; return i >= 0 && i < g.size() && std::abs(appliedChannelDb(t, i) - juce::jlimit(-12.f, 12.f, g.appliedDb(i))) > 1e-3f; }
+  // Indicator state: 0 AI not involved, 1 AI adjusting, 2 AI offset held, 3 locked, 4 manual,
+  // 5 automation, 6 excluded.
+  int indicator(Target t, int i) const {
+    const auto& g = engines[(size_t)t]; if (i < 0 || i >= g.size()) return 0;
+    const auto& s = g.states()[(size_t)i]; const auto m = g.settings.mode;
+    const bool running = m == Mode::Live || m == Mode::LearnBalance;
+    switch (s.owner) {
+      case Owner::Locked: return 3; case Owner::Manual: return 4; case Owner::Automation: return 5; case Owner::Excluded: return 6;
+      default: break;
+    }
+    if (running && s.owner == Owner::AI) return 1;
+    return std::abs(g.appliedDb(i)) > .05f ? 2 : 0;
+  }
+ private:
   void apply(Target t) {
     const auto& g = engines[(size_t)t]; const int n = std::min(g.size(), count(t));
     for (int i = 0; i < n; ++i) {
-      const float gain = juce::Decibels::decibelsToGain(juce::jlimit(-12.f, 12.f, g.appliedDb(i)));
+      const float gain = juce::Decibels::decibelsToGain(appliedChannelDb(t, i));
       switch (t) {
-        case Target::FOH: e.ch[(size_t)i].aiGain = gain; break;
-        case Target::Broadcast: e.broadcastChannel(i).aiBroadcastGain = gain; break;
-        case Target::FohBuses: e.busAiGain[(size_t)i] = gain; break;
-        case Target::BroadcastBuses: e.broadcastBusAiGain[(size_t)i] = gain; break;
+        case Target::FOH: e.ch[(size_t)i].aiGain = gain; e.ch[(size_t)i].aiState = indicator(t, i); break;
+        case Target::Broadcast: e.broadcastChannel(i).aiBroadcastGain = gain; e.broadcastChannel(i).aiBroadcastState = indicator(t, i); break;
+        case Target::FohBuses: e.busAiGain[(size_t)i] = juce::Decibels::decibelsToGain(juce::jlimit(cumulativeCutDb, cumulativeRaiseDb, g.appliedDb(i))); break;
+        case Target::BroadcastBuses: e.broadcastBusAiGain[(size_t)i] = juce::Decibels::decibelsToGain(juce::jlimit(cumulativeCutDb, cumulativeRaiseDb, g.appliedDb(i))); break;
       }
     }
   }
@@ -215,7 +254,7 @@ class Host final : private juce::Timer {
     const double t = now(); const double dt = lastTick < 0 ? 1.0 / tickHz : t - lastTick; lastTick = t; tick(dt);
   }
   void tick(double dt) {
-    for (int k = 0; k < targetCount; ++k) {
+    for (int k : {(int)Target::FohBuses, (int)Target::BroadcastBuses, (int)Target::FOH, (int)Target::Broadcast}) {   // buses first: channels are limited against them
       const auto t = (Target)k; auto& g = engines[(size_t)k];
       sync(t);
       if (isFoh(t) && !allowFoh && g.settings.mode != Mode::Suggest && !g.restoringPrevious()) g.settings.mode = Mode::Off;

@@ -1,0 +1,50 @@
+{
+  "stems": 10,
+  "seconds": 180.0,
+  "profile": "Worship band",
+  "strength": "Balanced",
+  "engineMsTotal": 161.682974000000002,
+  "engineUsPerTick": 59.860412439837091,
+  "mixes": [
+    {
+      "name": "Manual mix",
+      "integratedLufs": -18.244600296020508,
+      "lra": 0.704435348510742,
+      "samplePeakDb": -5.458454132080078,
+      "vocalOverRestDb": -12.023573875427246,
+      "choirSpreadDb": 5.015478134155273,
+      "restDuringVoiceDb": -16.471517562866211,
+      "restWithoutVoiceDb": -17.095287322998047,
+      "balanceErrorVsReferenceDb": 4.527692794799805
+    },
+    {
+      "name": "AI-balanced mix",
+      "integratedLufs": -20.083908081054688,
+      "lra": 5.565740585327148,
+      "samplePeakDb": -3.545652866363525,
+      "vocalOverRestDb": -8.56375789642334,
+      "choirSpreadDb": 3.563860416412354,
+      "restDuringVoiceDb": -19.550342559814453,
+      "restWithoutVoiceDb": -17.655838012695312,
+      "balanceErrorVsReferenceDb": 3.071575164794922
+    },
+    {
+      "name": "Reference mix",
+      "integratedLufs": -23.134870529174805,
+      "lra": 4.504837036132812,
+      "samplePeakDb": -7.599873542785645,
+      "vocalOverRestDb": -3.515624284744263,
+      "choirSpreadDb": 1.900416851043701,
+      "restDuringVoiceDb": -24.290740966796875,
+      "restWithoutVoiceDb": -26.073453903198242
+    }
+  ],
+  "stability": {
+    "maxRateDbPerS": 1.00000262260437,
+    "maxCutDb": -5.266665935516357,
+    "maxRaiseDb": 5.266663551330566,
+    "maxDuckDb": 0.0,
+    "directionChangesPerMinute": 7.0,
+    "raisesOnSilentOrNoise": 0
+  }
+}

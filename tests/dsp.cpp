@@ -515,10 +515,10 @@ static void testAutoMix(){
   e.resize(4);for(int i=0;i<3;++i)e.config[(size_t)i].priority=i==0?4:3;
   auto r=run(e,tr,90);
   const float keysDuringVocal=r.offsets[1][(size_t)(55/dt)],keysAfter=r.offsets[1].back();
-  assert(keysDuringVocal<-2.f&&keysDuringVocal>=-6.f);           // pulled down toward the vocal balance, bounded
+  assert(keysDuringVocal<-2.f&&keysDuringVocal>=-6.f-2.f-1e-3f);   // balance (<= 6 dB) plus ducking (Worship: 2 dB), each bounded
   assert(keysAfter>keysDuringVocal);                               // eases back after the vocal leaves
   assert(r.maxStep<=1.f*dt+1e-4f);                                 // bounded rate (cuts 1 dB/s)
-  for(auto& o:r.offsets)for(float v:o)assert(std::abs(v)<=6.f+1e-4f);
+  for(auto& o:r.offsets)for(float v:o)assert(v>=-10.f-1e-4f&&v<=6.f+1e-4f);
   assert(r.offsets[0].back()==0.f||std::abs(r.offsets[0].back())<.01f);   // the lead is never moved
   assert(r.reversals<=8);
   std::printf("automix lead in/out: keys %.2f dB under vocal, %.2f dB after; max step %.3f dB/tick; reversals %d\n",keysDuringVocal,keysAfter,r.maxStep,r.reversals);
@@ -545,7 +545,7 @@ static void testAutoMix(){
   std::vector<Track> tr{{"Pastor",speech,[](double t){return speechLevel(t,-24.f);}},{"Pad",keys,[](double){return -18.f;}}};
   auto r=run(e,tr,60);
   assert(e.states()[0].content==Content::Speech&&e.states()[0].confidence>=.6f);
-  assert(r.offsets[1].back()<-3.f&&r.offsets[1].back()>=-6.f);
+  assert(r.offsets[1].back()<-3.f&&r.offsets[1].back()>=-10.f-1e-3f&&e.states()[1].duckDb>=-4.f&&e.states()[1].balanceDb>=-6.f);
   std::printf("automix speech over music: pad %.2f dB, speech confidence %.0f%%\n",r.offsets[1].back(),e.states()[0].confidence*100);
  }
  // 5. Sudden drum transients: slow levels ignore single hits; no hunting.
@@ -655,10 +655,46 @@ static void testAutoMix(){
   const auto t0=std::chrono::steady_clock::now();
   auto r=run(e,tr,7200,0,[&](double,std::vector<ChannelInput>& in,MixInput& m){for(auto& c:in)if(c.levelDb>-100)c.levelDb+=n(rng)*.8f;m.shortLufs=-17.f+n(rng);m.truePeakDb=-4.f;});
   const double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t0).count()/r.offsets[0].size();
-  for(auto& o:r.offsets)for(float v:o)assert(std::isfinite(v)&&std::abs(v)<=6.f+1e-4f);
+  for(auto& o:r.offsets)for(float v:o)assert(std::isfinite(v)&&v>=-10.f-1e-4f&&v<=6.f+1e-4f);
   assert(r.maxStep<=1.f*dt+1e-4f);
   const double reversalsPerMinute=r.reversals/120.0;assert(reversalsPerMinute<2.0);
   std::printf("automix 2 h stability: %.1f us per tick for 7 channels, %.2f direction changes per minute (all channels), common %.2f dB\n",us,reversalsPerMinute,e.commonOffsetDb());
+ }
+
+ // 19. Corrections from review: manual hold modes, loudness share ownership, separate limits, recall ownership, persistence v2.
+ {
+  std::vector<Track> tr{{"Lead",leadVocal,[](double t){return vocal(t,0,1e9,-22.f);}},{"Keys",keys,[](double){return -10.f;}},{"Gtr",keys,[](double){return -10.f;}},{"Bass",bass,[](double){return -18.f;}}};
+  // Manual until released: a fader move keeps the channel manual until releaseManual().
+  {Engine e;e.settings.mode=Mode::Live;e.settings.manualHoldSeconds=0;
+   run(e,tr,30,0,[](double t,std::vector<ChannelInput>& in,MixInput&){if(t>=10&&t<10.1)in[1].faderMoved=true;});
+   assert(e.states()[1].owner==Owner::Manual);e.releaseManual(1);run(e,tr,1,30);assert(e.states()[1].owner==Owner::AI);
+   // A configured hold of 2 s ends after 2 s; the per-channel manual switch holds until released.
+   e.settings.manualHoldSeconds=2;run(e,tr,1.5,31,[](double t,std::vector<ChannelInput>& in,MixInput&){if(t<31.07)in[2].faderMoved=true;});assert(e.states()[2].owner==Owner::Manual);
+   run(e,tr,1.5,32.5);assert(e.states()[2].owner==Owner::AI);
+   e.config[3].manual=true;run(e,tr,5,34);assert(e.states()[3].owner==Owner::Manual);e.releaseManual(3);run(e,tr,.2,39);assert(e.states()[3].owner==Owner::AI&&!e.config[3].manual);}
+  // Loudness share: only AI-owned channels follow the common offset.
+  {Engine e;e.settings.mode=Mode::Live;e.settings.maintainLoudness=true;e.settings.targetLufs=-16.f;e.resize(4);e.config[1].locked=true;e.config[2].excluded=true;
+   auto r=run(e,tr,12,0,[](double t,std::vector<ChannelInput>& in,MixInput& m){m.shortLufs=-24.f;m.truePeakDb=-12.f;if(t>=5&&t<5.1)in[3].faderMoved=true;});
+   assert(e.commonOffsetDb()>3.f);
+   assert(e.states()[0].commonDb>3.f);                                    // AI channel follows
+   assert(e.states()[1].commonDb==0.f&&e.appliedDb(1)==e.states()[1].offsetDb);   // locked: no share
+   assert(e.states()[2].commonDb==0.f&&std::abs(e.appliedDb(2))<1e-4f);  // excluded: none
+   const float frozen=e.states()[3].commonDb;assert(frozen<e.states()[0].commonDb-1.f);   // manual since 5 s: share frozen
+   auto r2=run(e,tr,8,12,[](double,std::vector<ChannelInput>&,MixInput& m){m.shortLufs=-24.f;m.truePeakDb=-12.f;});
+   assert(e.states()[3].commonDb>frozen);}                                 // back to AI: catches up slowly
+  // Separate limits: ducking capped at duckLimit while the balance part has its own maxMove.
+  {Engine e;e.settings.mode=Mode::Live;e.settings.profile=1;e.settings.duckLimitDb=1.f;e.settings.maxMoveDb=2.f;
+   std::vector<Track> sp{{"Pastor",speech,[](double t){return speechLevel(t,-24.f);}},{"Pad",keys,[](double){return -10.f;}}};
+   auto r=run(e,sp,60);assert(e.states()[1].duckDb==-1.f&&e.states()[1].balanceDb>=-2.f-1e-4f&&r.offsets[1].back()>=-3.f-1e-3f&&r.offsets[1].back()<-2.f);
+   std::printf("automix limits: balance %.2f dB (max 2), ducking %.2f dB (max 1), total %.2f dB\n",e.states()[1].balanceDb,e.states()[1].duckDb,r.offsets[1].back());}
+  // A scene/cue recall moving a fader is owned like automation for the hold time, not as a manual move.
+  {Engine e;e.settings.mode=Mode::Live;run(e,tr,6,0,[](double t,std::vector<ChannelInput>& in,MixInput&){if(t>=5&&t<5.1){in[1].faderMoved=true;in[1].automationMoved=true;}});assert(e.states()[1].owner==Owner::Automation);
+   run(e,tr,8,6);assert(e.states()[1].owner==Owner::AI);}
+  // Persistence v2 (hold, ducking limit, manual switches); v1 text from the first candidate still loads.
+  {Engine e;e.settings.manualHoldSeconds=0;e.settings.duckLimitDb=2.5f;e.resize(2);e.config[1].manual=true;const auto text=e.save({"Lead","Keys"});
+   Engine f;assert(f.load(text,{"Keys","Lead"})&&f.settings.manualUntilReleased()&&f.settings.duckLimitDb==2.5f&&f.config[0].manual&&!f.config[1].manual);
+   Engine g;assert(g.load("v1 0 1 0 0 0 0 -16 0 -1\n",{"A"})&&g.settings.manualHoldSeconds==8.f&&g.settings.duckLimitDb==4.f);
+   assert(!g.load("v2 -1 4\nv1 0 1 0 0 0 0 -16 0 -1\n",{"A"})&&!g.load("v2 8 9\nv1 0 1 0 0 0 0 -16 0 -1\n",{"A"}));}
  }
  // 18. Objective comparison: original vs AI-balanced vs operator reference (synthetic multitrack).
  {

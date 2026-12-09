@@ -117,8 +117,27 @@ class BroadcastPage : public juce::Component {
   float anchor=0,envelope=0;bool manualHold=false;bool automationRead=false,automationWrite=false;bool hasLane=false;std::function<void(int)> onClearAutomation,onEditAutomation;
   std::optional<float> suggestion;
   std::optional<std::pair<float,float>> assistedUndo;
+  // AI Mix indicator (same pill as on the FOH strips): offset and resulting broadcast level.
+  std::function<void(int)> onAiMenu;int shownAiState=-1;float shownAiGain=-1.f;
+  struct AiBadge final:juce::Component,public juce::TooltipClient{ChannelRow& r;explicit AiBadge(ChannelRow& o):r(o){setMouseCursor(juce::MouseCursor::PointingHandCursor);}
+   void paint(juce::Graphics& g)override{const auto& c=r.engine.broadcastChannel(r.index);const int st=c.aiBroadcastState.load();
+    const float ai=juce::Decibels::gainToDecibels(c.aiBroadcastGain.load(),-60.f),fader=juce::Decibels::gainToDecibels(c.broadcastGain.load(),-60.f);
+    const juce::Colour tone=st==1?juce::Colour(0xffc4f58a):st==2?juce::Colour(0xff7fd3e6):st==6?juce::Colour(0xff8a96a2):juce::Colour(0xffefb379);
+    auto b=getLocalBounds().toFloat();g.setColour(juce::Colour(0xe0101317));g.fillRoundedRectangle(b,4.f);g.setColour(tone);g.drawRoundedRectangle(b.reduced(.5f),4.f,st==1?1.4f:1.f);
+    static const char* names[]={"","AI","AI hold","Locked","Manual","Auto","AI off"};
+    g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),9.5f,juce::Font::bold));
+    g.drawText(st==1||st==2?"AI "+juce::String(ai>=0?"+":"")+juce::String(ai,1):juce::String(names[juce::jlimit(0,6,st)]),b.withHeight(13.f).toNearestInt(),juce::Justification::centred,false);
+    g.setColour(juce::Colour(0xffc9d1d9));g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),9.f,juce::Font::plain));
+    g.drawText(fader<=-59.f?juce::String("off"):"="+juce::String(fader+ai,1),b.withTrimmedTop(12.f).toNearestInt(),juce::Justification::centred,false);}
+   void mouseDown(const juce::MouseEvent&)override{if(r.onAiMenu)r.onAiMenu(r.index);}
+   juce::String getTooltip()override{return "AI Mix: offset and resulting broadcast level. Click for AI on/off, lock and manual override.";}
+  } aiBadge{*this};
+  void updateAiBadge(){const auto& c=engine.broadcastChannel(index);const int st=c.aiBroadcastState.load();const float g=c.aiBroadcastGain.load();
+   if(st==shownAiState&&std::abs(g-shownAiGain)<1e-4f)return;const bool relayout=(shownAiState<=0)!=(st==0);shownAiState=st;shownAiGain=g;
+   if(relayout){aiBadge.setVisible(st!=0&&level.getHeight()>80);if(aiBadge.isVisible()){aiBadge.setBounds(level.getX(),level.getY()+2,std::min(level.getWidth(),58),26);aiBadge.toFront(false);}}
+   aiBadge.repaint();repaint(0,title.getBottom(),getWidth(),4);}
   ChannelRow(Engine& e,juce::ComboBox& m,int i,std::function<void(const juce::String&)> callback):engine(e),mode(m),index(i),identity(&e.broadcastChannel(i)),onChange(std::move(callback)){
-   for(auto* c:std::array<juce::Component*,13>{&title,&peak,&input,&rightInput,&level,&pan,&mute,&lock,&inputLabel,&toLabel,&panLabel,&destination,&solo})addAndMakeVisible(c);
+   for(auto* c:std::array<juce::Component*,13>{&title,&peak,&input,&rightInput,&level,&pan,&mute,&lock,&inputLabel,&toLabel,&panLabel,&destination,&solo})addAndMakeVisible(c);addChildComponent(aiBadge);
    addAndMakeVisible(edit);addChildComponent(effects);effects.setVisible(engine.isIndependentBroadcast(index));
    for(auto* button:{&mute,&solo,&lock,&edit,&effects})button->setLookAndFeel(&buttonLook);
    mute.setColour(juce::TextButton::textColourOnId,juce::Colour(0xfff29b9b));
@@ -199,6 +218,7 @@ class BroadcastPage : public juce::Component {
    panLabel.setBounds(r.removeFromTop(12));pan.setBounds(r.removeFromTop(35).withSizeKeepingCentre(35,35));
    auto buttons=r.removeFromBottom(25);const int cell=buttons.getWidth()/3;mute.setBounds(buttons.removeFromLeft(cell).reduced(1,0));solo.setBounds(buttons.removeFromLeft(cell).reduced(1,0));lock.setBounds(buttons.reduced(1,0));
    peak.setBounds(r.removeFromBottom(18));r.removeFromTop(4);r.removeFromBottom(4);r.removeFromRight(26);level.setBounds(r);
+   shownAiState=-1;updateAiBadge();
   }
 
  };
@@ -395,7 +415,7 @@ class BroadcastPage : public juce::Component {
   using pulse::bcauto::Mode;e.syncAutomationTempo();auto& A=e.broadcastAutomation;const auto m=pulse::bcauto::modeFromInt(e.broadcastAutomationMode);
   const bool playing=e.transport.isPlaying();const double t=e.transport.getCurrentPosition();
   for(int i=0;i<rows.size()&&i<A.size()&&i<e.broadcastChannelCount();++i){
-   auto* row=rows[i];auto& c=e.broadcastChannel(i);row->automationRead=false;
+   auto* row=rows[i];auto& c=e.broadcastChannel(i);row->updateAiBadge();row->automationRead=false;
    const bool touching=row->level.isMouseButtonDown()||row->pan.isMouseButtonDown();   /* fader or pan held */
    const bool record=playing&&(m==Mode::Write||(m==Mode::Touch&&touching));
    row->automationWrite=record;row->hasLane=A.has(i);
@@ -468,7 +488,7 @@ class BroadcastPage : public juce::Component {
   if(unchanged)for(int i=0;i<rows.size();++i)if(rows[i]->identity!=&e.broadcastChannel(i)){unchanged=false;break;}
   if(unchanged){if(e.broadcastAutomation.size()!=rows.size())syncAutomationLanes();return;}
   rows.clear(true);
-  for(int i=0;i<e.broadcastChannelCount();++i){auto* row=rows.add(new ChannelRow(e,mode,i,[this](const juce::String& text){log(text);}));bank.addAndMakeVisible(row);row->title.setText(nameAt(i),juce::dontSendNotification);row->onSelect=[this](int i){selectedIndex=i;refresh();};row->onEffects=[this](int i){if(e.isIndependentBroadcast(i)&&onTrackEffects)onTrackEffects(i-e.channelCount());};row->onSends=[this](int i,juce::Rectangle<int> anchor){openTrackSendLevels(i,anchor);};row->onRemove=[this](int i){if(e.removeIndependentBroadcast(i)){log("Removed independent broadcast track");refresh();}};row->onClearAutomation=[this](int i){e.broadcastAutomation.clear(i);log("Cleared broadcast automation on "+nameAt(i));};row->onEditAutomation=[this](int i){openLaneEditor(i+1);};}syncAutomationLanes();selectedIndex=juce::jlimit(0,std::max(0,rows.size()-1),selectedIndex);resized();}
+  for(int i=0;i<e.broadcastChannelCount();++i){auto* row=rows.add(new ChannelRow(e,mode,i,[this](const juce::String& text){log(text);}));row->onAiMenu=[this](int k){if(onAiMenu)onAiMenu(k);};bank.addAndMakeVisible(row);row->title.setText(nameAt(i),juce::dontSendNotification);row->onSelect=[this](int i){selectedIndex=i;refresh();};row->onEffects=[this](int i){if(e.isIndependentBroadcast(i)&&onTrackEffects)onTrackEffects(i-e.channelCount());};row->onSends=[this](int i,juce::Rectangle<int> anchor){openTrackSendLevels(i,anchor);};row->onRemove=[this](int i){if(e.removeIndependentBroadcast(i)){log("Removed independent broadcast track");refresh();}};row->onClearAutomation=[this](int i){e.broadcastAutomation.clear(i);log("Cleared broadcast automation on "+nameAt(i));};row->onEditAutomation=[this](int i){openLaneEditor(i+1);};}syncAutomationLanes();selectedIndex=juce::jlimit(0,std::max(0,rows.size()-1),selectedIndex);resized();}
  Snapshot captureSnapshot()const{
   Snapshot s;s.mode=mode.getSelectedId();s.profile=profile.getSelectedId();
   s.dedicatedOnly=e.independentBroadcast.size()>0;
@@ -494,7 +514,7 @@ class BroadcastPage : public juce::Component {
   if(!s.saved){log("Cannot save an empty or invalid broadcast scene");return;}
   scenes[(size_t)std::clamp(slot.getSelectedId()-1,0,3)]=std::move(s);
   log("Broadcast scene "+juce::String(slot.getSelectedId())+(persistScenes()?" saved to disk":" saved in memory only; disk write failed"));}
- bool applySnapshot(const Snapshot& s){
+ bool applySnapshot(const Snapshot& s){++e.broadcastRecalls;
   if(!sceneMatchesCurrentLayout(s))return false;
   ensureRows();
   mode.setSelectedId(s.mode,juce::dontSendNotification);profile.setSelectedId(s.profile,juce::dontSendNotification);
@@ -538,7 +558,7 @@ class BroadcastPage : public juce::Component {
    return;}
   recallSlot(index);}
 public:
- std::function<void()> onPatch,onBrowser,onEffects;
+ std::function<void()> onPatch,onBrowser,onEffects;std::function<void(int)> onAiMenu;
  std::function<void(int)> onBusEffects,onTrackEffects;std::function<juce::String(int)> channelName;
  void setLauncher(pulse::launch::CueLauncher* l){launcher=l;}
  void tickForTest(){tick();}

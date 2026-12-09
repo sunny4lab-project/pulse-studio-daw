@@ -54,6 +54,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
   // Row actions (also used by tests).
   void toggleLock(int i) { if (inRange(i)) engine().config[(size_t)i].locked = !engine().config[(size_t)i].locked; repaint(); }
   void toggleExcluded(int i) { if (inRange(i)) engine().config[(size_t)i].excluded = !engine().config[(size_t)i].excluded; repaint(); }
+  void toggleManual(int i) { if (inRange(i)) host.setChannelManual(current(), i, engine().states()[(size_t)i].owner != pulse::aimix::Owner::Manual); repaint(); }
   void cyclePriority(int i) { if (inRange(i)) { auto& p = engine().config[(size_t)i].priority; p = p % 5 + 1; } repaint(); }
   void classify(int i, pulse::aimix::Content c) { if (inRange(i)) engine().config[(size_t)i].classification = c; repaint(); }
 
@@ -65,7 +66,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     g.setFont(PulseTheme::font(10.f, true)); g.setColour(PulseTheme::muted);
     auto head = r.removeFromTop(18);
     const int cols[] = {28, 28, 0, 92, 96, 58, 70, 26};
-    const char* titles[] = {"AI", "Lock", "Channel", "Content", "Prev > Rec", "AI dB", "Owner", "P"};
+    const char* titles[] = {"AI", "Lock", "Channel", "Content", "Prev > Rec", "AI dB", "Owner*", "P"};
     { auto h = head; for (int c = 0; c < 8; ++c) { auto cell = c == 2 ? h.removeFromLeft(std::max(60, h.getWidth() - 398)) : h.removeFromLeft(cols[c]); g.drawText(titles[c], cell.reduced(2, 0), juce::Justification::centredLeft); } }
     g.setFont(PulseTheme::font(11.f));
     const int rows = std::min((int)st.size(), r.getHeight() / rowHeight);
@@ -117,6 +118,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
       juce::Component::SafePointer<AutoMixPanel> self(this); const auto t = current();
       m.showMenuAsync({}, [self, k, t](int id) { if (!self || id <= 0 || self->current() != t) return; self->classify(k, id == 100 ? pulse::aimix::Content::Unknown : (pulse::aimix::Content)id); });
     } else if (x >= r.getWidth() - 26) cyclePriority(k);
+    else if (x >= r.getWidth() - 96) toggleManual(k);
   }
   void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override {
     scroll = juce::jlimit(0, std::max(0, engine().size() - listArea().getHeight() / rowHeight + 1), scroll + (w.deltaY < 0 ? 1 : -1)); repaint();
@@ -143,16 +145,18 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
   }
   void timerCallback() override { syncControls(); if (isShowing()) repaint(); }
   void showSettings() {
-    auto content = std::make_unique<juce::Component>(); content->setSize(300, 120);
+    auto content = std::make_unique<juce::Component>(); content->setSize(320, 190);
     auto& s = engine().settings;
     struct Row { const char* label; float* value; double lo, hi, step, def; };
-    static constexpr int n = 3;
-    Row rows[n] = {{"Speed (dB/s, 0 = strength)", &s.speedDbPerSecond, 0, 6, .1, 0}, {"Sensitivity (dB, 0 = strength)", &s.sensitivityDb, 0, 6, .1, 0}, {"Max movement (dB, 0 = strength)", &s.maxMoveDb, 0, 12, .5, 0}};
+    static constexpr int n = 5;
+    Row rows[n] = {{"Speed (dB/s, 0 = strength)", &s.speedDbPerSecond, 0, 6, .1, 0}, {"Sensitivity (dB, 0 = strength)", &s.sensitivityDb, 0, 6, .1, 0},
+                   {"Max balance movement (dB, 0 = strength)", &s.maxMoveDb, 0, 12, .5, 0}, {"Instrument ducking limit (dB)", &s.duckLimitDb, 0, 6, .5, 4},
+                   {"Manual hold after a fader move (s, 0 = until released)", &s.manualHoldSeconds, 0, 120, 1, 8}};
     for (int i = 0; i < n; ++i) {
-      auto* l = new juce::Label({}, rows[i].label); l->setBounds(8, 6 + i * 36, 284, 14); l->setFont(PulseTheme::font(10.5f)); content->addAndMakeVisible(l);
+      auto* l = new juce::Label({}, rows[i].label); l->setBounds(8, 6 + i * 36, 304, 14); l->setFont(PulseTheme::font(10.5f)); content->addAndMakeVisible(l);
       auto* sl = new juce::Slider(); sl->setRange(rows[i].lo, rows[i].hi, rows[i].step); sl->setValue(*rows[i].value, juce::dontSendNotification); sl->setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 18);
       auto* target = rows[i].value; sl->onValueChange = [sl, target] { *target = (float)sl->getValue(); };
-      sl->setBounds(8, 20 + i * 36, 284, 18); content->addAndMakeVisible(sl);
+      sl->setBounds(8, 20 + i * 36, 304, 18); content->addAndMakeVisible(sl);
     }
     auto* raw = content.release();
     struct Deleter final : juce::Component { std::unique_ptr<juce::Component> body; explicit Deleter(juce::Component* b) : body(b) { addAndMakeVisible(*body); setSize(b->getWidth(), b->getHeight()); }
