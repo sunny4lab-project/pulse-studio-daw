@@ -205,17 +205,18 @@ until 2027-03-09). Every job verified that it built exactly `99afd38b81eb7e565db
 | --- | --- | --- | --- |
 | Build | pass | pass | pass |
 | CTest (`pulse_dsp_tests`, incl. `testAutoMix` 1–19) | pass | pass | pass |
-| Native groups | **42/42 pass** | **42/42 pass** | **41/42**: `testPluginScanning` failed (see below) |
+| Native groups | **42/42 pass** | **42/42 pass** | attempt 1: 41/42 (`testPluginScanning`, see below); **attempt 2: 42/42 pass** |
 | `testAiAutoMix`: ownership, manual override, locks, automation and scene-recall protection, FOH/Broadcast isolation, RC2 export | pass | pass | pass |
 | Cumulative channel + bus limit | 6.00 dB total | 6.00 dB total | 6.00 dB total |
 | Added latency | none (impulse at sample 17 with and without AI offset) | none | none |
-| Install, upgrade, rollback, uninstall | pass (`.deb`) | pass (`.dmg`) | **not run** (step stopped at the native suite) |
-| Installer / package | `pulse-studio_0.29.0~rc2_amd64.deb` | `PulseStudio-0.29.0-macOS.dmg` | **none produced** |
-| UI captures (Windows-only step) | — | — | **not run** |
+| Install, upgrade, rollback, uninstall | pass (`.deb`) | pass (`.dmg`) | pass (attempt 2) |
+| Installer / package | `pulse-studio_0.29.0~rc2_amd64.deb` | `PulseStudio-0.29.0-macOS.dmg` | `PulseStudio-Setup.exe` (attempt 2) |
+| UI captures (Windows-only step) | — | — | captured (artifact `PulseStudio-UI-Snapshots`, attempt 2) |
 
 Package SHA-256 (unsigned; artifacts `PulseStudio-Linux-Package-99afd38…`, `PulseStudio-macOS-Package-99afd38…`):
 
 - Ubuntu `.deb` `3645E47EF0776DAAC0BF11228CED09306E25E7FBD1905DAB4078BE33B8FC04DA`, executable `CD268E443E1C9D14438DF5317D6349CA9259897EC3656EA086944708B07FDC34`
+- Windows `PulseStudio-Setup.exe` `BBF9C684E70CF68B5E6FECDF8CFDD1AE5208C53A3EE1F7431FB8215BCDA7CB0E`, executable `F95B14C27D21EBFB6510D37F0C2F720843E82273829D6D2D39C9F8E329B86DCF` (artifact `PulseStudio-Windows-Installer-99afd38…`)
 - macOS `.dmg` `A79C96EDB2DE1FF620ABDCCEEE6CA69EE22A867FFD31AD6838C5FF88C34F0F45`, executable `FFC14D64AD97DFA040C89548DD67974C07E90411BB964728D640D8835FC63D0F`
 
 **Windows failure.** `testPluginScanning` (PLUG-01) asserts that a scan helper which deliberately
@@ -225,8 +226,11 @@ unchanged from the frozen candidate (`git diff 6478b8c 99afd38` is empty for the
 process exits before the mixer or AI Mix is created, and the frozen candidate's Windows run
 classified the same helper as crashed. It is most likely Windows crash handling delaying the
 aborted process beyond 1.5 s on that runner, but that is not proven. The threshold was not changed.
-Re-running only the failed Windows job would complete the Windows installer, install / upgrade /
-rollback / uninstall and UI capture checks; that needs the owner's approval.
+With the owner's approval only the failed Windows job was re-run once (attempt 2, same source
+`99afd38`): the same test classified the helper as *crashed* and all 42 groups passed, so the
+attempt-1 failure is recorded as an intermittent Windows runner timing failure in PLUG-01's test,
+not attributable to AI Mix. The UI captures could not be downloaded into this workspace (network
+policy) and still need a visual check from the artifact.
 
 Same version number: these packages report 0.29.0 / 0.29.0~rc2, the same as the frozen candidate.
 Installed over rc2 they are treated as the same version; use rollback by reinstalling the rc2
