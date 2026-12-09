@@ -33,8 +33,8 @@ Status words:
 | Arrangement control acceptance (UI-02) | Verified | `testArrangementControls` |
 | Plugin scanning: crash, timeout, cancellation, clean-up (PLUG-01) | Verified | `testPluginScanning` |
 | Output spectrum reference styling (UI-04) | Verified | Approved-frame bars; `PulseStudio-UI-Spectrum.png` capture |
-| Keyboard-only ruler operation (MRK-01) | Implemented | `testArrangementControls` |
-| MIDI input latency measurement (MIDI-01) | Implemented | Instruments **Latency...**; `testMidiLatency`; physical measurement in HARDWARE_ACCEPTANCE §3b |
+| Keyboard-only ruler operation (MRK-01) | Verified | `testArrangementControls` |
+| MIDI input latency measurement (MIDI-01) | Verified in software; hardware measurement pending | Instruments **Latency...**; `testMidiLatency`; physical measurement in HARDWARE_ACCEPTANCE §3b |
 | Context menus (Ableton-style) | Verified | Arrangement clip, track-header and lane menus with edit shortcuts and undo: `testArrangementContextMenus`. Project, ruler, marker, insert, channel and broadcast menus as before. |
 | Visual parity of the other eleven Figma frames | Verified | Compared at 1700 × 1000 with native captures (`design/UI_PARITY.md`, 2026-12-08). Corrected: page title with description; AI Engineer review layout. Remaining differences are operator-approved overrides or truthful engine content, listed there. |
 | Broadcast automation for pan, buses and broadcast master | Verified | Channel pan, ten buses, broadcast master and lane editing: `testBroadcastAutomation` (BC-04). |
@@ -65,5 +65,5 @@ Status words:
 | macOS `.dmg` and Ubuntu `.deb` with install / upgrade / rollback / uninstall check | Verified in CI |
 | Online update (check, download, SHA-256 verification, install hand-off) | Verified with a local release feed; end-to-end from a published GitHub release pending the first publication |
 | Code signing (Windows Authenticode, macOS Developer ID and notarization) | Credential-blocked |
-| Release candidate 2 (0.29.0-rc2) | Qualified in CI at `30e9034` (run 48191498663; first at `4a3050e`, run 48186606400) on Windows, macOS and Ubuntu; rc1 packages (run 48011772762) kept as rollback packages |
+| Release candidate 2 (0.29.0-rc2) | Qualified in CI at `fb2e5cd` (run 48216507845; earlier `30e9034` and `4a3050e`) on Windows, macOS and Ubuntu; rc1 packages (run 48011772762) kept as rollback packages |
 | Production release | Not published; needs the hardware items above and signing |

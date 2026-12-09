@@ -208,3 +208,13 @@ Hashes were read from the run's job logs (the build.json manifests inside the ar
 | Ubuntu 24.04 | 39/39 passed | Install, upgrade, rollback, removal: passed | `pulse-studio_0.29.0~rc2_amd64.deb` 5B108DADE61CA00DC171AEFB4748F8A8B41D610D5E66BB3AE8CEA389872F2391; executable 21C476B5870690AE321D813F3A0B176F67927FE6DA1CE8BBAAB70963A929A277 |
 
 This run's packages supersede those of run 48186606400 as the rc2 candidate. Unsigned; nothing tagged or published.
+
+**Requalified at `fb2e5cd`** (keyboard-operated ruler, MIDI input latency measurement), run [48216507845](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48216507845): 40/40 native groups and the package checks passed on all three platforms.
+
+| Platform | Artifact SHA-256 (this run only) |
+| --- | --- |
+| Windows | `PulseStudio-Setup.exe` EC8B3BF26F8EE3EFE897119397C16F1DF642678295CE6B9B5258796BA7BD9EA2; `Pulse Studio.exe` A2B21E6BA591243DDDB983C2CE786C308BBA4C5E407A823E371181B5EC16DD74 (install, upgrade, rollback to release: passed) |
+| macOS | `PulseStudio-0.29.0-macOS.dmg` 44687AA223685FFE6B3CF21D658A440903BAFC4AD234C7A6DF6B015C55673AFA; executable C8FD5AFE27300CE8C60A7FC209BC11C0FE1AB086C0A7F632D8FD3AECA6252711 (install/upgrade/rollback/removal: passed) |
+| Ubuntu 24.04 | `pulse-studio_0.29.0~rc2_amd64.deb` 5F13A85C7052991B7D3281B775A203B76D30B8261505E49463C762F0A1995766; executable 3BF6437FD7580397FF19043AC3A617E3F9E95B862D80AA09EDBB19E370ACF707 (install/upgrade/rollback/removal: passed) |
+
+These packages are now the rc2 candidate (they supersede runs 48191498663 and 48186606400). Unsigned; nothing tagged or published.
