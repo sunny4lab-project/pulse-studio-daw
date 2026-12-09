@@ -1,7 +1,9 @@
 # Show-PC runbook
 
-This runbook is the order of work for qualifying a Windows show computer before
-Pulse Studio is used in a service. It has two parts: an automated check that
+This runbook is the order of work for qualifying a show computer (Windows, or a
+Mac / Linux machine with the notes below) before Pulse Studio is used in a
+service. It is **supervised**: an engineer runs it with the operator present,
+and both sign the record in [ACCEPTANCE_RECORD.md](ACCEPTANCE_RECORD.md). It has two parts: an automated check that
 anyone can run, and hands-on device steps that need the console, an engineer
 and a low monitor level. The detailed pass criteria for every hands-on step are
 in [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md). This page tells you which
@@ -13,8 +15,16 @@ service.
 ## Before you start
 
 - Install Pulse Studio from the CI installer for the exact commit you are
-  qualifying. Write down the commit SHA and the installer SHA-256 (both are in
-  `build.json` next to the installer).
+  qualifying: the `release-candidate` head recorded in DEVELOPMENT_STATUS.md
+  (section *Release candidate 0.29.0 rc2*). Write down the commit SHA and the
+  installer SHA-256 (both are in `build.json` next to the installer) and check
+  the hash against the one recorded there.
+- Keep the rollback package at hand (rc1 or 0.28.0) and a copy of the show
+  projects: projects saved by rc2 (format 16) do not open in older versions.
+- **Mac / Linux:** there is no automated script; do step 1 by hand (driver
+  listed, rate and buffer set, no other audio applications) and continue with
+  step 2. Install from the `.dmg` (Control-click → Open the first time) or the
+  `.deb`.
 - Install and start the driver(s) for the audio hardware the show uses (any
   ASIO/WASAPI interface or network audio virtual soundcard) at 48 kHz, set to the
   channel count you intend to use. No specific brand is required; WING, Dante
@@ -94,6 +104,14 @@ still misbehaves, keep it bypassed and note it.
 Fill in the real plugin-load table in the checklist for 0, 1, 4 and 8 effects
 and for the intended chain. Use the process CPU and RAM from Task Manager and
 the deadline figures from **Export diagnostics**.
+
+## Step 5b - Instruments and MIDI (checklist section 3b)
+
+If the show uses virtual instruments: load each one in its Instruments slot
+(crash-safe if offered), assign its MIDI input and channel, create its mixer
+channel, play it from the keyboard (notes, sustain, pitch bend), then measure
+MIDI latency with **Latency...** and a MIDI loopback cable. Record the result
+line in the section 3b table.
 
 ## Step 6 - Ten-minute stability pass (checklist section 3, steps 1-5)
 

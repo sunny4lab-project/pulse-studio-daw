@@ -1,16 +1,18 @@
 # Project handoff
 
-Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the consolidated branch that integrates `corrective-audit` → `lean-ui-perf` (PR #2) → `backend-foundations` (PR #3) → `plugin-automation-isolation` (PR #4) → `show-readiness` (PR #5). PR #1 (`feature/pulse-studio-v0.2-alpha` → `main`) is the older v0.2 alpha line and is not part of this integration. Development branches are kept until the integration is verified. The original audited starting point was `0d28fb1806ed113b2662c7edf62a19c69cf7f90d`.
+Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the consolidated branch that integrates `corrective-audit` → `lean-ui-perf` (PR #2) → `backend-foundations` (PR #3) → `plugin-automation-isolation` (PR #4) → `show-readiness` (PR #5) → `online-update` (PR #6, merged 2026-12-08) → `rc2` (release candidate 2, merged 2026-12-08). PR #1 (`feature/pulse-studio-v0.2-alpha` → `main`) is the older v0.2 alpha line and is not part of this integration. Development branches are kept until the integration is verified. The original audited starting point was `0d28fb1806ed113b2662c7edf62a19c69cf7f90d`.
+
+**Release-candidate freeze (from 2026-12-08).** `release-candidate` holds 0.29.0-rc2. Only fixes for defects found in hardware or operator acceptance, signing and release documentation go in; no new features. The current checkpoint, CI run and installer hashes are in [development status](DEVELOPMENT_STATUS.md), section *Release candidate 0.29.0 rc2*. rc1 (`198fd41`, run 48011772762) and 0.28.0 are the rollback packages.
 
 ## Current priorities
 
 The authoritative list of open work is [OUTSTANDING.md](OUTSTANDING.md).
 
 1. Keep CI green on Windows, macOS and Ubuntu at the exact SHA being shipped.
-2. Hardware, real-plugin and instrument acceptance on the show PC with any compatible interface ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md); reference devices optional).
-3. Signing when credentials are available. Do not publish a production release before then.
+2. Supervised hardware, real-plugin and instrument acceptance on the show PC with any compatible interface ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md); reference devices optional).
+3. Signing when credentials are available. Do not tag or publish a production release without the owner's separate approval.
 
-Preserve the approved Option C navigation, independent Broadcast processing, project compatibility (format 15 loads every earlier format) and universal audio-interface support. Native tests: `"Pulse Studio" --test-stems` (filter with `PULSE_TEST_ONLY=group1,group2`), CTest `pulse_dsp_tests`, `--benchmark [--gate]`. See [development status](DEVELOPMENT_STATUS.md) for run IDs and [the roadmap](ROADMAP.md) for order.
+Preserve the approved Option C navigation, independent Broadcast processing, project compatibility (format 16 loads every earlier format; files saved in format 16 do not open in rc1 or 0.28.0) and universal audio-interface support. Native tests: `"Pulse Studio" --test-stems` (filter with `PULSE_TEST_ONLY=group1,group2`), CTest `pulse_dsp_tests`, `--benchmark [--gate]`. See [development status](DEVELOPMENT_STATUS.md) for run IDs and [the roadmap](ROADMAP.md) for order.
 
 ## Feature classifications
 
