@@ -47,4 +47,4 @@ The full list is [OUTSTANDING.md](OUTSTANDING.md). In short:
 3. CI rebuilds, tests and packages the tag and creates a **draft** GitHub release with `PulseStudio-<v>-Windows-Setup.exe`, `PulseStudio-<v>-macOS.dmg`, `pulse-studio_<v>_amd64.deb` and `SHA256SUMS.txt` (release candidates are marked pre-release).
 4. Review the draft and publish it. Only then does **Check for updates** offer it: stable releases to everyone, pre-releases only with **Include release candidates**.
 
-Nothing is tagged or published yet. rc2 is qualified at `4a3050e` (run 48186606400); publishing it needs PR #6 and this branch integrated into `release-candidate` and the owner's approval.
+Nothing is tagged or published yet. rc2 is qualified at `30e9034` (run 48191498663); publishing it needs PR #6 and this branch integrated into `release-candidate` and the owner's approval.

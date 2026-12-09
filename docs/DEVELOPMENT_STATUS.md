@@ -198,3 +198,13 @@ Full local native suite: 36/36 groups passed; CTest passed.
 | Ubuntu 24.04 | Passed; 36/36 groups | Install, upgrade, rollback, removal: passed | `pulse-studio_0.29.0~rc2_amd64.deb` B1FF75603A8822704998DCEDCB8846AFF3285B6162BEC529F22C4FB666B84ECB; executable BB73D38DA2785C341753B497B703A90FFEC9F89ADE5394D01D85F949E9F5E996 |
 
 Hashes were read from the run's job logs (the build.json manifests inside the artifacts carry the same values). Packages are unsigned. Rollback packages: rc1 from run [48011772762](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48011772762) (`198fd41`) and 0.28.0. Artifacts expire with the run's retention period; download and archive them before then. Nothing was tagged or published.
+
+**Requalified at `30e9034` with the remaining software acceptance work**, run [48191498663](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48191498663): `2b39a98` plugin scanning test (PLUG-01), mixer controls test (MIX-01), `testArrangementControls` (UI-02), `30e9034` output spectrum styling (UI-04).
+
+| Platform | Native groups | Packaging check | Artifact SHA-256 (this run only) |
+| --- | --- | --- | --- |
+| Windows | 39/39 passed | Install, upgrade in place, rollback to release, uninstall: passed | `PulseStudio-Setup.exe` 77DF81A10457878DDDA2BE876A104B17070F2C52A8996018304EBCB7FE2A30AC; `Pulse Studio.exe` D16E5AF109461A0CCBECA40FB54DEF8E144B0030A5D348ED7B940FAA5FD88C33 |
+| macOS (virtual M1) | 39/39 passed | Install, upgrade, rollback, removal: passed | `PulseStudio-0.29.0-macOS.dmg` AFD5E25DCE85E78FE1AA60A214365EFFA5B2AD533DE4AD62CCC5ECA9B5AABD1B; executable 7214CD1A5A3CDA9CAE58CA356B15757D46CF1EAFFB6C24728F05C1FD02080AF7 |
+| Ubuntu 24.04 | 39/39 passed | Install, upgrade, rollback, removal: passed | `pulse-studio_0.29.0~rc2_amd64.deb` 5B108DADE61CA00DC171AEFB4748F8A8B41D610D5E66BB3AE8CEA389872F2391; executable 21C476B5870690AE321D813F3A0B176F67927FE6DA1CE8BBAAB70963A929A277 |
+
+This run's packages supersede those of run 48186606400 as the rc2 candidate. Unsigned; nothing tagged or published.

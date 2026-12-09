@@ -8,6 +8,8 @@
 - Arrangement context menus in the style of Live: clip (Cut, Copy, Paste, Duplicate, Delete, Split here, Split at playhead), track header (Mute, Solo, Rename, Duplicate, Delete, Insert audio or MIDI track) and empty lane (Paste here, insert tracks, Add marker here), with Cmd/Ctrl+C, X, V, D, E, R, T, Shift+T, Delete and 32-step Undo/Redo.
 - AI Control Room on the AI Engineer page: type a request (vocal processing, instrument balance, EQ corrections, dynamics, broadcast mix, mastering). **Preview changes** lists bounded changes to the built-in processors with the measured reason and recommends installed plugins by name; reject rows, **Apply**, **Undo**. Nothing changes before Apply; while live, playing or recording, Apply asks for approval. Rule-based and local.
 - Page headers show the workspace description beside a larger title, as in the approved frames.
+- Output spectrum bars styled like the approved frame (narrow rounded bars, quieter bands dimmer, short release).
+- New end-to-end tests: house mixer controls (`testMixerControls`), Arrangement controls (`testArrangementControls`) and plugin scanning with a crashing, hanging and cancelled helper (`testPluginScanning`). The Arrangement Delete dialog now goes through one guarded path that ignores a confirmation for an arrangement that changed meanwhile.
 - Project format 16 (tempo map, instrument rack, broadcast pan/bus/master lanes). Format 15 and older projects open unchanged; format 16 projects do not open in rc1.
 
 ## 0.29.0 release candidate 1
