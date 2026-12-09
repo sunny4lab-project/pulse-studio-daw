@@ -1,0 +1,15 @@
+1. Response with no compression: within 0.000 dB from 30 Hz to 15 kHz
+2. 60 Hz bass at -6 dBFS through the low band (-6.5 dB reduction): THD 0.021 %
+3. Kick + bass + voice into the broadcast output:
+   limiter only                       drive  +0.0 dB: level -12.89 dB RMS, voice dip under kicks  6.11 dB, limiter max reduction  3.1 dB, low band  0.0 dB, glue  0.0 dB
+   bus dynamics + limiter             drive  +0.0 dB: level -15.13 dB RMS, voice dip under kicks  3.40 dB, limiter max reduction  3.1 dB, low band  8.3 dB, glue  0.1 dB
+   bus dynamics + limiter             drive  +0.0 dB: level -12.73 dB RMS, voice dip under kicks  4.57 dB, limiter max reduction  3.1 dB, low band  8.3 dB, glue  0.1 dB
+   bus dynamics + limiter             drive  +0.0 dB: level -10.32 dB RMS, voice dip under kicks  6.67 dB, limiter max reduction  5.2 dB, low band  8.3 dB, glue  0.1 dB
+   limiter only                       drive  +4.0 dB: level -10.30 dB RMS, voice dip under kicks  9.69 dB, limiter max reduction  7.1 dB, low band  0.0 dB, glue  0.0 dB
+   bus dynamics + limiter             drive  +4.0 dB: level -13.46 dB RMS, voice dip under kicks  3.50 dB, limiter max reduction  7.1 dB, low band 11.3 dB, glue  1.4 dB
+   bus dynamics + limiter             drive  +4.0 dB: level -11.11 dB RMS, voice dip under kicks  5.45 dB, limiter max reduction  7.1 dB, low band 11.3 dB, glue  1.4 dB
+   bus dynamics + limiter             drive  +4.0 dB: level  -9.65 dB RMS, voice dip under kicks  7.02 dB, limiter max reduction  7.1 dB, low band 11.3 dB, glue  1.4 dB
+   limiter only                       drive  +8.0 dB: level  -8.65 dB RMS, voice dip under kicks 12.00 dB, limiter max reduction 11.1 dB, low band  0.0 dB, glue  0.0 dB
+   bus dynamics + limiter             drive  +8.0 dB: level -12.23 dB RMS, voice dip under kicks  4.01 dB, limiter max reduction 11.1 dB, low band 14.3 dB, glue  3.4 dB
+   bus dynamics + limiter             drive  +8.0 dB: level  -9.96 dB RMS, voice dip under kicks  6.55 dB, limiter max reduction 11.1 dB, low band 14.3 dB, glue  3.4 dB
+   bus dynamics + limiter             drive  +8.0 dB: level  -9.66 dB RMS, voice dip under kicks  6.77 dB, limiter max reduction 11.1 dB, low band 14.3 dB, glue  3.4 dB

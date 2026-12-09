@@ -1,5 +1,10 @@
 # Changelog
 
+## Broadcast limiter fix and bus compressor (branch `broadcast-output-quality`, not merged)
+
+- Broadcast true-peak limiter: the gain ramps over 4 ms and holds 10 ms instead of stepping and recovering inside bass cycles; 96-tap peak detector. Bass distortion when limiting 1.2 % → 0.000 % (60 Hz), true peak now stays at or below −1 dBTP in all measured cases (worst −1.06; old worst +0.59). Broadcast latency 48 → 276 samples (5.75 ms at 48 kHz). Broadcast analysis shows the limiter's gain reduction. See `BROADCAST_LIMITER.md`.
+- Broadcast bus compressor (off by default): two bands split at 120 Hz with 5 ms look-ahead, ahead of the limiter, so kick and bass are controlled on their own instead of pulling the vocals down; gentle 2:1 glue above 120 Hz. Broadcast → Setup row (Comp, Low, Glue, Makeup), usable during LIVE; reduction shown in Broadcast analysis; saved with the project. Voice dip under kicks at similar loudness 9.7 → 7.0 dB in the kick/voice test. Broadcast latency now 516 samples (10.75 ms at 48 kHz).
+
 ## AI Auto Mix test candidate (branch `ai-automix`, not merged)
 
 - AI Mix Assistant: automatic fader balancing and gain riding through a separate AI gain offset per channel (faders never move, no added latency), independent engines for FOH (off by default), Broadcast and their buses; Suggest only, Learn and balance, Live, Hold, Manual override, Restore, Undo; profiles, Gentle/Balanced/Strong, priorities, locks, exclusion, speech/singing detection with confidence and operator classification; AI Control Room commands. See `docs/AI_AUTOMIX_REPORT.md`.

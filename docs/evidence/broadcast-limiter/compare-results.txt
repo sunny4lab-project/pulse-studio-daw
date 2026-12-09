@@ -1,0 +1,26 @@
+DISTORTION at 48 kHz, limiter driven about 6 dB over its -1 dBTP ceiling
+  old  bass THD 40 Hz 1.835 %, 60 Hz 1.197 %, 100 Hz 0.629 % | voice IMD over 60 Hz bass 1.803 % | voice dip under kicks 8.26 dB
+  new  bass THD 40 Hz 0.001 %, 60 Hz 0.000 %, 100 Hz 0.000 % | voice IMD over 60 Hz bass 0.011 % | voice dip under kicks 8.89 dB
+
+TRUE PEAK after the limiter (ceiling -1.00 dBTP), independent 16x / 32x measurement, worst of both channels
+    44.1 kHz  sine near Nyquist/4 (12 kHz, +1.6 dB)  old  -1.15 /  -1.15   new  -1.21 /  -1.21 dBTP
+    44.1 kHz  sine at fs/4 offset phase (+6 dB)      old  -1.15 /  -1.15   new  -1.25 /  -1.25 dBTP
+    44.1 kHz  high sine 19 kHz (+3 dB)               old  -1.01 /  -1.01   new  -1.14 /  -1.14 dBTP
+    44.1 kHz  white noise (+4 dB peaks)              old  +0.57 /  +0.59   new  -1.08 /  -1.08 dBTP
+    44.1 kHz  square-ish clipped bursts              old  -0.99 /  -0.99   new  -1.17 /  -1.17 dBTP
+    44.1 kHz  kick + bass + voice programme          old  -0.97 /  -0.97   new  -1.23 /  -1.23 dBTP
+    44.1 kHz  single-sample impulses (+8 dB)         old  -1.15 /  -1.15   new  -1.25 /  -1.25 dBTP
+    48.0 kHz  sine near Nyquist/4 (12 kHz, +1.6 dB)  old  -1.15 /  -1.15   new  -1.25 /  -1.25 dBTP
+    48.0 kHz  sine at fs/4 offset phase (+6 dB)      old  -1.15 /  -1.15   new  -1.25 /  -1.25 dBTP
+    48.0 kHz  high sine 19 kHz (+3 dB)               old  -1.14 /  -1.14   new  -1.13 /  -1.13 dBTP
+    48.0 kHz  white noise (+4 dB peaks)              old  +0.57 /  +0.59   new  -1.08 /  -1.08 dBTP
+    48.0 kHz  square-ish clipped bursts              old  -0.98 /  -0.98   new  -1.17 /  -1.17 dBTP
+    48.0 kHz  kick + bass + voice programme          old  -1.03 /  -1.03   new  -1.24 /  -1.24 dBTP
+    48.0 kHz  single-sample impulses (+8 dB)         old  -1.15 /  -1.15   new  -1.25 /  -1.25 dBTP
+    96.0 kHz  sine near Nyquist/4 (12 kHz, +1.6 dB)  old  -1.15 /  -1.15   new  -1.24 /  -1.24 dBTP
+    96.0 kHz  sine at fs/4 offset phase (+6 dB)      old  -1.15 /  -1.15   new  -1.25 /  -1.25 dBTP
+    96.0 kHz  high sine 19 kHz (+3 dB)               old  -1.14 /  -1.14   new  -1.16 /  -1.16 dBTP
+    96.0 kHz  white noise (+4 dB peaks)              old  +0.47 /  +0.47   new  -1.06 /  -1.06 dBTP
+    96.0 kHz  square-ish clipped bursts              old  -1.02 /  -1.02   new  -1.21 /  -1.21 dBTP
+    96.0 kHz  kick + bass + voice programme          old  -0.97 /  -0.97   new  -1.21 /  -1.21 dBTP
+    96.0 kHz  single-sample impulses (+8 dB)         old  -1.15 /  -1.15   new  -1.25 /  -1.25 dBTP

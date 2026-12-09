@@ -244,6 +244,8 @@ class BroadcastPage : public juce::Component {
  pulse::launch::CueLauncher* launcher=nullptr;juce::ComboBox mode,profile,slot;juce::TextButton enable{"Enable broadcast feed"},arm{"Arm broadcast"},save{"Save scene"},recall{"Recall scene"};
  juce::Label avDelayLabel;juce::Slider avDelay;
  juce::TextButton eqToggle{"EQ off"},eqFlat{"Flat"},returns{"FX returns"};std::array<juce::Label,pulse::BroadcastEq::bands> eqCaption;std::array<juce::Slider,pulse::BroadcastEq::bands> eqGain;
+ juce::TextButton compToggle{"Comp off"};std::array<juce::Label,3> compCaption;std::array<juce::Slider,3> compControl;   /* broadcast bus compressor: low threshold, glue threshold, makeup */
+ void pushCompressor(){e.setBroadcastDynamics(compToggle.getToggleState(),(float)compControl[0].getValue(),(float)compControl[1].getValue(),(float)compControl[2].getValue());}
  juce::Label note;juce::TextButton patchInputs{"Auto patch"},showLog{"Log"},exportLog{"Export log"};bool logVisible=false;juce::Component bank;juce::Viewport viewport;juce::OwnedArray<ChannelRow> rows;
  juce::TextEditor history;juce::StringArray changes;std::array<Snapshot,4> scenes;std::unique_ptr<juce::FileChooser> logChooser;int ticks=0,speechHold=0;
  juce::TextButton applySuggestion{"Apply suggestion"},undoSuggestion{"Undo"};
@@ -561,6 +563,10 @@ public:
  std::function<void()> onPatch,onBrowser,onEffects;std::function<void(int)> onAiMenu;
  std::function<void(int)> onBusEffects,onTrackEffects;std::function<juce::String(int)> channelName;
  void setLauncher(pulse::launch::CueLauncher* l){launcher=l;}
+ void showSetupForCapture(bool on){setupVisible=on;settingsTab.setToggleState(on,juce::dontSendNotification);settingsTab.setButtonText(on?"Hide setup":"Setup");resized();refresh();}
+ // Tests drive the compressor through the same controls an operator uses.
+ void setCompressorForTest(bool on,float lowDb,float glueDb,float makeupDb){compControl[0].setValue(lowDb,juce::sendNotificationSync);compControl[1].setValue(glueDb,juce::sendNotificationSync);compControl[2].setValue(makeupDb,juce::sendNotificationSync);compToggle.setToggleState(on,juce::dontSendNotification);compToggle.onClick();}
+ bool compressorShownForTest(float& lowDb)const{lowDb=(float)compControl[0].getValue();return compToggle.getToggleState();}
  void tickForTest(){tick();}
  bool legacyRiding()const{return mode.getSelectedId()==3||mode.getSelectedId()==4;}   /* Autonomous / Hybrid move the broadcast faders */
  // AI Mix Assistant panel (owned by the window), shown under the console when "AI Mix" is on.
@@ -673,6 +679,15 @@ public:
   avDelay.onValueChange=[this]{if(!e.setBroadcastDelayMs((int)std::lround(avDelay.getValue()))){avDelay.setValue(e.broadcastDelayMs.load(),juce::dontSendNotification);return;}if(!avDelay.isMouseButtonDown())persistAVDelay();};
   avDelay.onDragEnd=[this]{persistAVDelay();log("Broadcast audio delay "+juce::String(e.broadcastDelayMs.load())+" ms");};
   addAndMakeVisible(eqToggle);addAndMakeVisible(eqFlat);
+  // Broadcast bus compressor: two bands split at 120 Hz, ahead of the limiter. Adjustable during LIVE (changes are smoothed).
+  addAndMakeVisible(compToggle);compToggle.setClickingTogglesState(true);
+  compToggle.setTooltip("Broadcast bus compressor, ahead of the limiter. Kick and bass (below 120 Hz) are compressed on their own, so they no longer pull the vocals down; the rest gets gentle 2:1 glue. Off by default; can be changed during LIVE.");
+  compToggle.onClick=[this]{pushCompressor();log(compToggle.getToggleState()?"Broadcast compressor on":"Broadcast compressor off");refresh();};
+  {const char* names[]={"Low","Glue","Makeup"};const char* tips[]={"Low band (below 120 Hz) threshold. Lower it until kick and bass hits show a few dB of reduction.","Glue threshold for everything above 120 Hz (2:1, slow). Aim for 1 to 3 dB of reduction.","Gain after the compressor, to bring the level back up. The limiter still holds -1 dBTP."};
+   for(int i=0;i<3;++i){addAndMakeVisible(compCaption[(size_t)i]);addAndMakeVisible(compControl[(size_t)i]);compCaption[(size_t)i].setText(names[i],juce::dontSendNotification);PulseTheme::style(compCaption[(size_t)i],10,false,PulseTheme::muted);
+    auto& slider=compControl[(size_t)i];slider.setSliderStyle(juce::Slider::LinearHorizontal);slider.setTextBoxStyle(juce::Slider::TextBoxRight,false,55,20);slider.setTextValueSuffix(" dB");slider.setTooltip(tips[i]);
+    if(i<2)slider.setRange(pulse::BroadcastBusDynamics::minThresholdDb,pulse::BroadcastBusDynamics::maxThresholdDb,.5);else slider.setRange(0,pulse::BroadcastBusDynamics::maxMakeupDb,.5);
+    slider.onValueChange=[this]{pushCompressor();};slider.onDragEnd=[this,i]{log("Broadcast compressor "+compCaption[(size_t)i].getText()+" "+juce::String(compControl[(size_t)i].getValue(),1)+" dB");};}}
   addChildComponent(returns);returns.setTooltip("Adjust the broadcast-only reverb and delay returns");returns.onClick=[this]{openSendLevels(-1,returns.getScreenBounds());};eqToggle.setClickingTogglesState(true);
   fxShortcut.setTooltip("Open the isolated broadcast stereo-effects rack. Stop LIVE before changing effects.");
   fxShortcut.onClick=[this]{if(onEffects)onEffects();};
@@ -783,6 +798,9 @@ public:
   auto names=e.activeChannelNames(false);if(names!=outputNames||outputPair.getNumItems()==0){outputNames=names;outputPair.clear(juce::dontSendNotification);outputPair.addItem("Disabled",1);for(int i=0;i<names.size()/2;++i)outputPair.addItem(names[2*i]+" / "+names[2*i+1],i+2);}if(pair>=0&&outputPair.indexOfItemId(pair+2)<0)outputPair.addItem("Pair "+juce::String(pair+1)+(device?" (unavailable)":" (connect device)"),pair+2);outputPair.setSelectedId(pair+2,juce::dontSendNotification);outputPair.setEnabled(e.canEditInserts()&&device!=nullptr);if(!masterGain.isMouseButtonDown())masterGain.setValue(juce::Decibels::gainToDecibels(e.auxGain[0].load(),-60.f),juce::dontSendNotification);masterMute.setButtonText(e.auxGain[0].load()<=.00001f?"Restore master":"Mute master");
   output.setPeak(e.auxPeak[0].load(),"Sample peak");note.setText(!online?"OFFLINE - connect audio device":!e.auxAvailable[0].load()?"Output unavailable - choose a free stereo pair":!e.broadcastDirectEnabled.load()?"Broadcast feed disabled":!armed?"Disarmed - arm with LIVE off":!e.enabled.load()?"Armed - LIVE off":"Broadcast active",juce::dontSendNotification);meterHelp.setText("Actual broadcast loudness history. A/V sync delay (0–500 ms, audio only) is in Setup; playback-device audition profiles are not implemented.",juce::dontSendNotification);
   avDelay.setEnabled(e.canEditInserts());if(!avDelay.isMouseButtonDown())avDelay.setValue(e.broadcastDelayMs.load(),juce::dontSendNotification);
+  {const bool on=e.broadcastDynamicsEnabled.load();compToggle.setToggleState(on,juce::dontSendNotification);compToggle.setButtonText(on?"Comp on":"Comp off");
+   const float values[]={e.broadcastDynamicsLowThresholdDb.load(),e.broadcastDynamicsGlueThresholdDb.load(),e.broadcastDynamicsMakeupDb.load()};
+   for(int i=0;i<3;++i)if(!compControl[(size_t)i].isMouseButtonDown()&&compControl[(size_t)i].getValue()!=values[i])compControl[(size_t)i].setValue(values[i],juce::dontSendNotification);}
   eqToggle.setEnabled(e.canEditInserts());eqToggle.setToggleState(e.broadcastEqEnabled.load(),juce::dontSendNotification);eqToggle.setButtonText(e.broadcastEqEnabled.load()?"EQ on":"EQ off");eqFlat.setEnabled(e.canEditInserts());
   for(int i=0;i<pulse::BroadcastEq::bands;++i){auto& slider=eqGain[(size_t)i];slider.setEnabled(e.canEditInserts());if(!slider.isMouseButtonDown())slider.setValue(e.broadcastEqGain[(size_t)i].load(),juce::dontSendNotification);}
   enable.setButtonText(e.broadcastDirectEnabled.load()?"Disable broadcast feed":"Enable broadcast feed");enable.setEnabled(e.canEditInserts());
@@ -796,13 +814,18 @@ public:
    const float target=suggestedGain(selectedIndex);
    const auto advice=mode.getSelectedId()==2?target>0.f?"Suggested "+db(target)+" dB":"Waiting for a useful level suggestion":"Independent fader, pan, mute and bus.";
    selectedLabel.setText(nameAt(selectedIndex)+"\n"+sourceName+"  ·  "+busTitle(c.broadcastBus.load())+"  ·  "+juce::String(juce::Decibels::gainToDecibels(c.broadcastGain.load(),-60.f),1)+" dB\n"+advice,juce::dontSendNotification);}
-  analysisLabel.setText("Short-term: "+(active&&shortTerm>-99?juce::String(shortTerm,1):juce::String("--"))+" LUFS\nIntegrated: "+(active&&integrated>-99?juce::String(integrated,1):juce::String("--"))+" LUFS",juce::dontSendNotification);flowLabel.setText(juce::String::fromUTF8("Hardware / follow mixer \xe2\x86\x92 broadcast strips \xe2\x86\x92 10 buses \xe2\x86\x92 stereo output"),juce::dontSendNotification);
+  {/* Limiter gain reduction: the largest reduction since the last refresh, held for about 1.5 s so short limiting stays readable. */
+   auto hold=[](float now,float& held,int& ticks){if(now>=held){held=now;ticks=22;}else if(ticks>0)--ticks;else held=std::max(now,held-1.f);};
+   hold(e.broadcastDynamicsLowReductionDb.exchange(0.f),compLowHoldDb,compLowTicks);hold(e.broadcastDynamicsGlueReductionDb.exchange(0.f),compGlueHoldDb,compGlueTicks);
+   const float now=e.broadcastLimiterReductionDb.exchange(0.f);if(now>=limiterHoldDb){limiterHoldDb=now;limiterHoldTicks=22;}else if(limiterHoldTicks>0)--limiterHoldTicks;else limiterHoldDb=std::max(now,limiterHoldDb-1.f);}
+  analysisLabel.setText("Short-term: "+(active&&shortTerm>-99?juce::String(shortTerm,1):juce::String("--"))+" LUFS\nIntegrated: "+(active&&integrated>-99?juce::String(integrated,1):juce::String("--"))+" LUFS\nLimiter: "+(!active?juce::String("--"):limiterHoldDb<.05f?juce::String("not limiting"):"-"+juce::String(limiterHoldDb,1)+" dB"+(limiterHoldDb>=3.f?"  (mix is driving the limiter hard)":""))
+   +"\nCompressor: "+(!e.broadcastDynamicsEnabled.load()?juce::String("off"):!active?juce::String("--"):"low -"+juce::String(compLowHoldDb,1)+" / glue -"+juce::String(compGlueHoldDb,1)+" dB"),juce::dontSendNotification);flowLabel.setText(juce::String::fromUTF8("Hardware / follow mixer \xe2\x86\x92 broadcast strips \xe2\x86\x92 10 buses \xe2\x86\x92 stereo output"),juce::dontSendNotification);
   // Lean UI: the page background only draws panels, the master meter and the loudness history.
   pulse::DisplaySignature s;s.flag(checks).integer(historyWrite).integer(historyCount).integer(masterMeter.getHeight())
    .integer(PulseMeter::litSegments(masterMeter,e.broadcastLeftPeak.load())).integer(PulseMeter::litSegments(masterMeter,e.broadcastRightPeak.load()));
   pageGate.repaintIfChanged(*this,s);
  }
- pulse::RepaintGate pageGate;
+ pulse::RepaintGate pageGate;float limiterHoldDb=0.f,compLowHoldDb=0.f,compGlueHoldDb=0.f;int limiterHoldTicks=0,compLowTicks=0,compGlueTicks=0;
  void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);
   if(!contextLabel.getBounds().isEmpty()){auto pill=contextLabel.getBounds().toFloat();g.setColour(PulseTheme::panel);g.fillRoundedRectangle(pill,3);g.setColour(PulseTheme::border);g.drawRoundedRectangle(pill,3,1);}
   for(auto [b,t]:std::array<std::pair<juce::Rectangle<int>,const char*>,3>{{{selectedPanel,"Selected channel"},{analysisPanel,"Broadcast analysis"},{flowPanel,"Signal flow"}}})pulseui::card(g,b,t);// same cards as every other page
@@ -825,6 +848,7 @@ public:
   for(auto& slider:autoLimits)slider.setVisible(setupVisible);
   returns.setVisible(setupVisible);eqToggle.setVisible(setupVisible);eqFlat.setVisible(setupVisible);
   for(int i=0;i<pulse::BroadcastEq::bands;++i){eqCaption[(size_t)i].setVisible(setupVisible);eqGain[(size_t)i].setVisible(setupVisible);}
+  compToggle.setVisible(setupVisible);for(int i=0;i<3;++i){compCaption[(size_t)i].setVisible(setupVisible);compControl[(size_t)i].setVisible(setupVisible);}
   if(setupVisible){
    auto tools=r.removeFromTop(27);mode.setBounds(tools.removeFromLeft(92).reduced(1));profile.setBounds(tools.removeFromLeft(92).reduced(1));enable.setBounds(tools.removeFromLeft(148).reduced(1));arm.setBounds(tools.removeFromLeft(116).reduced(1));
    auto scenesRow=r.removeFromTop(27);slot.setBounds(scenesRow.removeFromLeft(86).reduced(1));save.setBounds(scenesRow.removeFromLeft(92).reduced(1));recall.setBounds(scenesRow.removeFromLeft(94).reduced(1));patchInputs.setBounds(scenesRow.removeFromLeft(100).reduced(1));returns.setBounds(scenesRow.removeFromLeft(94).reduced(1));
@@ -836,6 +860,8 @@ public:
    clearAllAutomation.setBounds(limits.removeFromRight(std::min(150,limits.getWidth())).reduced(1));editLanes.setBounds(limits.removeFromRight(std::min(110,limits.getWidth())).reduced(1));
    auto eqRow=r.removeFromTop(33);eqToggle.setBounds(eqRow.removeFromLeft(std::min(79,eqRow.getWidth()/5)).reduced(1));eqFlat.setBounds(eqRow.removeFromRight(std::min(54,eqRow.getWidth()/7)).reduced(1));
    for(int i=0;i<pulse::BroadcastEq::bands;++i){auto band=eqRow.removeFromLeft(eqRow.getWidth()/(pulse::BroadcastEq::bands-i));eqCaption[(size_t)i].setBounds(band.removeFromLeft(std::min(33,band.getWidth()/3)).reduced(1));eqGain[(size_t)i].setBounds(band.reduced(1));}
+   auto compRow=r.removeFromTop(33);compToggle.setBounds(compRow.removeFromLeft(std::min(79,compRow.getWidth()/5)).reduced(1));compRow.removeFromRight(std::min(54,compRow.getWidth()/7));
+   for(int i=0;i<3;++i){auto band=compRow.removeFromLeft(compRow.getWidth()/(3-i));compCaption[(size_t)i].setBounds(band.removeFromLeft(std::min(44,band.getWidth()/3)).reduced(1));compControl[(size_t)i].setBounds(band.reduced(1));}
   }
 
   if(aiPanel){const bool on=aiTab.getToggleState();aiPanel->setVisible(on);if(on)aiPanel->setBounds(r.removeFromBottom(std::min(std::max(200,r.getHeight()*2/5),std::max(0,r.getHeight()-220))).reduced(1));}
