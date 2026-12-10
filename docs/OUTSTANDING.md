@@ -44,6 +44,7 @@ Status words:
 | Flexible audio device channel configuration (DEV-02) | Verified | `testAudioDeviceChannels`, `testHardwareAssignment`; CI run 48595485727 at `010ff98` (branch `audio-device-channel-config`, not merged). Remaining: real-driver check (HARDWARE_ACCEPTANCE §1b). |
 | Independent Control Room monitoring (Phase 3) | Verified on branch `phase3-control-room` | `testControlRoom`, `testBroadcastProgramMaster` (CR-P3-01); CI runs [48586909463](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48586909463) (`c4d9f5b`) and [48593669949](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48593669949) (`1f9bc4e`). Not merged. |
 | Advanced routing and signal inspection (Phase 4) | Verified on branch `phase4-advanced-routing` | RT-P4-01, `ROUTING.md`: nine native groups; CI run [48637190647](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48637190647) at `70b2100` (59/59 native on Windows). Not merged. Remaining: HARDWARE_ACCEPTANCE §6, operator review. |
+| Professional AI mixing (Phase 5) | Implemented on branch `phase5-ai-mixing`; synthetic tests only | AI-P5-01, `AI_PHASE5_REPORT.md`: native `testProMix`, DSP tests; 60/60 native locally. Remaining: CI, real-recording validation, listening, default-mode decision. |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
@@ -61,6 +62,7 @@ Status words:
 | Operator trial of Broadcast automation and quantized cues | Hardware-blocked | BC-04, LAUNCH-01 |
 | Control Room listening, SPL reference and reconnect checks | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §5, CR-P3-01 |
 | Advanced routing on real interfaces (direct outputs, sidechain, loopback, latency) | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §6, RT-P4-01 |
+| AI mixing with real sources: AI on/off callback deadlines on the show PC, modes in rehearsal, real multitrack comparison against manual reference mixes | Hardware-blocked / recordings needed | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §7, AI-P5-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 
 ## Release

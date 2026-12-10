@@ -260,6 +260,33 @@ Keep LIVE off unless the step says otherwise. See [ROUTING.md](ROUTING.md).
 | Presets (7) | | Pending physical test |
 | Disconnect warnings (8) | | Pending physical test |
 
+## 7. Professional AI mixing (Phase 5, AI-P5-01)
+
+Keep LIVE off unless the step says otherwise. See [AI_PHASE5_REPORT.md](AI_PHASE5_REPORT.md).
+
+1. Callback deadlines with AI on and off on the show PC: `--benchmark --realtime --seconds=600 --channels=<show count>`
+   and the same with `--ai`, alternating, at least three pairs, on Balanced and High performance. Attach the JSON files.
+   PH2-01 stays open until its own evidence is complete.
+2. Rehearsal with real sources, Main and Broadcast separately, in each mode: Manual (nothing changes; Apply and Start
+   Live refused), Assisted (approve two proposals, Undo one), Autonomous (Live within a 3 dB limit; allow processing
+   on a channel that does not feed Broadcast), Hybrid (hand two channels to the AI; the others stay put).
+3. Bypass AI during a song and release it: no clicks, the mix returns. Restore settings before the AI.
+4. Move a fader and edit an EQ band the AI is changing: the operator's value stays.
+5. Confirm LIVE, output arming and recording are never changed by the AI in any mode.
+6. Listen to Main and Broadcast separately while the Broadcast AI rides: Main does not move.
+7. Real-recording comparison: `--automix-compare` on at least one worship set and one sermon with the operator's
+   manual reference mix; fill in the listening sheet blind.
+
+| Check | Setup | Result |
+| --- | --- | --- |
+| AI on/off deadlines (1) | | Pending physical test |
+| Modes in rehearsal (2) | | Pending physical test |
+| Bypass / Restore (3) | | Pending physical test |
+| Operator override (4) | | Pending physical test |
+| No LIVE / arming changes (5) | | Pending physical test |
+| Main / Broadcast isolation by ear (6) | | Pending physical test |
+| Real-recording comparison and listening (7) | | Pending: recordings needed |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

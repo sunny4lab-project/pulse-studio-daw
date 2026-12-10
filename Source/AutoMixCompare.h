@@ -8,7 +8,7 @@
 //   settings.txt   profile=0..3 strength=gentle|balanced|strong learn=reference|none
 //                  service=0..7 (Phase 5 service profile for clarity and tonal targets, default 0)
 //   reference-mix.wav  optional: the operator's own manual reference mix of the same recording
-// Phase 5 (AI-P5-01) adds per mix: vocal clarity index, competing-frequency conflicts, tonal balance
+// Phase 5 (AI-P5-01) adds per mix: vocal clarity index, share of time the leading voice is masked, tonal balance
 // error (against the reference mix if given, else the service profile), peak-to-loudness ratio and
 // clipped samples, and per stem: the source the AI recognises without its role versus the role.
 // The AI engine (AutoMixEngine.h, the same code as the console) runs on the stems' meter levels at
@@ -155,7 +155,8 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
         for (int k = 0; k < pulse::spectrum::fftSize; ++k) mono[(size_t)k] = .5f * (stems[i].audio.getSample(0, start + k) + stems[i].audio.getSample(1, start + k));
         const auto res = fft.analyze(mono.data(), pulse::spectrum::fftSize, rate);
         for (int b = 0; b < pulse::promix::bandCount; ++b) bands[i][(size_t)a][(size_t)b] = res.valid ? res.power[(size_t)b] : 0.f;
-        for (int k = 0; k < aHop && a * aHop + k < frames; ++k) tr.push(meter(i, a * aHop + k), bands[i][(size_t)a], true);
+        const float crest = res.valid && res.meanSquare > 1e-10f && res.peak > 0.f ? 20.f * std::log10(res.peak) - 10.f * std::log10(res.meanSquare) : -1.f;
+        for (int k = 0; k < aHop && a * aHop + k < frames; ++k) tr.push(meter(i, a * aHop + k), bands[i][(size_t)a], true, k == 0 ? crest : -1.f);
         if (tr.samples() >= 45 && a % 15 == 0) { const auto r = pulse::promix::recognise(tr.features(pulse::promix::general, 0.f, false)); if (r.source != pulse::promix::Source::Unknown) votes[(int)r.source] += r.confidence; }
       }
       float best = 0, total = 0; for (auto& [src, w] : votes) { total += w; if (w > best) { best = w; recognised[i] = (pulse::promix::Source)src; } }
@@ -177,7 +178,7 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
     return mix;
   };
   struct Measured { float integrated = -100, lra = 0, peak = 0, vocalToRest = 0, choirSpread = 0, restDuringVoice = 0, restWithoutVoice = 0;
-                    float clarity = -1, conflictsPerMinute = 0, tonalError = 0, plr = 0; int clipped = 0; };
+                    float clarity = -1, voiceMaskedPercent = 0, tonalError = 0, plr = 0; int clipped = 0; };
   auto measure = [&](const juce::AudioBuffer<float>& mix, int which) {
     Measured m; pulse::LoudnessMeter lm(false); lm.reset(rate);
     std::vector<float> st; const int block = (int)rate / 10;
@@ -204,7 +205,7 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
     m.restDuringVoice = dN ? (float)(during / dN) : 0.f; m.restWithoutVoice = wN ? (float)(without / wN) : 0.f;
     // Phase 5: clarity and competing frequencies from the stems' bands at their gains in this mix.
     {
-      double cl = 0; int clN = 0, conflicts = 0;
+      double cl = 0; int clN = 0, masked = 0, voiced = 0;
       std::vector<pulse::promix::ChannelView> view(stems.size());
       for (int a = 0; a < aFrames; ++a) {
         const int f = std::min(frames - 1, a * aHop);
@@ -215,10 +216,10 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
           v.recognition = pulse::promix::recognise(ft);
         }
         const int voice = pulse::promix::leadingVoice(view);
-        if (voice >= 0) { const float c = pulse::promix::clarityIndex(view, voice); if (c >= 0) { cl += c; ++clN; } }
-        for (const auto& c : pulse::promix::maskingConflicts(view)) if (c.severity >= .15f) ++conflicts;
+        if (voice >= 0) { const float c = pulse::promix::clarityIndex(view, voice); if (c >= 0) { cl += c; ++clN; } ++voiced;
+          for (const auto& c : pulse::promix::maskingConflicts(view)) if (c.severity >= .15f && c.masked == voice) { ++masked; break; } }
       }
-      m.clarity = clN ? (float)(cl / clN) : -1.f; m.conflictsPerMinute = (float)(conflicts / std::max(1.0 / 60.0, aFrames / 5.0 / 60.0));
+      m.clarity = clN ? (float)(cl / clN) : -1.f; m.voiceMaskedPercent = voiced ? 100.f * (float)masked / (float)voiced : 0.f;
       const auto ref = pulse::promix::analyseReference(mix.getReadPointer(0), mix.getReadPointer(1), (size_t)length, rate);
       pulse::promix::Bands target = refMix.valid ? refMix.tonal : pulse::promix::Bands{};
       if (!refMix.valid) { pulse::promix::Bands tp{}; for (int b = 0; b < pulse::promix::bandCount; ++b) tp[(size_t)b] = pulse::promix::dbToPower(pulse::promix::profile(service).tonal[(size_t)b]); target = pulse::promix::normaliseTonal(tp); }
@@ -278,10 +279,10 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
   }
   root->setProperty("mixes", mixesJson);
   // Phase 5 table.
-  t << "\n| Mix | Vocal clarity index (0-1) | Competing-frequency conflicts per minute | Tonal balance error vs " << (refMix.valid ? "reference-mix.wav" : juce::String("profile '") + pulse::promix::profile(service).name + "'") << " (dB) | Peak-to-loudness (dB) | Clipped samples |\n| --- | --- | --- | --- | --- | --- |\n";
+  t << "\n| Mix | Vocal clarity index (0-1) | Time the leading voice is masked (%) | Tonal balance error vs " << (refMix.valid ? "reference-mix.wav" : juce::String("profile '") + pulse::promix::profile(service).name + "'") << " (dB) | Peak-to-loudness (dB) | Clipped samples |\n| --- | --- | --- | --- | --- | --- |\n";
   for (int k = 0; k < names.size(); ++k) { const auto& m = measured[(size_t)k];
-    t << "| " << names[k] << " | " << (m.clarity >= 0 ? juce::String(m.clarity, 3) : juce::String("-")) << " | " << juce::String(m.conflictsPerMinute, 1) << " | " << juce::String(m.tonalError, 1) << " | " << juce::String(m.plr, 1) << " | " << m.clipped << " |\n";
-    auto& o = mixesJson.getReference(k); if (auto* d = o.getDynamicObject()) { d->setProperty("clarityIndex", m.clarity); d->setProperty("conflictsPerMinute", m.conflictsPerMinute); d->setProperty("tonalErrorDb", m.tonalError); d->setProperty("plrDb", m.plr); d->setProperty("clippedSamples", m.clipped); } }
+    t << "| " << names[k] << " | " << (m.clarity >= 0 ? juce::String(m.clarity, 3) : juce::String("-")) << " | " << juce::String(m.voiceMaskedPercent, 1) << " | " << juce::String(m.tonalError, 1) << " | " << juce::String(m.plr, 1) << " | " << m.clipped << " |\n";
+    auto& o = mixesJson.getReference(k); if (auto* d = o.getDynamicObject()) { d->setProperty("clarityIndex", m.clarity); d->setProperty("voiceMaskedPercent", m.voiceMaskedPercent); d->setProperty("tonalErrorDb", m.tonalError); d->setProperty("plrDb", m.plr); d->setProperty("clippedSamples", m.clipped); } }
   root->setProperty("mixes", mixesJson);
   if (refMix.valid) { t << "\nreference-mix.wav: " << juce::String(refMix.integratedLufs, 1) << " LUFS integrated, LRA " << juce::String(refMix.lraLu, 1) << " LU, peak-to-loudness " << juce::String(refMix.plrDb, 1) << " dB, " << refMix.clippedSamples << " clipped samples.\n";
     auto* rj = new juce::DynamicObject(); rj->setProperty("integratedLufs", refMix.integratedLufs); rj->setProperty("lra", refMix.lraLu); rj->setProperty("plrDb", refMix.plrDb); rj->setProperty("clippedSamples", refMix.clippedSamples); root->setProperty("referenceMix", juce::var(rj)); }

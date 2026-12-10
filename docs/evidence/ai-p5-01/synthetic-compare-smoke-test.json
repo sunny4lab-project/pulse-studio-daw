@@ -1,0 +1,93 @@
+{
+  "stems": 5,
+  "seconds": 20.0,
+  "profile": "Worship band",
+  "strength": "Balanced",
+  "engineMsTotal": 6.1259,
+  "engineUsPerTick": 20.351827242524916,
+  "mixes": [
+    {
+      "name": "Manual mix",
+      "integratedLufs": -15.243927001953125,
+      "lra": 0.056702613830566,
+      "samplePeakDb": -2.304303169250488,
+      "vocalOverRestDb": -12.011306762695312,
+      "choirSpreadDb": 0.0,
+      "restDuringVoiceDb": -12.404617309570312,
+      "restWithoutVoiceDb": -12.530742645263672,
+      "balanceErrorVsReferenceDb": 4.118252277374268,
+      "clarityIndex": 0.19485579431057,
+      "voiceMaskedPercent": 90.0,
+      "tonalErrorDb": 4.728310108184814,
+      "plrDb": 12.939623832702637,
+      "clippedSamples": 0
+    },
+    {
+      "name": "AI-balanced mix",
+      "integratedLufs": -18.532745361328125,
+      "lra": 1.558021545410156,
+      "samplePeakDb": -4.773246765136719,
+      "vocalOverRestDb": -8.468461036682129,
+      "choirSpreadDb": 0.0,
+      "restDuringVoiceDb": -15.94746208190918,
+      "restWithoutVoiceDb": -16.275234222412109,
+      "balanceErrorVsReferenceDb": 2.472365617752075,
+      "clarityIndex": 0.295660763978958,
+      "voiceMaskedPercent": 90.0,
+      "tonalErrorDb": 4.371809959411621,
+      "plrDb": 13.759498596191406,
+      "clippedSamples": 0
+    },
+    {
+      "name": "Reference mix",
+      "integratedLufs": -18.672706604003906,
+      "lra": 0.296340942382812,
+      "samplePeakDb": -5.155864715576172,
+      "vocalOverRestDb": -3.69131064414978,
+      "choirSpreadDb": 0.0,
+      "restDuringVoiceDb": -16.724613189697266,
+      "restWithoutVoiceDb": -16.90449333190918,
+      "clarityIndex": 0.465666860342026,
+      "voiceMaskedPercent": 75.0,
+      "tonalErrorDb": 3.988986015319824,
+      "plrDb": 13.516841888427734,
+      "clippedSamples": 0
+    }
+  ],
+  "recognition": [
+    {
+      "stem": "Lead vocal",
+      "expected": "Vocal",
+      "recognised": "Speech"
+    },
+    {
+      "stem": "Guitar",
+      "expected": "Guitar",
+      "recognised": "Vocal"
+    },
+    {
+      "stem": "Keys",
+      "expected": "Keys",
+      "recognised": "Keys"
+    },
+    {
+      "stem": "Bass",
+      "expected": "Bass",
+      "recognised": "Bass"
+    },
+    {
+      "stem": "Drums",
+      "expected": "Drums",
+      "recognised": "Bass"
+    }
+  ],
+  "recognitionAgreement": 0.4,
+  "stability": {
+    "maxRateDbPerS": 1.00000262260437,
+    "maxCutDb": -5.266664505004883,
+    "maxRaiseDb": 0.0,
+    "maxDuckDb": 0.0,
+    "directionChangesPerMinute": 0.0,
+    "raisesOnSilentOrNoise": 0
+  }
+}

@@ -137,8 +137,10 @@ struct Features {
   int role = general;
   float faderDb = 0.f;        // effective fader (fader x DCA x AI) in dB
   bool muted = false;
+  float measuredCrestDb = -1.f; // sample peak over RMS of FFT capture blocks (-1 = not measured)
   bool active() const { return !muted && peakDb > -50.f && rmsDb > -65.f; }
-  float crestDb() const { return peakDb - rmsDb; }
+  // Crest factor: measured on sample blocks when available, else estimated from the meter window.
+  float crestDb() const { return measuredCrestDb >= 0.f ? measuredCrestDb : peakDb - rmsDb; }
   float total() const { float t = 0; for (float p : power) t += p; return t; }
   float share(int a, int b) const { const float t = total(); if (t <= 1e-20f) return 0.f; float s = 0; for (int k = std::max(0, a); k <= std::min(bandCount - 1, b); ++k) s += power[(size_t)k]; return s / t; }
 };
@@ -154,7 +156,9 @@ inline Bands fromThreeBands(float low, float mid, float high) {
 class Tracker {
  public:
   static constexpr int window = 150;   // 10 s at 15 Hz
-  void push(float peakDb, const Bands& power, bool fine) {
+  // `blockCrestDb`: sample peak over RMS of a captured block (FFT capture), or negative when none.
+  void push(float peakDb, const Bands& power, bool fine, float blockCrestDb = -1.f) {
+    if (std::isfinite(blockCrestDb) && blockCrestDb >= 0.f) { crest = crestCount ? crest + .2f * (std::min(blockCrestDb, 40.f) - crest) : std::min(blockCrestDb, 40.f); ++crestCount; }
     if (!std::isfinite(peakDb)) peakDb = -120.f;
     peakDb = std::clamp(peakDb, -120.f, 12.f);
     peaks[(size_t)write] = peakDb; write = (write + 1) % window; count = std::min(count + 1, window);
@@ -163,7 +167,7 @@ class Tracker {
     if (fine) lastFine = 0; else ++lastFine;
   }
   Features features(int role, float faderDb, bool muted) const {
-    Features f; f.role = role; f.faderDb = faderDb; f.muted = muted; f.power = smooth; f.fine = lastFine < window;
+    Features f; f.role = role; f.faderDb = faderDb; f.muted = muted; f.power = smooth; f.fine = lastFine < window; f.measuredCrestDb = crestCount ? crest : -1.f;
     if (count == 0) return f;
     float hi = -120.f; double e = 0; int n = 0;
     for (int k = 0; k < count; ++k) { const float v = peaks[(size_t)k]; hi = std::max(hi, v); if (v >= -.3f) ++f.clipCount; }
@@ -188,6 +192,7 @@ class Tracker {
   std::array<float, window> peaks{};
   int write = 0, count = 0, lastFine = 1 << 20;
   Bands smooth{};
+  float crest = 0.f; int crestCount = 0;
 };
 
 struct Recognition { Source source = Source::Unknown; float confidence = 0.f; bool fromRole = false; std::string reason; };
@@ -196,7 +201,7 @@ inline Recognition recognise(const Features& f) {
   if (!f.active()) { r.reason = "No signal"; return r; }
   const float scale = f.fine ? 1.f : .7f;   // coarse bands give weaker evidence
   const float low = f.share(0, 2), sub = f.share(0, 0), voice = f.share(3, 6), presence = f.share(5, 6), top = f.share(6, 8), crest = f.crestDb();
-  const bool syllabic = f.pauseRatio > .25f && f.spreadDb > 4.f;
+  const bool syllabic = f.pauseRatio > .25f && (f.spreadDb > 4.f || f.pauseRatio > .4f);   // gaps between syllables or phrases
   // The operator's role wins; the spectrum only refines it (speech vs singing, keys vs guitar).
   switch (f.role) {
     case leadVocal: case backingVocal: r.source = syllabic && f.pauseRatio > .4f ? Source::Speech : Source::Vocal; r.confidence = .9f; r.fromRole = true; r.reason = "Mixer role"; return r;
@@ -213,7 +218,7 @@ inline Recognition recognise(const Features& f) {
   // General role: features only.
   if (low > .65f && top < .08f && crest < 20.f) { r.source = Source::Bass; r.confidence = std::min(1.f, (.5f + (low - .65f) * 1.5f)) * scale; r.reason = fmt("%.0f%% of energy below 315 Hz", low * 100.0); }
   else if (crest > 14.f && low > .15f && top > .12f) { r.source = Source::Drums; r.confidence = std::min(1.f, .5f + (crest - 14.f) * .05f) * scale; r.reason = fmt("Crest factor %.0f dB with energy at both ends", crest); }
-  else if (voice > .6f && sub < .05f && f.spreadDb > 2.f) {
+  else if (voice > .6f && sub < .05f && (f.spreadDb > 2.f || f.pauseRatio > .2f)) {
     r.source = syllabic ? Source::Speech : Source::Vocal;
     r.confidence = std::min(syllabic ? .9f : .75f, .45f + (voice - .6f) + (syllabic ? f.pauseRatio * .4f : .1f)) * scale;   // sustained midrange could also be a guitar
     r.reason = fmt("%.0f%% of energy at 315 Hz-5 kHz", voice * 100.0) + (syllabic ? ", syllabic gaps" : ", sustained");

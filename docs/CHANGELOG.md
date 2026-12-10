@@ -1,5 +1,16 @@
 # Changelog
 
+## Professional AI mixing, Phase 5 (branch `phase5-ai-mixing`, not merged)
+
+- `development` consolidated with Phase 4 (`phase4-advanced-routing` `9bfc1b3`).
+- Operating modes per mix (Main Stereo, Broadcast): Manual (analysis only), Assisted (approve each proposal), Autonomous (within limits), Hybrid (only channels handed to the AI). Default Autonomous keeps the verified AI Mix behaviour.
+- Analysis (`ProMix.h`): source recognition, gain staging, competing-frequency detection, EQ / compressor / de-esser / gate proposals, vocal clarity index, clipping / noise / inconsistent-level checks, eight worship and genre profiles, reference-track analysis (BS.1770 loudness, LRA, tonal balance), real-time quality score.
+- Operator controls: approval queue, smooth processing glides, operator edits always win, Undo, Bypass AI, Restore, adjustable max gain change and speed, max trim and EQ change, allow AI processing (never automatic on channels that also feed Broadcast).
+- AI Mix Assistant: AI mode, Proposals, Bypass AI, quality in the footer; Hybrid hand-over in the AI column; four more limits.
+- Projects: optional `<AIPro>` section (written only when used; RC2 export strips it; project version unchanged).
+- `--benchmark --ai` includes the Phase 5 analysis; `--automix-compare` reports clarity, masking, tonal error, PLR, clipped samples and role-free recognition, and reads an optional `reference-mix.wav`.
+- New native group `testProMix`; DSP tests `tests/ProMixTests.h`.
+
 ## Advanced routing and signal inspection, Phase 4 (branch `phase4-advanced-routing`, not merged)
 
 - Integration branch `development` (from `release-candidate` `3ebe3ee`) consolidates `phase3-control-room`, `audio-device-channel-config`, `dashboard-getting-started-top` and `ph2-01-callback-timing` (merges only; no history rewritten, no branch deleted). PH2-01 stays open.

@@ -299,14 +299,14 @@ class Host final : private juce::Timer {
         fohIndex = follows ? i : -1; peak = follows ? e.ch[(size_t)i].peak.load() : b.broadcastInputPeak.load();
         v.processing.toneBypass = true;   // Broadcast never proposes strip processing (shared with Main or not present)
       }
-      Bands bands{}; bool fine = false;
+      Bands bands{}; bool fine = false; float crest = -1.f;
       if (fohIndex >= 0) {
         const pulse::spectrum::Result* r = fftResult(fohIndex);
-        if (r && r->valid) { for (int k = 0; k < bandCount; ++k) bands[(size_t)k] = r->power[(size_t)k]; fine = true; }
+        if (r && r->valid) { for (int k = 0; k < bandCount; ++k) bands[(size_t)k] = r->power[(size_t)k]; fine = true; if (r->meanSquare > 1e-10f && r->peak > 0.f) crest = 20.f * std::log10(r->peak) - 10.f * std::log10(r->meanSquare); }
         else { const auto& c = e.ch[(size_t)fohIndex]; bands = fromThreeBands(c.bandEnergy[0].load(), c.bandEnergy[1].load(), c.bandEnergy[2].load()); }
       }
       { float total = 0; for (float b : bands) total += b; if (total <= 1e-20f) { const float p = peak * peak * .5f; bands = fromThreeBands(p * .3f, p * .5f, p * .2f); fine = false; } }   // no spectrum yet: neutral shape, recognition stays uncertain
-      tr[(size_t)i].push(db(peak), bands, fine);
+      tr[(size_t)i].push(db(peak), bands, fine, crest);
       v.features = tr[(size_t)i].features(juce::jlimit(1, 7, role), db(fader), muted || fader <= 1e-4f);
     }
   }
