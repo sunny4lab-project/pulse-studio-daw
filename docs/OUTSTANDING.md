@@ -53,6 +53,7 @@ Status words:
 | Real third-party plugins (state, parameters, crash isolation, true peak) | Hardware-blocked | PLUG-02, PLUG-03, MIX-03, BC-03 |
 | Live instrument and keyboard, MIDI input latency | Hardware-blocked | MIDI-01 |
 | Sustained CPU/RAM and dropouts on the show PC | Hardware-blocked | PERF-01, `--benchmark --gate` |
+| PH2-01 callback deadline misses: show-PC matrix (Balanced and High performance) and physical workload | Hardware-blocked | PH2-01, `tools/ph2-01-matrix.ps1`, `PH2-01_INVESTIGATION.md` |
 | Hung-helper and crash-moment timing on a physical Mac | Hardware-blocked | Hosted macOS VM only, with occasional stalls (PLUG-03, development status) |
 | Operator trial of Broadcast automation and quantized cues | Hardware-blocked | BC-04, LAUNCH-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
