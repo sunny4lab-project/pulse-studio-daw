@@ -38,10 +38,10 @@ inline const char* modeName(Mode m) {
 }
 enum class Strength : int { Gentle = 0, Balanced = 1, Strong = 2 };
 inline const char* strengthName(Strength s) { return s == Strength::Gentle ? "Gentle" : s == Strength::Strong ? "Strong" : "Balanced"; }
-enum class Owner : int { AI = 0, Manual, Automation, Locked, Excluded, Paused };
+enum class Owner : int { AI = 0, Manual, Automation, Locked, Excluded, Paused, Engineer };   // Engineer: Hybrid mode, not handed to the AI (Phase 5)
 inline const char* ownerName(Owner o) {
   switch (o) { case Owner::Manual: return "Manual"; case Owner::Automation: return "Automation"; case Owner::Locked: return "Locked";
-    case Owner::Excluded: return "Excluded"; case Owner::Paused: return "Paused"; default: return "AI"; }
+    case Owner::Excluded: return "Excluded"; case Owner::Paused: return "Paused"; case Owner::Engineer: return "Engineer"; default: return "AI"; }
 }
 enum class Content : int { Unknown = 0, Silent, Noise, Speech, Singing, Instrument };
 inline const char* contentName(Content c) {
@@ -77,6 +77,8 @@ struct Settings {
   float ceilingDbTP = -1.f;
   float manualHoldSeconds = 8.f;  // after a fader move; 0 = manual ownership until released per channel
   float duckLimitDb = 4.f;        // instrument ducking under a voice, enforced separately from maxMove
+  float totalLimitDb = 0.f;       // Phase 5 operator limit on the whole offset either way (0 = none); not saved here (ProMixHost saves it)
+  float rateLimitDbPerSecond = 0.f; // Phase 5 operator limit on the movement speed (0 = none); not saved here
   bool manualUntilReleased() const { return manualHoldSeconds <= 0.f; }
   float duckLimit() const { return std::clamp(duckLimitDb, 0.f, maxDuckDb); }
   float speed() const { return speedDbPerSecond > 0 ? speedDbPerSecond : strength == Strength::Gentle ? 0.5f : strength == Strength::Strong ? 2.f : 1.f; }
@@ -140,6 +142,7 @@ class Engine {
  public:
   Settings settings;
   std::vector<ChannelConfig> config;   // parallel to the inputs (host keeps it in step by name)
+  std::vector<bool> engineerOwned;     // Phase 5 Hybrid: channels the engineer keeps (offset glides to 0 like Excluded); set by the host each tick, never saved
   const std::vector<ChannelState>& states() const { return state; }
   float commonOffsetDb() const { return common; }
   std::string status;                  // one-line summary for the panel
@@ -185,11 +188,13 @@ class Engine {
       if (c.automationMoved) s.automationUntil = mix.now + std::max(1.f, settings.manualHoldSeconds > 0 ? settings.manualHoldSeconds : 8.f);
       else if (c.faderMoved) { if (settings.manualUntilReleased()) s.manualLatched = true; else s.manualUntil = mix.now + settings.manualHoldSeconds; }
       const bool manual = k.manual || s.manualLatched || mix.now < s.manualUntil;
-      s.owner = k.excluded ? Owner::Excluded : k.locked ? Owner::Locked : manual ? Owner::Manual
+      const bool engineer = i < engineerOwned.size() && engineerOwned[i];
+      s.owner = k.excluded ? Owner::Excluded : engineer ? Owner::Engineer : k.locked ? Owner::Locked : manual ? Owner::Manual
               : (c.automationOwned || mix.now < s.automationUntil) ? Owner::Automation : (settings.mode == Mode::Hold || settings.mode == Mode::ManualOverride || settings.mode == Mode::Off) ? Owner::Paused : Owner::AI;
       // Desired offset
       float want = s.offsetDb; std::string why;
       if (s.owner == Owner::Excluded) { want = 0.f; why = "Excluded: returning to the fader level"; }
+      else if (s.owner == Owner::Engineer) { want = 0.f; why = "Engineer controls this channel (Hybrid)"; }
       else if (anchor < 0) { why = "No leading channel with signal"; }
       else if (!signalPresent(s)) { why = s.content == Content::Noise ? "Noise only: not raised" : "No signal: not raised"; }
       else {
@@ -222,9 +227,10 @@ class Engine {
       }
       if (over && s.owner == Owner::AI) { want = std::min(want, s.offsetDb - 0.5f); why = "Output over the ceiling: easing down"; }
       want = std::clamp(want, -settings.maxMove() - settings.duckLimit(), settings.maxMove());
+      if (settings.totalLimitDb > 0.f) want = std::clamp(want, -settings.totalLimitDb, settings.totalLimitDb);
       s.recommendedDb = want; s.reason = why;
       // Apply
-      const bool may = s.owner == Owner::Excluded || (s.owner == Owner::AI && (settings.mode == Mode::Live || (settings.mode == Mode::LearnBalance && learnUntil <= 0)));
+      const bool may = s.owner == Owner::Excluded || s.owner == Owner::Engineer || (s.owner == Owner::AI && (settings.mode == Mode::Live || (settings.mode == Mode::LearnBalance && learnUntil <= 0)));
       if (may) moved += slew(s, want, dt, mix.now, over) ? 1 : 0;
       if (settings.mode == Mode::Suggest && std::abs(want - s.offsetDb) >= .5f) next.push_back({(int)i, s.offsetDb, want, why});
     }
@@ -233,7 +239,7 @@ class Engine {
     for (auto& s : state) {
       const float rate = (float)(.3 * dt + 1e-6);
       if (s.owner == Owner::AI) s.commonDb += std::clamp(common - s.commonDb, -rate * 4.f, rate * 4.f);
-      else if (s.owner == Owner::Excluded) s.commonDb += std::clamp(-s.commonDb, -rate * 4.f, rate * 4.f);
+      else if (s.owner == Owner::Excluded || s.owner == Owner::Engineer) s.commonDb += std::clamp(-s.commonDb, -rate * 4.f, rate * 4.f);
     }
     proposals.swap(next);
     status = summary(mix);
@@ -452,12 +458,13 @@ class Engine {
   // Bounded, rate-limited move with dwell after a direction change (no hunting).
   bool slew(ChannelState& s, float want, double dt, double now, bool force = false) {
     const float gap = want - s.offsetDb;
-    if (!force && std::abs(gap) < settings.deadband() * .5f && s.owner != Owner::Excluded) { s.moving = false; return false; }
+    if (!force && std::abs(gap) < settings.deadband() * .5f && s.owner != Owner::Excluded && s.owner != Owner::Engineer) { s.moving = false; return false; }
     if (std::abs(gap) < 1e-3f) { s.moving = false; return false; }
     const int dir = gap > 0 ? 1 : -1;
     if (!force && s.lastDirection != 0 && dir != s.lastDirection) { if (now - s.lastReverse < 3.0) return false; s.lastReverse = now; }
     s.lastDirection = dir; s.moving = true;
-    const float up = settings.speed() * .5f, down = settings.speed();   // rises are slower than cuts
+    const float speed = settings.rateLimitDbPerSecond > 0.f ? std::min(settings.speed(), settings.rateLimitDbPerSecond) : settings.speed();
+    const float up = speed * .5f, down = speed;   // rises are slower than cuts
     const float stepMax = (float)((dir > 0 ? up : down) * dt);
     s.offsetDb += std::clamp(gap, -stepMax, stepMax);
     return true;

@@ -6,6 +6,7 @@
 // cards, fonts and colours as the rest of the console.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../AutoMixHost.h"
+#include "../ProMixHost.h"
 #include "../UI/EnterpriseTheme.h"
 #include "../UI/WorkspaceCards.h"
 
@@ -47,13 +48,33 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     syncControls();
     startTimerHz(8);
   }
+  // Phase 5 (ProMixHost.h): operating mode, proposals, bypass, quality, Hybrid hand-over, profiles,
+  // reference track and the operator limits. Optional, so the panel still works on its own.
+  void setProMix(pulse::promix::Host* h) {
+    pro = h; if (!pro) return;
+    for (int m = 0; m < pulse::promix::opModeCount; ++m) aiMode.addItem(pulse::promix::opModeName((pulse::promix::OpMode)m), m + 1);
+    aiMode.onChange = [this] { if (pro) { message = pro->setMode(mix(), (pulse::promix::OpMode)(aiMode.getSelectedId() - 1)); repaint(); } };
+    aiMode.setTooltip("Manual: analysis only. Assisted: you approve each proposal. Autonomous: the AI adjusts within your limits. Hybrid: the AI manages only the channels you hand to it (AI column).");
+    proposals.onClick = [this] { showProposals(); }; proposals.setTooltip("AI proposals to approve, undo and restore of AI processing, service profile and reference track");
+    bypass.setClickingTogglesState(true); bypass.onClick = [this] { if (pro) pro->setBypass(mix(), bypass.getToggleState()); };
+    bypass.setTooltip("Bypass the AI on this mix: unity AI gains and processing back to before the AI. Release to return.");
+    for (auto* c : std::initializer_list<juce::Component*>{&aiMode, &proposals, &bypass}) addAndMakeVisible(c);
+    proposals.setColour(juce::TextButton::buttonColourId, PulseTheme::header); bypass.setColour(juce::TextButton::buttonColourId, PulseTheme::header); bypass.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffefb379));
+    syncControls(); resized();
+  }
+  pulse::promix::Mix mix() const { return pulse::promix::mixOf(current()); }
+  juce::String proposalsTextForTest() const { return proposals.getButtonText(); }
   Target current() const { return (Target)(target.getSelectedId() - 1); }
   pulse::aimix::Engine& engine() { return host.engine(current()); }
   void selectTarget(Target t) { target.setSelectedId((int)t + 1, juce::sendNotificationSync); }
   juce::String lastMessage() const { return message; }
   // Row actions (also used by tests).
   void toggleLock(int i) { if (inRange(i)) engine().config[(size_t)i].locked = !engine().config[(size_t)i].locked; repaint(); }
-  void toggleExcluded(int i) { if (inRange(i)) engine().config[(size_t)i].excluded = !engine().config[(size_t)i].excluded; repaint(); }
+  void toggleExcluded(int i) {
+    if (!inRange(i)) return;
+    if (hybridColumn()) { pro->setManaged(mix(), i, !pro->isManaged(mix(), i)); repaint(); return; }   // Hybrid: the AI column hands channels to the AI
+    engine().config[(size_t)i].excluded = !engine().config[(size_t)i].excluded; repaint();
+  }
   void toggleManual(int i) { if (inRange(i)) host.setChannelManual(current(), i, engine().states()[(size_t)i].owner != pulse::aimix::Owner::Manual); repaint(); }
   void cyclePriority(int i) { if (inRange(i)) { auto& p = engine().config[(size_t)i].priority; p = p % 5 + 1; } repaint(); }
   void classify(int i, pulse::aimix::Content c) { if (inRange(i)) engine().config[(size_t)i].classification = c; repaint(); }
@@ -66,7 +87,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     g.setFont(PulseTheme::font(10.f, true)); g.setColour(PulseTheme::muted);
     auto head = r.removeFromTop(18);
     const int cols[] = {28, 28, 0, 92, 96, 58, 70, 26};
-    const char* titles[] = {"AI", "Lock", "Channel", "Content", "Prev > Rec", "AI dB", "Owner*", "P"};
+    const char* titles[] = {hybridColumn() ? "AI*" : "AI", "Lock", "Channel", "Content", "Prev > Rec", "AI dB", "Owner*", "P"};
     { auto h = head; for (int c = 0; c < 8; ++c) { auto cell = c == 2 ? h.removeFromLeft(std::max(60, h.getWidth() - 398)) : h.removeFromLeft(cols[c]); g.drawText(titles[c], cell.reduced(2, 0), juce::Justification::centredLeft); } }
     g.setFont(PulseTheme::font(11.f));
     const int rows = std::min((int)st.size(), r.getHeight() / rowHeight);
@@ -76,7 +97,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
       if (k % 2) { g.setColour(PulseTheme::panel.brighter(.04f)); g.fillRect(row); }
       auto cell = [&](int w) { return w ? row.removeFromLeft(w) : row.removeFromLeft(std::max(60, row.getWidth() - 398)); };
       auto box = [&](juce::Rectangle<int> b, bool on, juce::Colour c) { auto q = b.withSizeKeepingCentre(12, 12).toFloat(); g.setColour(PulseTheme::border); g.drawRoundedRectangle(q, 2.f, 1.f); if (on) { g.setColour(c); g.fillRoundedRectangle(q.reduced(2.5f), 1.5f); } };
-      box(cell(28), !cfg.excluded, PulseTheme::accent);
+      box(cell(28), hybridColumn() ? pro->isManaged(mix(), k) : !cfg.excluded, PulseTheme::accent);
       box(cell(28), cfg.locked, juce::Colour(0xffefb379));
       g.setColour(PulseTheme::text); g.drawText(k < (int)in.size() ? juce::String(in[(size_t)k].name) : juce::String(k + 1), cell(0).reduced(2, 0), juce::Justification::centredLeft, true);
       const auto conf = juce::String(pulse::aimix::contentName(s.content)) + " " + juce::String(juce::roundToInt(s.confidence * 100)) + "%";
@@ -91,6 +112,10 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     auto foot = footArea();
     g.setColour(PulseTheme::muted); g.setFont(PulseTheme::font(10.5f));
     juce::String text = juce::String(eng.status) + juce::String::formatted(" | target %.1f LUFS | common %+.1f dB", eng.settings.targetLufs, eng.commonOffsetDb());
+    if (pro) {
+      const auto& q = pro->state(mix()).quality;
+      if (q.valid) text = juce::String::formatted("Quality %.0f", q.score) + (q.clarity >= 0 ? juce::String::formatted(" | clarity %.2f", q.clarity) : juce::String()) + (q.notes.empty() ? juce::String() : " | " + juce::String(q.notes.front())) + " | " + text;
+    }
     const auto note = message.isNotEmpty() ? message : host.restoredNoteText();
     if (note.isNotEmpty()) { g.setColour(juce::Colour(0xffefb379)); text = note; }
     g.drawFittedText(text, foot, juce::Justification::centredLeft, 1, .85f);
@@ -104,6 +129,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     r.removeFromTop(4); row = r.removeFromTop(26);
     for (auto* b : {&learn, &start, &holdButton, &stop, &restore, &undoButton, &applyButton}) b->setBounds(row.removeFromLeft(std::min(68, row.getWidth())).reduced(1));
     holdLoudness.setBounds(row.removeFromLeft(std::min(110, row.getWidth())).reduced(2, 0)); loudness.setBounds(row.reduced(1));
+    if (pro) { r.removeFromTop(4); row = r.removeFromTop(26); aiMode.setBounds(row.removeFromLeft(130).reduced(1)); proposals.setBounds(row.removeFromLeft(130).reduced(1)); bypass.setBounds(row.removeFromLeft(80).reduced(1)); }
   }
   void mouseDown(const juce::MouseEvent& ev) override {
     auto r = listArea().withTrimmedTop(18); if (!r.contains(ev.getPosition())) return;
@@ -129,8 +155,52 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
   juce::ComboBox target, mode, profile, strength; juce::Slider loudness; juce::ToggleButton holdLoudness{"Hold loudness"}, allowFoh{"Allow AI on FOH"};
   juce::TextButton learn{"Learn"}, start{"Start"}, holdButton{"Hold"}, stop{"Stop"}, restore{"Restore"}, undoButton{"Undo"}, applyButton{"Apply"}, settingsButton{"Limits..."};
   juce::String message; int scroll = 0; static constexpr int rowHeight = 20;
+  pulse::promix::Host* pro = nullptr; juce::ComboBox aiMode; juce::TextButton proposals{"Proposals"}, bypass{"Bypass AI"};
+  bool hybridColumn() const { return pro && pulse::promix::rules(pro->state(mix()).mode).managedSubset && (current() == Target::FOH || current() == Target::Broadcast); }
+  void showProposals() {
+    if (!pro) return;
+    using namespace pulse::promix; const Mix m = mix(); auto& st = pro->state(m);
+    juce::PopupMenu menu; const auto pending = st.queue.pending();
+    menu.addSectionHeader(juce::String(mixName(m)) + " - " + opModeName(st.mode) + (st.quality.valid ? juce::String::formatted(" - quality %.0f", st.quality.score) : juce::String()));
+    std::map<int, std::pair<std::uint64_t, bool>> actions; int id = 1000;
+    if (pending.empty()) menu.addItem(1, rules(st.mode).approvedApply ? "No proposals" : "Manual mode: recommendations only", false, false);
+    for (const auto& [pid, r] : pending) {
+      juce::PopupMenu sub; sub.addItem(++id, "Approve" + juce::String(r.sharedWithBroadcast ? " (also changes Broadcast)" : "")); actions[id] = {pid, true};
+      sub.addItem(++id, "Dismiss"); actions[id] = {pid, false};
+      menu.addSubMenu(juce::String(r.title) + juce::String::formatted(" (%.0f%%)", r.confidence * 100.f), sub);
+    }
+    juce::PopupMenu notes; int infos = 0;
+    for (const auto& r : st.analysis.recommendations) if (!r.appliable() || !rules(st.mode).approvedApply) { notes.addItem(2, juce::String(r.title) + ": " + juce::String(r.detail), false, false); if (++infos >= 12) break; }
+    for (const auto& r : pro->referenceRecommendations(m)) notes.addItem(2, juce::String(r.title) + ": " + juce::String(r.detail), false, false);
+    for (const auto& c : st.analysis.conflicts) { if (c.severity < .15f) break; notes.addItem(2, juce::String(st.view[(size_t)c.masker].name) + " masks " + st.view[(size_t)c.masked].name + " at " + pulse::spectrum::bandName(c.band), false, false); }
+    menu.addSubMenu("Analysis and notes", notes, notes.getNumItems() > 0);
+    menu.addSeparator();
+    menu.addItem(10, "Undo last AI change", true); menu.addItem(11, "Restore settings before the AI", true);
+    juce::PopupMenu profs; for (int i = 0; i < (int)profiles().size(); ++i) profs.addItem(100 + i, profiles()[(size_t)i].name, true, st.profile == i);
+    menu.addSubMenu("Service profile", profs);
+    menu.addItem(12, "Load reference track...", true); menu.addItem(13, "Clear reference" + (st.referenceName.isNotEmpty() ? " (" + st.referenceName + ")" : juce::String()), st.reference.valid);
+    menu.addItem(14, "Allow AI processing changes (Autonomous / Hybrid)", m == Mix::Main, st.limits.allowProcessing);
+    menu.addItem(15, "Phase 5 analysis (spectrum, masking, quality)", true, pro->analysisEnabled());
+    juce::Component::SafePointer<AutoMixPanel> self(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&proposals), [self, m, actions](int r) {
+      if (!self || !self->pro || r <= 0) return; auto* p = self->pro;
+      if (auto it = actions.find(r); it != actions.end()) { if (it->second.second) self->message = p->approve(m, it->second.first); else p->dismiss(m, it->second.first); }
+      else if (r == 10) self->message = p->undo(m) ? "Undone." : "Nothing to undo.";
+      else if (r == 11) self->message = "Restored " + juce::String(p->restore(m)) + " processing change(s); levels glide back.";
+      else if (r >= 100 && r < 100 + (int)pulse::promix::profiles().size()) p->setProfile(m, r - 100);
+      else if (r == 13) p->clearReference(m);
+      else if (r == 15) p->setAnalysisEnabled(!p->analysisEnabled());
+      else if (r == 14) { auto l = p->state(m).limits; l.allowProcessing = !l.allowProcessing; p->setLimits(m, l); }
+      else if (r == 12) {
+        auto chooser = std::make_shared<juce::FileChooser>("Reference track", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [self, m, chooser](const juce::FileChooser& fc) {
+          if (!self || !self->pro || !fc.getResult().existsAsFile()) return; const auto err = self->pro->loadReference(m, fc.getResult()); self->message = err.isEmpty() ? "Reference loaded." : err; self->repaint(); });
+      }
+      self->repaint();
+    });
+  }
   bool inRange(int i) { return i >= 0 && i < engine().size(); }
-  juce::Rectangle<int> listArea() const { return getLocalBounds().reduced(10).withTrimmedTop(26 + 26 + 4 + 26 + 6).withTrimmedBottom(20); }
+  juce::Rectangle<int> listArea() const { return getLocalBounds().reduced(10).withTrimmedTop(26 + 26 + 4 + 26 + 6 + (pro ? 30 : 0)).withTrimmedBottom(20); }
   juce::Rectangle<int> footArea() const { return getLocalBounds().reduced(10).removeFromBottom(18); }
   void syncControls() {
     auto& s = engine().settings;
@@ -142,10 +212,17 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     for (auto* b : {&learn, &holdButton, &stop, &restore}) b->setEnabled(true);
     start.setEnabled(usable || mode.getSelectedId() == 1); applyButton.setEnabled(usable && engine().settings.mode == Mode::Suggest);
     undoButton.setEnabled(engine().canUndo());
+    if (pro) {
+      const auto& ps = pro->state(mix());
+      aiMode.setSelectedId((int)ps.mode + 1, juce::dontSendNotification); bypass.setToggleState(ps.bypass, juce::dontSendNotification);
+      const auto n = ps.queue.pending().size(); proposals.setButtonText(n ? "Proposals (" + juce::String((int)n) + ")" : juce::String("Proposals"));
+      if (!pulse::promix::rules(ps.mode).automatic && mode.getSelectedId() != 1) start.setTooltip("This mode does not move levels by itself: Start runs Suggest only"); else start.setTooltip("Start the selected mode");
+      applyButton.setEnabled(applyButton.isEnabled() && pulse::promix::rules(ps.mode).approvedApply);
+    }
   }
   void timerCallback() override { syncControls(); if (isShowing()) repaint(); }
   void showSettings() {
-    auto content = std::make_unique<juce::Component>(); content->setSize(320, 190);
+    auto content = std::make_unique<juce::Component>(); content->setSize(320, pro ? 190 + 4 * 36 : 190);
     auto& s = engine().settings;
     struct Row { const char* label; float* value; double lo, hi, step, def; };
     static constexpr int n = 5;
@@ -157,6 +234,17 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
       auto* sl = new juce::Slider(); sl->setRange(rows[i].lo, rows[i].hi, rows[i].step); sl->setValue(*rows[i].value, juce::dontSendNotification); sl->setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 18);
       auto* target = rows[i].value; sl->onValueChange = [sl, target] { *target = (float)sl->getValue(); };
       sl->setBounds(8, 20 + i * 36, 304, 18); content->addAndMakeVisible(sl);
+    }
+    if (pro) {   // Phase 5 operator limits of this mix
+      auto& lim = pro->state(mix()).limits;
+      Row more[4] = {{"Max AI gain change either way (dB)", &lim.maxGainChangeDb, .5, 12, .5, 12}, {"Max AI gain speed (dB/s)", &lim.maxGainRateDbPerSec, .1, 6, .1, 6},
+                     {"Max gain-staging (trim) step (dB)", &lim.maxTrimStepDb, .5, 12, .5, 3}, {"Max AI EQ change (dB)", &lim.maxEqChangeDb, .5, 6, .5, 3}};
+      for (int i = 0; i < 4; ++i) {
+        auto* l = new juce::Label({}, more[i].label); l->setBounds(8, 6 + (n + i) * 36, 304, 14); l->setFont(PulseTheme::font(10.5f)); content->addAndMakeVisible(l);
+        auto* sl = new juce::Slider(); sl->setRange(more[i].lo, more[i].hi, more[i].step); sl->setValue(*more[i].value, juce::dontSendNotification); sl->setTextBoxStyle(juce::Slider::TextBoxRight, false, 50, 18);
+        auto* target = more[i].value; sl->onValueChange = [sl, target] { *target = (float)sl->getValue(); };
+        sl->setBounds(8, 20 + (n + i) * 36, 304, 18); content->addAndMakeVisible(sl);
+      }
     }
     auto* raw = content.release();
     struct Deleter final : juce::Component { std::unique_ptr<juce::Component> body; explicit Deleter(juce::Component* b) : body(b) { addAndMakeVisible(*body); setSize(b->getWidth(), b->getHeight()); }

@@ -31,6 +31,14 @@ class Host final : private juce::Timer {
   std::function<bool(Target)> legacyRiding;                           // legacy Autonomous/Hybrid active on that mixer
   std::function<void(Target, const juce::String&)> onLog;
   std::function<void()> onChanged;
+  // Phase 5 operating-mode gate (ProMixHost.h): explanation when a mode or Apply is not allowed on
+  // that mixer now (empty = allowed). Bypass: the mixer's AI gains read unity while the engine keeps
+  // its state, so releasing bypass returns to the AI mix.
+  std::function<juce::String(Target, Mode)> modeGate;
+  std::function<juce::String(Target)> applyGate;
+  std::function<void(Target, pulse::aimix::Engine&)> onBeforeStep;   // Phase 5: Hybrid ownership and limits
+  void setBypassed(Target t, bool on) { if (bypassed[(size_t)t] == on) return; bypassed[(size_t)t] = on; apply(t); log(t, on ? "AI bypassed: unity gains" : "AI bypass released"); }
+  bool isBypassed(Target t) const { return bypassed[(size_t)t]; }
 
   pulse::aimix::Engine& engine(Target t) { return engines[(size_t)t]; }
   const pulse::aimix::Engine& engine(Target t) const { return engines[(size_t)t]; }
@@ -47,6 +55,7 @@ class Host final : private juce::Timer {
     const bool moving = m == Mode::Live || m == Mode::LearnBalance;
     if (moving && isFoh(t) && !allowFoh) return "FOH automatic control is disabled. Allow AI on FOH first.";
     if (moving && legacyRiding && legacyRiding(t)) return juce::String(targetName(t)) + " is already ridden by the Autonomous or Hybrid mode. Set it to Manual or Assisted first.";
+    if (modeGate) { const auto why = modeGate(t, m); if (why.isNotEmpty()) return why; }
     sync(t);
     auto& g = engines[(size_t)t];
     if (m == Mode::LearnBalance) g.startLearning(now(), 10.0);
@@ -61,6 +70,7 @@ class Host final : private juce::Timer {
   int learn(Target t) { sync(t); measure(t); const int n = engines[(size_t)t].learnNow(); log(t, "Learned the current mix as the reference (" + juce::String(n) + " channels)"); return n; }
   int applySuggestions(Target t, const std::vector<int>& channels = {}) {
     if (isFoh(t) && !allowFoh) return 0;
+    if (applyGate && applyGate(t).isNotEmpty()) return 0;
     const int n = engines[(size_t)t].applyRecommendations(channels); apply(t);
     if (n) log(t, "Applied " + juce::String(n) + " recommended level(s)");
     return n;
@@ -145,6 +155,7 @@ class Host final : private juce::Timer {
   std::array<std::vector<std::string>, targetCount> lastNames;
   std::array<unsigned, targetCount> lastRecalls{};
   bool allowFoh = false;
+  std::array<bool, targetCount> bypassed{};
   juce::String restoredNote;
   double lastTick = -1;
 
@@ -231,7 +242,7 @@ class Host final : private juce::Timer {
     const auto& s = g.states()[(size_t)i]; const auto m = g.settings.mode;
     const bool running = m == Mode::Live || m == Mode::LearnBalance;
     switch (s.owner) {
-      case Owner::Locked: return 3; case Owner::Manual: return 4; case Owner::Automation: return 5; case Owner::Excluded: return 6;
+      case Owner::Locked: return 3; case Owner::Manual: return 4; case Owner::Automation: return 5; case Owner::Excluded: case Owner::Engineer: return 6;
       default: break;
     }
     if (running && s.owner == Owner::AI) return 1;
@@ -240,7 +251,17 @@ class Host final : private juce::Timer {
  private:
   void apply(Target t) {
     const auto& g = engines[(size_t)t]; const int n = std::min(g.size(), count(t));
+    const bool off = bypassed[(size_t)t];
     for (int i = 0; i < n; ++i) {
+      if (off) {
+        switch (t) {
+          case Target::FOH: e.ch[(size_t)i].aiGain = 1.f; e.ch[(size_t)i].aiState = 0; break;
+          case Target::Broadcast: e.broadcastChannel(i).aiBroadcastGain = 1.f; e.broadcastChannel(i).aiBroadcastState = 0; break;
+          case Target::FohBuses: e.busAiGain[(size_t)i] = 1.f; break;
+          case Target::BroadcastBuses: e.broadcastBusAiGain[(size_t)i] = 1.f; break;
+        }
+        continue;
+      }
       const float gain = juce::Decibels::decibelsToGain(appliedChannelDb(t, i));
       switch (t) {
         case Target::FOH: e.ch[(size_t)i].aiGain = gain; e.ch[(size_t)i].aiState = indicator(t, i); break;
@@ -259,6 +280,8 @@ class Host final : private juce::Timer {
       sync(t);
       if (isFoh(t) && !allowFoh && g.settings.mode != Mode::Suggest && !g.restoringPrevious()) g.settings.mode = Mode::Off;
       if (g.settings.mode == Mode::Live && legacyRiding && legacyRiding(t)) { g.settings.mode = Mode::Hold; log(t, "Held: the legacy Autonomous/Hybrid mode took over"); }
+      if ((g.settings.mode == Mode::Live || g.settings.mode == Mode::LearnBalance) && modeGate) { const auto why = modeGate(t, g.settings.mode); if (why.isNotEmpty()) { g.settings.mode = Mode::Hold; log(t, "Held: " + why); } }
+      if (onBeforeStep) onBeforeStep(t, g);
       measure(t);
       MixInput mix; mix.now = clockForTest >= 0 ? clockForTest : now();
       if (isFoh(t)) { mix.shortLufs = e.shortLufs.load(); mix.integratedLufs = e.integratedLufs.load(); mix.truePeakDb = db(e.estimatedTruePeak.load()); mix.dynamicsReductionDb = e.limiterEnabled.load() ? e.limiterReduction.load() : 0.f; }

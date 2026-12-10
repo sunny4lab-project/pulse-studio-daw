@@ -82,6 +82,7 @@ public:
  // Test hooks for the on-demand FFT.
  void serviceSpectraForTest(){serviceSpectra(true);}
  const pulse::spectrum::Result* spectrumForTest(int channel)const{return spectra.get(channel,clockSeconds());}
+ const pulse::spectrum::Result* spectrumFor(int channel)const{return spectra.get(channel,clockSeconds());}   /* Phase 5 analysis uses the FFT bands when measured */
  std::uint64_t spectraAnalysedForTest()const{return spectra.analysedCount();}
  std::vector<pulse::mixai::ChannelMetrics> measureForTest()const{return measure();}
  // Test hook: feed measurements directly (no audio device needed).

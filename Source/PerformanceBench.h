@@ -6,6 +6,7 @@
 #include <vector>
 #include "Platform.h"
 #include "AutoMixEngine.h"
+#include "ProMix.h"
 #include <thread>
 #include <functional>
 #include <atomic>
@@ -21,6 +22,8 @@
 //                       [--plugins=1] [--gate] [--ai] [--paced]   (report: PulseStudio-benchmark.json)
 // --ai runs the AI Auto Mix engines for FOH, Broadcast and both bus sets on a 15 Hz side thread with
 //      live, non-unity offsets, exactly as the host does (same workload otherwise).
+//      Since Phase 5 it also runs the ProMix analysis and quality assessment for Main and Broadcast
+//      (15 Hz, three times the console's analysis rate) and services the one-channel FFT capture.
 // --paced waits for each buffer deadline like a device would, so CPU figures are per real second.
 // PH2-01 diagnostics:
 // --realtime  runs the callback loop on a realtime-priority thread, as an audio driver does
@@ -125,6 +128,10 @@ inline Result run(const Config& requested){
   Engine foh,bc,fohBus,bcBus;for(auto* en:{&foh,&bc}){en->resize(c.channels);en->start(Mode::Live);}for(auto* en:{&fohBus,&bcBus}){en->resize(B);en->start(Mode::Live);}
   std::vector<ChannelInput> ci((size_t)c.channels),bi((size_t)B);for(int i=0;i<c.channels;++i){ci[(size_t)i].name="CH "+std::to_string(i+1);ci[(size_t)i].role=i%7+1;}
   for(int b=0;b<B;++b){bi[(size_t)b].name="Bus "+std::to_string(b+1);}
+  // Phase 5 (ProMix.h) work for both mixes at the full 15 Hz (the console analyses at 5 Hz), with the
+  // one-channel FFT capture serviced here as ProMixHost does.
+  std::vector<pulse::promix::Tracker> trackers((size_t)c.channels);std::vector<pulse::promix::ChannelView> views((size_t)c.channels);
+  pulse::spectrum::Analyzer fft;pulse::spectrum::Scheduler spectra;std::vector<bool> activeCh((size_t)c.channels,true);double captureAt=0;
   const auto start=std::chrono::steady_clock::now();auto next=start;double tick=0;
   while(aiRun.load()){next+=std::chrono::microseconds(66667);std::this_thread::sleep_until(next);
    const auto t0=std::chrono::steady_clock::now();tick=std::chrono::duration<double>(t0-start).count();
@@ -132,6 +139,13 @@ inline Result run(const Config& requested){
    for(int b=0;b<B;++b){auto& in=bi[(size_t)b];in.peakDb=juce::Decibels::gainToDecibels(e.busPeak[(size_t)b].load(),-120.f);in.levelDb=in.peakDb-3.f;}
    MixInput mix;mix.now=tick;mix.shortLufs=e.shortLufs.load();mix.integratedLufs=e.integratedLufs.load();mix.truePeakDb=juce::Decibels::gainToDecibels(e.estimatedTruePeak.load(),-100.f);
    fohBus.step(bi,mix,1.0/15);bcBus.step(bi,mix,1.0/15);foh.step(ci,mix,1.0/15);bc.step(ci,mix,1.0/15);
+   {using namespace pulse::promix;auto& cap=e.channelCapture;
+    if(const int ch=cap.ready_channel();ch>=0){auto res=fft.analyze(cap.data(),pulse::spectrum::fftSize,c.rate);res.time=tick;spectra.store(ch,res);cap.release();}
+    else if(cap.busy()&&tick-captureAt>.5)cap.cancel();
+    if(!cap.busy()&&cap.ready_channel()<0){if(const int nx=spectra.next(activeCh,tick);nx>=0&&cap.request(nx))captureAt=tick;}
+    for(int i=0;i<c.channels;++i){Bands bands{};bool fine=false;if(const auto* r=spectra.get(i,tick)){for(int k=0;k<bandCount;++k)bands[(size_t)k]=r->power[(size_t)k];fine=true;}else bands=fromThreeBands(1e-4f,1e-4f,1e-4f);
+     trackers[(size_t)i].push(ci[(size_t)i].peakDb,bands,fine);views[(size_t)i].name=ci[(size_t)i].name;views[(size_t)i].features=trackers[(size_t)i].features(i%7+1,ci[(size_t)i].faderDb,false);}
+    for(int m=0;m<2;++m){auto a=analyse(views,m?5:0,Limits{});MixMeters mm;mm.shortLufs=mix.shortLufs;mm.integratedLufs=mix.integratedLufs;mm.truePeakDb=mix.truePeakDb;(void)assess(views,a,mm,m?5:0);}}
    // Non-unity offsets on every channel and bus (at least +-1 dB) so the gain path is never the unity shortcut.
    for(int i=0;i<c.channels;++i){const float o=foh.states()[(size_t)i].offsetDb+foh.states()[(size_t)i].commonDb;e.ch[i].aiGain=juce::Decibels::decibelsToGain(o!=0?o:(i&1?1.f:-1.f));e.ch[i].aiState=1;
     const float ob=bc.states()[(size_t)i].offsetDb+bc.states()[(size_t)i].commonDb;e.ch[i].aiBroadcastGain=juce::Decibels::decibelsToGain(ob!=0?ob:(i&1?-1.f:1.f));}

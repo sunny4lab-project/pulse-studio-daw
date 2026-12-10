@@ -6,6 +6,11 @@
 //   manual.txt     name=dB      the operator's manual fader levels (default 0 dB)
 //   reference.txt  name=dB      an operator-approved reference mix (optional)
 //   settings.txt   profile=0..3 strength=gentle|balanced|strong learn=reference|none
+//                  service=0..7 (Phase 5 service profile for clarity and tonal targets, default 0)
+//   reference-mix.wav  optional: the operator's own manual reference mix of the same recording
+// Phase 5 (AI-P5-01) adds per mix: vocal clarity index, competing-frequency conflicts, tonal balance
+// error (against the reference mix if given, else the service profile), peak-to-loudness ratio and
+// clipped samples, and per stem: the source the AI recognises without its role versus the role.
 // The AI engine (AutoMixEngine.h, the same code as the console) runs on the stems' meter levels at
 // 15 Hz, starting from the manual mix; its offsets are applied with per-sample smoothing. Three
 // mixes are written loudness-matched (-23 LUFS integrated) under blind names A/B/C with a key file,
@@ -15,10 +20,23 @@
 #include <random>
 #include "AutoMixEngine.h"
 #include "MasterDSP.h"
+#include "ProMix.h"
 
 namespace pulse::aimix::compare {
 
-struct Stem { juce::String name; int role = general; float manualDb = 0, referenceDb = 0; bool hasReference = false; juce::AudioBuffer<float> audio; };
+struct Stem { juce::String name; int role = general; float manualDb = 0, referenceDb = 0; bool hasReference = false; juce::AudioBuffer<float> audio; juce::String word; };
+// The source a stem should be recognised as, from its role word or file name (Unknown when unclear).
+inline pulse::promix::Source expectedSource(juce::String w) {
+  using S = pulse::promix::Source; w = w.trim().toLowerCase();
+  if (w.startsWith("speech") || w.startsWith("pastor") || w.startsWith("speak") || w.startsWith("sermon")) return S::Speech;
+  if (w.startsWith("lead") || w == "vocal" || w == "vox" || w.startsWith("choir") || w.startsWith("back") || w.startsWith("bgv") || w.startsWith("harm")) return S::Vocal;
+  if (w.startsWith("drum") || w.startsWith("kick") || w.startsWith("snare") || w.startsWith("over") || w.startsWith("perc")) return S::Drums;
+  if (w.startsWith("bass")) return S::Bass;
+  if (w.startsWith("gtr") || w.startsWith("guitar")) return S::Guitar;
+  if (w.startsWith("key") || w.startsWith("piano") || w.startsWith("organ") || w.startsWith("synth") || w.startsWith("pad")) return S::Keys;
+  return S::Unknown;
+}
+
 
 inline int roleFromWord(juce::String w) {
   w = w.trim().toLowerCase();
@@ -54,13 +72,26 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
     Stem s; s.name = f.getFileNameWithoutExtension(); s.audio.setSize(2, (int)r->lengthInSamples);
     r->read(&s.audio, 0, (int)r->lengthInSamples, 0, true, r->numChannels > 1);
     if (r->numChannels == 1) { s.audio.copyFrom(1, 0, s.audio, 0, 0, s.audio.getNumSamples()); s.audio.applyGain(juce::Decibels::decibelsToGain(-3.f)); }
-    s.role = roles.containsKey(s.name) ? roleFromWord(roles[s.name]) : roleFromWord(s.name);
+    s.word = roles.containsKey(s.name) ? roles[s.name] : s.name;
+    s.role = roleFromWord(s.word);
     s.manualDb = manual.containsKey(s.name) ? manual[s.name].getFloatValue() : 0.f;
     if (reference.containsKey(s.name)) { s.hasReference = true; s.referenceDb = reference[s.name].getFloatValue(); }
     length = std::max(length, s.audio.getNumSamples()); stems.push_back(std::move(s));
   }
   if (stems.size() < 2) { out.error = "Put at least two WAV stems in " + folder.getFullPathName() + "."; return out; }
   const bool haveReference = std::any_of(stems.begin(), stems.end(), [](const Stem& s) { return s.hasReference; });
+  const int service = juce::jlimit(0, (int)pulse::promix::profiles().size() - 1, settingsFile.getValue("service", "0").getIntValue());
+  // Optional operator reference mix (a rendered WAV): loudness, dynamics and tonal balance only.
+  pulse::promix::Reference refMix; juce::String refMixNote;
+  if (auto rf = folder.getChildFile("reference-mix.wav"); rf.existsAsFile()) {
+    std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(rf));
+    if (r && r->lengthInSamples < (juce::int64)(r->sampleRate * 60 * 90)) {
+      juce::AudioBuffer<float> b(2, (int)r->lengthInSamples); r->read(&b, 0, (int)r->lengthInSamples, 0, true, r->numChannels > 1);
+      if (r->numChannels == 1) b.copyFrom(1, 0, b, 0, 0, b.getNumSamples());
+      refMix = pulse::promix::analyseReference(b.getReadPointer(0), b.getReadPointer(1), (size_t)b.getNumSamples(), r->sampleRate);
+      refMixNote = refMix.valid ? juce::String("reference-mix.wav analysed") : "reference-mix.wav not usable: " + juce::String(refMix.error);
+    } else refMixNote = "reference-mix.wav could not be read";
+  }
   for (auto& s : stems) if (s.audio.getNumSamples() < length) s.audio.setSize(2, length, true, true);
 
   // --- Run the engine at 15 Hz on the stems' meters ---
@@ -111,6 +142,26 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
   }
   const double engineMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
+  // --- Phase 5: band power per stem at 5 Hz (FFT), recognition without the role ---
+  const int aHop = 3, aFrames = frames / aHop + 1;
+  std::vector<std::vector<pulse::promix::Bands>> bands(stems.size(), std::vector<pulse::promix::Bands>((size_t)aFrames));
+  std::vector<pulse::promix::Source> recognised(stems.size(), pulse::promix::Source::Unknown); std::vector<float> recognisedConfidence(stems.size(), 0.f);
+  {
+    pulse::spectrum::Analyzer fft; std::vector<float> mono((size_t)pulse::spectrum::fftSize);
+    for (size_t i = 0; i < stems.size(); ++i) {
+      pulse::promix::Tracker tr; std::map<int, float> votes;
+      for (int a = 0; a < aFrames; ++a) {
+        const int start = a * aHop * hop; if (start + pulse::spectrum::fftSize > length) break;
+        for (int k = 0; k < pulse::spectrum::fftSize; ++k) mono[(size_t)k] = .5f * (stems[i].audio.getSample(0, start + k) + stems[i].audio.getSample(1, start + k));
+        const auto res = fft.analyze(mono.data(), pulse::spectrum::fftSize, rate);
+        for (int b = 0; b < pulse::promix::bandCount; ++b) bands[i][(size_t)a][(size_t)b] = res.valid ? res.power[(size_t)b] : 0.f;
+        for (int k = 0; k < aHop && a * aHop + k < frames; ++k) tr.push(meter(i, a * aHop + k), bands[i][(size_t)a], true);
+        if (tr.samples() >= 45 && a % 15 == 0) { const auto r = pulse::promix::recognise(tr.features(pulse::promix::general, 0.f, false)); if (r.source != pulse::promix::Source::Unknown) votes[(int)r.source] += r.confidence; }
+      }
+      float best = 0, total = 0; for (auto& [src, w] : votes) { total += w; if (w > best) { best = w; recognised[i] = (pulse::promix::Source)src; } }
+      recognisedConfidence[i] = total > 0 ? best / total : 0.f;
+    }
+  }
   // --- Render the three mixes ---
   auto render = [&](int which) {   // 0 manual, 1 AI, 2 reference
     juce::AudioBuffer<float> mix(2, length); mix.clear();
@@ -125,7 +176,8 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
     }
     return mix;
   };
-  struct Measured { float integrated = -100, lra = 0, peak = 0, vocalToRest = 0, choirSpread = 0, restDuringVoice = 0, restWithoutVoice = 0; };
+  struct Measured { float integrated = -100, lra = 0, peak = 0, vocalToRest = 0, choirSpread = 0, restDuringVoice = 0, restWithoutVoice = 0;
+                    float clarity = -1, conflictsPerMinute = 0, tonalError = 0, plr = 0; int clipped = 0; };
   auto measure = [&](const juce::AudioBuffer<float>& mix, int which) {
     Measured m; pulse::LoudnessMeter lm(false); lm.reset(rate);
     std::vector<float> st; const int block = (int)rate / 10;
@@ -150,6 +202,29 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
     }
     m.vocalToRest = vrN ? (float)(vr / vrN) : 0.f; m.choirSpread = sN ? (float)(spread / sN) : 0.f;
     m.restDuringVoice = dN ? (float)(during / dN) : 0.f; m.restWithoutVoice = wN ? (float)(without / wN) : 0.f;
+    // Phase 5: clarity and competing frequencies from the stems' bands at their gains in this mix.
+    {
+      double cl = 0; int clN = 0, conflicts = 0;
+      std::vector<pulse::promix::ChannelView> view(stems.size());
+      for (int a = 0; a < aFrames; ++a) {
+        const int f = std::min(frames - 1, a * aHop);
+        for (size_t i = 0; i < stems.size(); ++i) {
+          auto& v = view[i]; v.name = stems[i].name.toStdString(); v.priority = voiceRole(stems[i].role) ? 4 : 3;
+          auto& ft = v.features; ft = {}; ft.power = bands[i][(size_t)a]; ft.fine = true; ft.peakDb = level[i][(size_t)f] + 3.f; ft.rmsDb = level[i][(size_t)f];
+          ft.role = stems[i].role == keys ? pulse::promix::keysGuitar : stems[i].role; ft.faderDb = (which == 2 ? stems[i].referenceDb : stems[i].manualDb) + (which == 1 ? offsets[i][(size_t)f] : 0.f);
+          v.recognition = pulse::promix::recognise(ft);
+        }
+        const int voice = pulse::promix::leadingVoice(view);
+        if (voice >= 0) { const float c = pulse::promix::clarityIndex(view, voice); if (c >= 0) { cl += c; ++clN; } }
+        for (const auto& c : pulse::promix::maskingConflicts(view)) if (c.severity >= .15f) ++conflicts;
+      }
+      m.clarity = clN ? (float)(cl / clN) : -1.f; m.conflictsPerMinute = (float)(conflicts / std::max(1.0 / 60.0, aFrames / 5.0 / 60.0));
+      const auto ref = pulse::promix::analyseReference(mix.getReadPointer(0), mix.getReadPointer(1), (size_t)length, rate);
+      pulse::promix::Bands target = refMix.valid ? refMix.tonal : pulse::promix::Bands{};
+      if (!refMix.valid) { pulse::promix::Bands tp{}; for (int b = 0; b < pulse::promix::bandCount; ++b) tp[(size_t)b] = pulse::promix::dbToPower(pulse::promix::profile(service).tonal[(size_t)b]); target = pulse::promix::normaliseTonal(tp); }
+      if (ref.valid) { m.tonalError = pulse::promix::compareTonal(ref.tonal, target).errorDb; m.plr = ref.plrDb; }
+      for (int c = 0; c < 2; ++c) { const float* x = mix.getReadPointer(c); for (int k = 0; k < length; ++k) if (std::abs(x[k]) >= .999f) ++m.clipped; }
+    }
     return m;
   };
   juce::StringArray names{"Manual mix", "AI-balanced mix"}; if (haveReference) names.add("Reference mix");
@@ -202,6 +277,24 @@ inline Report run(const juce::File& folder, const juce::File& outFolder) {
     mixesJson.add(juce::var(o));
   }
   root->setProperty("mixes", mixesJson);
+  // Phase 5 table.
+  t << "\n| Mix | Vocal clarity index (0-1) | Competing-frequency conflicts per minute | Tonal balance error vs " << (refMix.valid ? "reference-mix.wav" : juce::String("profile '") + pulse::promix::profile(service).name + "'") << " (dB) | Peak-to-loudness (dB) | Clipped samples |\n| --- | --- | --- | --- | --- | --- |\n";
+  for (int k = 0; k < names.size(); ++k) { const auto& m = measured[(size_t)k];
+    t << "| " << names[k] << " | " << (m.clarity >= 0 ? juce::String(m.clarity, 3) : juce::String("-")) << " | " << juce::String(m.conflictsPerMinute, 1) << " | " << juce::String(m.tonalError, 1) << " | " << juce::String(m.plr, 1) << " | " << m.clipped << " |\n";
+    auto& o = mixesJson.getReference(k); if (auto* d = o.getDynamicObject()) { d->setProperty("clarityIndex", m.clarity); d->setProperty("conflictsPerMinute", m.conflictsPerMinute); d->setProperty("tonalErrorDb", m.tonalError); d->setProperty("plrDb", m.plr); d->setProperty("clippedSamples", m.clipped); } }
+  root->setProperty("mixes", mixesJson);
+  if (refMix.valid) { t << "\nreference-mix.wav: " << juce::String(refMix.integratedLufs, 1) << " LUFS integrated, LRA " << juce::String(refMix.lraLu, 1) << " LU, peak-to-loudness " << juce::String(refMix.plrDb, 1) << " dB, " << refMix.clippedSamples << " clipped samples.\n";
+    auto* rj = new juce::DynamicObject(); rj->setProperty("integratedLufs", refMix.integratedLufs); rj->setProperty("lra", refMix.lraLu); rj->setProperty("plrDb", refMix.plrDb); rj->setProperty("clippedSamples", refMix.clippedSamples); root->setProperty("referenceMix", juce::var(rj)); }
+  else if (refMixNote.isNotEmpty()) t << "\n" << refMixNote << "\n";
+  t << "\nClarity index: importance-weighted voice-to-accompaniment ratio per band (ANSI S3.5 octave weights), not a calibrated SII and not a listening result.\n";
+  // Recognition without the role, against the role word / file name.
+  { int known = 0, agree = 0; juce::Array<juce::var> rec;
+    t << "\n| Stem | Expected (role / name) | Recognised without role | Vote share |\n| --- | --- | --- | --- |\n";
+    for (size_t i = 0; i < stems.size(); ++i) { const auto exp = expectedSource(stems[i].word); if (exp != pulse::promix::Source::Unknown) { ++known; if (exp == recognised[i]) ++agree; }
+      t << "| " << stems[i].name << " | " << pulse::promix::sourceName(exp) << " | " << pulse::promix::sourceName(recognised[i]) << " | " << juce::String(juce::roundToInt(recognisedConfidence[i] * 100)) << "% |\n";
+      auto* o = new juce::DynamicObject(); o->setProperty("stem", stems[i].name); o->setProperty("expected", pulse::promix::sourceName(exp)); o->setProperty("recognised", pulse::promix::sourceName(recognised[i])); rec.add(juce::var(o)); }
+    t << "\nRecognition agreement: " << agree << " of " << known << " stems with a known source.\n";
+    root->setProperty("recognition", rec); root->setProperty("recognitionAgreement", known ? (double)agree / known : 0.0); }
   auto* st = new juce::DynamicObject(); st->setProperty("maxRateDbPerS", maxRate); st->setProperty("maxCutDb", maxCut); st->setProperty("maxRaiseDb", maxRaise); st->setProperty("maxDuckDb", maxDuck);
   st->setProperty("directionChangesPerMinute", reversals / std::max(1.0 / 60.0, length / rate / 60.0)); st->setProperty("raisesOnSilentOrNoise", noiseRaises); root->setProperty("stability", juce::var(st));
   t << "\nAI movement: max rate " << juce::String(maxRate, 2) << " dB/s, largest cut " << juce::String(maxCut, 1) << " dB, largest raise " << juce::String(maxRaise, 1) << " dB, deepest ducking " << juce::String(maxDuck, 1)
