@@ -35,9 +35,16 @@ routing" block); project attributes in `Source/RoutingProject.h`; UI in **Routin
 ## Safety rules
 
 - Routing edits in the engine and on the Routing page are refused while LIVE is on, during playback or recording, and
-  while the **Routing lock** is on. Mixer-strip input and bus selectors keep their earlier behaviour while LIVE (a
-  deliberate console edit, covered by `testMixerControls`) but are refused while recording, while locked, and when the
-  change would close a feedback loop.
+  while the **Routing lock** is on. Channel input patch and bus assignment (mixer
+  strips, Matrix grid, Input patch page) are refused while LIVE is on by default (owner decision 2026-12-10); the
+  selector reverts and a message explains why.
+- **Allow live routing edits** (Routing > Buses & flow) is an operator override for services that need channel input
+  or bus changes while LIVE. It is off at startup, never saved in a project and never turned on automatically. While
+  it is on, the button turns orange and reads "Live routing edits ALLOWED", the Monitor panel shows "LIVE ROUTING
+  EDITS ALLOWED" ("RTE EDIT" when collapsed), and the routing warnings list it. It covers only channel input patch and
+  bus assignment: bus outputs, direct outputs, sends, keys and presets stay locked while LIVE, and feedback prevention,
+  output-conflict checks, the routing lock and the recording safeguard always apply. Gain, fader, pan, mute, solo, EQ,
+  dynamics and PFL/AFL are never affected. Tests: `testMixerControls`, `testRoutingIsolation`, `testRoutingFeedback`.
 - Nothing in Phase 4 arms an output or turns LIVE on. Direct outputs load disarmed; presets and project load disarm everything.
 - Main-side routing never changes Broadcast 1-3 or the Control Room: `testRoutingIsolation` changes bus outputs,
   direct outputs and send modes on every block for 240 blocks and compares those outputs bit for bit with a twin engine.

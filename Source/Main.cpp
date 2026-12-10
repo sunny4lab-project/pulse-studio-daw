@@ -976,8 +976,12 @@ bool testMainStereoMaster(){
    // Pan hard left: right side silent.
    s0->pan.setValue(-1,sendNotificationSync);{auto o=measure();if(o.second>1e-4f||o.first<.01f)return (void)done(__LINE__);}
    s0->pan.setValue(0,sendNotificationSync);
-   // Bus assignment: from bus 2 to bus 4.
-   s0->group.setSelectedId(4,sendNotificationSync);measure();if(s0->c.bus.load()!=3||e.busLeft[3].load()<.01f||e.busLeft[1].load()>1e-4f)return (void)done(__LINE__);
+   // Bus assignment while LIVE is refused (owner decision 2026-12-10): selector reverts, route unchanged.
+   {String refused;s0->onRouteRefused=[&](const String& m){refused=m;};s0->group.setSelectedId(4,sendNotificationSync);s0->onRouteRefused=nullptr;
+    if(refused.isEmpty()||s0->c.bus.load()!=1||s0->group.getSelectedId()!=2)return (void)done(__LINE__);}
+   // Operator override "Allow live routing edits" (off by default): bus 2 -> 4 while LIVE, signal follows.
+   if(e.allowLiveRoutingEdits.load())return (void)done(__LINE__);
+   e.allowLiveRoutingEdits=true;s0->group.setSelectedId(4,sendNotificationSync);e.allowLiveRoutingEdits=false;measure();if(s0->c.bus.load()!=3||e.busLeft[3].load()<.01f||e.busLeft[1].load()>1e-4f)return (void)done(__LINE__);
    // Channel mute and solo (another channel soloed silences this one).
    s0->mute.setToggleState(true,dontSendNotification);s0->mute.onClick();if(measure().first>1e-4f)return (void)done(__LINE__);
    s0->mute.setToggleState(false,dontSendNotification);s0->mute.onClick();

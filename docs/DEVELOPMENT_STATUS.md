@@ -251,7 +251,7 @@ keeping the DEV-02 rows and the CI-verified Phase 3 rows). Local Ubuntu 24.04 Re
 
 Phase 4 (RT-P4-01, [ROUTING.md](ROUTING.md)) on branch `phase4-advanced-routing` from `development`: local Ubuntu 24.04
 Release build, native 59/59 groups (nine new), CTest pass, `--capture-ui` Buses & flow captures at 1360 and 1700 px
-checked by eye. CI on Windows, macOS and Ubuntu passed at `70b2100` (run [48637190647](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48637190647); Windows 59/59 native); `development` at `5715e6d` passed too (run 48637179054). `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged.
+checked by eye. CI on Windows, macOS and Ubuntu passed at `70b2100` (run [48637190647](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48637190647); Windows 59/59 native); `development` at `5715e6d` passed too (run 48637179054). LIVE routing block with the Allow live routing edits override (owner decision) passed at `233b3c2` (run [48647635705](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48647635705)). `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged.
 PH2-01 remains open; nothing in this work changes its evidence.
 
 `development` was fast-forwarded to `phase4-advanced-routing` `9bfc1b3` on 2026-12-10 (Phase 4 consolidated).

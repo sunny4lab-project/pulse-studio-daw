@@ -249,6 +249,10 @@ Keep LIVE off unless the step says otherwise. See [ROUTING.md](ROUTING.md).
    same output: refused with the loop named.
 7. Store two presets, recall each: routes change, every output is disarmed, LIVE is off.
 8. Unplug the interface: warnings name the unavailable inputs and outputs; reconnect: nothing armed.
+9. With LIVE on, try to change a channel's input and bus on a mixer strip: refused, selector unchanged, audio
+   uninterrupted. Turn on **Allow live routing edits**: the button and Monitor panel turn orange; the same change now
+   works without a dropout on the other outputs; a loopback route (step 6) is still refused. Turn it off. Faders, mute,
+   solo, EQ, dynamics and PFL work throughout.
 
 | Check | Interface / driver | Result |
 | --- | --- | --- |
@@ -258,6 +262,7 @@ Keep LIVE off unless the step says otherwise. See [ROUTING.md](ROUTING.md).
 | Latency compensation and report (5) | | Pending physical test |
 | Loopback refusal (6) | | Pending physical test |
 | Presets (7) | | Pending physical test |
+| LIVE block and Allow live routing edits (9) | | Pending physical test |
 | Disconnect warnings (8) | | Pending physical test |
 
 ## 7. Professional AI mixing (Phase 5, AI-P5-01)

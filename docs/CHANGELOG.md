@@ -18,7 +18,7 @@
 - Sidechain: channel compressor key from any input; sidechain-capable effects on channel and bus inserts receive a key input.
 - Plug-in delay compensation follows bus-to-bus routing; latency report (Main path, device, per channel, bypassed latency plug-ins).
 - Feedback-loop prevention: bus loops and any route through a declared loopback input are refused with the loop named; the audio thread also breaks any bus loop it meets.
-- Eight routing presets (routes only; recall disarms everything and keeps LIVE off), routing lock, routing warnings, input/bus/direct activity meters, signal-flow paths.
+- Eight routing presets (routes only; recall disarms everything and keeps LIVE off), routing lock, channel input/bus changes blocked while LIVE with an operator **Allow live routing edits** override (off by default, never saved, shown in orange), routing warnings, input/bus/direct activity meters, signal-flow paths.
 - Project attributes only; project version unchanged; older projects load as before.
 - Nine new native groups (`testRoutingGraph` … `testRoutingRecall`); `--capture-ui` writes `PulseStudio-UI-Routing-Flow-{1700,1360}.png`.
 
