@@ -136,3 +136,67 @@ of alignment and only the total latency changes. Implemented accordingly:
 Not covered by an engine test: a Main master insert plug-in changing Broadcast (the broadcast taps sit before the master insert rack in the callback; verified by code reading, and with the sandbox effect only through the existing Main tests).
 
 **Measurements (local, Ubuntu, Xvfb, Release build).** Broadcast callback 172-178 µs per 256-sample block with three destinations (5333 µs deadline, about 3.3 %). Main Stereo Master refresh 3.2 µs per update on the message thread; component 8.6 KB; no audio-thread or buffer memory added in Phase 1 beyond the Program Master's earlier ~48 KB. Main path latency unchanged (impulse test above).
+
+## Phase 3: Independent Control Room monitoring (branch `phase3-control-room`)
+
+Extends the Control Room above (same engine state, same `renderMonitor`, same dock tab); nothing was duplicated.
+Based on `release-candidate` `3ebe3ee`. Engine: `AudioEngine.h` (Control Room block), helpers `Source/ControlRoom.h`,
+project attributes `BroadcastOutputProject.h`, interface `Pages/BroadcastDock.h`, tests `Source/ControlRoomTests.h`.
+
+**Signal position.** The Control Room now runs last in the audio callback, after the Main output, the Main recorder,
+Broadcast 1-3 and the programme recorder are final. It reads taps and finished outputs and writes only its own pairs.
+The Main pre-master tap (2 x 2048 floats, allocated at construction) is copied only while that source is selected.
+PFL / AFL of Main channels and buses writes the existing cue buffer only.
+
+| Requirement | Implementation |
+|---|---|
+| Main Stereo and Broadcast Program, pre and post master | Sources: Broadcast before / after mastering (as before), **Main before master** (before master inserts, fader and limiter), **Main Stereo output** (the final Main samples). |
+| Broadcast destinations 1-3 | Destination output source with a B1 / B2 / B3 selector (after each destination's trim, mute and mono). |
+| External return | As before (refused when the input feeds the broadcast mix). |
+| Dedicated headphone and speaker routing | Speaker A (the original monitor pair, `bcMonitorPair`), speakers B and C, and a headphone pair. One speaker set plays at a time (A / B / C / Off); switching fades the old set out and the new one in over one block. Headphones always play, with their own level and mute. |
+| Channel and bus PFL / AFL | Broadcast channels and buses (as before) plus **Main channels** (PFL after trim, EQ and dynamics, before the fader; AFL after fader, pan and inserts) and **Main buses** (PFL after bus inserts, before the fader; AFL after fader and pan). The cue always reaches the headphones; "Cue to spk" decides whether it also replaces the programme on the speakers. |
+| Solo Clear | Ends every PFL / AFL (`Engine::clearCue`). Mix solos are mixing controls and are not touched. |
+| Monitor level, dim, mute | Speaker level, dim (depth -6 to -40 dB, default -20), mute; headphone level and mute; mono check on both. |
+| Mono compatibility and correlation | Correlation (-1..+1) and mono-sum level relative to the channel average (0 dB in phase, -3 dB uncorrelated, towards -60 dB anti-phase), integrated over ~300 ms on what the speakers carry (the headphones when no speaker set plays), before level and mono fold. |
+| Reference listening level | REF recalls the stored speaker level (and clears dim); Set ref stores the current level; the calibrated SPL (default 79 dB) is shown in the tooltip. Saved with the project. |
+| Multiple speaker destinations | Speakers A, B, C. |
+| Presets and recall | Six presets: source, destination, speaker set, speaker and headphone level, dim depth, dim, mono, cue routing. Recall never changes a pair, return input, mute, arming, LIVE or anything transmitted. Saved as project attributes. |
+| Named channels and route availability | Output and return lists use the device's channel names. Each Control Room output shows Ready / Missing (pair not on this device) / In use / No device / -, and an unavailable saved pair stays listed as "(unavailable)". |
+
+**Safety rules (in addition to the ones above).**
+
+- A Control Room pair is refused when it is FOH, an AUX, a Broadcast copy or another Control Room output; the FOH, AUX
+  and Broadcast setters now refuse every Control Room pair (before: speaker A only). At run time a colliding pair is not
+  written (the first slot keeps it); on project load colliding pairs are dropped.
+- Control Room setters never arm, disarm or switch LIVE, and are allowed during LIVE because they carry no programme.
+- Device start resets the Control Room ramps, so monitoring fades in from silence after a reconnect; device stop clears
+  availability and meters (arming was already cleared).
+- Safe startup on project load: no cue, no mute carried over, speaker and headphone levels no louder than the
+  reference level, destinations disarmed.
+- Recording and rendering: the Main recorder and the programme recorder write before the Control Room runs; timeline
+  export renders from the timeline source and never runs the device callback, so the Control Room cannot reach it.
+- Not supported: PFL of a channel that is not audible anywhere (muted and not feeding Broadcast) is silent, because
+  the engine skips such channels and processing them only for the cue would change bus plug-in tails on Main. One cue
+  target at a time.
+
+**Evidence (local, Ubuntu 24.04, Xvfb, Release build of this branch).** Native suite 48 of 48 groups pass (47 earlier
+plus `testControlRoom`); `testBroadcastProgramEngine` keeps its 64-setting isolation check; `testBroadcastProgramMaster`
+covers the new dock controls and project recall.
+
+- `testControlRoom`: 384 Control Room settings (6 sources, speakers A/B/C/off, headphones, 5 cue targets with PFL/AFL,
+  cue routing, dim depth, mono, mute, preset store/recall, reference, Solo Clear) against a twin engine: Main,
+  Broadcast 1-3 and every other output bit-identical, the recorded programme files bit-identical; arming, LIVE, trims,
+  faders, solos and automation unchanged. Main post monitor equals the Main output sample for sample; Main pre 0.200
+  vs post 0.100 at master 0.5; each destination monitored after its own trim; speaker switching, headphone level and
+  mute, dim depth; Main channel PFL 0.200 / AFL 0.050 at fader 0.25; Main bus PFL 0.200 / AFL 0.100 at fader 0.5;
+  cue on headphones only; Solo Clear; correlation 0 / -3 dB (uncorrelated), +1 / 0 dB (identical), -1 / -60 dB
+  (anti-phase); reference store and recall; presets; pairs colliding with FOH, AUX or another Control Room output never
+  written; setters refuse pairs without a device; a pair beyond the device's outputs is not written; device stop and
+  restart (disarmed, LIVE off, fade-in from silence, nothing on air); project recall, clamping, dropped pairs, older
+  projects and safe startup.
+- Cost: no measurable difference at 256 samples in the test (about 173 us per block either way, 5333 us deadline);
+  48 KB more buffers (Main pre tap) per engine.
+
+**Physical acceptance still required** ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §5): listening checks of every
+source, speaker set and the headphones on real outputs; PFL / AFL by ear; dim and reference against an SPL meter;
+correlation against a reference meter; disconnect / reconnect during monitoring; operator review of the Control Room tab.

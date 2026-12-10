@@ -123,7 +123,7 @@ public:
     +(e.broadcastQualityMode.load()?", rack "+juce::String(1000.0*lat.rack/fs,2)+" ms":", rack 0 ms (live mode)")+", A/V delay "+juce::String(1000.0*lat.avDelay/fs,1)+" ms",juce::dontSendNotification);}
   const int faults=diag.count(BroadcastDiagnostics::fault),warns=diag.count(BroadcastDiagnostics::warning);
   juce::String s;for(int i=0;i<Engine::destinationCount;++i){const auto& x=e.destinations[(size_t)i];s<<x.name<<(x.active.load()?(x.mute.load()?" muted":" on"):" off")<<"   ";}
-  s<<"|   Monitor "<<(e.monitorPair.load()<0?"off":e.monitorAvailable.load()?"on":"unavailable")<<"   |   "<<(faults?juce::String(faults)+" fault"+(faults>1?"s":"")+"  ":juce::String())<<(warns?juce::String(warns)+" check"+(warns>1?"s":""):faults?juce::String():juce::String("no problems"));
+  s<<"|   Monitor "<<(e.monitorPair.load()<0&&e.headphonePair.load()<0?"off":e.monitorAvailable.load()||e.headphoneAvailable.load()?"on":"unavailable")<<"   |   "<<(faults?juce::String(faults)+" fault"+(faults>1?"s":"")+"  ":juce::String())<<(warns?juce::String(warns)+" check"+(warns>1?"s":""):faults?juce::String():juce::String("no problems"));
   summary.setText(s,juce::dontSendNotification);summary.setColour(juce::Label::textColourId,faults?juce::Colour(0xfffb7185):warns?juce::Colour(0xfff59e0b):PulseTheme::muted);
   tabs[diagnostics]->setButtonText(faults+warns?"Diagnostics ("+juce::String(faults+warns)+")":"Diagnostics");
  }

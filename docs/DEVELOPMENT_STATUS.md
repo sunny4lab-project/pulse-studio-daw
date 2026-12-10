@@ -232,3 +232,11 @@ With the owner's authorization: PR #6 (`online-update` at `65c1750`) merged into
 | Ubuntu 24.04 | Install, upgrade, rollback, removal: passed | `PulseStudio-Linux-Package-6e50f62…` → `pulse-studio_0.29.0~rc2_amd64.deb` | 433AD5747C68109011E77F36071EF0C32990A1316D15BC97BC9FDAE96777C247 (exe D8B54111F3D1C2977B9BDEBE036D14850E20F9EA48C8102CB29ADAB3C3CA1C88) |
 
 These are the release-candidate packages for supervised acceptance. Artifacts expire on 2027-03-09; the rc2 packages of run 48216507845 (`fb2e5cd`) and the rc1 rollback packages of run 48011772762 are kept as earlier evidence. Packages are unsigned. Nothing is tagged or published. The branch is frozen: acceptance fixes, signing and documentation only.
+
+### Phase 3 Control Room monitoring · 2026-12-10 (branch `phase3-control-room`, from `release-candidate` `3ebe3ee`)
+
+Extends the existing Control Room and monitoring engine (CR-P3-01, details in [BROADCAST_OUTPUT.md](BROADCAST_OUTPUT.md)).
+Local Ubuntu 24.04 Release build: native 48/48 groups (new `testControlRoom`; `testBroadcastProgramMaster` extended),
+`--capture-ui` Control Room captures at 1360 and 1700 px checked by eye. CI on Windows / macOS / Ubuntu: see the
+branch's workflow run. `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) are unchanged; physical hardware
+acceptance remains separate (HARDWARE_ACCEPTANCE §5). PH2-01 is tracked separately and is not affected by this work.

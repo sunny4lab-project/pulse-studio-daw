@@ -41,6 +41,7 @@ Status words:
 | Broadcast automation for pan, buses and broadcast master | Verified | Channel pan, ten buses, broadcast master and lane editing: `testBroadcastAutomation` (BC-04). |
 | Multiple independent virtual instruments | Verified | Eight-slot rack: MIDI assignment, tracks, routing, gain/pan/mute/solo, editors, state recall, automation, crash isolation: `testInstrumentRack` (MIDI-01). |
 | Tempo changes in quantized transitions | Verified | Tempo map for cues, markers, scenes and click: `testTempoTransitions`, DSP tests (LAUNCH-01). |
+| Independent Control Room monitoring (Phase 3) | Implemented | Local only: `testControlRoom`, `testBroadcastProgramMaster` (CR-P3-01). Missing: CI run on branch `phase3-control-room`. |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
@@ -55,6 +56,7 @@ Status words:
 | Sustained CPU/RAM and dropouts on the show PC | Hardware-blocked | PERF-01, `--benchmark --gate` |
 | Hung-helper and crash-moment timing on a physical Mac | Hardware-blocked | Hosted macOS VM only, with occasional stalls (PLUG-03, development status) |
 | Operator trial of Broadcast automation and quantized cues | Hardware-blocked | BC-04, LAUNCH-01 |
+| Control Room listening, SPL reference and reconnect checks | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §5, CR-P3-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 
 ## Release

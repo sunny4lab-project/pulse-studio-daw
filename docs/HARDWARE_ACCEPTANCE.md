@@ -181,6 +181,40 @@ complete audit trail, and the event history is not automatically preserved
 when Pulse Studio closes. Check the text for sensitive channel names before
 sharing it.
 
+## 5. Control Room monitoring (Phase 3, CR-P3-01)
+
+Use real speaker and headphone outputs that are not FOH, an AUX or a Broadcast destination. Keep LIVE off unless the
+step says otherwise, and keep a hand on the speaker level.
+
+1. Route speakers A (and B / C if present) and headphones in **Broadcast Control → Control Room**. Each output shows
+   **Ready**; a pair already used by FOH, an AUX or a destination is refused. Record the channel names shown.
+2. Listen to each source on speakers and headphones: Broadcast before / after mastering, B1, B2, B3, external
+   return, Main before master, Main Stereo output. Confirm by ear that changing the source, level, dim, mono and mute
+   does not change FOH, the Broadcast destinations or the external recorder (meter them separately).
+3. Switch A / B / C / Off: only the chosen set plays, without clicks; headphones keep playing.
+4. PFL and AFL a Main channel, a Main bus, a broadcast channel and a broadcast bus. With **Cue to spk** off the cue is
+   on headphones only. **Solo clear** returns to the programme.
+5. With an SPL meter at the listening position, set the speaker level for the agreed reference (e.g. 79 or 83 dB SPL
+   with pink noise at -20 dBFS RMS) and press **Set ref**. Move the level, press **REF**, confirm the same SPL. Check dim
+   depth with the meter.
+6. Play a mono source, a wide stereo source and a polarity-inverted source; compare the CORR meter and mono reading
+   with a reference correlation meter.
+7. Store a preset, change everything, recall it: listening state returns; routing, arming and LIVE are unchanged.
+8. Unplug the interface while monitoring, reconnect: every destination is disarmed, LIVE is off, monitoring fades in.
+9. Save, close and reopen the project: no cue active, nothing muted from before, speaker level no louder than the reference.
+
+| Check | Interface / driver | Result |
+| --- | --- | --- |
+| Routing and route status (1) | | Pending physical test |
+| Sources and isolation by ear (2) | | Pending physical test |
+| Speaker switching (3) | | Pending physical test |
+| PFL / AFL / Solo clear (4) | | Pending physical test |
+| Reference SPL and dim (5) | | Pending physical test |
+| Correlation vs reference meter (6) | | Pending physical test |
+| Presets (7) | | Pending physical test |
+| Disconnect / reconnect (8) | | Pending physical test |
+| Project reopen (9) | | Pending physical test |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition
