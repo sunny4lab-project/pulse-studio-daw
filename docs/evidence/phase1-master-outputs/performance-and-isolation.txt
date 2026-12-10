@@ -1,0 +1,17 @@
+broadcast control room: 64 monitor settings, all transmitted and FOH outputs bit-identical
+broadcast control room: PFL 0.200, AFL 0.050, programme 0.050
+broadcast program master: ceiling -1.0 dBTP, +12 dB input, sample peak -1.25 dBFS
+broadcast program master: ceiling -3.0 dBTP, +12 dB input, sample peak -3.25 dBFS
+broadcast callback, 256 samples, 1 channel, 3 destinations: monitoring off 180.8 us, monitor + AFL cue 177.2 us per block (5333 us deadline)
+isolation: Main Master fader/mute/limiter changes, broadcast own patch: Broadcast 1-3 bit-identical over 96 blocks
+isolation: Main Master fader/mute/limiter changes, broadcast following FOH: Broadcast 1-3 bit-identical over 96 blocks
+isolation: Broadcast Master gain/input/ceiling/quality/dynamics/EQ/A-V delay/destination changes, broadcast own patch: Main output bit-identical over 128 blocks
+isolation: Broadcast Master gain/input/ceiling/quality/dynamics/EQ/A-V delay/destination changes, broadcast following FOH: Main output bit-identical over 128 blocks
+isolation: Main impulse onset sample 2065 with Broadcast off / live / quality+120 ms A/V delay; Broadcast 1 onset +516 samples (reported latency 516 = 10.75 ms)
+isolation: AI Mix FOH offset -> Broadcast unchanged; broadcast AI offset -> Main unchanged (own patch)
+isolation: AI Mix FOH offset -> Broadcast unchanged; broadcast AI offset -> Main unchanged (following FOH)
+isolation: Broadcast copy and AUX pairs on the Main pair rejected at render, duplicate copy pair rejected, colliding monitor pair dropped on load
+isolation: destination trims x8 / inf with +12 dB input: worst sample peak -1.25 dBFS at a -1 dBTP ceiling
+main stereo master: 1360x800 section 749 3 202 622, master strip 605 3 140 622
+main stereo master: 1700x1000 section 1059 3 232 822, master strip 915 3 140 822
+main stereo master: update() 3.3 us per refresh (message thread), section size 8600 bytes
