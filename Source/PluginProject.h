@@ -10,7 +10,7 @@ class PluginProject {
  static constexpr int maxStateBytes=16*1024*1024;
  static constexpr int maxTotalBytes=32*1024*1024;
  
- struct Pending {std::unique_ptr<juce::AudioPluginInstance> plugin;bool bypass=false;};
+ struct Pending {std::unique_ptr<juce::AudioPluginInstance> plugin;bool bypass=false;int keyChannels=0;};
  static size_t index(int rack,int slot){return (size_t)rack*insertsPerRack+slot;}
  struct Detached {
   Engine& engine;bool attached;
@@ -71,19 +71,20 @@ public:
    if(x->getBoolAttribute("sandbox",false))p=sandbox::SandboxedPlugin::create(desc,prep.sampleRate,prep.blockSize,error);
    else{pluginsafety::LoadGuard guard(desc);p=e.pluginFormats.createPluginInstance(desc,prep.sampleRate,prep.blockSize,error);}
    if(!p)return "Cannot restore "+desc.name+": "+error;
-   if(p->getTotalNumInputChannels()!=2||p->getTotalNumOutputChannels()!=2)return desc.name+" is not a stereo effect.";
+   const int keyChannels=configureInsertLayout(*p,false);
+   if(keyChannels<0||p->getTotalNumOutputChannels()!=2||(keyChannels>0&&(rack>=masterRack||x->getBoolAttribute("sandbox",false))))return desc.name+" is not a stereo effect.";
    p->prepareToPlay(prep.sampleRate,prep.blockSize);p->setStateInformation(state.getData(),(int)state.getSize());
    int latency=p->getLatencySamples();p->releaseResources();
    if(rack>=broadcastRack&&latency!=0)return desc.name+" reports latency and cannot run in a live broadcast rack.";
    if(rack!=masterRack){if(latency<0||latency>maxRackLatency-rackLatency[rack])return desc.name+" exceeds the per-rack latency budget.";rackLatency[rack]+=latency;}visible[rack]=std::max(visible[rack],slot+1);
-   pending[i].plugin=std::move(p);pending[i].bypass=x->getBoolAttribute("bypass",false)||pluginsafety::bypassOnNextLoad().load();
+   pending[i].plugin=std::move(p);pending[i].keyChannels=keyChannels;pending[i].bypass=x->getBoolAttribute("bypass",false)||pluginsafety::bypassOnNextLoad().load();
   }
   pulse::StableList<Channel> newChannels;pulse::StableList<InsertRack> newRacks;newChannels.reserve(targetCount);newRacks.reserve(targetCount);for(int i=0;i<targetCount;++i){newChannels.append().source=-1;newRacks.append();}
   if(!e.canEditInserts())return "Audio state changed; project was not restored.";
   {
    Detached detached(e);
    if(beforeSwap)beforeSwap();e.ch.swap(newChannels);e.channelInserts.swap(newRacks);
-   for(int r=0;r<=e.lastBroadcastRackIndex();++r){auto& rack=e.rackAt(r);rack.renderFailed=false;rack.visibleSlots=visible[r];for(int s=0;s<insertsPerRack;++s){auto& src=pending[index(r,s)];auto& dst=rack.slots[s];dst.plugin=std::move(src.plugin);dst.bypass=src.bypass;}}
+   for(int r=0;r<=e.lastBroadcastRackIndex();++r){auto& rack=e.rackAt(r);rack.renderFailed=false;rack.visibleSlots=visible[r];for(int s=0;s<insertsPerRack;++s){auto& src=pending[index(r,s)];auto& dst=rack.slots[s];dst.plugin=std::move(src.plugin);dst.bypass=src.bypass;dst.keyChannels=src.keyChannels;dst.keySource=-1;}}
   }
   return {};
  }

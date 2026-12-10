@@ -240,3 +240,17 @@ Local Ubuntu 24.04 Release build: native 48/48 groups (new `testControlRoom`; `t
 `--capture-ui` Control Room captures at 1360 and 1700 px checked by eye. CI green on Windows, macOS and Ubuntu:
 run [48586909463](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48586909463) at `c4d9f5b`; run [48593669949](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48593669949) at `1f9bc4e` (PFL independent of mute, fader and routing). `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) are unchanged; physical hardware
 acceptance remains separate (HARDWARE_ACCEPTANCE §5). PH2-01 is tracked separately and is not affected by this work.
+
+### Integration branch and Phase 4 advanced routing · 2026-12-10
+
+`development` = `release-candidate` `3ebe3ee` + `audio-device-channel-config` `6bf8a6a` (which contains
+`phase3-control-room` `1f9bc4e`) + `dashboard-getting-started-top` `a4a89e1` + `ph2-01-callback-timing` `4b31ff1`,
+merged without conflicts at `5b3fb4d`. CI on Windows, macOS and Ubuntu passed at `5b3fb4d` (runs 48628660744 and
+48628663791). The Phase 3 docs commit `bf61191` was then merged at `5715e6d` (docs only; table conflicts resolved by
+keeping the DEV-02 rows and the CI-verified Phase 3 rows). Local Ubuntu 24.04 Release: native 50/50 before Phase 4.
+
+Phase 4 (RT-P4-01, [ROUTING.md](ROUTING.md)) on branch `phase4-advanced-routing` from `development`: local Ubuntu 24.04
+Release build, native 59/59 groups (nine new), CTest pass, `--capture-ui` Buses & flow captures at 1360 and 1700 px
+checked by eye. CI: see the branch's workflow run. `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged.
+PH2-01 remains open; nothing in this work changes its evidence.
+

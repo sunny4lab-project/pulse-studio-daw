@@ -43,6 +43,7 @@ Status words:
 | Tempo changes in quantized transitions | Verified | Tempo map for cues, markers, scenes and click: `testTempoTransitions`, DSP tests (LAUNCH-01). |
 | Flexible audio device channel configuration (DEV-02) | Verified | `testAudioDeviceChannels`, `testHardwareAssignment`; CI run 48595485727 at `010ff98` (branch `audio-device-channel-config`, not merged). Remaining: real-driver check (HARDWARE_ACCEPTANCE §1b). |
 | Independent Control Room monitoring (Phase 3) | Verified on branch `phase3-control-room` | `testControlRoom`, `testBroadcastProgramMaster` (CR-P3-01); CI runs [48586909463](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48586909463) (`c4d9f5b`) and [48593669949](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48593669949) (`1f9bc4e`). Not merged. |
+| Advanced routing and signal inspection (Phase 4) | Implemented | Branch `phase4-advanced-routing` (RT-P4-01, `ROUTING.md`): nine native groups, 59/59 locally. Missing: CI run on the branch. |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
@@ -59,6 +60,7 @@ Status words:
 | Hung-helper and crash-moment timing on a physical Mac | Hardware-blocked | Hosted macOS VM only, with occasional stalls (PLUG-03, development status) |
 | Operator trial of Broadcast automation and quantized cues | Hardware-blocked | BC-04, LAUNCH-01 |
 | Control Room listening, SPL reference and reconnect checks | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §5, CR-P3-01 |
+| Advanced routing on real interfaces (direct outputs, sidechain, loopback, latency) | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §6, RT-P4-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 
 ## Release

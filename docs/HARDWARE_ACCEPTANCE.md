@@ -232,6 +232,34 @@ step says otherwise, and keep a hand on the speaker level.
 | Disconnect / reconnect (8) | | Pending physical test |
 | Project reopen (9) | | Pending physical test |
 
+## 6. Advanced routing (Phase 4, RT-P4-01)
+
+Keep LIVE off unless the step says otherwise. See [ROUTING.md](ROUTING.md).
+
+1. **Routing Matrix → Buses & flow**: route a bus to another bus and to **No output**, give a bus a stereo and another a
+   mono direct output on free hardware outputs. Outputs used by Main, an AUX, Broadcast or the Control Room are refused.
+2. Arm the direct outputs, turn LIVE on, meter each physical output: the subgroup, the stereo direct (L/R not swapped)
+   and the mono direct each carry only their bus. Turn LIVE off: they stop.
+3. Pre-fader AUX send to a monitor: pull the bus fader down; the monitor keeps playing, Main drops. Mute the bus: both stop.
+4. Sidechain: key a channel compressor from a voice-over mic and confirm ducking by ear; key a real sidechain-capable
+   plug-in and confirm it reacts to the key.
+5. Latency: put a latency plug-in on a subgroup, switch to Compensated, measure a click through two paths with a loopback
+   cable: they arrive together; compare with the reported Main path latency plus device latency.
+6. Patch a loopback cable (or driver loopback) from an output to an input, declare it, and try to route that input to the
+   same output: refused with the loop named.
+7. Store two presets, recall each: routes change, every output is disarmed, LIVE is off.
+8. Unplug the interface: warnings name the unavailable inputs and outputs; reconnect: nothing armed.
+
+| Check | Interface / driver | Result |
+| --- | --- | --- |
+| Bus routes and direct outputs (1, 2) | | Pending physical test |
+| Pre/post sends (3) | | Pending physical test |
+| Sidechain (4) | | Pending physical test |
+| Latency compensation and report (5) | | Pending physical test |
+| Loopback refusal (6) | | Pending physical test |
+| Presets (7) | | Pending physical test |
+| Disconnect warnings (8) | | Pending physical test |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

@@ -19,7 +19,7 @@ class InputPatchPage : public juce::Component, private juce::ListBoxModel {
  }
  void selectedRowsChanged(int) override{sync();}
  void sync(){
-  auto* s=current();bool allowed=s&&e.canEditInserts();left.setEnabled(allowed);right.setEnabled(allowed);bus.setEnabled(allowed);editing=true;
+  auto* s=current();bool allowed=s&&e.canEditRouting();left.setEnabled(allowed);right.setEnabled(allowed);bus.setEnabled(allowed);editing=true;
   selected.setText(s?"PATCH: "+s->name.getText():"Select a mixer channel",juce::dontSendNotification);
   if(s){auto addMissing=[](juce::ComboBox& box,int i){if(i>=0&&box.indexOfItemId(i+2)<0)box.addItem("Slot "+juce::String(i+1)+" (inactive)",i+2);};addMissing(left,s->c.source.load());addMissing(right,s->c.rightSource.load());left.setSelectedId(s->c.source.load()+2,juce::dontSendNotification);right.setSelectedId(s->c.rightSource.load()+2,juce::dontSendNotification);bus.setSelectedId(s->c.bus.load()+1,juce::dontSendNotification);}
   else{left.setSelectedId(0,juce::dontSendNotification);right.setSelectedId(0,juce::dontSendNotification);bus.setSelectedId(0,juce::dontSendNotification);}editing=false;

@@ -1,5 +1,16 @@
 # Changelog
 
+## Advanced routing and signal inspection, Phase 4 (branch `phase4-advanced-routing`, not merged)
+
+- Integration branch `development` (from `release-candidate` `3ebe3ee`) consolidates `phase3-control-room`, `audio-device-channel-config`, `dashboard-getting-started-top` and `ph2-01-callback-timing` (merges only; no history rewritten, no branch deleted). PH2-01 stays open.
+- Routing Matrix → **Buses & flow**: each bus goes to Main, another bus or no output; bus direct outputs on a stereo pair or a mono output, armed separately and never by themselves; pre/post-fader switches for each AUX send and the reverb/delay sends.
+- Sidechain: channel compressor key from any input; sidechain-capable effects on channel and bus inserts receive a key input.
+- Plug-in delay compensation follows bus-to-bus routing; latency report (Main path, device, per channel, bypassed latency plug-ins).
+- Feedback-loop prevention: bus loops and any route through a declared loopback input are refused with the loop named; the audio thread also breaks any bus loop it meets.
+- Eight routing presets (routes only; recall disarms everything and keeps LIVE off), routing lock, routing warnings, input/bus/direct activity meters, signal-flow paths.
+- Project attributes only; project version unchanged; older projects load as before.
+- Nine new native groups (`testRoutingGraph` … `testRoutingRecall`); `--capture-ui` writes `PulseStudio-UI-Routing-Flow-{1700,1360}.png`.
+
 ## Audio device channel configuration, DEV-02 (branch `audio-device-channel-config`, not merged)
 
 - Audio devices: zero inputs or zero outputs are allowed (input-only, output-only, full duplex); either device can be `<none>` on backends with separate endpoints, and input and output devices can differ.

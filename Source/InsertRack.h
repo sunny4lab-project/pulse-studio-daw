@@ -17,7 +17,34 @@ struct InsertSlot {
  std::atomic<int> fault{faultNone};
  std::atomic<float> load{0.f};   // smoothed share of the audio block time this plugin uses (0..1+)
  int overBlocks=0;               // audio thread only
+ // Phase 4 sidechain: key channels the effect takes on its aux input bus (0 = plain stereo effect), set with the audio
+ // detached; keySource is the input (physical or virtual) that feeds it, -1 = silent key.
+ int keyChannels=0;
+ std::atomic<int> keySource{-1};
 };
+// Insert layouts. enableKey=false: plain stereo 2-in/2-out with every extra bus off; if the effect insists on an aux
+// input, the aux bus is kept as a key. enableKey=true: main stereo plus one stereo (or mono) key bus.
+// Returns the key channel count, or -1 when the effect cannot run as a stereo insert in that layout.
+inline int configureInsertLayout(juce::AudioPluginInstance& p,bool enableKey){
+ const auto stereo=juce::AudioChannelSet::stereo(),off=juce::AudioChannelSet::disabled();
+ auto plain=[&]{auto layout=p.getBusesLayout();if(layout.inputBuses.isEmpty()||layout.outputBuses.isEmpty())return false;
+  layout.inputBuses.getReference(0)=stereo;layout.outputBuses.getReference(0)=stereo;
+  for(int i=1;i<layout.inputBuses.size();++i)layout.inputBuses.getReference(i)=off;for(int i=1;i<layout.outputBuses.size();++i)layout.outputBuses.getReference(i)=off;
+  return p.setBusesLayout(layout)&&p.getTotalNumInputChannels()==2&&p.getTotalNumOutputChannels()==2;};
+ auto keyed=[&]{if(p.getBusCount(true)<2||p.getBusCount(false)<1)return -1;
+  for(const auto& key:{stereo,juce::AudioChannelSet::mono()}){auto layout=p.getBusesLayout();
+   layout.inputBuses.getReference(0)=stereo;layout.outputBuses.getReference(0)=stereo;layout.inputBuses.getReference(1)=key;
+   for(int i=2;i<layout.inputBuses.size();++i)layout.inputBuses.getReference(i)=off;for(int i=1;i<layout.outputBuses.size();++i)layout.outputBuses.getReference(i)=off;
+   if(p.setBusesLayout(layout)&&p.getMainBusNumInputChannels()==2&&p.getTotalNumOutputChannels()==2&&p.getTotalNumInputChannels()==2+key.size())return key.size();}
+  return -1;};
+ if(!enableKey){
+  if(p.getBusCount(true)<=1&&p.getBusCount(false)<=1)return p.getTotalNumInputChannels()==2&&p.getTotalNumOutputChannels()==2?0:-1;
+  if(p.getTotalNumInputChannels()==2&&p.getTotalNumOutputChannels()==2&&p.getMainBusNumInputChannels()==2)return 0;   // extra buses already off
+  if(plain())return 0;
+  return keyed();}
+ const int k=keyed();if(k<0)plain();return k;
+}
+inline bool supportsSidechain(const juce::AudioPluginInstance& p){return p.getBusCount(true)>=2;}
 // Limits (shared with the timeline racks and the tests).
 struct PluginGuardLimits {
  static constexpr float maxPeak=15.85f;        // +24 dBFS: treated as a runaway plugin
@@ -51,11 +78,11 @@ struct InsertRack {
  void prepare(double rate,int size){
   for(auto& s:slots)if(s.plugin)s.plugin->prepareToPlay(rate,size);
   // Message thread, audio stopped: size the dry-copy buffer so the callback never allocates.
-  dry.setSize(2,std::max(size,1)*2,false,false,true);sampleRate=rate>0?rate:48000.0;
+  dry.setSize(2,std::max(size,1)*2,false,false,true);sidechain.setSize(4,std::max(size,1)*2,false,false,true);sampleRate=rate>0?rate:48000.0;
   ticksPerSecond=(double)juce::Time::getHighResolutionTicksPerSecond();
   for(auto& s:slots){s.overBlocks=0;s.load=0.f;}
  }
- juce::AudioBuffer<float> dry;double sampleRate=48000.0,ticksPerSecond=1e6;
+ juce::AudioBuffer<float> dry,sidechain;double sampleRate=48000.0,ticksPerSecond=1e6;
  void prepareAlignment(bool enabled){alignment.prepare(enabled?maxAlignmentLatency:0);lastDelay=-1;}
  void release(){for(auto& s:slots)if(s.plugin)s.plugin->releaseResources();}
  void align(float* left,float* right,int n,int delay){
@@ -63,15 +90,27 @@ struct InsertRack {
   if(delay>0)alignment.process(left,right,n);
  }
  void clearAlignment(){if(lastDelay!=0){alignment.configure(0);lastDelay=0;}}
- void process(float* left,float* right,int n,juce::MidiBuffer& midi,bool compensated=false){
+ // keyIn / keyInputs: the callback's inputs, for sidechain keys (nullptr: keys are silent).
+ void process(float* left,float* right,int n,juce::MidiBuffer& midi,bool compensated=false,const float* const* keyIn=nullptr,int keyInputs=0){
   if(!active(compensated))return;
   float* pointers[]={left,right};juce::AudioBuffer<float> block(pointers,2,n);
   for(auto& s:slots){
    if(!s.plugin||s.bypass.load()||(!compensated&&s.plugin->getLatencySamples()!=0))continue;
+   const int kc=std::clamp(s.keyChannels,0,2);
+   if(kc>0&&(sidechain.getNumChannels()<2+kc||n>sidechain.getNumSamples()))continue;   // not prepared for a keyed block: leave the audio dry
    const bool canRestore=n<=dry.getNumSamples();
    if(canRestore)for(int c=0;c<2;++c)juce::FloatVectorOperations::copy(dry.getWritePointer(c),pointers[c],n);
    const auto start=juce::Time::getHighResolutionTicks();
-   midi.clear();s.plugin->processBlock(block,midi);
+   midi.clear();
+   if(kc>0){
+    // Main stereo on channels 0/1, the key on 2(/3); a missing key input is silence. No allocation.
+    const int k=s.keySource.load(std::memory_order_relaxed);const float* key=keyIn&&k>=0&&k<keyInputs?keyIn[k]:nullptr;
+    auto* const* wide=sidechain.getArrayOfWritePointers();
+    for(int c=0;c<2;++c)juce::FloatVectorOperations::copy(wide[c],pointers[c],n);
+    for(int c=0;c<kc;++c){if(key)for(int i=0;i<n;++i)wide[2+c][i]=std::isfinite(key[i])?key[i]:0.f;else juce::FloatVectorOperations::clear(wide[2+c],n);}
+    juce::AudioBuffer<float> keyed(wide,2+kc,n);s.plugin->processBlock(keyed,midi);
+    for(int c=0;c<2;++c)juce::FloatVectorOperations::copy(pointers[c],wide[c],n);
+   }else s.plugin->processBlock(block,midi);
    const double used=(double)(juce::Time::getHighResolutionTicks()-start)/ticksPerSecond;
    if(invalidPluginOutput(pointers,n)){
     // Runaway or broken output: restore this block's input and take the plugin out of the path.
