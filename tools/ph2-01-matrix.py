@@ -55,22 +55,27 @@ def run(label, args):
           f"probe>1ms {pr.get('late1ms')} thread {j.get('callbackThread')}", flush=True)
     json.dump(results, open(os.path.join(a.outdir, "results.json"), "w"), indent=1)
 
+# A: unpaced compute cost on the normal-priority message thread (as showpc-check.ps1 runs it).
 for ch in (32, 64):
     for block in (64, 128, 256, 512, 1024):
         for ai in (False, True):
-            args = [f"--channels={ch}", f"--block={block}", "--plugins=1", f"--seconds={a.seconds}"] + (["--ai"] if ai else [])
-            run(f"{ch}ch-{block}-{'ai' if ai else 'noai'}", args)
+            run(f"unpaced-message-{ch}ch-{block}-{'ai' if ai else 'noai'}",
+                [f"--channels={ch}", f"--block={block}", "--plugins=1", f"--seconds={a.seconds}", "--message-thread"] + (["--ai"] if ai else []))
 if not a.quick:
+    # B: paced like a device, realtime-priority thread (--realtime implies --paced).
     for ch in (32, 64):
         for block in (64, 128, 256, 512, 1024):
             for ai in (False, True):
-                args = [f"--channels={ch}", f"--block={block}", "--plugins=1", f"--seconds={a.paced_seconds}", "--paced"] + (["--ai"] if ai else [])
-                run(f"paced-{ch}ch-{block}-{'ai' if ai else 'noai'}", args)
+                run(f"paced-realtime-{ch}ch-{block}-{'ai' if ai else 'noai'}",
+                    [f"--channels={ch}", f"--block={block}", "--plugins=1", f"--seconds={a.paced_seconds}"] + (["--ai"] if ai else []))
+    # C: crash-safe (sandboxed) hosting, paced realtime.
     for ai in (False, True):
-        run(f"sandbox-32ch-256-{'ai' if ai else 'noai'}", ["--channels=32", "--block=256", "--plugins=1", "--sandbox", f"--seconds={a.paced_seconds}", "--paced"] + (["--ai"] if ai else []))
-    # Thread comparison: the show-PC check runs the loop on the message thread (normal priority).
+        run(f"paced-realtime-sandbox-32ch-256-{'ai' if ai else 'noai'}",
+            ["--channels=32", "--block=256", "--plugins=1", "--sandbox", f"--seconds={a.paced_seconds}"] + (["--ai"] if ai else []))
+    # D: same paced load, message thread vs realtime thread.
     for rep in range(3):
         for mt in (True, False):
-            run(f"thread-{'message' if mt else 'realtime'}-64ch-256-ai", ["--channels=64", "--block=256", "--plugins=1", "--ai", f"--seconds={a.seconds}"] + (["--message-thread"] if mt else []))
+            run(f"paced-{'message' if mt else 'realtime'}-64ch-256-ai-r{rep+1}",
+                ["--channels=64", "--block=256", "--plugins=1", "--ai", f"--seconds={a.paced_seconds}"] + (["--message-thread", "--paced"] if mt else []))
 meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 json.dump(meta, open(os.path.join(a.outdir, "environment.json"), "w"), indent=1)

@@ -25,7 +25,9 @@
 // PH2-01 diagnostics:
 // --realtime  runs the callback loop on a realtime-priority thread, as an audio driver does
 //             (the default loop runs on the message thread at normal priority). The report says
-//             whether the OS granted realtime priority.
+//             whether the OS granted realtime priority. Implies --paced: a realtime thread that
+//             never sleeps is throttled by the OS (Linux reserves 5% of every second for other
+//             tasks, giving a ~50 ms stall once per second), which a driver callback never hits.
 // --probe     adds an OS scheduling probe: a thread at the same priority that sleeps 1 ms at a time
 //             and records how late it wakes. Over-deadline callbacks that overlap a probe stall
 //             point at the OS/driver (DPC, power management, preemption), not at Pulse Studio's DSP.
@@ -250,7 +252,7 @@ inline Config parse(const juce::StringArray& args){
   else if(a=="--sandbox")c.sandbox=true;
   else if(a=="--ai")c.ai=true;
   else if(a=="--paced")c.paced=true;
-  else if(a=="--realtime")c.realtime=true;
+  else if(a=="--realtime")c.realtime=c.paced=true;
   else if(a=="--probe")c.probe=true;
   else if(a.startsWith("--raw="))c.rawFile=val("--raw=");}
  return c;
