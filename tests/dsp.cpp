@@ -77,6 +77,20 @@ static void testMaster(){
  meter.reset(48000);a.fill(0);meter.process(a.data(),a.data(),480);assert(meter.getIntegrated()==-100);
 }
 // Broadcast bus compressor (two bands at 120 Hz, look-ahead, ahead of the limiter).
+// Loudness range (EBU Tech 3342 method) and the AI loudness guard used with the Broadcast Program Master.
+static void testLoudnessRangeAndGuard(){
+ constexpr double pi=3.14159265358979323846,rate=48000.0;
+ auto feed=[&](pulse::LoudnessMeter& m,std::initializer_list<std::pair<double,double>> parts){std::vector<float> l(4800),r(4800);double ph=0;
+  for(auto [seconds,amp]:parts)for(int b=0;b<(int)(seconds*10);++b){for(int i=0;i<4800;++i){l[(size_t)i]=r[(size_t)i]=(float)(amp*std::sin(ph));ph+=2*pi*1000/rate;}m.process(l.data(),r.data(),4800);}};
+ {pulse::LoudnessMeter m(false);m.reset(rate);feed(m,{{60,.1}});const float lra=m.loudnessRange();assert(lra>=0.f&&lra<.5f);}            // steady tone: no range
+ {pulse::LoudnessMeter m(false);m.reset(rate);for(int k=0;k<6;++k)feed(m,{{20,.1},{20,.1/std::sqrt(10.0)}});const float lra=m.loudnessRange();assert(lra>8.f&&lra<11.f);}   // 10 dB steps
+ {pulse::LoudnessMeter m(false);m.reset(rate);feed(m,{{1,.1}});assert(m.loudnessRange()<0.f);}                                    // not enough data yet
+ // AI loudness guard: under target the shared loudness offset rises, unless the output dynamics are already working.
+ using namespace pulse::aimix;
+ auto rise=[](float dynamicsDb){Engine g;g.settings.maintainLoudness=true;g.settings.targetLufs=-16.f;g.start(Mode::Live);std::vector<ChannelInput> in(2);in[0].name="A";in[1].name="B";
+  MixInput mix;mix.shortLufs=-22.f;mix.truePeakDb=-10.f;mix.dynamicsReductionDb=dynamicsDb;for(int k=0;k<60;++k){mix.now=k/15.0;g.step(in,mix,1.0/15);}return g.commonOffsetDb();};
+ assert(rise(0.f)>.5f&&std::abs(rise(5.f))<1e-6f&&std::abs(rise(dynamicsGuardDb+.1f))<1e-6f);
+}
 static void testBroadcastBusDynamics(){
  using D=pulse::BroadcastBusDynamics;constexpr double pi=3.14159265358979323846,rate=48000.0;
  auto amp=[&](const std::vector<float>& x,double f,size_t from,size_t to){double re=0,im=0;for(size_t i=from;i<to;++i){re+=x[i]*std::cos(2*pi*f*i/rate);im-=x[i]*std::sin(2*pi*f*i/rate);}return 2*std::sqrt(re*re+im*im)/(double)(to-from);};
@@ -764,4 +778,4 @@ static void testAutoMix(){
  }
 }
 
-int main(){testAutoMix();testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testBroadcastBusDynamics();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}
+int main(){testAutoMix();testTempoRelativeLanes();testMixCommands();testTone();testMixAnalysis();testChannelSpectrum();testLaunchQuantize();testBroadcastAutomation();testBroadcastEq();testMaster();testBroadcastTruePeakLimiter();testBroadcastBusDynamics();testLoudnessRangeAndGuard();testDelayPlan();testCallbackDeadline();testAutoMixControl();testChannelColours();testInputAutoPatch();testSpectrumCapture();pulse::StripDSP d; float y=0; for(int i=0;i<48000;i++)y=d.process(0.5f,1,0,1,1,.01f,.001f,.02f); assert(std::abs(y-.5f)<.001f); for(int i=0;i<48000;i++)y=d.process(.5f,1,pulse::coefficient(80,48000),1,1,.01f,.001f,.02f); assert(std::abs(y)<.001f); d.reset(); for(int i=0;i<48000;i++)y=d.process(.8f,1,0,.2f,4,.01f,.001f,.02f); assert(y<.4f && y>.2f); std::cout<<"DSP tests passed\n";}

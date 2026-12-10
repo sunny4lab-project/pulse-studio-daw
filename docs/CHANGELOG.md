@@ -1,5 +1,12 @@
 # Changelog
 
+## Broadcast Program Master, Output Manager and Control Room (branch `broadcast-program-master`, not merged)
+
+- Broadcast Control: a permanently visible Program Master strip (full fader, large meters with peak hold, input and output gain, mute, rack and EQ/dynamics access, limiter ceiling and gain reduction, M/S/I loudness, loudness range, true peak, loudness target and meter reset, AI Mix effective gain, A/V delay and total latency, programme recording, destination status) and a collapsible dock with Outputs (Broadcast 1-3: name, device and channels, mono/stereo, trim, mute, arming, meters, status), Control Room (independent monitor pair, pre/post mastering, destination and external return sources, PFL/AFL, dim, mono, mute), Processing (EQ, bus compressor, Live/Quality mode), Signal flow and Diagnostics. EQ and compressor moved from Setup to Processing.
+- Live (zero-latency) mode unchanged; Quality mode allows latency plug-ins on the Program Master rack only, with the latency reported.
+- AI Mix: broadcast loudness is read without the Program Master output gain, and the AI holds its loudness share while the limiter or bus compressor is working hard.
+- Native 45/45, DSP tests pass locally. See `BROADCAST_OUTPUT.md`.
+
 ## Broadcast limiter fix and bus compressor (branch `broadcast-output-quality`, not merged)
 
 - Broadcast true-peak limiter: the gain ramps over 4 ms and holds 10 ms instead of stepping and recovering inside bass cycles; 96-tap peak detector. Bass distortion when limiting 1.2 % → 0.000 % (60 Hz), true peak now stays at or below −1 dBTP in all measured cases (worst −1.06; old worst +0.59). Broadcast latency 48 → 276 samples (5.75 ms at 48 kHz). Broadcast analysis shows the limiter's gain reduction. See `BROADCAST_LIMITER.md`.

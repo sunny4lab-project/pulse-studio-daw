@@ -1,4 +1,6 @@
 #pragma once
+#include "BroadcastProgramMaster.h"
+#include "BroadcastFlow.h"
 #include "AutomationLaneEditor.h"
 #include "../UI/WorkspaceCards.h"
 #include "../UI/EmptyState.h"
@@ -250,6 +252,14 @@ class BroadcastPage : public juce::Component {
  juce::TextEditor history;juce::StringArray changes;std::array<Snapshot,4> scenes;std::unique_ptr<juce::FileChooser> logChooser;int ticks=0,speechHold=0;
  juce::TextButton applySuggestion{"Apply suggestion"},undoSuggestion{"Undo"};
  juce::Label autoLimitsLabel;
+ // Program Master strip and the lower dock (Outputs, Control Room, Processing, Signal flow, Diagnostics).
+ BroadcastProgramMaster programMaster{e};BroadcastDock dock{e};
+public:
+ std::function<void()> onRecordProgram;   // set by the window: start or stop the processed-programme recording
+ void setAiSummary(std::function<juce::String()> f){programMaster.aiSummary=std::move(f);}
+ BroadcastProgramMaster& programMasterForTest(){return programMaster;}
+ BroadcastDock& dockForTest(){return dock;}
+private:
  juce::ComboBox automationMode;juce::TextButton undoRides{"Undo rides"},clearAllAutomation{"Clear all automation"},editLanes{"Edit lanes..."};
  pulse::bcauto::RideJournal rideJournal;bool wasAuto=false;std::uint64_t automationShown=0;
  std::array<juce::Slider,2> autoLimits;
@@ -625,6 +635,17 @@ public:
        &&e.ch[house].gain.load()==.75f;
  }
  explicit BroadcastPage(Engine& engine):e(engine){setOpaque(true);
+  addAndMakeVisible(programMaster);addAndMakeVisible(dock);dock.toBack();   // the page's EQ / compressor controls sit on top of the Processing section
+  programMaster.onRack=[this]{if(onEffects)onEffects();};
+  programMaster.onProcessing=[this]{dock.show(BroadcastDock::processing);};
+  programMaster.onOutputs=[this]{dock.show(BroadcastDock::outputs);};
+  programMaster.onRecord=[this]{if(onRecordProgram)onRecordProgram();};
+  dock.onRack=[this]{if(onEffects)onEffects();};dock.onLayoutChange=[this]{resized();repaint();};
+  dock.processingReadout=[this]{return juce::String("Compressor: ")+(!e.broadcastDynamicsEnabled.load()?juce::String("off"):"low "+(compLowHoldDb<.05f?juce::String("0.0"):"-"+juce::String(compLowHoldDb,1))+" / glue "+(compGlueHoldDb<.05f?juce::String("0.0"):"-"+juce::String(compGlueHoldDb,1))+" dB");};
+  auto channelName=[this](int i){return i>=0&&i<rows.size()?rows[i]->title.getText():"Channel "+juce::String(i+1);};
+  auto busName=[](int b){return busTitle(b);};
+  dock.monitorPanel().channelName=channelName;dock.monitorPanel().busName=busName;
+  dock.flowInspector().channelName=channelName;dock.flowInspector().busName=busName;dock.flowInspector().selected=[this]{return selectedIndex;};
   addChildComponent(applySuggestion);addChildComponent(undoSuggestion);
   undoSuggestion.setTooltip("Undo the last applied suggestion on the selected broadcast track");
   undoSuggestion.onClick=[this]{undoSelectedSuggestion();};
@@ -785,7 +806,7 @@ public:
    if(std::abs(next-current)>.000001f){row->assistedUndo.reset();row->setAutomatic(next);if(ticks%15==0)log("Auto CH "+juce::String(i+1)+": "+juce::String(juce::Decibels::gainToDecibels(next,-60.f),1)+" dB ("+profile.getText()+")");}
   }
  }
- void refresh(){ensureRows();auto* device=e.devices.getCurrentAudioDevice();bool online=device&&device->isPlaying();int pair=e.auxPair[0].load();bool armed=e.auxArmed[0].load();
+ void refresh(){ensureRows();programMaster.update();dock.refresh();auto* device=e.devices.getCurrentAudioDevice();bool online=device&&device->isPlaying();int pair=e.auxPair[0].load();bool armed=e.auxArmed[0].load();
   route.set("BROADCAST MASTER",pair>=0?"Out "+juce::String(2*pair+1)+"-"+juce::String(2*pair+2):"No output",armed?"Armed":e.auxAvailable[0].load()?"Disarmed":"Output unavailable");patchInputs.setEnabled(e.canEditInserts()&&!e.activeChannelNames(true).isEmpty());
   bool active=online&&armed&&e.enabled.load()&&e.broadcastDirectEnabled.load()&&e.auxAvailable[0].load()&&!e.deviceFault.load()&&!e.alignmentFault.load();
   applySuggestion.setEnabled(suggestedGain(selectedIndex)>0.f);
@@ -817,7 +838,7 @@ public:
   {/* Limiter gain reduction: the largest reduction since the last refresh, held for about 1.5 s so short limiting stays readable. */
    auto hold=[](float now,float& held,int& ticks){if(now>=held){held=now;ticks=22;}else if(ticks>0)--ticks;else held=std::max(now,held-1.f);};
    hold(e.broadcastDynamicsLowReductionDb.exchange(0.f),compLowHoldDb,compLowTicks);hold(e.broadcastDynamicsGlueReductionDb.exchange(0.f),compGlueHoldDb,compGlueTicks);
-   const float now=e.broadcastLimiterReductionDb.exchange(0.f);if(now>=limiterHoldDb){limiterHoldDb=now;limiterHoldTicks=22;}else if(limiterHoldTicks>0)--limiterHoldTicks;else limiterHoldDb=std::max(now,limiterHoldDb-1.f);}
+   const float now=0.f;   /* the Program Master strip reads the limiter reduction */if(now>=limiterHoldDb){limiterHoldDb=now;limiterHoldTicks=22;}else if(limiterHoldTicks>0)--limiterHoldTicks;else limiterHoldDb=std::max(now,limiterHoldDb-1.f);}
   analysisLabel.setText("Short-term: "+(active&&shortTerm>-99?juce::String(shortTerm,1):juce::String("--"))+" LUFS\nIntegrated: "+(active&&integrated>-99?juce::String(integrated,1):juce::String("--"))+" LUFS\nLimiter: "+(!active?juce::String("--"):limiterHoldDb<.05f?juce::String("not limiting"):"-"+juce::String(limiterHoldDb,1)+" dB"+(limiterHoldDb>=3.f?"  (mix is driving the limiter hard)":""))
    +"\nCompressor: "+(!e.broadcastDynamicsEnabled.load()?juce::String("off"):!active?juce::String("--"):"low -"+juce::String(compLowHoldDb,1)+" / glue -"+juce::String(compGlueHoldDb,1)+" dB"),juce::dontSendNotification);flowLabel.setText(juce::String::fromUTF8("Hardware / follow mixer \xe2\x86\x92 broadcast strips \xe2\x86\x92 10 buses \xe2\x86\x92 stereo output"),juce::dontSendNotification);
   // Lean UI: the page background only draws panels, the master meter and the loudness history.
@@ -830,6 +851,20 @@ public:
   if(!contextLabel.getBounds().isEmpty()){auto pill=contextLabel.getBounds().toFloat();g.setColour(PulseTheme::panel);g.fillRoundedRectangle(pill,3);g.setColour(PulseTheme::border);g.drawRoundedRectangle(pill,3,1);}
   for(auto [b,t]:std::array<std::pair<juce::Rectangle<int>,const char*>,3>{{{selectedPanel,"Selected channel"},{analysisPanel,"Broadcast analysis"},{flowPanel,"Signal flow"}}})pulseui::card(g,b,t);// same cards as every other page
   for(auto b:{masterPanel})if(!b.isEmpty()){g.setColour(PulseTheme::panel);g.fillRoundedRectangle(b.toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(b.toFloat(),5,1);}if(!masterMeter.isEmpty())drawStereo(g,masterMeter,e.broadcastLeftPeak.load(),e.broadcastRightPeak.load());if(checks&&!historyGraph.isEmpty()){auto a=historyGraph.reduced(10);g.setColour(PulseTheme::panel);g.fillRoundedRectangle(historyGraph.toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(historyGraph.toFloat(),5,1);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(13,true));g.drawText("Loudness history - short-term LUFS",a.removeFromTop(23),juce::Justification::centredLeft);auto graph=a.reduced(5);for(int db=-36;db<=0;db+=6){int y=graph.getBottom()-(db+36)*graph.getHeight()/36;g.setColour(PulseTheme::border);g.drawHorizontalLine(y,(float)graph.getX(),(float)graph.getRight());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(db),graph.getX()+2,y-12,30,12,juce::Justification::centredLeft);}if(historyCount>0){juce::Path curve;for(int i=0;i<historyCount;++i){float v=loudnessHistory[(historyWrite-historyCount+i+(int)loudnessHistory.size())%(int)loudnessHistory.size()];float x=graph.getX()+graph.getWidth()*(float)i/std::max(1,(int)loudnessHistory.size()-1);float y=graph.getBottom()-graph.getHeight()*juce::jlimit(0.f,1.f,(v+36.f)/36.f);if(i==0)curve.startNewSubPath(x,y);else curve.lineTo(x,y);}g.setColour(PulseTheme::cyan);g.strokePath(curve,juce::PathStrokeType(1.5f));}else{g.setColour(PulseTheme::muted);g.drawText("Waiting for an active broadcast signal",graph,juce::Justification::centred);}}}
+ // EQ and compressor rows, laid into the dock's Processing section (the same controls as before, no longer under Setup).
+ void layoutProcessing(juce::Rectangle<int> area){
+  const bool on=!area.isEmpty();
+  for(auto* c:std::array<juce::Component*,2>{&eqToggle,&eqFlat})c->setVisible(on);compToggle.setVisible(on);
+  for(int i=0;i<pulse::BroadcastEq::bands;++i){eqCaption[(size_t)i].setVisible(on);eqGain[(size_t)i].setVisible(on);}
+  for(int i=0;i<3;++i){compCaption[(size_t)i].setVisible(on);compControl[(size_t)i].setVisible(on);}
+  if(!on)return;
+  auto r=area.reduced(2);
+  auto eqRow=r.removeFromTop(32);eqToggle.setBounds(eqRow.removeFromLeft(std::min(79,eqRow.getWidth()/5)).reduced(1));eqFlat.setBounds(eqRow.removeFromRight(std::min(54,eqRow.getWidth()/7)).reduced(1));
+  for(int i=0;i<pulse::BroadcastEq::bands;++i){auto band=eqRow.removeFromLeft(eqRow.getWidth()/(pulse::BroadcastEq::bands-i));eqCaption[(size_t)i].setBounds(band.removeFromLeft(std::min(33,band.getWidth()/3)).reduced(1));eqGain[(size_t)i].setBounds(band.reduced(1));}
+  r.removeFromTop(6);
+  auto compRow=r.removeFromTop(32);compToggle.setBounds(compRow.removeFromLeft(std::min(79,compRow.getWidth()/5)).reduced(1));compRow.removeFromRight(std::min(54,compRow.getWidth()/7));
+  for(int i=0;i<3;++i){auto band=compRow.removeFromLeft(compRow.getWidth()/(3-i));compCaption[(size_t)i].setBounds(band.removeFromLeft(std::min(44,band.getWidth()/3)).reduced(1));compControl[(size_t)i].setBounds(band.reduced(1));}
+ }
  void resized()override{
   auto r=getLocalBounds().reduced(4);
   auto top=r.removeFromTop(28);
@@ -846,9 +881,7 @@ public:
   for(auto* c:std::array<juce::Component*,10>{&mode,&profile,&enable,&arm,&slot,&save,&recall,&patchInputs,&avDelayLabel,&avDelay})c->setVisible(setupVisible);
   autoLimitsLabel.setVisible(setupVisible);clearAllAutomation.setVisible(setupVisible);editLanes.setVisible(setupVisible);
   for(auto& slider:autoLimits)slider.setVisible(setupVisible);
-  returns.setVisible(setupVisible);eqToggle.setVisible(setupVisible);eqFlat.setVisible(setupVisible);
-  for(int i=0;i<pulse::BroadcastEq::bands;++i){eqCaption[(size_t)i].setVisible(setupVisible);eqGain[(size_t)i].setVisible(setupVisible);}
-  compToggle.setVisible(setupVisible);for(int i=0;i<3;++i){compCaption[(size_t)i].setVisible(setupVisible);compControl[(size_t)i].setVisible(setupVisible);}
+  returns.setVisible(setupVisible);
   if(setupVisible){
    auto tools=r.removeFromTop(27);mode.setBounds(tools.removeFromLeft(92).reduced(1));profile.setBounds(tools.removeFromLeft(92).reduced(1));enable.setBounds(tools.removeFromLeft(148).reduced(1));arm.setBounds(tools.removeFromLeft(116).reduced(1));
    auto scenesRow=r.removeFromTop(27);slot.setBounds(scenesRow.removeFromLeft(86).reduced(1));save.setBounds(scenesRow.removeFromLeft(92).reduced(1));recall.setBounds(scenesRow.removeFromLeft(94).reduced(1));patchInputs.setBounds(scenesRow.removeFromLeft(100).reduced(1));returns.setBounds(scenesRow.removeFromLeft(94).reduced(1));
@@ -858,22 +891,20 @@ public:
    autoLimits[0].setBounds(limits.removeFromLeft(std::min(200,limits.getWidth()/2)).reduced(1));
    autoLimits[1].setBounds(limits.removeFromLeft(std::min(200,limits.getWidth())).reduced(1));
    clearAllAutomation.setBounds(limits.removeFromRight(std::min(150,limits.getWidth())).reduced(1));editLanes.setBounds(limits.removeFromRight(std::min(110,limits.getWidth())).reduced(1));
-   auto eqRow=r.removeFromTop(33);eqToggle.setBounds(eqRow.removeFromLeft(std::min(79,eqRow.getWidth()/5)).reduced(1));eqFlat.setBounds(eqRow.removeFromRight(std::min(54,eqRow.getWidth()/7)).reduced(1));
-   for(int i=0;i<pulse::BroadcastEq::bands;++i){auto band=eqRow.removeFromLeft(eqRow.getWidth()/(pulse::BroadcastEq::bands-i));eqCaption[(size_t)i].setBounds(band.removeFromLeft(std::min(33,band.getWidth()/3)).reduced(1));eqGain[(size_t)i].setBounds(band.reduced(1));}
-   auto compRow=r.removeFromTop(33);compToggle.setBounds(compRow.removeFromLeft(std::min(79,compRow.getWidth()/5)).reduced(1));compRow.removeFromRight(std::min(54,compRow.getWidth()/7));
-   for(int i=0;i<3;++i){auto band=compRow.removeFromLeft(compRow.getWidth()/(3-i));compCaption[(size_t)i].setBounds(band.removeFromLeft(std::min(44,band.getWidth()/3)).reduced(1));compControl[(size_t)i].setBounds(band.reduced(1));}
   }
 
   if(aiPanel){const bool on=aiTab.getToggleState();aiPanel->setVisible(on);if(on)aiPanel->setBounds(r.removeFromBottom(std::min(std::max(200,r.getHeight()*2/5),std::max(0,r.getHeight()-220))).reduced(1));}
-  const int consoleHeight=std::min(r.getHeight(),std::max(410,r.getHeight()-120));
-  auto console=r.removeFromTop(consoleHeight);
-  masterPanel=console.removeFromRight(std::min(184,console.getWidth()/3)).reduced(1);
-  const bool compactMaster=masterPanel.getHeight()<340;
-  auto side=masterPanel.reduced(7);masterTitle.setBounds(side.removeFromTop(compactMaster?19:20));loudness.setBounds(side.removeFromTop(compactMaster?40:52));
-  const int meterHeight=std::min(compactMaster?50:110,std::max(compactMaster?24:30,side.getHeight()/(compactMaster?5:3)));masterMeter=side.removeFromTop(meterHeight+3).withSizeKeepingCentre(42,meterHeight);
-  peakInfo.setBounds(side.removeFromTop(compactMaster?25:32));outputLabel.setBounds(side.removeFromTop(compactMaster?15:17));outputPair.setBounds(side.removeFromTop(25));masterGain.setBounds(side.removeFromTop(compactMaster?24:27));masterMute.setBounds(side.removeFromTop(compactMaster?22:24));note.setBounds(side.removeFromTop(compactMaster?23:30));
-  auto logButtons=side.removeFromTop(compactMaster?19:23);showLog.setBounds(logButtons.removeFromLeft(logButtons.getWidth()/2).reduced(1));exportLog.setBounds(logButtons.reduced(1));
-  history.setBounds(logVisible?side:juce::Rectangle<int>());
+  // Lower dock (always present, collapsible) and the Program Master strip at the right of the console.
+  const bool compact=getWidth()<1150||getHeight()<760;
+  if(getWidth()>0&&getHeight()>0)dock.adaptTo(compact);
+  dock.setBounds(r.removeFromBottom(std::min(dock.preferredHeight(compact),std::max(32,r.getHeight()-300))).reduced(1));r.removeFromBottom(2);
+  layoutProcessing(dock.processingArea());
+  {const auto logs=dock.logArea();for(auto* c:std::array<juce::Component*,2>{&showLog,&exportLog})c->setVisible(!logs.isEmpty());
+   if(!logs.isEmpty()){auto a=logs;auto b=a.removeFromTop(26);showLog.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));exportLog.setBounds(b.reduced(1));}}
+  auto console=r;
+  programMaster.setBounds(console.removeFromRight(std::min(compact?206:236,console.getWidth()/2)).reduced(1));masterPanel={};masterMeter={};
+  for(auto* c:std::array<juce::Component*,9>{&masterTitle,&loudness,&peakInfo,&outputLabel,&outputPair,&masterGain,&masterMute,&note,&history})c->setVisible(false);
+  if(logVisible&&!dock.logArea().isEmpty()){history.setVisible(true);history.setBounds(dock.logArea().withTrimmedTop(28));}
   route.setVisible(false);output.setVisible(false);
 
   auto bankHeader=console.removeFromTop(27);addChannel.setBounds(bankHeader.removeFromRight(std::min(82,bankHeader.getWidth())).reduced(1));busesTab.setBounds(bankHeader.removeFromRight(std::min(55,bankHeader.getWidth())).reduced(1));inputsTab.setBounds(bankHeader.removeFromRight(std::min(55,bankHeader.getWidth())).reduced(1));
@@ -892,7 +923,7 @@ public:
   for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(busView);busRows[i]->setBounds(i*w,0,w-3,h);}
   emptyHint.setVisible(!checks&&!busView&&rows.isEmpty());emptyHint.setBounds(viewport.getBounds().reduced(20));emptyHint.toFront(false);
 
-  r.removeFromTop(std::min(6,r.getHeight()));auto bottom=r.removeFromTop(std::min(110,r.getHeight()));selectedPanel=bottom.removeFromLeft(bottom.getWidth()/3).reduced(2);analysisPanel=bottom.removeFromLeft(bottom.getWidth()/2).reduced(2);flowPanel=bottom.reduced(2);
-  for(auto [l,p]:{std::pair<juce::Label*,juce::Rectangle<int>>{&selectedLabel,selectedPanel},{&analysisLabel,analysisPanel},{&flowLabel,flowPanel}})l->setBounds(p.reduced(9,6).withTrimmedTop(30));repaint();
+  // The former Selected channel / Broadcast analysis / Signal flow cards live on in the dock and the Program Master.
+  selectedPanel=analysisPanel=flowPanel={};for(auto* l:{&selectedLabel,&analysisLabel,&flowLabel})l->setVisible(false);repaint();
  }
 };
