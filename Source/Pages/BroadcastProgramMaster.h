@@ -52,9 +52,17 @@ public:
   record.setClickingTogglesState(false);record.setTooltip("Record the processed programme (after the limiter) to a stereo WAV");
   record.onClick=[this]{if(onRecord)onRecord();};
   outputs.setTooltip("Show the Broadcast destinations");outputs.onClick=[this]{if(onOutputs)onOutputs();};
+  // Arming stays visible here for B1-B3: the same rules as the Outputs tab (arming needs LIVE off and an available pair; disarm any time).
+  for(int d=0;d<Engine::destinationCount;++d){auto& b=arm[(size_t)d];addAndMakeVisible(b);b.setButtonText("B"+juce::String(d+1));b.setClickingTogglesState(false);
+   b.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff17665b));
+   b.setTooltip("Arm or disarm Broadcast "+juce::String(d+1)+". Arming needs LIVE off and an available output pair.");
+   b.onClick=[this,d]{auto& a=armedFlag(d);if(a.load())a=false;else if(!e.enabled.load()&&destinationAvailable(d)&&destinationPair(d)>=0)a=true;update();};}
   setInterceptsMouseClicks(false,true);
   update();
  }
+ std::atomic<bool>& armedFlag(int d){return d==0?e.auxArmed[0]:e.broadcastCopyArmed[(size_t)d-1];}
+ bool destinationAvailable(int d)const{return d==0?e.auxAvailable[0].load():e.broadcastCopyAvailable[(size_t)d-1].load();}
+ int destinationPair(int d)const{return d==0?e.auxPair[0].load():e.broadcastCopyPair[(size_t)d-1].load();}
  void setAiClickable(){addMouseListener(this,false);}
  void mouseDown(const juce::MouseEvent& m)override{if(aiArea.contains(m.getEventRelativeTo(this).getPosition())&&onAiMenu)onAiMenu();}
 
@@ -81,17 +89,21 @@ public:
   if(!input.isMouseButtonDown())input.setValue(e.broadcastInputGainDb.load(),juce::dontSendNotification);
   // Limiter gain reduction: the largest since the last refresh, held about 1 s for readability.
   {const float now=e.broadcastLimiterReductionDb.exchange(0.f);if(now>=grHold){grHold=now;grTicks=15;}else if(grTicks>0)--grTicks;else grHold=std::max(now,grHold-1.f);}
+  // Bus compressor (glue band) gain reduction, current block, held like the limiter's. Read-only: the Processing tab owns the peak exchange.
+  {const float now=e.broadcastDynamicsEnabled.load()?std::max(0.f,e.broadcastGlueCurrentDb.load()):0.f;if(now>=dynHold){dynHold=now;dynTicks=15;}else if(dynTicks>0)--dynTicks;else dynHold=std::max(now,dynHold-1.f);}
+  for(int d=0;d<Engine::destinationCount;++d){auto& b=arm[(size_t)d];const bool on=armedFlag(d).load();b.setToggleState(on,juce::dontSendNotification);
+   b.setEnabled(on||(!e.enabled.load()&&destinationAvailable(d)&&destinationPair(d)>=0));}
   const auto lat=e.broadcastLatency();const double fs=std::max(8000.0,e.rate.load());
   const juce::String ai=aiSummary?aiSummary():juce::String();
-  info.setText("Limiter  "+(active?(grHold<.05f?juce::String("0.0"):"-"+juce::String(grHold,1))+" dB":juce::String("--"))
+  auto grText=[active](float x){return active?(x<.05f?juce::String("0.0"):"-"+juce::String(x,1))+" dB":juce::String("--");};
+  info.setText("Limiter "+grText(grHold)+"   Comp "+(e.broadcastDynamicsEnabled.load()?grText(dynHold):juce::String("off"))
    +"\n"+(ai.isEmpty()?juce::String("AI Mix off"):ai)
    +"\nA/V delay "+juce::String(e.broadcastDelayMs.load())+" ms   total "+juce::String(1000.0*lat.total()/fs,1)+" ms"
    +(e.broadcastQualityMode.load()?"\nQuality mode: rack "+juce::String(1000.0*lat.rack/fs,1)+" ms":juce::String()),juce::dontSendNotification);
   const bool rec=e.broadcastRecorder.active();record.setButtonText(rec?"Stop":"Rec");record.setColour(juce::TextButton::buttonColourId,rec?juce::Colour(0xff8a2430):PulseTheme::button);
-  {juce::String o;for(int d=0;d<Engine::destinationCount;++d){const auto& x=e.destinations[(size_t)d];o<<(d?"  ":"")<<"B"<<(d+1)<<(x.active.load()?(x.mute.load()?" mute":" on"):" off");}
-   outputs.setButtonText(o);}
+  {int on=0;for(const auto& x:e.destinations)if(x.active.load()&&!x.mute.load())++on;outputs.setButtonText("Outputs "+juce::String(on)+"/"+juce::String(Engine::destinationCount));}
   const float pl=e.broadcastLeftPeak.load(),pr=e.broadcastRightPeak.load();hold.update(pl,pr);
-  pulse::DisplaySignature sig;PulseMeter::sign(sig,meter,pl,pr,hold);sig.integer((int)std::lround(grHold*4)).flag(active).integer((int)std::lround(tgt));
+  pulse::DisplaySignature sig;PulseMeter::sign(sig,meter,pl,pr,hold);sig.integer((int)std::lround(grHold*4)).integer((int)std::lround(dynHold*4)).flag(active).integer((int)std::lround(tgt));
   gate.repaintIfChanged(*this,sig);
  }
  void paint(juce::Graphics& g)override{
@@ -107,7 +119,11 @@ public:
   // Limiter gain reduction, drawn down from the top (0 to 12 dB).
   auto gr=grBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(juce::Colour(0xff070b0f));g.fillRect(gr);
   const int h=(int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*gr.getHeight());g.setColour(juce::Colour(0xfff59e0b));g.fillRect(gr.withHeight(h));
-  g.setColour(PulseTheme::muted);g.drawText("GR",grBar.withHeight(10).translated(0,-11),juce::Justification::centred);
+  g.setColour(PulseTheme::muted);g.drawText("LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
+  // Bus compressor gain reduction beside it (0 to 12 dB).
+  auto dr=dynBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(juce::Colour(0xff070b0f));g.fillRect(dr);
+  g.setColour(juce::Colour(0xff7cc4ff));g.fillRect(dr.withHeight((int)std::lround(juce::jlimit(0.f,1.f,dynHold/12.f)*dr.getHeight())));
+  g.setColour(PulseTheme::muted);g.drawText("C",dynBar.withHeight(10).translated(0,-11),juce::Justification::centred);
   // Target line on the meter scale (short-term LUFS shares the dB axis only as a visual reference).
  }
  void resized()override{
@@ -119,7 +135,8 @@ public:
   auto row=r.removeFromTop(24);reset.setBounds(row.removeFromRight(52).reduced(1));target.setBounds(row.reduced(1));
   r.removeFromTop(4);
   // Bottom: limiter / AI / latency lines, then one row with recording and destination status.
-  auto last=r.removeFromBottom(24);record.setBounds(last.removeFromLeft(compact?72:92).reduced(1));outputs.setBounds(last.reduced(1));
+  auto last=r.removeFromBottom(24);record.setBounds(last.removeFromLeft(compact?56:72).reduced(1));
+  {const int w=std::min(40,last.getWidth()/6);for(auto& b:arm)b.setBounds(last.removeFromLeft(w).reduced(1));}outputs.setBounds(last.reduced(1));
   info.setBounds(r.removeFromBottom(compact?44:58).reduced(0,2));
   ceiling.setBounds(r.removeFromBottom(24).reduced(1));r.removeFromBottom(2);
   // Body: fader | scale | meters | GR, and a control column on the right.
@@ -128,9 +145,9 @@ public:
   controls.removeFromTop(2);for(auto* b:{&mute,&rack,&processing})b->setBounds(controls.removeFromTop(compact?22:24).reduced(1));
   auto faderColumn=r.removeFromLeft(compact?44:50);output.setBounds(faderColumn);output.setTextBoxStyle(juce::Slider::TextBoxBelow,false,faderColumn.getWidth(),pulse::strip::readoutHeight);
   scale=r.removeFromLeft(22);
-  grBar=r.removeFromRight(8);r.removeFromRight(3);
+  grBar=r.removeFromRight(8);r.removeFromRight(2);dynBar=r.removeFromRight(6);r.removeFromRight(3);
   meter=r.withTrimmedBottom(pulse::strip::readoutHeight+2);
-  grBar=grBar.withY(meter.getY()).withHeight(meter.getHeight());
+  grBar=grBar.withY(meter.getY()).withHeight(meter.getHeight());dynBar=dynBar.withY(meter.getY()).withHeight(meter.getHeight());
  }
  // Test hooks: the same handlers a click or drag would run.
  void setOutputForTest(float db){output.setValue(db,juce::sendNotificationSync);}
@@ -141,6 +158,8 @@ public:
  void resetForTest(){reset.onClick();}
  juce::String stateForTest()const{return state.getText();}
  juce::String infoForTest()const{return info.getText();}
+ void armForTest(int d){arm[(size_t)d].onClick();}
+ bool armEnabledForTest(int d)const{return arm[(size_t)d].isEnabled();}
 private:
  Engine& e;
  juce::Label title,state,shortTerm,details,info,inputCaption;
@@ -148,5 +167,5 @@ private:
  juce::TextButton reset{"Reset"},mute{"Mute"},rack{"Rack"},processing{"EQ / Dyn"},record{"Rec"},outputs;
  juce::Slider output,input;
  juce::Rectangle<int> meter,scale,grBar,aiArea;
- PulseMeter::Hold hold;pulse::RepaintGate gate;float grHold=0.f,restore=1.f;int grTicks=0;
+ PulseMeter::Hold hold;pulse::RepaintGate gate;float grHold=0.f,dynHold=0.f,restore=1.f;int grTicks=0,dynTicks=0;std::array<juce::TextButton,Engine::destinationCount> arm;juce::Rectangle<int> dynBar;
 };

@@ -114,3 +114,25 @@ of alignment and only the total latency changes. Implemented accordingly:
   meter (this meter is not IEC/ITU conformance-tested).
 - Encoder chain: true peak at the encoder input, A/V sync with the new 10.75 ms (plus rack) latency.
 - Operator review of the layout on the show screen size; CI build on Windows and macOS (not run).
+
+## Phase 1: Main Stereo Master and output isolation (branch `phase1-master-outputs`)
+
+**Main Stereo Master (Mixer).** `Source/Pages/MainStereoMaster.h`, placed at the right of the Mixer when the strip area is at least 600 x 420 px (206 px wide below 1000 px of strip area, 236 px above). The pinned master strip, channel strips and inspector are unchanged. The section owns no audio state: the fader mirrors the `master` slider both ways, Mute writes `masterMute`, the limiter controls write `limiterEnabled`, `limiterCeiling` and `limiterRelease`, and the output selector calls `setOutputPair(0, …)`, which refuses a pair in use by an AUX, Broadcast destination or the monitor, and refuses any change with audio running. The Main limiter is the existing sample-peak, zero-latency limiter; its meter readout is labelled as an estimate. Processing latency shown = input alignment (plug-in delay compensation) + master insert latency; the device output latency is shown separately.
+
+**Program Master additions.** Bus-compressor (glue band) gain reduction is drawn beside the limiter's and shown as "Comp" in the readout; it reads the current-block value, so the Processing tab keeps sole ownership of the peak-since-last-read exchange. B1-B3 arming buttons sit on the bottom row; arming needs LIVE off and a routed, available pair; disarming always works.
+
+**Isolation evidence** (`Source/MasterIsolationTests.h`, two engines in lockstep, outputs compared bit for bit):
+
+| Check | Result |
+|---|---|
+| Main fader, mute, limiter on/ceiling/release changed on 96 blocks → Broadcast 1-3 | bit-identical, for an own-patch broadcast feed and for a feed following FOH |
+| Broadcast output gain, input gain, ceiling, quality mode, dynamics, EQ, A/V delay, destination trim/mute/mono changed on 128 blocks → Main | bit-identical, both feed types |
+| Impulse onset on Main with Broadcast off / live / quality + dynamics + 120 ms A/V delay | sample 2065 in all three (no added Main latency) |
+| Broadcast 1 impulse onset vs Main | +516 samples = reported latency (10.75 ms at 48 kHz) |
+| FOH AI offset → Broadcast; broadcast AI offset → Main | bit-identical |
+| Broadcast copy or AUX pair set onto the Main pair; two copies on one pair | not written, Main bit-identical, second copy rejected; colliding saved monitor pair dropped on load; setters refuse with no device |
+| Destination trims x8 and +inf, +12 dB input, -1 dBTP ceiling | worst sample peak -1.25 dBFS, all finite |
+
+Not covered by an engine test: a Main master insert plug-in changing Broadcast (the broadcast taps sit before the master insert rack in the callback; verified by code reading, and with the sandbox effect only through the existing Main tests).
+
+**Measurements (local, Ubuntu, Xvfb, Release build).** Broadcast callback 172-178 µs per 256-sample block with three destinations (5333 µs deadline, about 3.3 %). Main Stereo Master refresh 3.2 µs per update on the message thread; component 8.6 KB; no audio-thread or buffer memory added in Phase 1 beyond the Program Master's earlier ~48 KB. Main path latency unchanged (impulse test above).

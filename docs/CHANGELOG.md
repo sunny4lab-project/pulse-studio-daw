@@ -1,5 +1,12 @@
 # Changelog
 
+## Phase 1 integration: Main Stereo Master and output isolation (branch `phase1-master-outputs`, not merged)
+
+- Integrates `ai-automix` (479ee48) and `broadcast-output-quality` (bfa646e) with the Broadcast Program Master work; all regression groups from both branches kept.
+- Mixer: a Main Stereo Master section at the right of the Mixer, beside the unchanged pinned master strip. Full-length fader (the same control as the master strip fader), graduated stereo meters with peak hold, limiter on/off, ceiling and release with a gain-reduction bar, independent Main mute, master insert rack and Mastering access, Main output pair with real device channel names, FOH M/S/I LUFS and peak estimate, status and processing latency. No new DSP: it drives the existing Main engine state.
+- Program Master: bus-compressor gain-reduction bar and readout beside the limiter's, and B1-B3 arming buttons that stay visible (same rules as the Outputs tab).
+- New native tests `testMasterOutputIsolation` (bit-exact output isolation both ways, AI Mix isolation, Main latency unchanged by Broadcast processing, output-conflict rejection, trim clamping under the ceiling) and `testMainStereoMaster` (layout at 1360x800 and 1700x1000, control wiring). Native 47/47, DSP tests pass locally.
+
 ## Broadcast Program Master, Output Manager and Control Room (branch `broadcast-program-master`, not merged)
 
 - Broadcast Control: a permanently visible Program Master strip (full fader, large meters with peak hold, input and output gain, mute, rack and EQ/dynamics access, limiter ceiling and gain reduction, M/S/I loudness, loudness range, true peak, loudness target and meter reset, AI Mix effective gain, A/V delay and total latency, programme recording, destination status) and a collapsible dock with Outputs (Broadcast 1-3: name, device and channels, mono/stereo, trim, mute, arming, meters, status), Control Room (independent monitor pair, pre/post mastering, destination and external return sources, PFL/AFL, dim, mono, mute), Processing (EQ, bus compressor, Live/Quality mode), Signal flow and Diagnostics. EQ and compressor moved from Setup to Processing.
