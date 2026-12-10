@@ -95,6 +95,7 @@ shape, with lower confidence.
 
 Local, Ubuntu 24.04 VM (4 vCPU), Release, JUCE 8.0.11:
 
+- CI: run [48661818975](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48661818975) at `441fd75` green on Windows, macOS and Ubuntu (60/60 native groups and CTest on each).
 - Native: **60/60 groups pass** (59 existing + `testProMix`) at the Phase 5 branch, also after merging `development`
   `a22a129`; baseline `development` `9bfc1b3` was 59/59 before any change. CTest (DSP) passes.
 - `testProMix`: defaults (Assisted on both mixes, processing off, nothing running); Assisted refuses Live and Learn and balance; Manual refuses Apply and approvals while still

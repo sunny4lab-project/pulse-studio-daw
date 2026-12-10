@@ -256,7 +256,7 @@ PH2-01 remains open; nothing in this work changes its evidence.
 
 `development` was fast-forwarded to `phase4-advanced-routing` on 2026-12-10 (`9bfc1b3`, then `a22a129` with the LIVE routing block; Phase 4 consolidated).
 Phase 5 (AI-P5-01, [AI_PHASE5_REPORT.md](AI_PHASE5_REPORT.md)) on branch `phase5-ai-mixing` from it: local Ubuntu 24.04
-Release, native 60/60 groups (59 existing + `testProMix`), CTest pass, synthetic signals only. Benchmark AI on/off on the
+Release, native 60/60 groups (59 existing + `testProMix`), CTest pass, synthetic signals only; CI run [48661818975](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48661818975) at `441fd75` green on Windows, macOS and Ubuntu (60/60 native each). Benchmark AI on/off on the
 cloud VM shows no change in callback mean or p99. Real-recording validation not done (no recordings available).
 `main` and `release-candidate` unchanged; PH2-01 open.
 
