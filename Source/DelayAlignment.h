@@ -26,6 +26,8 @@ class StereoAlignDelay {
  std::array<std::vector<float>,2> ring;int cursor=0,delay=0;
 public:
  void prepare(int cap){for(auto& x:ring)x.assign(std::max(0,cap)+1,0);cursor=delay=0;}
+ int capacity()const noexcept{return ring[0].empty()?0:(int)ring[0].size()-1;}
+ int current()const noexcept{return delay;}
  bool configure(int samples){if(samples<0||samples>=(int)ring[0].size())return false;delay=samples;for(auto& x:ring)std::fill(x.begin(),x.end(),0.f);cursor=0;return true;}
  void process(float* l,float* r,int count) noexcept {
   if(!delay||ring[0].empty())return;int size=(int)ring[0].size();for(int i=0;i<count;++i){int read=(cursor+size-delay)%size;float a=l[i],b=r[i];l[i]=ring[0][read];r[i]=ring[1][read];ring[0][cursor]=a;ring[1][cursor]=b;cursor=(cursor+1)%size;}

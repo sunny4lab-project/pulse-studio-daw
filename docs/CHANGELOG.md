@@ -1,5 +1,16 @@
 # Changelog
 
+## Professional broadcast plug-in delay compensation, Phase 6 (branch `phase6-broadcast-pdc`, not merged)
+
+- `development` consolidated with Phase 5 (fast-forward to `phase5-ai-mixing` `e75f206`).
+- Broadcast modes **Low latency** (default, latency effects bypassed and listed) and **Compensated** (latency effects in Broadcast track, bus and Program Master racks run, sample-aligned), independent of the Main mode; both refused while LIVE. Broadcast alignment never delays Main; Main PDC never changes Broadcast.
+- Main: AUX / FX sends of subgroups and send-only buses aligned (pre and post fader); sidechain keys on channel and bus inserts delayed by the latency in front of the keyed effect.
+- Crash-safe effects keep their reported latency when the helper crashes, hangs or is late (aligned pass-through).
+- Hardware inserts: round-trip measurement (burst + cross-correlation, LIVE off) and hardware insert slots compensated like plug-ins; send only while LIVE; restored inserts send only after the ports are confirmed (engine and project format; no UI yet).
+- Broadcast A/V sync: Manual, or Auto from the video path delay (sample-exact, held while LIVE until Re-sync).
+- Latency reports in samples and ms for Main and Broadcast; Broadcast dock Processing and Diagnostics show uncompensated or unavailable paths.
+- Six new native groups (`testBroadcastPdc`, `testPdcIsolation`, `testPdcSendsSidechain`, `testPdcCrashSafe`, `testHardwareInsert`, `testBroadcastAvSync`); 66 in total. See `BROADCAST_PDC.md`.
+
 ## Professional AI mixing, Phase 5 (branch `phase5-ai-mixing`, not merged)
 
 - `development` consolidated with Phase 4 (`phase4-advanced-routing` `9bfc1b3`).

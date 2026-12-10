@@ -1,7 +1,9 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <array>
 #include <atomic>
+#include <vector>
 #include <cstdint>
 #include <cstring>
 #include <thread>
@@ -74,7 +76,7 @@ class TestSandboxEffect final : public juce::AudioPluginInstance {
 public:
  // "synth": instrument test mode, outputs 0.25 while a note is held; "synthcrash": aborts on a note.
  explicit TestSandboxEffect(const juce::String& m):AudioPluginInstance(BusesProperties().withInput("In",juce::AudioChannelSet::stereo()).withOutput("Out",juce::AudioChannelSet::stereo())),mode(m){
-  auto g=std::make_unique<GainParam>();gain=g.get();addHostedParameter(std::move(g));}
+  auto g=std::make_unique<GainParam>();gain=g.get();addHostedParameter(std::move(g));if(isDelay())setLatencySamples(delaySamples);}
  const juce::String getName()const override{return "Sandbox test "+mode;}
  void prepareToPlay(double,int)override{}
  void releaseResources()override{}
@@ -83,6 +85,10 @@ public:
    for(int c=0;c<b.getNumChannels();++c)juce::FloatVectorOperations::fill(b.getWritePointer(c),held>0?.25f:0.f,b.getNumSamples());return;}
   if(mode=="crash")std::abort();
   if(mode=="hang")std::this_thread::sleep_for(std::chrono::seconds(1));
+  if(isDelay()){   // Phase 6: pure 64-sample delay reporting its latency; "delay64crash" aborts after 30 blocks
+   if(mode=="delay64crash"&&++blocks>30)std::abort();
+   for(int i=0;i<b.getNumSamples();++i){for(int c=0;c<2&&c<b.getNumChannels();++c){const float x=b.getSample(c,i);b.setSample(c,i,ring[(size_t)c][(size_t)cursor]);ring[(size_t)c][(size_t)cursor]=x;}cursor=(cursor+1)%delaySamples;}
+   return;}
   b.applyGain(gain->getValue()*2.f);
  }
  double getTailLengthSeconds()const override{return 0;}
@@ -91,6 +97,7 @@ public:
  bool hasEditor()const override{return false;}
  juce::AudioProcessorEditor* createEditor()override{return nullptr;}
  bool isSynth()const{return mode.startsWith("synth");}
+ bool isDelay()const{return mode.startsWith("delay64");}
  int getNumPrograms()override{return 1;}
  int getCurrentProgram()override{return 0;}
  void setCurrentProgram(int)override{}
@@ -110,6 +117,7 @@ private:
   juce::String getParameterID()const override{return "gain";}
  };
  juce::String mode;GainParam* gain=nullptr;int held=0;
+ static constexpr int delaySamples=64;std::array<std::array<float,delaySamples>,2> ring{};int cursor=0,blocks=0;
 };
 
 // ---- Helper process side ------------------------------------------------------------------
@@ -229,14 +237,22 @@ public:
   if(auto reply=call(x,5000))setLatencySamples(reply->getIntAttribute("latency",getLatencySamples()));
  }
  void releaseResources()override{}
+ // Phase 6 crash-safe latency: every fallback (crashed, stalled, late) passes the input through delayed by the latency the
+ // effect reported, so a compensated mix stays sample-aligned while the effect is out. The history ring is allocated once.
+ static constexpr int maxFallbackLatency=4096;
+ int fallbackLatency()const noexcept{return std::clamp(getLatencySamples(),0,maxFallbackLatency);}
+ std::uint32_t fallbackBlocks()const noexcept{return fallbacks.load(std::memory_order_relaxed);}
  void processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer& midiIn)override{
   const int n=buffer.getNumSamples();
-  if(stopped()||!shared||n>maxFrames||buffer.getNumChannels()<2)return;          // dry pass-through
+  if(n>maxFrames||buffer.getNumChannels()<2)return;                              // unusable block: dry
+  const int historyStart=history.cursor;history.write(buffer,n);
+  auto fallback=[&]{fallbacks.fetch_add(1,std::memory_order_relaxed);history.readDelayed(buffer,n,historyStart,fallbackLatency());};
+  if(stopped()||!shared){fallback();return;}                                    // latency-preserving pass-through
   const auto policy=waitPolicy();
   double budget=policy==WaitPolicy::Offline?2.0:(policy==WaitPolicy::ReadAhead?2.0:.5)*n/sampleRate;
   if(const auto deadline=callbackDeadline();deadline!=Clock::time_point{}){
    const double left=std::chrono::duration<double>(deadline-Clock::now()).count();
-   if(left<=0){late.fetch_add(1,std::memory_order_relaxed);return;}              // callback budget used up: pass through, don't wait
+   if(left<=0){late.fetch_add(1,std::memory_order_relaxed);fallback();return;}   // callback budget used up: pass through, don't wait
    budget=std::min(budget,left);
   }
   std::uint32_t count=0;for(auto* p:proxies)if(p->dirty.exchange(false,std::memory_order_acq_rel)&&count<(std::uint32_t)mailbox){shared->paramIndex[count]=p->index;shared->paramValue[count]=p->current.load(std::memory_order_relaxed);++count;}
@@ -252,7 +268,7 @@ public:
   lastWait.store(std::chrono::duration<float,std::milli>(Clock::now()-waitStart).count(),std::memory_order_relaxed);
   if(got!=req){late.fetch_add(1,std::memory_order_relaxed);checkAlive();for(std::uint32_t i=0;i<count;++i)if(auto* p=proxies[shared->paramIndex[i]])p->dirty=true;   // late: keep dry, resend parameters
    if(policy==WaitPolicy::ReadAhead&&++lateRun>=stallAfterLateBlocks)stall=true;
-   return;}
+   fallback();return;}
   lateRun=0;
   for(int c=0;c<2;++c)std::memcpy(buffer.getWritePointer(c),slot[c],sizeof(float)*(size_t)n);
  }
@@ -327,6 +343,13 @@ private:
  void receive(const juce::MemoryBlock& m){auto x=unpack(m);if(!x)return;{const juce::ScopedLock r(replyLock);pending=std::move(x);}replyReady.signal();}
 
  juce::PluginDescription description;std::unique_ptr<Coordinator> coordinator;SharedMemory memory;Shared* shared=nullptr;Doorbell requestBell,responseBell;
+ struct History {   // input history for the latency-preserving fallback (audio thread only after construction)
+  static constexpr int size=maxFrames+maxFallbackLatency+1;std::array<std::vector<float>,2> ring{{std::vector<float>((size_t)size,0.f),std::vector<float>((size_t)size,0.f)}};int cursor=0;
+  void write(const juce::AudioBuffer<float>& b,int n)noexcept{for(int c=0;c<2;++c){const float* x=b.getReadPointer(c);auto& r=ring[(size_t)c];int w=cursor;for(int i=0;i<n;++i){r[(size_t)w]=x[i];if(++w==size)w=0;}}cursor=(cursor+n)%size;}
+  void readDelayed(juce::AudioBuffer<float>& b,int n,int start,int latency)const noexcept{if(latency<=0)return;
+   for(int c=0;c<2;++c){float* y=b.getWritePointer(c);const auto& r=ring[(size_t)c];int k=((start-latency)%size+size)%size;for(int i=0;i<n;++i){y[i]=r[(size_t)k];if(++k==size)k=0;}}}
+ } history;
+ std::atomic<std::uint32_t> fallbacks{0};
  bool instrument=false;double sampleRate=48000;std::uint32_t sequence=0;std::atomic<bool> dead{false},stall{false};int lateRun=0;std::atomic<std::uint32_t> lastBeat{0};std::atomic<juce::int64> lastBeatMs{0};std::atomic<std::uint32_t> late{0};std::atomic<float> lastWait{0.f};bool editor=false;
  juce::Array<Proxy*> proxies;juce::MemoryBlock lastState;
  juce::CriticalSection callLock,replyLock;std::unique_ptr<juce::XmlElement> pending;juce::WaitableEvent replyReady;int nextId=0;

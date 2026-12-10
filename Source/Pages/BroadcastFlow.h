@@ -62,6 +62,8 @@ struct BroadcastDiagnostics {
   float inputs=0.f;for(int i=0;i<e.channelCount();++i)inputs=std::max(inputs,e.ch[i].peak.load());
   for(int i=0;i<e.broadcastChannelCount();++i)inputs=std::max(inputs,e.broadcastChannel(i).broadcastInputPeak.load());
   const bool inputSignal=bcdock::present(inputs);
+  // Phase 6: uncompensated or unavailable Broadcast paths, A/V sync offset, crash-safe fallbacks, hardware inserts.
+  {const auto r=e.broadcastLatencyReport();for(const auto& n:r.notes)items.push_back({r.fault||n.contains("later than the video")?fault:warning,n});}
   if(held(tDisarmed,inputSignal&&!e.auxArmed[0].load(),2.0))items.push_back({warning,"Signal on the inputs, but "+e.destinations[0].name+" is disarmed"});
   for(int d=0;d<Engine::destinationCount;++d){const int p=d==0?e.auxPair[0].load():e.broadcastCopyPair[(size_t)d-1].load();const bool avail=d==0?e.auxAvailable[0].load():e.broadcastCopyAvailable[(size_t)d-1].load();
    if(dev&&p>=0&&!avail&&(d==0||e.broadcastCopyArmed[(size_t)d-1].load()||e.enabled.load()))items.push_back({fault,e.destinations[(size_t)d].name+": output pair "+juce::String(2*p+1)+"/"+juce::String(2*p+2)+" missing on "+dev->getName()});
@@ -90,7 +92,7 @@ public:
  std::function<void()> onLayoutChange,onRack;std::function<juce::String()> processingReadout;
  BroadcastDock(Engine& engine):e(engine),room(engine),inspector(engine){
   for(int d=0;d<Engine::destinationCount;++d)addChildComponent(rows.add(new BroadcastDestinationRow(engine,d)));
-  addChildComponent(room);addChildComponent(inspector);addChildComponent(diagnosticsText);addChildComponent(quality);addChildComponent(rack);addChildComponent(processingText);
+  addChildComponent(room);addChildComponent(inspector);addChildComponent(diagnosticsText);addChildComponent(quality);addChildComponent(rack);addChildComponent(processingText);addChildComponent(avAuto);addChildComponent(videoMs);addChildComponent(resync);
   const char* names[]={"Outputs","Control Room","Processing","Signal flow","Diagnostics"};
   for(int i=0;i<5;++i){auto* t=tabs.add(new juce::TextButton(names[i]));addAndMakeVisible(t);t->setClickingTogglesState(true);t->setRadioGroupId(7302);
    t->setColour(juce::TextButton::buttonOnColourId,PulseTheme::active);t->onClick=[this,i]{userChose=true;if(section==i&&expanded){expanded=false;}else{section=(Section)i;expanded=true;}layout();if(onLayoutChange)onLayoutChange();};}
@@ -98,10 +100,17 @@ public:
   addAndMakeVisible(summary);PulseTheme::style(summary,10,false,PulseTheme::muted);summary.setJustificationType(juce::Justification::centredRight);
   PulseTheme::style(diagnosticsText,11,false,PulseTheme::text);diagnosticsText.setJustificationType(juce::Justification::topLeft);
   PulseTheme::style(processingText,10,false,PulseTheme::muted);processingText.setJustificationType(juce::Justification::topLeft);
-  quality.setClickingTogglesState(true);quality.setTooltip("Live (default): zero-latency plug-ins only, as before. Quality: latency plug-ins on the Program Master rack are allowed; "
-   "their delay is added to the broadcast latency shown on the master. Bus and track racks stay zero-latency. Change with audio stopped.");
-  quality.onClick=[this]{if(e.canEditInserts())e.broadcastQualityMode=quality.getToggleState();refresh();};
+  quality.setClickingTogglesState(true);quality.setTooltip("Broadcast Low latency (default): latency plug-ins in every Broadcast rack are bypassed and listed. "
+   "Broadcast Compensated: they run, and Broadcast tracks, buses and sends are aligned sample-accurately; the added delay is shown below and never reaches Main. Change with audio stopped.");
+  quality.onClick=[this]{if(!e.setBroadcastCompensated(quality.getToggleState()))quality.setToggleState(e.broadcastQualityMode.load(),juce::dontSendNotification);refresh();};
   rack.onClick=[this]{if(onRack)onRack();};rack.setTooltip("Open the Program Master plug-in rack");
+  // Phase 6 A/V sync: Manual keeps the A/V delay slider; Auto computes it from the video path delay entered here.
+  avAuto.setClickingTogglesState(true);avAuto.setTooltip("A/V Auto: the A/V delay becomes video delay minus the audio path (device latency and Broadcast processing). Change with audio stopped.");
+  avAuto.onClick=[this]{if(!e.setBroadcastAvSync(avAuto.getToggleState(),(int)videoMs.getValue()))avAuto.setToggleState(e.broadcastAvAuto.load(),juce::dontSendNotification);refresh();};
+  videoMs.setSliderStyle(juce::Slider::IncDecButtons);videoMs.setTextBoxStyle(juce::Slider::TextBoxLeft,false,64,22);videoMs.setRange(0,Engine::maxVideoDelayMs,1);videoMs.setTextValueSuffix(" ms video");
+  videoMs.setTooltip("Video path delay (camera to programme output), used by A/V Auto");videoMs.setValue(e.broadcastVideoDelayMs.load(),juce::dontSendNotification);
+  videoMs.onValueChange=[this]{if(!e.setBroadcastAvSync(e.broadcastAvAuto.load(),(int)videoMs.getValue()))videoMs.setValue(e.broadcastVideoDelayMs.load(),juce::dontSendNotification);};
+  resync.setTooltip("Apply the computed A/V delay now. While LIVE the Broadcast output is silent for the new delay length.");resync.onClick=[this]{e.requestAvResync();refresh();};
   layout();
  }
  int preferredHeight(bool compact)const{return expanded?(compact?186:214):32;}
@@ -117,10 +126,15 @@ public:
   diag.tick(e);
   const bool ret=room.returnPresent();for(auto* r:rows)r->refresh(ret);room.refresh();inspector.update();
   juce::String d;for(const auto& it:diag.items)d<<(it.level==BroadcastDiagnostics::fault?"FAULT  ":it.level==BroadcastDiagnostics::warning?"Check  ":"OK  ")<<it.text<<"\n";diagnosticsText.setText(d.trim(),juce::dontSendNotification);
-  quality.setToggleState(e.broadcastQualityMode.load(),juce::dontSendNotification);quality.setButtonText(e.broadcastQualityMode.load()?"Mode: Quality":"Mode: Live");quality.setEnabled(e.canEditInserts());
-  {const auto lat=e.broadcastLatency();const double fs=std::max(8000.0,e.rate.load());
-   processingText.setText((processingReadout?processingReadout()+"\n":juce::String())+"Latency: limiter "+juce::String(1000.0*lat.limiter/fs,2)+" ms, compressor look-ahead "+juce::String(1000.0*lat.dynamics/fs,2)+" ms"
-    +(e.broadcastQualityMode.load()?", rack "+juce::String(1000.0*lat.rack/fs,2)+" ms":", rack 0 ms (live mode)")+", A/V delay "+juce::String(1000.0*lat.avDelay/fs,1)+" ms",juce::dontSendNotification);}
+  quality.setToggleState(e.broadcastQualityMode.load(),juce::dontSendNotification);quality.setButtonText(e.broadcastQualityMode.load()?"Broadcast: Compensated":"Broadcast: Low latency");quality.setEnabled(e.canEditInserts());
+  avAuto.setToggleState(e.broadcastAvAuto.load(),juce::dontSendNotification);avAuto.setButtonText(e.broadcastAvAuto.load()?"A/V: Auto":"A/V: Manual");avAuto.setEnabled(e.canEditInserts());videoMs.setEnabled(e.canEditInserts()&&e.broadcastAvAuto.load());
+  if(!videoMs.isMouseButtonDown())videoMs.setValue(e.broadcastVideoDelayMs.load(),juce::dontSendNotification);resync.setEnabled(e.broadcastAvAuto.load());
+  {const auto r=e.broadcastLatencyReport();
+   juce::String t=(processingReadout?processingReadout()+"\n":juce::String())+"Latency: limiter "+juce::String(r.ms(r.limiter),2)+" ms, look-ahead "+juce::String(r.ms(r.dynamics),2)+" ms"
+    +(r.compensated?", rack "+juce::String(r.ms(r.master),2)+" ms, alignment "+juce::String(r.channelAlign+r.busAlign)+" smp ("+juce::String(r.ms(r.channelAlign+r.busAlign),2)+" ms)":", rack 0 ms (low latency)")
+    +", A/V delay "+juce::String(r.ms(r.avDelay),1)+" ms"+(r.avAuto?" (auto, offset "+juce::String(r.ms(r.residual),2)+" ms)":juce::String());
+   if(!r.notes.isEmpty())t<<"\n"<<(r.notes.size()>1?juce::String(r.notes.size())+" latency notes. First: ":juce::String())<<r.notes[0];
+   processingText.setText(t,juce::dontSendNotification);processingText.setColour(juce::Label::textColourId,r.fault||r.avClamped?juce::Colour(0xfff59e0b):PulseTheme::muted);}
   const int faults=diag.count(BroadcastDiagnostics::fault),warns=diag.count(BroadcastDiagnostics::warning);
   juce::String s;for(int i=0;i<Engine::destinationCount;++i){const auto& x=e.destinations[(size_t)i];s<<x.name<<(x.active.load()?(x.mute.load()?" muted":" on"):" off")<<"   ";}
   s<<"|   Monitor "<<(e.monitorPair.load()<0&&e.headphonePair.load()<0?"off":e.monitorAvailable.load()||e.headphoneAvailable.load()?"on":"unavailable")<<"   |   "<<(faults?juce::String(faults)+" fault"+(faults>1?"s":"")+"  ":juce::String())<<(warns?juce::String(warns)+" check"+(warns>1?"s":""):faults?juce::String():juce::String("no problems"));
@@ -140,7 +154,7 @@ private:
   collapse.setButtonText(expanded?"Hide":"Show");collapse.setBounds(head.removeFromRight(52).reduced(1));
   const int tabW=std::min(112,head.getWidth()/8);for(int i=0;i<tabs.size();++i){tabs[i]->setBounds(head.removeFromLeft(i==1||i==4?tabW+12:tabW).reduced(1));tabs[i]->setToggleState(expanded&&section==i,juce::dontSendNotification);}
   summary.setBounds(head.reduced(4,0));
-  for(auto* c:rows)c->setVisible(false);for(auto* c:std::array<juce::Component*,6>{&room,&inspector,&diagnosticsText,&quality,&rack,&processingText})c->setVisible(false);
+  for(auto* c:rows)c->setVisible(false);for(auto* c:std::array<juce::Component*,9>{&room,&inspector,&diagnosticsText,&quality,&rack,&processingText,&avAuto,&videoMs,&resync})c->setVisible(false);
   processingBounds={};logBounds={};
   if(!expanded)return;
   r.removeFromTop(4);
@@ -148,11 +162,14 @@ private:
    case outputs:{const int w=r.getWidth()/Engine::destinationCount;for(auto* c:rows){c->setVisible(true);c->setBounds(r.removeFromLeft(w).reduced(2,0));}break;}
    case controlRoom:room.setVisible(true);room.setBounds(r);break;
    case processing:{auto side=r.removeFromRight(std::min(340,r.getWidth()/3));quality.setVisible(true);rack.setVisible(true);processingText.setVisible(true);
-    auto top=side.removeFromTop(26);quality.setBounds(top.removeFromLeft(top.getWidth()/2).reduced(1));rack.setBounds(top.reduced(1));processingText.setBounds(side.reduced(2));processingBounds=r;break;}
+    auto top=side.removeFromTop(26);quality.setBounds(top.removeFromLeft(top.getWidth()/2).reduced(1));rack.setBounds(top.reduced(1));
+    avAuto.setVisible(true);videoMs.setVisible(true);resync.setVisible(true);
+    auto av=side.removeFromTop(26);avAuto.setBounds(av.removeFromLeft(av.getWidth()*3/10).reduced(1));resync.setBounds(av.removeFromRight(av.getWidth()*3/10).reduced(1));videoMs.setBounds(av.reduced(1));
+    processingText.setBounds(side.reduced(2));processingBounds=r;break;}
    case flow:inspector.setVisible(true);inspector.setBounds(r);break;
    case diagnostics:logBounds=r.removeFromRight(std::min(420,r.getWidth()*2/5));diagnosticsText.setVisible(true);diagnosticsText.setBounds(r);break;}
  }
  Engine& e;juce::OwnedArray<BroadcastDestinationRow> rows;BroadcastControlRoom room;BroadcastFlowInspector inspector;BroadcastDiagnostics diag;
- juce::OwnedArray<juce::TextButton> tabs;juce::TextButton collapse{"Hide"},quality{"Mode: Live"},rack{"Program rack"};juce::Label summary,diagnosticsText,processingText;
+ juce::OwnedArray<juce::TextButton> tabs;juce::TextButton collapse{"Hide"},quality{"Mode: Live"},rack{"Program rack"},avAuto{"A/V: Manual"},resync{"Re-sync"};juce::Slider videoMs;juce::Label summary,diagnosticsText,processingText;
  Section section=outputs;bool expanded=true,userChose=false,adapted=false;juce::Rectangle<int> processingBounds,logBounds;
 };

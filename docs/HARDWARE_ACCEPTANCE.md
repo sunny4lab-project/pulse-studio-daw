@@ -107,7 +107,9 @@ named in the setup card, routes keep their physical channels, LIVE stays off.
     effect into the new independent rack, save the project, and confirm that
     recalling it restores its state and bypass. With low test levels, confirm
     the effect changes only AUX 1, not FOH or other AUX outputs. Try an effect
-    that reports nonzero latency and verify Pulse Studio refuses its insertion.
+    that reports nonzero latency: since Phase 6 it loads (within 4096 samples per
+    rack), is bypassed and listed in Broadcast Low latency mode, and runs aligned
+    in Broadcast Compensated mode (section 8).
     Repeat at the actual device rate and buffer. Remove test effects afterward.
 
 11. Feed a controlled high-frequency test signal into the broadcast mix and
@@ -291,6 +293,38 @@ Keep LIVE off unless the step says otherwise. See [AI_PHASE5_REPORT.md](AI_PHASE
 | No LIVE / arming changes (5) | | Pending physical test |
 | Main / Broadcast isolation by ear (6) | | Pending physical test |
 | Real-recording comparison and listening (7) | | Pending: recordings needed |
+
+## 8. Broadcast plug-in delay compensation (Phase 6, BC-P6-01)
+
+Keep LIVE off unless the step says otherwise. See [BROADCAST_PDC.md](BROADCAST_PDC.md).
+
+1. Real latency plug-ins (for example a linear-phase EQ and a look-ahead limiter) on a Broadcast track, a Broadcast
+   bus and the Program Master. In Broadcast Low latency they are listed as bypassed; switch to Compensated with audio
+   stopped. Feed one click to two Broadcast tracks (one with the plug-in), record the AUX 1 return and measure the
+   offset in samples (expected 0). Compare with the totals on the Processing tab.
+2. With the same session, record Main (FOH) and confirm its latency did not change between Broadcast modes
+   (expected identical arrival).
+3. Main Compensated with a subgroup feeding another bus and both sending to an AUX: record the AUX, one click, a single
+   peak. Sidechain: a ducker keyed from a talkback input after a latency plug-in; the ducking lines up with the key.
+4. Crash-safe effect with latency: kill its helper (Task Manager / Activity Monitor) during a click loop; the click
+   stays at the same sample on Main and on Broadcast.
+5. Hardware insert: cable an outboard device to a free output pair and input pair, measure the round trip (record
+   samples, ms, confidence, return level, three repeats), place it on a bus, compare a click through the insert with
+   a dry channel (expected 0 samples). Unplug the return while LIVE: the path keeps its timing.
+6. A/V sync: enter the measured video path delay (camera to programme output), A/V Auto, then film a clapperboard /
+   sync flash and check the encoder recording with a frame-accurate tool. Record the residual shown and the measured
+   offset in ms. Change Broadcast latency while LIVE: the delay is held; Re-sync applies it.
+7. CPU and memory on the show PC with Broadcast Compensated and the real plug-ins (Task Manager or `--benchmark`).
+
+| Check | Setup | Result |
+| --- | --- | --- |
+| Broadcast alignment with real plug-ins (1) | | Pending physical test |
+| Main unchanged by Broadcast mode (2) | | Pending physical test |
+| Subgroup sends and sidechain (3) | | Pending physical test |
+| Crash-safe effect with latency (4) | | Pending physical test |
+| Hardware insert round trip and alignment (5) | | Pending: outboard gear needed |
+| A/V sync against video (6) | | Pending: camera / encoder needed |
+| CPU and memory on the show PC (7) | | Pending physical test |
 
 ## Evidence to attach to the acceptance result
 

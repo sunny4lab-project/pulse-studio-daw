@@ -63,6 +63,10 @@ template<std::size_t N> std::vector<int> chain(const std::array<int,N>& target,i
 // with the other inputs of its destination), arrangementDelay, arrival (when each bus's input is complete) and total.
 template<std::size_t N> struct BusAlignment {
  std::array<int,N> busDelay{},arrival{},arrangementDelay{};std::array<bool,N> used{};int total=0;bool valid=false;
+ // Phase 6: extra delay for a bus's AUX / FX sends so every send leaves at `total`, like the buses that feed Main.
+ // Non-zero for a subgroup feeding another bus (its output lines up with that bus's input, earlier than Main) and for a
+ // bus that feeds nothing but sends.
+ std::array<int,N> sendDelay{};
 };
 template<std::size_t N> BusAlignment<N> planBusAlignment(const std::array<int,N>& target,const std::array<int,N>& order,
   const std::array<int,N>& channelMax,const std::array<bool,N>& channelUsed,const std::array<int,N>& busLatency,unsigned routed,int timelineLatency,int cap) noexcept {
@@ -79,7 +83,8 @@ template<std::size_t N> BusAlignment<N> planBusAlignment(const std::array<int,N>
   if(!p.used[b]){p.busDelay[b]=0;continue;}
   const int t=target[b];
   p.busDelay[b]=t==toMain?p.total-outTime[b]:(t>=0&&t<(int)N)?p.arrival[(std::size_t)t]-outTime[b]:0;
-  if(p.busDelay[b]<0)p.busDelay[b]=0;}
+  if(p.busDelay[b]<0)p.busDelay[b]=0;
+  p.sendDelay[b]=std::max(0,p.total-(outTime[b]+p.busDelay[b]));}
  p.valid=p.total<=cap;return p;
 }
 

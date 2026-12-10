@@ -68,14 +68,15 @@ public:
    if(encoded.length()>24*1024*1024||!state.fromBase64Encoding(encoded)||state.getSize()>maxStateBytes||total+state.getSize()>maxTotalBytes)return "Invalid or oversized plugin state.";
    total+=state.getSize();if(pluginsafety::isQuarantined(desc)){pluginsafety::notices().add(pluginsafety::quarantineMessage(desc));continue;}
    juce::String error;std::unique_ptr<juce::AudioPluginInstance> p;
-   if(x->getBoolAttribute("sandbox",false))p=sandbox::SandboxedPlugin::create(desc,prep.sampleRate,prep.blockSize,error);
+   if(desc.pluginFormatName==hwinsert::ExternalInsert::formatName()){int hs=0,hr=0,hl=0;   // Phase 6 hardware insert: restored unconfirmed (sends nothing)
+    if(!hwinsert::ExternalInsert::parse(desc.fileOrIdentifier,hs,hr,hl)||rack>supportedRack)return "Invalid hardware insert in project.";p=std::make_unique<hwinsert::ExternalInsert>(e.deviceIo,hs,hr,hl);}
+   else if(x->getBoolAttribute("sandbox",false))p=sandbox::SandboxedPlugin::create(desc,prep.sampleRate,prep.blockSize,error);
    else{pluginsafety::LoadGuard guard(desc);p=e.pluginFormats.createPluginInstance(desc,prep.sampleRate,prep.blockSize,error);}
    if(!p)return "Cannot restore "+desc.name+": "+error;
    const int keyChannels=configureInsertLayout(*p,false);
    if(keyChannels<0||p->getTotalNumOutputChannels()!=2||(keyChannels>0&&(rack>=masterRack||x->getBoolAttribute("sandbox",false))))return desc.name+" is not a stereo effect.";
    p->prepareToPlay(prep.sampleRate,prep.blockSize);p->setStateInformation(state.getData(),(int)state.getSize());
    int latency=p->getLatencySamples();p->releaseResources();
-   if(rack>=broadcastRack&&latency!=0)return desc.name+" reports latency and cannot run in a live broadcast rack.";
    if(rack!=masterRack){if(latency<0||latency>maxRackLatency-rackLatency[rack])return desc.name+" exceeds the per-rack latency budget.";rackLatency[rack]+=latency;}visible[rack]=std::max(visible[rack],slot+1);
    pending[i].plugin=std::move(p);pending[i].keyChannels=keyChannels;pending[i].bypass=x->getBoolAttribute("bypass",false)||pluginsafety::bypassOnNextLoad().load();
   }

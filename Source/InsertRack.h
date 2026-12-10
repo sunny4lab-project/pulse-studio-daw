@@ -81,7 +81,13 @@ struct InsertRack {
   dry.setSize(2,std::max(size,1)*2,false,false,true);sidechain.setSize(4,std::max(size,1)*2,false,false,true);sampleRate=rate>0?rate:48000.0;
   ticksPerSecond=(double)juce::Time::getHighResolutionTicksPerSecond();
   for(auto& s:slots){s.overBlocks=0;s.load=0.f;}
+  prepareKeyAlignment();
  }
+ // Phase 6 sidechain alignment: a keyed slot's key is delayed by the latency that its main input already carries (the
+ // rack's input offset plus the effects before it), so key and programme reach the effect together. Rings exist only
+ // for keyed slots (message thread, audio detached). A ring that is missing or too short flags keyUnaligned.
+ std::array<StereoAlignDelay,insertsPerRack> keyAlign;std::array<int,insertsPerRack> keyLast{};std::atomic<bool> keyUnaligned{false};
+ void prepareKeyAlignment(){for(int i=0;i<insertsPerRack;++i){keyAlign[(size_t)i].prepare(slots[(size_t)i].plugin&&slots[(size_t)i].keyChannels>0?maxAlignmentLatency:0);keyLast[(size_t)i]=-1;}keyUnaligned=false;}
  juce::AudioBuffer<float> dry,sidechain;double sampleRate=48000.0,ticksPerSecond=1e6;
  void prepareAlignment(bool enabled){alignment.prepare(enabled?maxAlignmentLatency:0);lastDelay=-1;}
  void release(){for(auto& s:slots)if(s.plugin)s.plugin->releaseResources();}
@@ -91,10 +97,12 @@ struct InsertRack {
  }
  void clearAlignment(){if(lastDelay!=0){alignment.configure(0);lastDelay=0;}}
  // keyIn / keyInputs: the callback's inputs, for sidechain keys (nullptr: keys are silent).
- void process(float* left,float* right,int n,juce::MidiBuffer& midi,bool compensated=false,const float* const* keyIn=nullptr,int keyInputs=0){
+ // keyOffset: latency the rack's input already carries (bus racks under compensation), applied to sidechain keys.
+ void process(float* left,float* right,int n,juce::MidiBuffer& midi,bool compensated=false,const float* const* keyIn=nullptr,int keyInputs=0,int keyOffset=0){
   if(!active(compensated))return;
   float* pointers[]={left,right};juce::AudioBuffer<float> block(pointers,2,n);
-  for(auto& s:slots){
+  int upstream=0;
+  for(int index=0;index<insertsPerRack;++index){auto& s=slots[(size_t)index];
    if(!s.plugin||s.bypass.load()||(!compensated&&s.plugin->getLatencySamples()!=0))continue;
    const int kc=std::clamp(s.keyChannels,0,2);
    if(kc>0&&(sidechain.getNumChannels()<2+kc||n>sidechain.getNumSamples()))continue;   // not prepared for a keyed block: leave the audio dry
@@ -108,9 +116,13 @@ struct InsertRack {
     auto* const* wide=sidechain.getArrayOfWritePointers();
     for(int c=0;c<2;++c)juce::FloatVectorOperations::copy(wide[c],pointers[c],n);
     for(int c=0;c<kc;++c){if(key)for(int i=0;i<n;++i)wide[2+c][i]=std::isfinite(key[i])?key[i]:0.f;else juce::FloatVectorOperations::clear(wide[2+c],n);}
+    {const int want=compensated?std::max(0,keyOffset+upstream):0;auto& ka=keyAlign[(size_t)index];int& last=keyLast[(size_t)index];
+     if(last!=want){if(ka.configure(want))last=want;else{ka.configure(0);last=0;if(want>0)keyUnaligned.store(true,std::memory_order_relaxed);}}
+     if(last>0)ka.process(wide[2],wide[3],n);}   // channel 3 is scratch for a mono key
     juce::AudioBuffer<float> keyed(wide,2+kc,n);s.plugin->processBlock(keyed,midi);
     for(int c=0;c<2;++c)juce::FloatVectorOperations::copy(pointers[c],wide[c],n);
    }else s.plugin->processBlock(block,midi);
+   if(compensated)upstream+=std::max(0,s.plugin->getLatencySamples());
    const double used=(double)(juce::Time::getHighResolutionTicks()-start)/ticksPerSecond;
    if(invalidPluginOutput(pointers,n)){
     // Runaway or broken output: restore this block's input and take the plugin out of the path.

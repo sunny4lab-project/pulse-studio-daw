@@ -10,7 +10,8 @@ struct BroadcastOutputProject {
  static void save(const Engine& e,juce::XmlElement& root){
   root.setAttribute("bcInputGain",(double)e.broadcastInputGainDb.load());
   root.setAttribute("bcCeiling",(double)e.broadcastCeilingDb.load());
-  root.setAttribute("bcQualityMode",e.broadcastQualityMode.load());
+  root.setAttribute("bcQualityMode",e.broadcastQualityMode.load());   // Phase 6: Broadcast Compensated mode
+  root.setAttribute("bcAvAuto",e.broadcastAvAuto.load());root.setAttribute("bcVideoDelayMs",e.broadcastVideoDelayMs.load());
   root.setAttribute("bcLoudnessTarget",(double)e.broadcastLoudnessTargetLufs.load());
   for(int d=0;d<Engine::destinationCount;++d){const auto& x=e.destinations[(size_t)d];const juce::String k(d);
    root.setAttribute("bcDestName"+k,x.name);root.setAttribute("bcDestTrim"+k,(double)x.trim.load());
@@ -34,7 +35,8 @@ struct BroadcastOutputProject {
   auto number=[&](const char* attr,double fallback,double lo,double hi){const double v=root.getDoubleAttribute(attr,fallback);return std::isfinite(v)?juce::jlimit(lo,hi,v):fallback;};
   e.broadcastInputGainDb=(float)number("bcInputGain",0,Engine::minBroadcastInputDb,Engine::maxBroadcastInputDb);
   e.broadcastCeilingDb=(float)number("bcCeiling",-1,Engine::minBroadcastCeilingDb,Engine::maxBroadcastCeilingDb);
-  e.broadcastQualityMode=root.getBoolAttribute("bcQualityMode",false);
+  if(!e.setBroadcastCompensated(root.getBoolAttribute("bcQualityMode",false)))e.broadcastQualityMode=root.getBoolAttribute("bcQualityMode",false);   // re-prepares alignment (audio stopped)
+  e.broadcastAvAuto=root.getBoolAttribute("bcAvAuto",false);e.broadcastVideoDelayMs=juce::jlimit(0,Engine::maxVideoDelayMs,root.getIntAttribute("bcVideoDelayMs",0));
   e.broadcastLoudnessTargetLufs=(float)number("bcLoudnessTarget",-16,-36,-6);
   for(int d=0;d<Engine::destinationCount;++d){auto& x=e.destinations[(size_t)d];const juce::String k(d);
    auto name=root.getStringAttribute("bcDestName"+k,"Broadcast "+juce::String(d+1)).trim().substring(0,40);x.name=name.isEmpty()?"Broadcast "+juce::String(d+1):name;

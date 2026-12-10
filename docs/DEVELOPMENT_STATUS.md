@@ -260,3 +260,9 @@ Release, native 60/60 groups (59 existing + `testProMix`), CTest pass, synthetic
 cloud VM shows no change in callback mean or p99. Real-recording validation not done (no recordings available).
 `main` and `release-candidate` unchanged; PH2-01 open.
 
+`development` was fast-forwarded to `phase5-ai-mixing` on 2026-12-10 (`e75f206`; Phase 5 consolidated, verified by CI).
+Phase 6 (BC-P6-01, [BROADCAST_PDC.md](BROADCAST_PDC.md)) on branch `phase6-broadcast-pdc` from it: local Ubuntu 24.04
+Release, native 66/66 groups (60 existing + six impulse-based Phase 6 groups), CTest pass, `--capture-ui` Broadcast
+Processing capture checked by eye; synthetic signals and test effects only. CI: see the Phase 6 report.
+`main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged; PH2-01 open; hardware acceptance evidence untouched.
+

@@ -45,6 +45,7 @@ Status words:
 | Independent Control Room monitoring (Phase 3) | Verified on branch `phase3-control-room` | `testControlRoom`, `testBroadcastProgramMaster` (CR-P3-01); CI runs [48586909463](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48586909463) (`c4d9f5b`) and [48593669949](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48593669949) (`1f9bc4e`). Not merged. |
 | Advanced routing and signal inspection (Phase 4) | Verified on branch `phase4-advanced-routing` | RT-P4-01, `ROUTING.md`: nine native groups; CI run [48637190647](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48637190647) at `70b2100` (59/59 native on Windows); LIVE routing block and override at `233b3c2`, run [48647635705](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48647635705). Not merged. Remaining: HARDWARE_ACCEPTANCE §6, operator review. |
 | Professional AI mixing (Phase 5) | Verified on branch `phase5-ai-mixing` (synthetic tests only) | AI-P5-01, `AI_PHASE5_REPORT.md`: native `testProMix`, DSP tests; CI run [48661818975](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48661818975) at `441fd75` (60/60 native on Windows, macOS, Ubuntu). Not merged. Default mode Assisted (owner decision). Remaining: real-recording validation, listening. |
+| Professional broadcast plug-in delay compensation (Phase 6) | Verified on branch `phase6-broadcast-pdc` (synthetic tests only) | BC-P6-01, `BROADCAST_PDC.md`: six native impulse groups, 66/66 native. Not merged. Remaining: HARDWARE_ACCEPTANCE §8, hardware-insert UI. |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
@@ -63,6 +64,7 @@ Status words:
 | Control Room listening, SPL reference and reconnect checks | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §5, CR-P3-01 |
 | Advanced routing on real interfaces (direct outputs, sidechain, loopback, latency) | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §6, RT-P4-01 |
 | AI mixing with real sources: AI on/off callback deadlines on the show PC, modes in rehearsal, real multitrack comparison against manual reference mixes | Hardware-blocked / recordings needed | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §7, AI-P5-01 |
+| Broadcast PDC with real plug-ins, outboard gear (insert round trip) and camera / encoder A/V sync | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §8, BC-P6-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 
 ## Release
