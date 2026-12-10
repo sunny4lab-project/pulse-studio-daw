@@ -262,6 +262,7 @@ Keep LIVE off unless the step says otherwise. See [ROUTING.md](ROUTING.md).
 | Latency compensation and report (5) | | Pending physical test |
 | Loopback refusal (6) | | Pending physical test |
 | Presets (7) | | Pending physical test |
+| LIVE block and Allow live routing edits (9) | | Pending physical test |
 | Disconnect warnings (8) | | Pending physical test |
 
 ## Evidence to attach to the acceptance result
