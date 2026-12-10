@@ -3,7 +3,7 @@
 ## Professional AI mixing, Phase 5 (branch `phase5-ai-mixing`, not merged)
 
 - `development` consolidated with Phase 4 (`phase4-advanced-routing` `9bfc1b3`).
-- Operating modes per mix (Main Stereo, Broadcast): Manual (analysis only), Assisted (approve each proposal), Autonomous (within limits), Hybrid (only channels handed to the AI). Default Autonomous keeps the verified AI Mix behaviour.
+- Operating modes per mix (Main Stereo, Broadcast): Manual (analysis only), Assisted (approve each proposal), Autonomous (within limits), Hybrid (only channels handed to the AI). New sessions start in Assisted (owner decision): Live auto mix needs Autonomous or Hybrid.
 - Analysis (`ProMix.h`): source recognition, gain staging, competing-frequency detection, EQ / compressor / de-esser / gate proposals, vocal clarity index, clipping / noise / inconsistent-level checks, eight worship and genre profiles, reference-track analysis (BS.1770 loudness, LRA, tonal balance), real-time quality score.
 - Operator controls: approval queue, smooth processing glides, operator edits always win, Undo, Bypass AI, Restore, adjustable max gain change and speed, max trim and EQ change, allow AI processing (never automatic on channels that also feed Broadcast).
 - AI Mix Assistant: AI mode, Proposals, Bypass AI, quality in the footer; Hybrid hand-over in the AI column; four more limits.

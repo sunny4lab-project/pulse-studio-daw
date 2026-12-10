@@ -29,9 +29,9 @@ enum class Mix : int { Main = 0, Broadcast = 1 };
 constexpr int mixCount = 2;
 inline const char* mixName(Mix m) { return m == Mix::Main ? "Main Stereo" : "Broadcast"; }
 inline Mix mixOf(pulse::aimix::Target t) { return t == pulse::aimix::Target::FOH || t == pulse::aimix::Target::FohBuses ? Mix::Main : Mix::Broadcast; }
-// Autonomous keeps the verified AI Auto Mix behaviour (Start still has to be pressed; FOH must still be
-// allowed; processing is never automatic unless allowed). Owner decision pending on Assisted.
-constexpr OpMode defaultMode = OpMode::Autonomous;
+// Owner decision 2026-12-10: new sessions start in Assisted (the AI proposes; nothing moves by itself
+// until the operator chooses Autonomous or Hybrid).
+constexpr OpMode defaultMode = OpMode::Assisted;
 
 class Host final : private juce::Timer {
  public:

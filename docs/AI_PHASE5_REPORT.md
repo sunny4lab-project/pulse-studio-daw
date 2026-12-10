@@ -49,9 +49,10 @@ All 59 existing native groups still pass (see Verification).
 | **Hybrid** | Live allowed, only on channels handed to the AI (AI column); the others are *Engineer* and glide back to 0 dB; buses stay with the engineer | Queued for approval | As Autonomous, only on handed-over channels |
 
 Switching to a mode without automatic moves holds a running engine. Changing the mode never starts anything.
-**Default mode: Autonomous**, chosen because it keeps the verified behaviour exactly (Start still has to be pressed,
-FOH still has to be allowed, processing is never automatic unless allowed). Whether new sessions should start in
-Assisted instead is an open owner decision; three verified groups that start Live would need one setup line.
+**Default mode: Assisted** (owner decision, 2026-12-10): new sessions and projects without an `<AIPro>` section start
+in Assisted, so Live and Learn and balance are refused until the operator chooses Autonomous or Hybrid. Three verified
+groups that start Live (`testAiAutoMix`, `testBroadcastProgramMaster`; `testProMix` checks the default) got one setup
+line that selects Autonomous; their assertions are unchanged.
 
 ### Live-service safety
 
@@ -96,7 +97,7 @@ Local, Ubuntu 24.04 VM (4 vCPU), Release, JUCE 8.0.11:
 
 - Native: **60/60 groups pass** (59 existing + `testProMix`) at the Phase 5 branch, also after merging `development`
   `a22a129`; baseline `development` `9bfc1b3` was 59/59 before any change. CTest (DSP) passes.
-- `testProMix`: defaults; Assisted refuses Live and Learn and balance; Manual refuses Apply and approvals while still
+- `testProMix`: defaults (Assisted on both mixes, processing off, nothing running); Assisted refuses Live and Learn and balance; Manual refuses Apply and approvals while still
   analysing; Assisted approval of a gain-staging proposal on a clipping input glides the trim at ≤ 0.1 dB per tick and
   reports the Broadcast side effect; Undo restores; Broadcast analysis never proposes processing; Broadcast level
   offset leaves FOH gains at unity; Broadcast bypass gives unity gains while the engine keeps its offsets, Start refused

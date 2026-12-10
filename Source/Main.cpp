@@ -646,6 +646,7 @@ bool testMainStereoMaster(){
   if(e.broadcastInputGainDb.load()!=Engine::maxBroadcastInputDb||e.broadcastCeilingDb.load()!=-1.f||e.monitorPair.load()!=-1||e.destinations[0].name!="Broadcast 1"||e.broadcastQualityMode.load())return fail(__LINE__);
   file.deleteFile();file.getSiblingFile(file.getFileName()+".bak").deleteFile();
   // AI loudness: the output gain is removed from the measurement, so lowering the output does not make the AI push.
+  proMix.setMode(pulse::promix::Mix::Broadcast,pulse::promix::OpMode::Autonomous);   // Phase 5: Live needs Autonomous or Hybrid (new sessions start in Assisted)
   {using namespace pulse::aimix;auto& g=aiMix.engine(Target::Broadcast);g.settings.maintainLoudness=true;g.settings.targetLufs=-23.f;
    if(aiMix.start(Target::Broadcast,Mode::Live).isNotEmpty())return fail(__LINE__);
    auto rise=[&](float outGain,float measured,float limiterDb){const float c0=g.commonOffsetDb();e.auxGain[0]=outGain;for(int k=0;k<45;++k){e.broadcastShortLufs=measured;e.broadcastLimiterCurrentDb=limiterDb;aiMix.tickForTest();}return g.commonOffsetDb()-c0;};
@@ -1100,9 +1101,9 @@ bool testMainStereoMaster(){
   e.disarmAux();const bool liveBefore=e.enabled.load();
   auto armedNow=[&]{int n=0;for(auto& a:e.auxArmed)n+=a.load();for(auto& c:e.broadcastCopyArmed)n+=c.load();for(auto& d:e.busDirect)n+=d.armed.load();for(int i=0;i<e.channelCount();++i)n+=e.ch[(size_t)i].recordArm.load();return n;};
   const int armedBefore=armedNow();
-  // A. Defaults keep the verified AI Mix behaviour (Autonomous; Start still required, processing off).
+  // A. Defaults: Assisted on both mixes (owner decision), processing never automatic, nothing running.
   // Assisted: automatic level moves refused with a reason; Suggest allowed.
-  if(proMix.state(Mix::Main).mode!=defaultMode||proMix.state(Mix::Broadcast).mode!=defaultMode||proMix.state(Mix::Main).limits.allowProcessing)return fail(__LINE__);
+  if(defaultMode!=OpMode::Assisted||proMix.state(Mix::Main).mode!=OpMode::Assisted||proMix.state(Mix::Broadcast).mode!=OpMode::Assisted||proMix.state(Mix::Main).limits.allowProcessing)return fail(__LINE__);
   for(int t=0;t<pulse::aimix::targetCount;++t)if(aiMix.engine((Target)t).settings.mode!=Mode::Off)return fail(__LINE__);
   proMix.setMode(Mix::Main,OpMode::Assisted);proMix.setMode(Mix::Broadcast,OpMode::Assisted);
   if(aiMix.start(Target::Broadcast,Mode::Live).isEmpty()||aiMix.engine(Target::Broadcast).settings.mode==Mode::Live)return fail(__LINE__);
@@ -1206,6 +1207,8 @@ bool testMainStereoMaster(){
  // ownership (manual, automation, lock), defaults and refusals, Control Room commands with
  // Review/Apply/Undo, panels in Mixer/Broadcast/AI Engineer, save and reopen, and tick cost.
  bool testAiAutoMix(){
+   // Phase 5: new sessions start in Assisted (no automatic moves). This verified group exercises Live, so both mixes run in Autonomous; the default is restored before its save/reopen part.
+   proMix.setMode(pulse::promix::Mix::Main,pulse::promix::OpMode::Autonomous);proMix.setMode(pulse::promix::Mix::Broadcast,pulse::promix::OpMode::Autonomous);
   using pulse::aimix::Target;using pulse::aimix::Mode;using pulse::aimix::Owner;auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
   bool ok=true;auto done=[&](int line){ok=false;return fail(line);};
   // A. Audio path: a FOH offset changes only FOH, a Broadcast offset only Broadcast; no added latency.
@@ -1307,6 +1310,7 @@ bool testMainStereoMaster(){
     aiMix.stop(Target::FOH);aiMix.setFohAllowed(false);}
    // I. Save and reopen: settings and channel choices come back, automatic control does not start.
    aiMix.engine(Target::Broadcast).config[0].priority=5;aiMix.engine(Target::Broadcast).settings.strength=pulse::aimix::Strength::Gentle;aiMix.setFohAllowed(true);
+   for(auto m:{pulse::promix::Mix::Main,pulse::promix::Mix::Broadcast})proMix.state(m).mode=pulse::promix::defaultMode;   // Phase 5 default: no AIPro section in this project (RC2 copy checks below)
    e.enabled=false;e.audioDeviceStopped();
    if(saveProjectTo(project).isNotEmpty())return (void)done(__LINE__);
    loadProjectFrom(project);
