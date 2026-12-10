@@ -12,6 +12,12 @@ long long residentKb();          // current resident memory, -1 if unknown
 long long peakResidentKb();      // peak resident memory, -1 if unknown
 double processCpuSeconds();      // user + system CPU time of this process, -1 if unknown
 void ignoreBrokenPipeSignal();   // POSIX: writes to a closed pipe fail instead of ending the process
+// Helper processes only (plugin scan, plugin sandbox, instrument render): a crash or abort() ends the
+// process at once with a failure exit code, without the operating system's crash reporter. Windows
+// Error Reporting (WerFault) otherwise keeps a crashed helper alive for about two seconds, so the
+// host saw a crashing plugin as "Timed out" (PLUG-01, Windows testPluginScanning). On macOS it also
+// keeps ReportCrash from loading the machine while the host's audio callback runs.
+void exitImmediatelyOnCrash();
 
 // Named shared memory, created by one process and opened by another.
 class SharedMemory {

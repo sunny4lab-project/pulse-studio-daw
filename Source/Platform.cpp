@@ -13,6 +13,8 @@
  #endif
  #include <windows.h>
  #include <psapi.h>
+ #include <csignal>
+ #include <cstdlib>
 #else
  #include <csignal>
  #include <ctime>
@@ -77,6 +79,28 @@ void ignoreBrokenPipeSignal(){
  ::signal(SIGPIPE,SIG_IGN);
 #endif
 }
+#if defined(_WIN32)
+static LONG WINAPI terminateOnUnhandledException(EXCEPTION_POINTERS* info){
+ const UINT code=info&&info->ExceptionRecord?(UINT)info->ExceptionRecord->ExceptionCode:3u;
+ TerminateProcess(GetCurrentProcess(),code?code:3u);
+ return EXCEPTION_EXECUTE_HANDLER;
+}
+static void terminateOnAbort(int){TerminateProcess(GetCurrentProcess(),3u);}
+void exitImmediatelyOnCrash(){
+ // No "program has stopped working" box and no WER report for this process. abort() would otherwise
+ // call __fastfail (straight to WER, past any exception filter) because _CALL_REPORTFAULT is set.
+ SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
+ _set_abort_behavior(0,_WRITE_ABORT_MSG|_CALL_REPORTFAULT);
+ ::signal(SIGABRT,terminateOnAbort);
+ SetUnhandledExceptionFilter(terminateOnUnhandledException);
+}
+#else
+static void exitOnFatalSignal(int signal){_exit(128+signal);}   // async-signal-safe
+void exitImmediatelyOnCrash(){
+ struct sigaction action{};action.sa_handler=exitOnFatalSignal;sigemptyset(&action.sa_mask);action.sa_flags=SA_RESETHAND;
+ for(int s:{SIGABRT,SIGSEGV,SIGBUS,SIGILL,SIGFPE})sigaction(s,&action,nullptr);
+}
+#endif
 
 // ---- SharedMemory -----------------------------------------------------------------------------
 SharedMemory::~SharedMemory(){close();}

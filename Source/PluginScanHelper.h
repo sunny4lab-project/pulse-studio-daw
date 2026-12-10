@@ -1,5 +1,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <cstdlib>
+#include "TestDiagnostics.h"
 namespace pulse {
 // Each request is handled by a short-lived process, on that process's
 // message thread (some VST3/AU implementations require it).
@@ -51,6 +53,31 @@ inline bool testPluginScanHelper(){
   if(child.getExitCode()!=0)return false;
   auto out=XmlDocument::parse(result);return out&&out->hasTagName("PluginScanResult");
  };
- return invoke("NoSuchPluginFormat",false)&&invoke("VST3",true);
+ if(!invoke("NoSuchPluginFormat",false)||!invoke("VST3",true))return false;
+ // A plugin that crashes the helper must end it at once with a failure code, well inside the scan
+ // timeout: no operating-system crash reporter may hold the dying process (Windows Error Reporting
+ // kept it ~2 s, so the Plugin Manager reported a crash as "Timed out").
+ {
+  XmlElement xml("PluginScan");xml.setAttribute("action","scan");xml.setAttribute("format","VST3");xml.setAttribute("path",dir.getChildFile("Crash.pulse-crash").getFullPathName());
+  result.deleteFile();if(!xml.writeTo(req))return false;
+#if JUCE_WINDOWS
+  _putenv_s("PULSE_SCAN_TEST_HOOKS","1");
+#else
+  setenv("PULSE_SCAN_TEST_HOOKS","1",1);
+#endif
+  ChildProcess child;const bool started=child.start(StringArray{File::getSpecialLocation(File::currentExecutableFile).getFullPathName(),"--scan-plugin-helper",req.getFullPathName()},0);
+#if JUCE_WINDOWS
+  _putenv_s("PULSE_SCAN_TEST_HOOKS","");
+#else
+  unsetenv("PULSE_SCAN_TEST_HOOKS");
+#endif
+  if(!started)return false;
+  const double t0=Time::getMillisecondCounterHiRes();const bool ended=child.waitForProcessToFinish(10000);const double ms=Time::getMillisecondCounterHiRes()-t0;
+  if(!ended)child.kill();
+  testLogLine("scan helper crash: ended "+String(ended?"yes":"no")+" after "+String((int)std::lround(ms))+" ms, exit code "+String((int)child.getExitCode()));
+  // Process start-up is included (about 0.2-0.6 s on CI); the Plugin Manager's scan timeout is 1.5 s.
+  if(!ended||child.getExitCode()==0||result.exists()||ms>1200)return false;
+ }
+ return true;
 }
 }
