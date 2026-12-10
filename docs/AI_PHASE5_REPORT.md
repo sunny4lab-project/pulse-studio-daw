@@ -1,7 +1,7 @@
 # Phase 5: professional AI mixing (AI-P5-01)
 
 Branch `phase5-ai-mixing`, from `development` after Phase 4 was consolidated (`development` fast-forwarded to
-`phase4-advanced-routing` `9bfc1b3`). `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) are unchanged.
+`phase4-advanced-routing` `9bfc1b3`, then `a22a129` with the LIVE routing block, merged into this branch). `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) are unchanged.
 PH2-01 stays open.
 
 **Status: implemented and tested with synthetic signals only. Validation with real multitrack recordings and manual
@@ -94,8 +94,8 @@ shape, with lower confidence.
 
 Local, Ubuntu 24.04 VM (4 vCPU), Release, JUCE 8.0.11:
 
-- Native: **60/60 groups pass** (59 existing + `testProMix`) at the Phase 5 branch; baseline `development` `9bfc1b3`
-  was 59/59 before any change. CTest (DSP) passes.
+- Native: **60/60 groups pass** (59 existing + `testProMix`) at the Phase 5 branch, also after merging `development`
+  `a22a129`; baseline `development` `9bfc1b3` was 59/59 before any change. CTest (DSP) passes.
 - `testProMix`: defaults; Assisted refuses Live and Learn and balance; Manual refuses Apply and approvals while still
   analysing; Assisted approval of a gain-staging proposal on a clipping input glides the trim at ≤ 0.1 dB per tick and
   reports the Broadcast side effect; Undo restores; Broadcast analysis never proposes processing; Broadcast level

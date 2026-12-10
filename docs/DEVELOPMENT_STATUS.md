@@ -254,7 +254,7 @@ Release build, native 59/59 groups (nine new), CTest pass, `--capture-ui` Buses 
 checked by eye. CI on Windows, macOS and Ubuntu passed at `70b2100` (run [48637190647](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48637190647); Windows 59/59 native); `development` at `5715e6d` passed too (run 48637179054). LIVE routing block with the Allow live routing edits override (owner decision) passed at `233b3c2` (run [48647635705](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48647635705)). `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged.
 PH2-01 remains open; nothing in this work changes its evidence.
 
-`development` was fast-forwarded to `phase4-advanced-routing` `9bfc1b3` on 2026-12-10 (Phase 4 consolidated).
+`development` was fast-forwarded to `phase4-advanced-routing` on 2026-12-10 (`9bfc1b3`, then `a22a129` with the LIVE routing block; Phase 4 consolidated).
 Phase 5 (AI-P5-01, [AI_PHASE5_REPORT.md](AI_PHASE5_REPORT.md)) on branch `phase5-ai-mixing` from it: local Ubuntu 24.04
 Release, native 60/60 groups (59 existing + `testProMix`), CTest pass, synthetic signals only. Benchmark AI on/off on the
 cloud VM shows no change in callback mean or p99. Real-recording validation not done (no recordings available).
