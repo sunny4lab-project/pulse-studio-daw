@@ -1,0 +1,14 @@
+{
+ "binary": "/tmp/pulse-studio-daw/build/PulseStudio_artefacts/Release/Pulse Studio",
+ "binarySha256": "d19329ecdfdb86de292487660b7afc85c4657ed7839c86ff810f263c1d4d00d1",
+ "gitRevision": "547a06fe1d9a400ef662760a25427367b51a1796",
+ "gitStatus": "",
+ "platform": "Linux-6.18.44-fc-v1478-x86_64-with-glibc2.39",
+ "machine": "x86_64",
+ "cpu": "model name\t: Intel(R) Xeon(R) Processor @ 2.30GHz",
+ "logicalCpus": 4,
+ "governor": "",
+ "virtualisation": "docker",
+ "started": "2026-12-10T15:45:07+0000",
+ "finished": "2026-12-10T16:04:43+0000"
+}

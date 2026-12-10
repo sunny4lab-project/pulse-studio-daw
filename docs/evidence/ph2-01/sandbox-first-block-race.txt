@@ -1,0 +1,19 @@
+PH2-01 sandbox first-block race: reproduction on Linux (4 vCPU container, Xvfb), 2026-12-10
+Command: PULSE_TEST_ONLY=testPluginSandbox "Pulse Studio" --test-stems
+New check (PluginSandboxTests.h): 40 x (prepareToPlay, then one block at Offline policy, gain x1.5).
+
+Before the fix (helper run() starts from shared->request), 9 runs:
+  run 1: exit 1 (log overwritten by run 2)
+  runs 2-3: exit 0, "first block after Prepare: 0 of 40 dry, late 0"
+  run 4 (second batch, run 1): exit 0, 0 of 40 dry
+  run 5: exit 0, 0 of 40 dry
+  run 6: exit 1, "first block after Prepare: 2 of 40 dry, late 2"  Assertion failed: PluginSandboxTests.h:36
+  runs 7-9: exit 0, 0 of 40 dry
+  => 2 of 9 runs failed.
+
+After the fix (run() starts from shared->response), revision 16b0843, 15 runs of
+PULSE_TEST_ONLY=testPluginSandbox,testSandboxTimeline: 15 of 15 pass, every run "0 of 40 dry, late 0"
+(600 Prepare/first-block cycles, none dry).
+
+CI run 48584025568 (547a06f) Windows: "first block after Prepare: 0 of 40 dry, late 0",
+testPluginSandbox PASS, testSandboxTimeline PASS.

@@ -7,6 +7,7 @@
 #include "Platform.h"
 #include "AutoMixEngine.h"
 #include <thread>
+#include <functional>
 #include <atomic>
 #include <fstream>
 #if JUCE_LINUX || JUCE_MAC
@@ -21,11 +22,21 @@
 // --ai runs the AI Auto Mix engines for FOH, Broadcast and both bus sets on a 15 Hz side thread with
 //      live, non-unity offsets, exactly as the host does (same workload otherwise).
 // --paced waits for each buffer deadline like a device would, so CPU figures are per real second.
+// PH2-01 diagnostics:
+// --realtime  runs the callback loop on a realtime-priority thread, as an audio driver does
+//             (the default loop runs on the message thread at normal priority). The report says
+//             whether the OS granted realtime priority. Implies --paced: a realtime thread that
+//             never sleeps is throttled by the OS (Linux reserves 5% of every second for other
+//             tasks, giving a ~50 ms stall once per second), which a driver callback never hits.
+// --probe     adds an OS scheduling probe: a thread at the same priority that sleeps 1 ms at a time
+//             and records how late it wakes. Over-deadline callbacks that overlap a probe stall
+//             point at the OS/driver (DPC, power management, preemption), not at Pulse Studio's DSP.
+// --raw=FILE  writes every measured callback (start offset and duration, microseconds) as CSV.
 // Results describe compute cost on this machine; they are not a substitute for the hardware
 // acceptance protocol (driver behaviour, real plugins, physical dropouts).
 namespace pulse::bench {
 
-struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false;}; // sandbox: plugins run in helper processes
+struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
@@ -38,7 +49,18 @@ struct Result {
  std::vector<double> overDeadlineAt;                       // audio time (s) of each callback over the deadline (first 20)
  double systemCpuPercent=-1;                               // all cores, whole machine, during the run (Linux /proc/stat)
  long long aiTicks=0;double aiTickMeanUs=0,aiTickMaxUs=0;  // --ai side thread
+ juce::String thread="message";                 // message | realtime | high (realtime refused)
+ long long probeWakes=0,probeLate1ms=0,probeLate5ms=0;double probeMaxLateUs=0;   // --probe
+ long long overDeadlineWithStall=0;             // over-deadline callbacks overlapping a probe stall >= 1 ms
+ long long sandboxLateBlocks=0;                 // sandboxed effects that answered too late (dry blocks)
  juce::StringArray failures;                    // filled only for --gate
+};
+// Runs a function on its own juce::Thread (realtime if the OS allows it) and waits for it.
+struct FnThread final : juce::Thread {
+ std::function<void()> fn;explicit FnThread(const juce::String& n,std::function<void()> f):juce::Thread(n),fn(std::move(f)){}
+ void run()override{fn();}
+ // Returns "realtime" or "high" (fallback when realtime priority is refused).
+ juce::String launch(bool realtime){if(realtime&&startRealtimeThread(juce::Thread::RealtimeOptions{}.withPriority(9)))return "realtime";startThread(juce::Thread::Priority::highest);return "high";}
 };
 
 inline void switches(long long& vol,long long& invol){
@@ -124,24 +146,50 @@ inline Result run(const Config& requested){
  const double budget=c.block/c.rate;long long phase=0;
  auto fillInput=[&]{for(int i=0;i<ins;++i){auto* p=input.getWritePointer(i);const double f=55.0*std::pow(1.12,i%24);
   for(int s=0;s<c.block;++s)p[s]=.25f*(float)std::sin(6.283185307179586*f*(double)(phase+s)/c.rate)+.05f*(random.nextFloat()*2.f-1.f);}phase+=c.block;};
- for(long long k=0;k<warm;++k){fillInput();e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});}
- r.rssWarmKb=residentKb();const double cpu0=processCpuSeconds();const auto wall0=std::chrono::steady_clock::now();
- long long v0,i0;switches(v0,i0);unsigned long long sb0=0,st0=0;const bool sys=systemTicks(sb0,st0);
- for(long long k=0;k<total;++k){
-  fillInput();
-  if(c.paced)std::this_thread::sleep_until(wall0+std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>((double)k*c.block/c.rate)));
-  const auto t0=std::chrono::steady_clock::now();
-  e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});
-  times.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count());
-  if((k&255)==0)for(int o=0;o<2;++o)if(!std::isfinite(output.getSample(o,0)))r.outputFinite=false;
- }
- r.wallSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-wall0).count();
+ std::vector<double> starts;starts.reserve((size_t)total);              // start of each measured callback, s after wall0
+ double cpu0=0;std::chrono::steady_clock::time_point wall0;long long v0=0,i0=0;unsigned long long sb0=0,st0=0;bool sys=false;
+ std::atomic<bool> measuring{false},probeRun{c.probe};
+ auto lateBefore=[&]{long long n=0;for(auto& rack:e.channelInserts)for(auto& slot:rack.slots)if(auto* p=dynamic_cast<sandbox::SandboxedPlugin*>(slot.plugin.get()))n+=p->lateBlocks();return n;};
+ long long sandboxLate0=0;
+ auto measure=[&]{
+  for(long long k=0;k<warm;++k){fillInput();e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});}
+  r.rssWarmKb=residentKb();cpu0=processCpuSeconds();sandboxLate0=lateBefore();wall0=std::chrono::steady_clock::now();measuring=true;
+  switches(v0,i0);sys=systemTicks(sb0,st0);
+  for(long long k=0;k<total;++k){
+   fillInput();
+   if(c.paced)std::this_thread::sleep_until(wall0+std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>((double)k*c.block/c.rate)));
+   const auto t0=std::chrono::steady_clock::now();
+   e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});
+   const auto t1=std::chrono::steady_clock::now();
+   starts.push_back(std::chrono::duration<double>(t0-wall0).count());times.push_back(std::chrono::duration<double>(t1-t0).count());
+   if((k&255)==0)for(int o=0;o<2;++o)if(!std::isfinite(output.getSample(o,0)))r.outputFinite=false;
+  }
+  r.wallSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-wall0).count();measuring=false;
+ };
+ // --probe: 1 ms sleeps on a thread of the same priority; a late wake-up is a stall the OS imposed.
+ std::vector<std::pair<double,double>> stalls;                         // (start s after wall0, length s) for wakes >= 1 ms late
+ std::unique_ptr<FnThread> probe;
+ if(c.probe){probe=std::make_unique<FnThread>("PH2-01 probe",[&]{
+   while(probeRun.load()){const auto a=std::chrono::steady_clock::now();std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if(!measuring.load())continue;
+    const auto b=std::chrono::steady_clock::now();const double late=std::chrono::duration<double>(b-a).count()-0.001;
+    ++r.probeWakes;if(late*1e6>r.probeMaxLateUs)r.probeMaxLateUs=late*1e6;
+    if(late>=0.001){++r.probeLate1ms;if(late>=0.005)++r.probeLate5ms;if(stalls.size()<100000)stalls.push_back({std::chrono::duration<double>(a-wall0).count(),late+0.001});}}});
+  probe->launch(c.realtime);}
+ if(c.realtime){FnThread loop("PH2-01 callback loop",measure);r.thread=loop.launch(true);while(loop.isThreadRunning())juce::Thread::sleep(20);loop.stopThread(1000);}
+ else measure();
+ probeRun=false;if(probe)probe->stopThread(2000);
+ r.sandboxLateBlocks=lateBefore()-sandboxLate0;
  {long long v1,i1;switches(v1,i1);if(v0>=0&&v1>=0){r.voluntarySwitches=v1-v0;r.involuntarySwitches=i1-i0;}unsigned long long sb1,st1;if(sys&&systemTicks(sb1,st1)&&st1>st0)r.systemCpuPercent=100.0*(double)(sb1-sb0)/(double)(st1-st0);}
  aiRun=false;if(aiThread.joinable())aiThread.join();r.aiTicks=aiTicks.load();r.aiTickMeanUs=r.aiTicks>0?aiSumUs.load()/(double)r.aiTicks:0;r.aiTickMaxUs=aiMaxUs.load();
  r.cpuSeconds=processCpuSeconds()-cpu0;r.rssEndKb=residentKb();r.rssPeakKb=peakResidentKb();
  e.audioDeviceStopped();
  r.callbacks=total;r.audioSeconds=total*budget;
- double sum=0;for(size_t k=0;k<times.size();++k){const double t=times[k];sum+=t;if(t>budget){++r.overBudget;if(r.overDeadlineAt.size()<20)r.overDeadlineAt.push_back((double)k*budget);}if(t>budget*.5)++r.overHalf;}
+ double sum=0;for(size_t k=0;k<times.size();++k){const double t=times[k];sum+=t;if(t>budget){++r.overBudget;if(r.overDeadlineAt.size()<20)r.overDeadlineAt.push_back((double)k*budget);
+   for(auto& st:stalls)if(st.first<starts[k]+t&&st.first+st.second>starts[k]){++r.overDeadlineWithStall;break;}}if(t>budget*.5)++r.overHalf;}
+ if(c.rawFile.isNotEmpty()){juce::String csv="index,start_us,duration_us,percent_of_deadline\n";for(size_t k=0;k<times.size();++k)csv<<(juce::int64)k<<","<<juce::String(starts[k]*1e6,1)<<","<<juce::String(times[k]*1e6,1)<<","<<juce::String(times[k]/budget*100,2)<<"\n";
+  if(c.probe){csv<<"\nstall_start_us,stall_length_us\n";for(auto& st:stalls)csv<<juce::String(st.first*1e6,1)<<","<<juce::String(st.second*1e6,1)<<"\n";}
+  juce::File::getCurrentWorkingDirectory().getChildFile(c.rawFile).replaceWithText(csv);}
  r.worstIndex=(long long)(std::max_element(times.begin(),times.end())-times.begin());r.worstAtSeconds=(double)r.worstIndex*budget;
  auto pct=[&](double t){return t/budget*100.0;};
  r.mean=pct(sum/(double)times.size());r.max=pct(*std::max_element(times.begin(),times.end()));
@@ -158,7 +206,10 @@ inline Result run(const Config& requested){
 inline juce::String toJson(const Result& r){
  auto* o=new juce::DynamicObject();juce::var root(o);
  auto* cfg=new juce::DynamicObject();cfg->setProperty("channels",r.config.channels);cfg->setProperty("block",r.config.block);cfg->setProperty("rate",r.config.rate);
- cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("paced",r.config.paced);o->setProperty("config",juce::var(cfg));
+ cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("paced",r.config.paced);cfg->setProperty("realtimeRequested",r.config.realtime);cfg->setProperty("probe",r.config.probe);o->setProperty("config",juce::var(cfg));
+ o->setProperty("callbackThread",r.thread);o->setProperty("sandboxLateBlocks",(juce::int64)r.sandboxLateBlocks);
+ if(r.config.probe){auto* p=new juce::DynamicObject();p->setProperty("wakes",(juce::int64)r.probeWakes);p->setProperty("late1ms",(juce::int64)r.probeLate1ms);p->setProperty("late5ms",(juce::int64)r.probeLate5ms);
+  p->setProperty("maxLateUs",r.probeMaxLateUs);p->setProperty("overDeadlineDuringStall",(juce::int64)r.overDeadlineWithStall);o->setProperty("schedulingProbe",juce::var(p));}
  o->setProperty("platform",juce::SystemStats::getOperatingSystemName());o->setProperty("cpu",juce::SystemStats::getCpuModel());
  o->setProperty("logicalCores",juce::SystemStats::getNumCpus());o->setProperty("juce",juce::SystemStats::getJUCEVersion());
  o->setProperty("timestamp",juce::Time::getCurrentTime().toISO8601(true));
@@ -178,12 +229,14 @@ inline juce::String toJson(const Result& r){
  return juce::JSON::toString(root,false);
 }
 inline juce::String summary(const Result& r){
- juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio"<<(r.config.ai?", AI Auto Mix ON":", AI Auto Mix off")<<(r.config.paced?", paced":"")<<"\n";
+ juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio"<<(r.config.ai?", AI Auto Mix ON":", AI Auto Mix off")<<(r.config.paced?", paced":"")<<", thread "<<r.thread<<"\n";
  s<<"  callback % of deadline: mean "<<juce::String(r.mean,2)<<"  p50 "<<juce::String(r.p50,2)<<"  p95 "<<juce::String(r.p95,2)<<"  p99 "<<juce::String(r.p99,2)<<"  p99.9 "<<juce::String(r.p999,2)<<"  max "<<juce::String(r.max,2)<<"\n";
  s<<"  over deadline: "<<r.overBudget<<"  over half: "<<r.overHalf<<"  realtime factor: "<<juce::String(r.wallSeconds>0?r.audioSeconds/r.wallSeconds:0,1)<<"x\n";
  s<<"  process CPU: "<<juce::String(r.audioSeconds>0?r.cpuSeconds/r.audioSeconds*100:0,2)<<"% of audio time;  RSS "<<r.rssWarmKb/1024<<" MB -> "<<r.rssEndKb/1024<<" MB (growth "<<juce::String((r.rssEndKb-r.rssWarmKb)/1024.0,2)<<" MB, peak "<<r.rssPeakKb/1024<<" MB)\n";
  s<<"  context switches: voluntary "<<r.voluntarySwitches<<", involuntary "<<r.involuntarySwitches<<";  slowest callback at "<<juce::String(r.worstAtSeconds,2)<<" s;  whole-machine CPU "<<juce::String(r.systemCpuPercent,1)<<"%\n";
  if(!r.overDeadlineAt.empty()){s<<"  over deadline at (s):";for(auto t:r.overDeadlineAt)s<<" "<<juce::String(t,2);s<<"\n";}
+ if(r.config.probe)s<<"  OS scheduling probe: "<<r.probeWakes<<" wakes, late >=1 ms "<<r.probeLate1ms<<", >=5 ms "<<r.probeLate5ms<<", max "<<juce::String(r.probeMaxLateUs/1000.0,2)<<" ms; over-deadline callbacks during a stall: "<<r.overDeadlineWithStall<<" of "<<r.overBudget<<"\n";
+ if(r.config.sandbox)s<<"  sandboxed effects answered late (dry): "<<r.sandboxLateBlocks<<"\n";
  if(r.config.ai)s<<"  AI side thread: "<<r.aiTicks<<" ticks, mean "<<juce::String(r.aiTickMeanUs,1)<<" us, max "<<juce::String(r.aiTickMaxUs,1)<<" us\n";
  if(!r.failures.isEmpty())s<<"  GATE FAILED: "<<r.failures.joinIntoString("; ")<<"\n";
  return s;
@@ -198,7 +251,10 @@ inline Config parse(const juce::StringArray& args){
   else if(a=="--gate")c.gate=true;
   else if(a=="--sandbox")c.sandbox=true;
   else if(a=="--ai")c.ai=true;
-  else if(a=="--paced")c.paced=true;}
+  else if(a=="--paced")c.paced=true;
+  else if(a=="--realtime")c.realtime=c.paced=true;
+  else if(a=="--probe")c.probe=true;
+  else if(a.startsWith("--raw="))c.rawFile=val("--raw=");}
  return c;
 }
 // Native regression: the benchmark path runs, produces finite audio and does not grow memory.

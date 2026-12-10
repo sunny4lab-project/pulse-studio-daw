@@ -1,0 +1,11 @@
+Pulse Studio benchmark: 32 channels, 256 samples @ 48 kHz, 1 sandboxed plugin(s)/channel, 30 s audio, AI Auto Mix off, paced, thread realtime
+  callback % of deadline: mean 28.04  p50 24.95  p95 50.10  p99 74.45  p99.9 144.45  max 324.65
+  over deadline: 12  over half: 284  realtime factor: 1.0x
+  process CPU: 33.75% of audio time;  RSS 18 MB -> 19 MB (growth 0.22 MB, peak 32 MB)
+  context switches: voluntary 69572, involuntary 745;  slowest callback at 21.72 s;  whole-machine CPU 12.6%
+  over deadline at (s): 5.97 8.86 10.92 13.29 18.20 18.83 20.19 20.96 21.72 24.44 27.35 27.47
+  OS scheduling probe: 28583 wakes, late >=1 ms 82, >=5 ms 2, max 18.46 ms; over-deadline callbacks during a stall: 3 of 12
+  sandboxed effects answered late (dry): 1946
+
+--- stderr ---
+ALSA lib seq_hw.c:528:(snd_seq_hw_open) open /dev/snd/seq failed: No such file or directory

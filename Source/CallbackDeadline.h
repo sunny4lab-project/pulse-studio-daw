@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <atomic>
 #include <algorithm>
 #include <chrono>
@@ -8,13 +9,38 @@
 namespace pulse {
 // Lock-free callback telemetry: 1000 units = 100% of the device buffer deadline.
 // A deadline miss is a warning, not proof that a driver actually dropped audio.
+//
+// PH2-01 additions (single writer: the audio thread; any thread may read):
+// - a duration histogram in 1% steps up to 300% (plus overflow), so p50/p99/p99.9 of real device
+//   callbacks can be reported from the live engine, not only from the synthetic benchmark;
+// - the longest callback in microseconds;
+// - the interval between callback starts against the buffer period. A callback that finishes in
+//   time but starts late (driver, DPC/ISR or scheduler delay) never shows up as a duration miss;
+//   lateStarts counts starts more than 1.5 periods after the previous one.
 struct CallbackDeadline {
+ static constexpr int bins=301;              // bin k = k%..k+1% of the deadline; last bin = 300% and above
  std::atomic<std::uint32_t> latestPermille{0}, peakPermille{0}, missedDeadlines{0};
+ std::atomic<std::uint64_t> callbacks{0};
+ std::atomic<std::uint32_t> maxMicros{0};
+ std::atomic<std::uint32_t> peakIntervalPermille{0}, lateStarts{0};
+ std::array<std::atomic<std::uint32_t>,bins> histogram{};
+ std::atomic<std::int64_t> lastStartNs{0};   // steady_clock, 0 = no previous callback (after reset)
 
  void reset() noexcept {
   latestPermille.store(0,std::memory_order_relaxed);
   peakPermille.store(0,std::memory_order_relaxed);
   missedDeadlines.store(0,std::memory_order_relaxed);
+  callbacks.store(0,std::memory_order_relaxed);
+  maxMicros.store(0,std::memory_order_relaxed);
+  peakIntervalPermille.store(0,std::memory_order_relaxed);
+  lateStarts.store(0,std::memory_order_relaxed);
+  lastStartNs.store(0,std::memory_order_relaxed);
+  for(auto& h:histogram)h.store(0,std::memory_order_relaxed);
+ }
+
+ static void raise(std::atomic<std::uint32_t>& a,std::uint32_t v) noexcept {
+  auto cur=a.load(std::memory_order_relaxed);
+  while(cur<v&&!a.compare_exchange_weak(cur,v,std::memory_order_relaxed)){}
  }
 
  void record(double seconds,int frames,double sampleRate) noexcept {
@@ -22,9 +48,31 @@ struct CallbackDeadline {
   const double budget=(double)frames/sampleRate;
   const auto load=static_cast<std::uint32_t>(std::clamp(seconds/budget*1000.0,0.0,100000.0));
   latestPermille.store(load,std::memory_order_relaxed);
-  auto peak=peakPermille.load(std::memory_order_relaxed);
-  while(peak<load&&!peakPermille.compare_exchange_weak(peak,load,std::memory_order_relaxed)){}
+  raise(peakPermille,load);
   if(seconds>budget)missedDeadlines.fetch_add(1,std::memory_order_relaxed);
+  callbacks.fetch_add(1,std::memory_order_relaxed);
+  raise(maxMicros,static_cast<std::uint32_t>(std::min(seconds*1e6,4e9)));
+  histogram[(size_t)std::min<std::uint32_t>(load/10,bins-1)].fetch_add(1,std::memory_order_relaxed);
+ }
+
+ // Call at the start of each callback with its steady_clock time in nanoseconds.
+ void recordStart(std::int64_t nowNs,int frames,double sampleRate) noexcept {
+  const auto previous=lastStartNs.exchange(nowNs,std::memory_order_relaxed);
+  if(previous==0||frames<=0||!std::isfinite(sampleRate)||sampleRate<=0||nowNs<=previous)return;
+  const double period=(double)frames/sampleRate,gap=(double)(nowNs-previous)*1e-9;
+  raise(peakIntervalPermille,static_cast<std::uint32_t>(std::clamp(gap/period*1000.0,0.0,100000.0)));
+  if(gap>1.5*period)lateStarts.fetch_add(1,std::memory_order_relaxed);
+ }
+
+ // Percent of the deadline at or below which a fraction q of the recorded callbacks fall
+ // (upper edge of the 1% bin; 301 means "300% or more").
+ double percentile(double q) const noexcept {
+  std::uint64_t total=0;for(auto& h:histogram)total+=h.load(std::memory_order_relaxed);
+  if(total==0)return 0;
+  const auto want=std::max<std::uint64_t>(1,(std::uint64_t)std::ceil(std::clamp(q,0.0,1.0)*(double)total));
+  std::uint64_t seen=0;
+  for(int k=0;k<bins;++k){seen+=histogram[(size_t)k].load(std::memory_order_relaxed);if(seen>=want)return k+1.0;}
+  return (double)bins;
  }
 
  struct Scope {
@@ -32,7 +80,9 @@ struct CallbackDeadline {
   int frames;
   double sampleRate;
   std::chrono::steady_clock::time_point started=std::chrono::steady_clock::now();
-  Scope(CallbackDeadline& m,int n,double rate)noexcept:meter(m),frames(n),sampleRate(rate){}
+  Scope(CallbackDeadline& m,int n,double rate)noexcept:meter(m),frames(n),sampleRate(rate){
+   meter.recordStart(std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count(),n,rate);
+  }
   ~Scope()noexcept {
    meter.record(std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count(),frames,sampleRate);
   }
