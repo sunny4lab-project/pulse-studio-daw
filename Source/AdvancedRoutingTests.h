@@ -292,6 +292,9 @@ inline bool testRoutingFeedback(){
  // Loopback input 6 returns output 1 (Main left): a channel on it must not reach Main.
  e.ch[3].source=-1;if(e.declareLoopback(5,0).isNotEmpty())return fail(__LINE__);
  {const auto error=e.patchChannel(3,5,-1);if(!error.contains("Feedback loop")||e.ch[3].source.load()!=-1)return fail(__LINE__);}
+ // Feedback prevention stays mandatory with LIVE on and Allow live routing edits on.
+ {e.enabled=true;e.allowLiveRoutingEdits=true;const auto error=e.patchChannel(3,5,-1);e.allowLiveRoutingEdits=false;e.enabled=false;
+  if(!error.contains("Feedback loop")||e.ch[3].source.load()!=-1)return fail(__LINE__);}
  // On a bus that feeds nothing but monitor mixes it is allowed; closing the path afterwards is refused.
  if(e.setChannelBus(3,3).isNotEmpty()||e.setBusOutput(3,routing::toNone).isNotEmpty()||e.patchChannel(3,5,-1).isNotEmpty())return fail(__LINE__);
  if(e.setBusOutput(3,routing::toMain).isEmpty()||e.setChannelBus(3,0).isEmpty()||e.busOutput[3].load()!=routing::toNone||e.ch[3].bus.load()!=3)return fail(__LINE__);
@@ -333,10 +336,19 @@ inline bool testRoutingIsolation(){
  {const auto before=u.captureRouting();
   if(u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty()||u.patchChannel(0,3,-1).isEmpty()||u.setChannelBus(0,5).isEmpty()||u.setInsertKey(0,0,1).isEmpty())return fail(__LINE__);
   if(u.setAuxSendPre(0,0,true)||u.setFxSendPre(0,true)||u.setChannelKey(0,1)||u.declareLoopback(1,1).isEmpty())return fail(__LINE__);
+  if(u.allowLiveRoutingEdits.load()||u.stripRouteGuard().isEmpty())return fail(__LINE__);   // strip input/bus refused while LIVE by default
+  // Override: channel input and bus may change while LIVE, nothing else does; loops are still refused.
+  u.allowLiveRoutingEdits=true;
+  if(u.stripRouteGuard().isNotEmpty()||!u.canEditChannelRoutes()||u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty())return fail(__LINE__);
+  if(!u.routingWarnings().joinIntoString("|").contains("Allow live routing edits is ON"))return fail(__LINE__);
+  {const int ob=u.ch[0].bus.load();if(u.setChannelBus(0,5).isNotEmpty()||u.ch[0].bus.load()!=5)return fail(__LINE__);u.ch[0].bus=ob;}
+  u.routingLock=true;if(u.stripRouteGuard().isEmpty()||u.canEditChannelRoutes()||u.setChannelBus(0,5).isEmpty())return fail(__LINE__);u.routingLock=false;
+  u.allowLiveRoutingEdits=false;
   juce::String error;u.storeRoutingPreset(0,"Show");u.recallRoutingPreset(0,error);if(error.isEmpty())return fail(__LINE__);
   u.enabled=false;u.disarmAux();const auto file=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("pulse-routing-rec",".wav");
   if(u.stripRouteGuard().isNotEmpty())return fail(__LINE__);
-  if(!u.recordInputs(file))return fail(__LINE__);if(u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty()||u.stripRouteGuard().isEmpty())return fail(__LINE__);u.multitrack.stop();file.deleteFile();
+  if(!u.recordInputs(file))return fail(__LINE__);if(u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty()||u.stripRouteGuard().isEmpty())return fail(__LINE__);
+  u.allowLiveRoutingEdits=true;if(u.stripRouteGuard().isEmpty()||u.canEditChannelRoutes()||u.patchChannel(0,3,-1).isEmpty())return fail(__LINE__);u.allowLiveRoutingEdits=false;u.multitrack.stop();file.deleteFile();   // recording protection is mandatory
   u.routingLock=true;if(u.setBusOutput(3,4).isEmpty()||u.patchChannel(0,3,-1).isEmpty()||u.setAuxSendPre(0,0,true)||u.stripRouteGuard().isEmpty())return fail(__LINE__);u.routingLock=false;
   if(!(u.captureRouting()==before))return fail(__LINE__);
   if(u.setBusOutput(3,4).isNotEmpty())return fail(__LINE__);}   // idle and unlocked: allowed

@@ -517,6 +517,7 @@ public:
  // Pre-fader (true) or post-fader (false, the pre-Phase-4 behaviour) for each bus's AUX sends and its reverb/delay sends.
  // Pre-fader sends follow the bus mute but not its fader, pan or solo.
  std::array<std::atomic<bool>,B*pulse::auxMixCount> auxSendPre{};std::array<std::atomic<bool>,B> fxSendPre{};
+ std::atomic<bool> allowLiveRoutingEdits{false};  // operator override: channel input patch / bus assignment while LIVE. Never saved, never set automatically.
  std::atomic<bool> routingLock{false};            // operator lock: refuses every routing edit, even when idle
  std::atomic<unsigned> brokenBusCycles{0};        // audio thread: snapshots that needed a cycle broken (should stay 0)
  std::array<std::atomic<float>,pulse::routing::activityInputs> inputActivity{};   // audio thread: per-input block peak
@@ -528,7 +529,12 @@ public:
  bool recordingActive(){const ScopedLock lock(recordLock);return writer!=nullptr||multitrack.active()||trackRecorder.active();}
  // Mixer-strip input and bus selectors: refused while recording or locked, and when they would close a feedback loop.
  // While LIVE they keep their pre-Phase-4 behaviour (deliberate console edits); the routing lock prevents them too.
- String stripRouteGuard(){if(routingLock.load())return routingLockedMessage();if(recordingActive())return "Recording is running: stop it before changing input or bus routes.";return feedbackLoop();}
+ // Channel input patch and bus assignment from the mixer strips. Refused while LIVE unless the operator turned on
+ // "Allow live routing edits"; lock, recording and feedback protection always apply.
+ String stripRouteGuard(){if(routingLock.load())return routingLockedMessage();if(recordingActive())return "Recording is running: stop it before changing input or bus routes.";
+  if(enabled.load()&&!allowLiveRoutingEdits.load())return "LIVE is on: channel input and bus changes are blocked. Turn LIVE off, or turn on Allow live routing edits (Routing > Buses & flow).";return feedbackLoop();}
+ // Same rule for the Routing Matrix grid, the Input Patch page and the engine API (patchChannel / setChannelBus).
+ bool canEditChannelRoutes(){if(canEditRouting())return true;return allowLiveRoutingEdits.load()&&!routingLock.load()&&!recordingActive();}
  static String routingLockedMessage(){return "Routing is locked: stop LIVE, playback and recording, and release the routing lock, to change routes.";}
  std::array<int,B> busTargets()const{std::array<int,B> t{};for(int b=0;b<B;++b)t[(size_t)b]=busOutput[(size_t)b].load(std::memory_order_relaxed);return t;}
  bool directCovers(int bus,int channel)const{const int f=busDirect[(size_t)bus].first.load(std::memory_order_relaxed);return f>=0&&channel>=0&&(channel==f||(!busDirect[(size_t)bus].mono.load(std::memory_order_relaxed)&&channel==f+1));}
@@ -576,13 +582,13 @@ public:
   s.keySource=input;return {};}
  // Channel input patch with feedback protection (left / right: physical or virtual inputs, -1 = none).
  String patchChannel(int channel,int left,int right){
-  if(!canEditRouting())return routingLockedMessage();
+  if(!canEditChannelRoutes())return routingLockedMessage();
   if(channel<0||channel>=channelCount()||left<-1||right<-1)return "Invalid input.";
   auto& c=ch[channel];const int ol=c.source.load(),orr=c.rightSource.load();c.source=left;c.rightSource=left<0?-1:right;
   if(auto loop=feedbackLoop();loop.isNotEmpty()){c.source=ol;c.rightSource=orr;return loop;}
   return {};}
  String setChannelBus(int channel,int bus){
-  if(!canEditRouting())return routingLockedMessage();
+  if(!canEditChannelRoutes())return routingLockedMessage();
   if(channel<0||channel>=channelCount()||bus<0||bus>=B)return "Invalid bus.";
   const int old=ch[channel].bus.load();ch[channel].bus=bus;if(auto loop=feedbackLoop();loop.isNotEmpty()){ch[channel].bus=old;return loop;}return {};}
  // Loopback inputs: the interface returns a physical output on an input (e.g. a driver loopback or a patch cable).
@@ -665,6 +671,7 @@ public:
  // ---- Warnings: unavailable devices and conflicting routes ----
  StringArray routingWarnings()const{
   StringArray w;auto* d=devices.getCurrentAudioDevice();
+  if(allowLiveRoutingEdits.load())w.add("Allow live routing edits is ON: channel inputs and buses can change while LIVE.");
   if(!d||deviceFault.load())w.add("No running audio device: hardware inputs and outputs are unavailable.");
   const auto ins=d?d->getActiveInputChannels():BigInteger(),outs=d?d->getActiveOutputChannels():BigInteger();
   auto inputOk=[&](int i){return i<0||(i>=pulse::LiveInstrument::inputIndex)||(d&&ins[i]);};

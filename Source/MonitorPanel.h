@@ -22,7 +22,7 @@ public:
  // Lean UI: periodic refresh repaints only when a drawn value changes.
  void refresh(){
   pulse::DisplaySignature s;const float peak=e.peak.load();
-  s.flag(compact).integer(mixMode).flag(e.enabled.load()).db(peak).flag(peak>=.99f).num(e.shortLufs.load(),.1);
+  s.flag(compact).integer(mixMode).flag(e.enabled.load()).flag(e.allowLiveRoutingEdits.load()).db(peak).flag(peak>=.99f).num(e.shortLufs.load(),.1);
   if(!compact)for(int i=0;i<B;++i)s.text(names[i]).db(e.busPeak[i].load());
   gate.repaintIfChanged(*this,s);
  }
@@ -38,9 +38,9 @@ public:
    int meterHeight=std::min(146,std::max(0,r.getHeight()-112));auto meter=r.removeFromTop(meterHeight).withSizeKeepingCentre(10,meterHeight); 
    if(!meter.isEmpty()){g.setColour(Colour(0xff243445));g.fillRoundedRectangle(meter.toFloat(),3);float v=jlimit(0.f,1.f,(Decibels::gainToDecibels(peak,-60.f)+60.f)/60.f);g.setColour(peak>=.99f?Colours::orange:PulseTheme::cyan);if(v>0)g.fillRoundedRectangle(meter.removeFromBottom((int)(meter.getHeight()*v)).toFloat(),3);}
    line(peak>0?dbText(peak):String("-inf"),11,PulseTheme::text,17,true);line("dBFS",9,PulseTheme::muted,13);
-   r.removeFromTop(5);line(mixMode==1?"MAN":mixMode==2?"AST":mixMode==4?"HYB":"AUTO",10,PulseTheme::cyan,19,true);line(e.enabled.load()?"LIVE":"OFF",10,e.enabled.load()?Colour(0xff53d69a):PulseTheme::muted,18,true);return;
+   r.removeFromTop(5);line(mixMode==1?"MAN":mixMode==2?"AST":mixMode==4?"HYB":"AUTO",10,PulseTheme::cyan,19,true);line(e.enabled.load()?"LIVE":"OFF",10,e.enabled.load()?Colour(0xff53d69a):PulseTheme::muted,18,true);if(e.allowLiveRoutingEdits.load())line("RTE EDIT",9,Colours::orange,16,true);return;
   }
-  line("MONITOR",12,PulseTheme::text,24,true);r.removeFromTop(5);
+  line("MONITOR",12,PulseTheme::text,24,true);if(e.allowLiveRoutingEdits.load())line("LIVE ROUTING EDITS ALLOWED",10,Colours::orange,17,true);r.removeFromTop(5);
   line("OUTPUT",10,PulseTheme::muted,16,true);
   line(dbText(peak)+" dBFS",18,peak>=.99f?Colours::orange:PulseTheme::cyan,25,true);
   horizontalMeter(g,r.removeFromTop(9).reduced(0,1),peak);line(lufs>-99?String(lufs,1)+" LUFS short-term":"LUFS — waiting for audio",11,PulseTheme::muted,19);
