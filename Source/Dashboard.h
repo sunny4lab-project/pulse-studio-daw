@@ -41,8 +41,10 @@ public:
  static int contentHeight(int width){return width<540?1290:744;}
  void resized()override{
   auto r=getLocalBounds().reduced(2);constexpr int gap=10;
+  // Operator-approved (2026-12-10, design/UI_PARITY.md): Getting started is the first card, full width, above every other panel.
+  steps=r.removeFromTop(getWidth()<540?150:124);r.removeFromTop(gap);
   if(getWidth()<540){session=r.removeFromTop(220);r.removeFromTop(gap);output=r.removeFromTop(220);r.removeFromTop(gap);bus=r.removeFromTop(350);r.removeFromTop(gap);markers=r.removeFromTop(240);}
-  else{auto top=r.removeFromTop(220);session=top.removeFromLeft((top.getWidth()-gap)/2);top.removeFromLeft(gap);output=top;r.removeFromTop(gap);auto row=r.removeFromTop(350);bus=row.removeFromLeft((row.getWidth()-gap)/2);row.removeFromLeft(gap);markers=row;}r.removeFromTop(gap);steps=r.removeFromTop(getWidth()<540?150:124);
+  else{auto top=r.removeFromTop(220);session=top.removeFromLeft((top.getWidth()-gap)/2);top.removeFromLeft(gap);output=top;r.removeFromTop(gap);auto row=r.removeFromTop(350);bus=row.removeFromLeft((row.getWidth()-gap)/2);row.removeFromLeft(gap);markers=row;}
   {auto a=steps.reduced(10).withTrimmedTop(34);const int w=a.getWidth()/3;for(auto* b:{&stepAudio,&stepInputs,&stepMixer}){auto c=a.removeFromLeft(w).reduced(6,0);b->setBounds(c.removeFromBottom(30).removeFromLeft(std::min(170,c.getWidth())));}}
   auto buttons=session.reduced(10).removeFromBottom(32);arrangement.setBounds(buttons.removeFromLeft(std::min(132,buttons.getWidth()/2)).reduced(1));mixer.setBounds(buttons.removeFromLeft(std::min(95,buttons.getWidth())).reduced(1));
  }
