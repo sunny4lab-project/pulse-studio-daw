@@ -42,7 +42,7 @@ Status words:
 | Multiple independent virtual instruments | Verified | Eight-slot rack: MIDI assignment, tracks, routing, gain/pan/mute/solo, editors, state recall, automation, crash isolation: `testInstrumentRack` (MIDI-01). |
 | Tempo changes in quantized transitions | Verified | Tempo map for cues, markers, scenes and click: `testTempoTransitions`, DSP tests (LAUNCH-01). |
 | Flexible audio device channel configuration (DEV-02) | Verified | `testAudioDeviceChannels`, `testHardwareAssignment`; CI run 48595485727 at `010ff98` (branch `audio-device-channel-config`, not merged). Remaining: real-driver check (HARDWARE_ACCEPTANCE §1b). |
-| Independent Control Room monitoring (Phase 3) | Implemented | Local only: `testControlRoom`, `testBroadcastProgramMaster` (CR-P3-01). Missing: CI run on branch `phase3-control-room`. |
+| Independent Control Room monitoring (Phase 3) | Verified on branch `phase3-control-room` | `testControlRoom`, `testBroadcastProgramMaster` (CR-P3-01); CI runs [48586909463](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48586909463) (`c4d9f5b`) and [48593669949](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48593669949) (`1f9bc4e`). Not merged. |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
