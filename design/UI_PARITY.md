@@ -62,7 +62,7 @@ Applies to input channels, buses, master and the Arrangement timeline mixer (sha
 - **Plugin Manager:** insert-rack rows use the strip slot language (dashed empty slot; lime / amber / red status pip with name and state). "< Back to Mixer" appears only when opened from the Mixer.
 - **Arrangement:** Timeline / Stem playback / Record inputs / Stop inputs / Hide mixer share the page-title row (three rows of controls become two). Track-header M / S are 22 x 20 px, 10.5 px bold, with the strip mute/solo colours.
 - **Broadcast:** Selected channel, Broadcast analysis and Signal flow are standard cards.
-- **Dashboard:** Getting started card (connect interface → create mixer inputs → mix or arrange), steps tick when done.
+- **Dashboard:** Getting started card (connect interface → create mixer inputs → mix or arrange), steps tick when done. Placement: first card, full width (see "Operator-approved Dashboard placement", 2026-12-10).
 - **Text:** `PulseTheme::font()` has a 10 px floor; remaining fixed 9 px text raised to 10 px. Page titles are 15 px bold.
 - **Status bar:** driver field is blank while offline (the left field already says so); offline hint reads "Connect an audio interface to monitor".
 
@@ -84,3 +84,10 @@ Compared Figma frames 02-12 (Live Performance, Plugin Manager, AI Engineer, Broa
 - **Corrected (AI Engineer frame):** the review flow — proposed changes with their reason, **Preview changes** (lime) / **Keep current mix**, an ask box with **Send** at the bottom, "read-only until approved" — is now the AI Control Room card. The native mode, loudness, frequency balance, recommendations and channel analysis cards stay.
 - **Not changed, by approval:** the frames' numbered rail, FORM studio header, File/Edit/View/Track menu, Collaborate/Export, session selector and key display are superseded by Option C navigation and the approved header (2026-12-05, 2026-12-07); Audio Devices and External Audio are Settings tabs.
 - **Not changed, truthful content:** frame sample content (Live clip-launch grid and macros, Mastering waveform with glue/tape/true-peak cards and delivery menus, scene thumbnails) shows features the native pages implement differently (setlist and cue launcher with DCA and stage outputs; master chain with sends and limiter; scene list with recall guards). Replacing them would remove working functions or show sample values, which this contract forbids. Native cards, channel strips and collapsible sections keep the approved styling.
+
+### Operator-approved Dashboard placement (2026-12-10)
+
+- **Requirement:** the **Getting started** card is the first card on the Dashboard, directly below the page title row and above every other panel. It spans the full content width at every supported window size (verified at 864, 1360 and 1700 px windows with `--capture-ui`) and in the narrow single-column layout.
+- The card keeps its three steps (Connect an audio interface → Create mixer inputs → Mix or arrange), their buttons (Open audio devices, Create mixer inputs, Open mixer), the completion dots and the same actions. Card height is unchanged (124 px, 150 px below 540 px content width).
+- The other panels keep their relative order and sizes below it: Session overview and Output & live state, then Bus overview and Session markers (stacked in that order in the narrow layout). Total Dashboard content height is unchanged; the page scrolls as before when the window is shorter.
+- This supersedes the earlier placement of Getting started at the bottom of the Dashboard (Page polish, 2026-12-07). Do not move it back without operator approval.
