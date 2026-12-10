@@ -43,6 +43,23 @@ do not qualify other hardware, and other hardware does not need them.
 enabled channel names and counts are correct. No silent device substitution or
 unexpected LIVE activation occurs.
 
+## 1b. Channel configuration (DEV-02)
+
+1. With LIVE off, connect with In / out set to 0 / 2 (output only), then 2 / 0
+   (input only), then full duplex. On separate-endpoint backends (WASAPI,
+   Core Audio, ALSA) also try a different input and output device.
+2. Open **Channels...**, switch off output 1-2 and switch on a later pair, Apply.
+   Check that LIVE is still off, the Main route did not move to another pair
+   (Routing still shows the old pair; nothing plays on the new pair), and the
+   Hardware channel assignment shows the enabled names and counts.
+3. On ASIO, select inputs and outputs that are not the first channels (for example
+   inputs 5-6 and outputs 3-4) and Apply.
+4. Switch to another interface and back: its own channels, rate and buffer return.
+5. Record any refusal or clamped channel set exactly as the setup card reports it.
+
+**Pass:** every configuration the driver accepts opens as requested, limits are
+named in the setup card, routes keep their physical channels, LIVE stays off.
+
 ## 2. Input channels and independent routing
 
 1. With LIVE off, use **Create mixer inputs** to create muted strips for enabled

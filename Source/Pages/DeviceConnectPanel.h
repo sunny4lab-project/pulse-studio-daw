@@ -2,7 +2,11 @@
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseCard.h"
 #include "../UI/ChromeCache.h"
+#include "ChannelSelectionPanel.h"
 // Preflight screen: selecting a driver or endpoint never opens it.
+// Inputs and outputs are independent: either device may be <none> (separate-endpoint
+// backends) and either channel count may be 0. "Channels..." enables individual physical
+// channels on the running device. Backend limitations are stated in the report area.
 // Opening is explicit so the user can choose a compatible rate and buffer first.
 //
 // Layout ("hardware front panel", operator-approved option C): a recessed status display
@@ -14,10 +18,14 @@ class DeviceConnectPanel final : public juce::Component {
   juce::Label header, note;
   std::array<juce::Label, 7> labels;
   juce::TextEditor report;
-  juce::TextButton refresh{"Refresh"}, connect{"Connect"}, advanced{"Advanced settings"}, back{"Back to connection"};
+  juce::TextButton refresh{"Refresh"}, connect{"Connect"}, advanced{"Advanced settings"}, back{"Back to connection"}, channels{"Channels..."};
   juce::StringArray backendNames, inputNames, outputNames;
   std::unique_ptr<juce::AudioDeviceSelectorComponent> selector;
   bool shared = false, embedded = false;
+  // Saved channel selection for the selected endpoints (device-specific preference), used by
+  // Connect until the operator edits the counts.
+  std::optional<pulse::devcfg::Request> preference;
+  bool applyingPreference = false;
   // Status display
   juce::Rectangle<int> display;
   juce::String statusDevice, statusFormat, statusState;
@@ -58,8 +66,61 @@ class DeviceConnectPanel final : public juce::Component {
       input.setSelectedId(idx >= 0 ? idx + 2 : 1, juce::dontSendNotification);
     }
     input.setEnabled(!shared);
-    connect.setEnabled(!outputNames.isEmpty());
+    input.setTooltip(shared ? backend.getText() + " uses one driver for inputs and outputs: the input device follows the selected driver. Set input channels to 0 for output-only."
+                            : juce::String("Input device, or <none> for output-only operation"));
+    output.setTooltip(shared ? juce::String("Driver (inputs and outputs)") : juce::String("Output device, or <none> for input-only operation"));
+    connect.setEnabled(!outputNames.isEmpty() || !inputNames.isEmpty());
+    loadPreference();
     updateStatus();
+  }
+  juce::String selectedInput() const { return shared ? selectedName(output, outputNames) : selectedName(input, inputNames); }
+  juce::String selectedOutput() const { return selectedName(output, outputNames); }
+  // Restores the last working rate, buffer and channels of the selected endpoints.
+  void loadPreference() {
+    preference.reset();
+    const auto in = selectedInput(), out = selectedOutput();
+    if (in.isEmpty() && out.isEmpty())
+      return;
+    preference = e.devicePreferences.find(backend.getText(), shared ? out : in, out);
+    if (!preference)
+      return;
+    applyingPreference = true;
+    sampleRate.setText(preference->sampleRate > 0 ? juce::String(preference->sampleRate, 0) : juce::String("Driver default"), juce::dontSendNotification);
+    bufferSize.setText(preference->bufferSize > 0 ? juce::String(preference->bufferSize) : juce::String("Driver default"), juce::dontSendNotification);
+    inputCount.setText(juce::String(preference->inputs.countNumberOfSetBits()), juce::dontSendNotification);
+    outputCount.setText(juce::String(preference->outputs.countNumberOfSetBits()), juce::dontSendNotification);
+    applyingPreference = false;
+  }
+  bool selectionDiffersFromDevice() {
+    const auto now = e.devices.getAudioDeviceSetup();
+    const auto in = selectedInput(), out = selectedOutput();
+    return backend.getText() != e.devices.getCurrentAudioDeviceType() || (out.isNotEmpty() && out != now.outputDeviceName) || (in.isNotEmpty() && in != now.inputDeviceName);
+  }
+  juce::String limitationText() {
+    juce::String text = pulse::devcfg::backendNote(selectedType());
+    if (preference)
+      text << "\nSaved for this device: inputs " << pulse::devcfg::channelList(preference->inputs) << ", outputs " << pulse::devcfg::channelList(preference->outputs)
+           << ". Connect restores them; change the counts to start from channel 1 instead.";
+    return text;
+  }
+  // The request Connect will make: the saved channel selection when it still applies, else the first N channels.
+  pulse::devcfg::Request request() {
+    pulse::devcfg::Request r;
+    r.type = backend.getText();
+    r.outputDevice = selectedOutput();
+    r.inputDevice = selectedInput();
+    r.sampleRate = sampleRate.getText().getDoubleValue();
+    r.bufferSize = bufferSize.getText().getIntValue();
+    const int ni = r.inputDevice.isEmpty() ? 0 : juce::jmax(0, inputCount.getText().getIntValue());
+    const int no = r.outputDevice.isEmpty() ? 0 : juce::jmax(0, outputCount.getText().getIntValue());
+    if (preference && preference->inputs.countNumberOfSetBits() == ni && preference->outputs.countNumberOfSetBits() == no) {
+      r.inputs = preference->inputs;
+      r.outputs = preference->outputs;
+    } else {
+      r.inputs = pulse::devcfg::firstChannels(ni);
+      r.outputs = pulse::devcfg::firstChannels(no);
+    }
+    return r;
   }
   void inventory() {
     if (!e.canEditInserts()) {
@@ -76,18 +137,24 @@ class DeviceConnectPanel final : public juce::Component {
   }
   void showResult(const juce::String &error) {
     if (error.isNotEmpty()) {
-      report.setText(error + "\n\nTry the interface's default rate/buffer, 2 inputs and 2 outputs. Close other audio applications, check the "
-                             "manufacturer's driver and hardware clock, then retry. No alternate device will be opened automatically.",
+      report.setText(error + "\n\nThe driver or the operating system refused this configuration. Try the interface's default rate and buffer, "
+                             "or a different channel selection. Close other audio applications, check the manufacturer's driver and hardware clock, "
+                             "then retry. No alternate device will be opened automatically.\n" + limitationText(),
                      false);
       updateStatus();
       return;
     }
     auto *d = e.devices.getCurrentAudioDevice();
     if (d && d->isPlaying())
-      report.setText("Connected. Verify routing, then enable LIVE manually.", false);
+      report.setText("Connected: " + pulse::devcfg::operationMode(d->getActiveInputChannels().countNumberOfSetBits(), d->getActiveOutputChannels().countNumberOfSetBits()) +
+                         ", inputs " + pulse::devcfg::channelList(d->getActiveInputChannels()) + ", outputs " + pulse::devcfg::channelList(d->getActiveOutputChannels()) +
+                         ". Verify routing, then enable LIVE manually." + (e.deviceNotice.isNotEmpty() ? "\n" + e.deviceNotice : juce::String()) +
+                         "\nUse Channels... to enable or disable individual hardware channels." + (selectionDiffersFromDevice() ? "\n\nSelected (not yet connected): " + limitationText() : juce::String()),
+                     false);
     else
-      report.setText("Choose the audio backend and output device, then Connect. No audio device is opened by selection alone.", false);
+      report.setText("Choose the audio backend and the input and/or output device, then Connect. No audio device is opened by selection alone.\n" + limitationText(), false);
     advanced.setEnabled(d && d->isPlaying());
+    updateChannelsButton();
     updateStatus();
   }
   void setAdvanced(bool enabled) {
@@ -103,7 +170,7 @@ class DeviceConnectPanel final : public juce::Component {
     for (auto &l : labels)
       l.setVisible(!enabled);
     labels[6].setVisible(false); // input and output counts share the "In / out" label
-    for (auto *c : std::array<juce::Component *, 4>{&report, &refresh, &connect, &advanced})
+    for (auto *c : std::array<juce::Component *, 5>{&report, &refresh, &connect, &advanced, &channels})
       c->setVisible(!enabled);
     if (embedded)
       advanced.setVisible(false);
@@ -146,13 +213,25 @@ public:
     choices(sampleRate, {"Driver default", "44100", "48000", "88200", "96000", "176400", "192000"}, 1);
     choices(bufferSize, {"Driver default", "64", "128", "256", "512", "1024", "2048"}, 1);
     choices(inputCount, {"0", "1", "2", "4", "8", "16", "24", "32", "48", "64", "128", "256"}, 3);
-    choices(outputCount, {"2", "4", "6", "8", "16", "24", "32", "48", "64", "128", "256"}, 1);
+    choices(outputCount, {"0", "1", "2", "4", "6", "8", "16", "24", "32", "48", "64", "128", "256"}, 3);
     outputCount.setEditableText(true);
     sampleRate.setEditableText(true);
     bufferSize.setEditableText(true);
     inputCount.setEditableText(true);
-    for (auto *box : {&input, &sampleRate, &bufferSize, &inputCount, &outputCount})
+    for (auto *box : {&sampleRate, &bufferSize})
       box->onChange = [this] { updateStatus(); };
+    for (auto *box : {&inputCount, &outputCount})
+      box->onChange = [this] {
+        if (!applyingPreference && preference) {
+          preference.reset(); // the operator chose counts: start from channel 1
+          showResult({});
+        }
+        updateStatus();
+      };
+    input.onChange = [this] {
+      loadPreference();
+      showResult({});
+    };
     report.setMultiLine(true);
     report.setReadOnly(true);
     report.setScrollbarsShown(true);
@@ -164,18 +243,23 @@ public:
     addAndMakeVisible(report);
     connect.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2f4227));
     connect.setColour(juce::TextButton::textColourOffId, PulseTheme::accent);
-    for (auto *b : {&refresh, &connect, &advanced, &back})
+    for (auto *b : {&refresh, &connect, &advanced, &back, &channels})
       addAndMakeVisible(*b);
+    channels.onClick = [this] { openChannels(); };
     refresh.setTooltip("Rescan audio backends and devices");
     back.setVisible(false);
     refresh.onClick = [this] { inventory(); };
-    backend.onChange = [this] { endpoints(); };
+    backend.onChange = [this] {
+      endpoints();
+      showResult({});
+    };
     output.onChange = [this] {
       if (shared) {
         int idx = inputNames.indexOf(selectedName(output, outputNames));
         input.setSelectedId(idx >= 0 ? idx + 2 : 1, juce::dontSendNotification);
       }
-      updateStatus();
+      loadPreference();
+      showResult({});
     };
     connect.onClick = [this] {
       if (!e.canEditInserts()) {
@@ -184,9 +268,7 @@ public:
       }
       if (beforeConnect)
         beforeConnect();
-      auto in = selectedName(input, inputNames), out = selectedName(output, outputNames);
-      auto error = e.openSelectedDevice(backend.getText(), in, out, sampleRate.getText().getDoubleValue(), bufferSize.getText().getIntValue(),
-                                        in.isEmpty() ? 0 : inputCount.getText().getIntValue(), outputCount.getText().getIntValue());
+      auto error = e.openDevice(request());
       advanced.setEnabled(error.isEmpty());
       showResult(error);
       if (afterConnect)
@@ -208,11 +290,69 @@ public:
       bufferSize.setText(juce::String(d->getCurrentBufferSizeSamples()), juce::dontSendNotification);
       inputCount.setText(juce::String(d->getActiveInputChannels().countNumberOfSetBits()), juce::dontSendNotification);
       outputCount.setText(juce::String(d->getActiveOutputChannels().countNumberOfSetBits()), juce::dontSendNotification);
+      preference.reset();
+      if (auto p = e.devicePreferences.find(backend.getText(), shared ? current.outputDeviceName : current.inputDeviceName, current.outputDeviceName))
+        if (p->inputs == d->getActiveInputChannels() && p->outputs == d->getActiveOutputChannels())
+          preference = p;
     }
     advanced.setEnabled(d && d->isPlaying());
     showResult(e.deviceError);
     setSize(610, 330);
   }
+  // Channels... needs the running device: channel names come from the driver, and selection
+  // alone never opens a driver.
+  void updateChannelsButton() {
+    auto *d = e.devices.getCurrentAudioDevice();
+    const bool online = d && d->isPlaying(), idle = e.canEditInserts();
+    channels.setEnabled(online && idle);
+    channels.setTooltip(!online ? "Connect the device first: channel names are read from the running driver (selecting a device never opens it)."
+                        : !idle ? "Turn LIVE off and stop playback or recording to change channels."
+                                : "Enable or disable individual input and output channels");
+  }
+  void openChannels() {
+    updateChannelsButton();
+    if (!channels.isEnabled())
+      return;
+    auto panel = std::make_unique<ChannelSelectionPanel>(e);
+    juce::Component::SafePointer<DeviceConnectPanel> safe(this);
+    panel->beforeApply = [safe] {
+      if (safe && safe->beforeConnect)
+        safe->beforeConnect();
+    };
+    panel->afterApply = [safe](const juce::String &error) {
+      if (!safe)
+        return;
+      safe->showResult(error);
+      if (safe->afterConnect)
+        safe->afterConnect();
+    };
+    juce::CallOutBox::launchAsynchronously(std::move(panel), channels.getScreenBounds(), nullptr);
+  }
+  // Test hooks: drive the selectors as the operator would.
+  bool selectForTest(const juce::String &type, const juce::String &in, const juce::String &out) {
+    int b = backendNames.indexOf(type);
+    if (b < 0)
+      return false;
+    backend.setSelectedId(b + 2, juce::sendNotificationSync);
+    int o = outputNames.indexOf(out), i = inputNames.indexOf(in);
+    output.setSelectedId(o >= 0 ? o + 2 : 1, juce::sendNotificationSync);
+    if (!shared)
+      input.setSelectedId(i >= 0 ? i + 2 : 1, juce::sendNotificationSync);
+    return true;
+  }
+  void setCountsForTest(int ins, int outs) {
+    inputCount.setText(juce::String(ins), juce::sendNotificationSync);
+    outputCount.setText(juce::String(outs), juce::sendNotificationSync);
+  }
+  void clickConnectForTest() { connect.onClick(); }
+  void rescanForTest() { inventory(); }
+  bool inputSelectorEnabled() const { return input.isEnabled(); }
+  bool channelsAvailable() const { return channels.isEnabled(); }
+  juce::String channelsTooltip() { return channels.getTooltip(); }
+  juce::String reportText() const { return report.getText(); }
+  juce::String inputTooltip() { return input.getTooltip(); }
+  bool hasSavedSelection() const { return preference.has_value(); }
+  pulse::devcfg::Request pendingRequest() { return request(); }
   // Recomputes the status display from the open device (if any) or the current selection.
   // Repaints only the display, and only when its text changes. Safe to call periodically.
   void updateStatus() {
@@ -233,7 +373,7 @@ public:
       const auto rate = sampleRate.getText().getDoubleValue(), buffer = (double)bufferSize.getText().getIntValue();
       format = (rate > 0 ? juce::String(rate / 1000.0, 1) + " kHz" : juce::String("default rate")) + "   " +
                (buffer > 0 ? juce::String((int)buffer) + " samples" : juce::String("default buffer")) + "   " +
-               (selectedName(input, inputNames).isEmpty() ? juce::String("0") : inputCount.getText()) + " in / " + outputCount.getText() + " out";
+               (selectedInput().isEmpty() ? juce::String("0") : inputCount.getText()) + " in / " + (selectedOutput().isEmpty() ? juce::String("0") : outputCount.getText()) + " out";
       state = e.deviceError.isNotEmpty() ? "ERROR" : "OFFLINE";
     }
     if (device == statusDevice && format == statusFormat && state == statusState && online == statusOnline)
@@ -312,6 +452,8 @@ public:
     connect.setBounds(actions.removeFromRight(std::min(96, actions.getWidth() / 2)));
     actions.removeFromRight(6);
     refresh.setBounds(actions.removeFromRight(std::min(90, actions.getWidth())));
+    actions.removeFromRight(6);
+    channels.setBounds(actions.removeFromRight(std::min(96, actions.getWidth())));
     if (!embedded) {
       actions.removeFromRight(6);
       advanced.setBounds(actions.removeFromLeft(std::min(150, actions.getWidth())));

@@ -1,5 +1,15 @@
 # Changelog
 
+## Audio device channel configuration, DEV-02 (branch `audio-device-channel-config`, not merged)
+
+- Audio devices: zero inputs or zero outputs are allowed (input-only, output-only, full duplex); either device can be `<none>` on backends with separate endpoints, and input and output devices can differ.
+- **Channels...** in the Audio interface card switches individual physical input and output channels on or off on the running device, including independent inputs and outputs inside one ASIO driver. Keyboard: arrows and Return.
+- The setup card states backend limits (one driver for both directions on ASIO), shows driver refusals verbatim, names channels a driver did not enable and outputs without a stereo partner. If a channel change is refused, the previous selection is reopened with LIVE off.
+- Hardware channel assignment lists every enabled input with its mixer channel(s), strips whose input is switched off, and the enabled outputs with names and counts (previously empty until mixer channels existed).
+- Each interface remembers its own channels, rate and buffer (`audio-device-preferences.xml`).
+- Routes now address physical channels: switching other channels on or off never moves a route; a route on a disabled channel stays assigned and silent. Opening or reconfiguring never enables LIVE or arms an output.
+- New native groups `testAudioDeviceChannels` and `testHardwareAssignment` (virtual test backends). Native 50/50 locally.
+
 ## Phase 3: Independent Control Room monitoring (branch `phase3-control-room`, not merged)
 
 - Extends the existing Control Room (Broadcast Control → Control Room tab): Main Stereo before / after the master as sources besides Broadcast before / after mastering, destinations 1-3 and the external return; speaker sets A / B / C (one plays at a time) and a dedicated headphone pair with its own level and mute; PFL / AFL of Main channels and buses besides the broadcast ones; cue to headphones only or to speakers too; Solo Clear; dim depth; correlation and mono-compatibility meter; reference listening level; six monitoring presets; route status (Ready / Missing / In use / No device) on named hardware channels.

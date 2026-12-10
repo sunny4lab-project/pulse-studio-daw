@@ -13,6 +13,7 @@
 #include "TimelineSource.h"
 #include "MixIntelligence.h"
 #include "OutputMix.h"
+#include "AudioChannelConfig.h"
 #include "ControlRoom.h"
 #include "InsertRack.h"
 #include "MultitrackRecorder.h"
@@ -399,35 +400,86 @@ public:
   enabled=false;disarmAux();if(saved)deviceError=devices.initialise(2,2,saved.get(),false);devices.addAudioCallback(this);
  }
  // Open exactly the selected endpoints without first opening a default device.
+ // Count-based entry point: the first N inputs and outputs (either may be 0).
  String openSelectedDevice(const String& type,const String& input,const String& output,double sampleRate,int bufferSize,int inputCount,int outputCount){
+  if(inputCount<0||outputCount<0||inputCount>pulse::devcfg::maxChannels||outputCount>pulse::devcfg::maxChannels)return "Select valid channel counts.";
+  pulse::devcfg::Request r;r.type=type;r.inputDevice=input;r.outputDevice=output;r.sampleRate=sampleRate;r.bufferSize=bufferSize;
+  r.inputs=pulse::devcfg::firstChannels(input.isEmpty()?0:inputCount);r.outputs=pulse::devcfg::firstChannels(output.isEmpty()?0:outputCount);
+  return openDevice(r);
+ }
+ // Opens one explicit configuration: independent input/output devices where the backend
+ // allows it, any individual channels on each side, zero inputs or zero outputs.
+ // Never enables LIVE, never arms an output, never changes a route.
+ String openDevice(pulse::devcfg::Request r){
   if(!canEditInserts())return "Stop live monitoring, playback and recording first.";
-  if(output.isEmpty()||outputCount<2||outputCount>pulse::maxOutputChannels||inputCount<0||inputCount>4096||sampleRate<0||bufferSize<0)return "Select an output device and valid channel counts.";
-  bool found=false;
-  for(auto* t:devices.getAvailableDeviceTypes())if(t->getTypeName()==type){
-   if(!t->getDeviceNames(false).contains(output)||(input.isNotEmpty()&&!t->getDeviceNames(true).contains(input)))return "The selected device is no longer listed. Refresh devices.";
-   found=true;break;
-  }
-  if(!found)return "Selected audio backend is unavailable.";
-  XmlElement xml("DEVICESETUP");xml.setAttribute("deviceType",type);xml.setAttribute("audioInputDeviceName",input);xml.setAttribute("audioOutputDeviceName",output);
-  if(sampleRate>0)xml.setAttribute("audioDeviceRate",sampleRate);
-  if(bufferSize>0)xml.setAttribute("audioDeviceBufferSize",bufferSize);
-  BigInteger ins,outs;if(input.isNotEmpty()&&inputCount>0)ins.setRange(0,inputCount,true);outs.setRange(0,outputCount,true);
-  xml.setAttribute("audioDeviceInChans",ins.toString(2));xml.setAttribute("audioDeviceOutChans",outs.toString(2));
-  enabled=false;disarmAux();devices.closeAudioDevice();deviceFault=false;deviceFaultNotice=false;
-  auto error=devices.initialise(2,2,&xml,false);
+  AudioIODeviceType* type=nullptr;for(auto* t:devices.getAvailableDeviceTypes())if(t->getTypeName()==r.type)type=t;
+  if(r.type.isNotEmpty()&&!type)return "Selected audio backend is unavailable.";
+  const bool shared=type&&!type->hasSeparateInputsAndOutputs();
+  const auto selected=r; // preference key: the endpoints the operator chose
+  if(shared){const auto name=r.outputDevice.isNotEmpty()?r.outputDevice:r.inputDevice;r.inputDevice=r.outputDevice=name;}
+  if(auto invalid=pulse::devcfg::validate(r);invalid.isNotEmpty())return invalid; // checked as selected, before unused endpoints are dropped
+  if(!shared){if(r.inputs.isZero())r.inputDevice.clear();if(r.outputs.isZero())r.outputDevice.clear();} // an unused endpoint is not opened
+  if(auto invalid=pulse::devcfg::validate(r);invalid.isNotEmpty())return invalid;
+  if((r.outputDevice.isNotEmpty()&&!type->getDeviceNames(false).contains(r.outputDevice)&&!(shared&&type->getDeviceNames(true).contains(r.outputDevice)))
+   ||(!shared&&r.inputDevice.isNotEmpty()&&!type->getDeviceNames(true).contains(r.inputDevice)))return "The selected device is no longer listed. Refresh devices.";
+  XmlElement xml("DEVICESETUP");xml.setAttribute("deviceType",r.type);xml.setAttribute("audioInputDeviceName",r.inputDevice);xml.setAttribute("audioOutputDeviceName",r.outputDevice);
+  if(r.sampleRate>0)xml.setAttribute("audioDeviceRate",r.sampleRate);
+  if(r.bufferSize>0)xml.setAttribute("audioDeviceBufferSize",r.bufferSize);
+  xml.setAttribute("audioDeviceInChans",r.inputs.toString(2));xml.setAttribute("audioDeviceOutChans",r.outputs.toString(2));
+  enabled=false;disarmAux();devices.closeAudioDevice();deviceFault=false;deviceFaultNotice=false;deviceNotice.clear();
+  auto error=devices.initialise(0,0,&xml,false);
   auto* d=devices.getCurrentAudioDevice();
   if(error.isEmpty()&&(!d||!d->isOpen()||!d->isPlaying()))error="The driver did not enter a running state.";
-  if(error.isEmpty()&&d->getActiveOutputChannels().countNumberOfSetBits()<2)error="The device did not enable a stereo output pair.";
-  if(error.isNotEmpty()){devices.closeAudioDevice();deviceError=type+" | "+output+" | "+String(sampleRate,0)+" Hz | "+String(bufferSize)+" samples | requested "+String(inputCount)+" in / "+String(outputCount)+" out: "+error;return deviceError;}
+  if(error.isNotEmpty()){devices.closeAudioDevice();deviceError=r.type+" | in: "+(r.inputDevice.isEmpty()?String("<none>"):r.inputDevice)+" | out: "+(r.outputDevice.isEmpty()?String("<none>"):r.outputDevice)+" | "+String(r.sampleRate,0)+" Hz | "+String(r.bufferSize)+" samples | requested inputs "+pulse::devcfg::channelList(r.inputs)+", outputs "+pulse::devcfg::channelList(r.outputs)+": "+error;return deviceError;}
+  enabled=false;disarmAux(); // opening a device never activates an output
+  const auto actualIn=d->getActiveInputChannels(),actualOut=d->getActiveOutputChannels();
+  deviceNotice=pulse::devcfg::compareWithRequest(r,actualIn,actualOut);
+  if(auto stereo=pulse::devcfg::stereoNote(actualOut);stereo.isNotEmpty())deviceNotice<<(deviceNotice.isEmpty()?"":"\n")<<stereo;
+  auto remembered=selected;remembered.inputs=actualIn;remembered.outputs=actualOut;remembered.sampleRate=d->getCurrentSampleRate();remembered.bufferSize=d->getCurrentBufferSizeSamples();
+  if(shared)remembered.inputDevice=remembered.outputDevice=r.outputDevice;
+  devicePreferences.remember(remembered);
   deviceError.clear();return {};
  }
+ // Reopens the running device with a new channel selection (same backend, endpoints, rate and buffer).
+ // If the driver refuses, the previous selection is reopened with LIVE off and the refusal is reported.
+ String applyChannelSelection(const BigInteger& inputs,const BigInteger& outputs){
+  if(!canEditInserts())return "Stop live monitoring, playback and recording first.";
+  auto* d=devices.getCurrentAudioDevice();if(!d||!d->isPlaying())return "Connect an audio device first.";
+  const auto setup=devices.getAudioDeviceSetup();pulse::devcfg::Request r,previous;
+  r.type=devices.getCurrentAudioDeviceType();r.inputDevice=setup.inputDeviceName;r.outputDevice=setup.outputDeviceName;r.sampleRate=d->getCurrentSampleRate();r.bufferSize=d->getCurrentBufferSizeSamples();
+  previous=r;previous.inputs=d->getActiveInputChannels();previous.outputs=d->getActiveOutputChannels();
+  r.inputs=inputs;r.outputs=outputs;
+  if(auto invalid=pulse::devcfg::validate(r);invalid.isNotEmpty())return invalid;
+  auto error=openDevice(r);if(error.isEmpty())return {};
+  if(openDevice(previous).isEmpty()){deviceError=error;return error+"\nThe previous channel selection was reopened. LIVE remains off.";}
+  return error;
+ }
+ pulse::devcfg::Preferences devicePreferences{deviceSettingsFile().getSiblingFile("audio-device-preferences.xml")};
+ String deviceNotice; // driver limitations found by the last explicit open; shown with the device setup
+ // Routing index list: entry i is physical channel i, so a route keeps its hardware channel when
+ // other channels are enabled or disabled. Disabled channels inside the range are marked.
  StringArray activeChannelNames(bool input){
   StringArray result;auto* d=devices.getCurrentAudioDevice();if(!d)return result;
   auto names=input?d->getInputChannelNames():d->getOutputChannelNames();
   auto mask=input?d->getActiveInputChannels():d->getActiveOutputChannels();
-  for(int i=mask.findNextSetBit(0);i>=0;i=mask.findNextSetBit(i+1))
-   result.add(String(i+1)+" | "+(i<names.size()?names[i]:String(input?"Input":"Output")));
+  const int span=mask.isZero()?0:std::min(mask.getHighestBit()+1,pulse::devcfg::maxChannels);
+  for(int i=0;i<span;++i)result.add(String(i+1)+" | "+(i<names.size()?names[i]:String(input?"Input":"Output"))+(mask[i]?"":" (disabled)"));
   return result;
+ }
+ // Only the enabled hardware channels, "number | driver name", for display and counts.
+ StringArray enabledChannelNames(bool input){
+  StringArray result;auto* d=devices.getCurrentAudioDevice();if(!d)return result;
+  auto names=input?d->getInputChannelNames():d->getOutputChannelNames();
+  auto mask=input?d->getActiveInputChannels():d->getActiveOutputChannels();
+  for(int i=mask.findNextSetBit(0);i>=0&&i<pulse::devcfg::maxChannels;i=mask.findNextSetBit(i+1))result.add(String(i+1)+" | "+(i<names.size()?names[i]:String(input?"Input":"Output")));
+  return result;
+ }
+ bool channelEnabled(bool input,int physical){auto* d=devices.getCurrentAudioDevice();if(!d||physical<0)return false;return (input?d->getActiveInputChannels():d->getActiveOutputChannels())[physical];}
+ // Physical-order expansion of the driver's packed channel arrays (see AudioChannelConfig.h).
+ pulse::devcfg::ChannelMap inputMap,outputMap;std::vector<const float*> physicalIn;std::vector<float*> physicalOut;const float* const* deviceIn=nullptr;int deviceInputs=0;
+ void configureChannelMaps(const BigInteger& inputs,const BigInteger& outputs){
+  inputMap.configure(inputs);outputMap.configure(outputs,pulse::maxOutputChannels);
+  physicalIn.assign((size_t)inputMap.span,nullptr);physicalOut.assign((size_t)outputMap.span,nullptr);
  }
  // Read-only inventory of the backends registered by JUCE. Scanning is
  // explicit and idle-only, because some vendor drivers can block on enumeration.
@@ -453,7 +505,7 @@ public:
   StringArray names;for(auto* type:devices.getAvailableDeviceTypes())names.add(type->getTypeName());return names;
  }
  ~Engine() override {devices.removeAudioCallback(this);devices.removeMidiInputDeviceCallback({},&midiRouter);for(auto& i:instruments)i->unload(); trackRecorder.stop();multitrack.stop();broadcastRecorder.stop();stopRecord(); setTransportSource(nullptr); stemDisk.stopThread(2000);disk.stopThread(2000);}
- void audioDeviceAboutToStart(AudioIODevice* d) override {for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();enabled=false;deviceFault=false;disarmAux();for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();}
+ void audioDeviceAboutToStart(AudioIODevice* d) override {configureChannelMaps(d->getActiveInputChannels(),d->getActiveOutputChannels());for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();enabled=false;deviceFault=false;disarmAux();for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();}
  void audioDeviceError(const String&) override {trackRecorder.invalidate();multitrack.invalidate();broadcastRecorder.invalidate();deviceFault=true;deviceFaultNotice=true;enabled=false;disarmAux();peak=0;rms=0;}
  void audioDeviceStopped() override {masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}++deviceStopSerial;monitorAvailable=false;headphoneAvailable=false;for(auto& a:speakerAvailable)a=false;monitorPeakL=0;monitorPeakR=0;headphonePeakL=0;headphonePeakR=0;monitorCorrelation.reset();enabled=false;multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;disarmAux();for(auto& a:auxAvailable)a=false;for(auto& p:auxPeak)p=0;peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
  // Bypass costly per-sample DSP and plugin processing for silent strips, while
@@ -614,12 +666,12 @@ public:
  }
  // Destination stage, after the Broadcast 2/3 copies were taken: mono fold, trim (never above unity) and mute,
  // ramped over the block; signal and clip indication per side. The copies already passed renderBroadcastCopies.
- void renderDestinations(float* const* out,int n,const std::array<int,pulse::auxMixCount>& pair,bool auxOneActive){
+ void renderDestinations(float* const* out,int no,int n,const std::array<int,pulse::auxMixCount>& pair,bool auxOneActive){
   for(int d=0;d<destinationCount;++d){auto& dest=destinations[(size_t)d];
    const int p=d==0?(auxOneActive?pair[0]:-1):(dest.active.load(std::memory_order_relaxed)?broadcastCopyPair[(size_t)d-1].load():-1);
    if(d==0)dest.active=auxOneActive&&auxArmed[0].load();
    if(p<0){dest.peakL=0.f;dest.peakR=0.f;dest.applied=dest.mute.load()?0.f:std::clamp(dest.trim.load(),0.f,1.f);continue;}
-   float* l=out[2*p];float* r=out[2*p+1];if(!l||!r)continue;
+   if(2*p+1>=no)continue;float* l=out[2*p];float* r=out[2*p+1];if(!l||!r)continue;
    const float target=dest.mute.load(std::memory_order_relaxed)?0.f:std::clamp(dest.trim.load(std::memory_order_relaxed),0.f,1.f),from=dest.applied;const bool mono=dest.mono.load(std::memory_order_relaxed);
    float pl=0.f,pr=0.f;bool clip=false;
    for(int i=0;i<n;++i){float a=l[i],b=r[i];if(mono){const float m=.5f*(a+b);a=m;b=m;}const float g=from+(target-from)*(float)(i+1)/(float)n;a*=g;b*=g;
@@ -728,6 +780,10 @@ public:
  // Adds the live instrument's output as virtual inputs (LiveInstrument::inputIndex, +1)
  // when one is loaded; hardware-only paths (recorders) still see the device inputs.
  void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext& context) override {
+  deviceIn=in;deviceInputs=ni; // packed, as delivered: the multitrack recorder writes every enabled input in order
+  // Expand to physical order so routes keep their hardware channel whatever else is enabled.
+  if(!inputMap.identity&&ni==inputMap.active&&(int)physicalIn.size()>=inputMap.span){for(int p=0;p<inputMap.span;++p){const int c=inputMap.compactOf[(size_t)p];physicalIn[(size_t)p]=in&&c>=0?in[c]:nullptr;}in=physicalIn.data();ni=inputMap.span;}
+  if(out&&!outputMap.identity&&no==outputMap.active&&(int)physicalOut.size()>=outputMap.span){for(int p=0;p<outputMap.span;++p){const int c=outputMap.compactOf[(size_t)p];physicalOut[(size_t)p]=c>=0?out[c]:nullptr;}out=physicalOut.data();no=outputMap.span;}
   hardwareIn=in;hardwareInputs=ni;
   // One budget for the whole callback: crash-safe effects and a crash-safe live instrument
   // share it, so several slow helpers can never add up past the device deadline.
@@ -745,7 +801,7 @@ public:
  void processDevice(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&){
   ScopedNoDenormals noDenormals;
   pulse::CallbackDeadline::Scope callbackTiming(callbackDeadline,n,rate.load());
-  if(n<=0)return;if(deviceFault.load()){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);return;}multitrack.push(hardwareIn,hardwareInputs,n);trackRecorder.push(hardwareIn,hardwareInputs,n);if(!out)return;
+  if(n<=0)return;if(deviceFault.load()){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);return;}multitrack.push(deviceIn,deviceInputs,n);trackRecorder.push(hardwareIn,hardwareInputs,n);if(!out)return;
   for(int c=0;c<no;++c) if(out[c]) FloatVectorOperations::clear(out[c],n);
   int mPair=masterPair.load();std::array<int,pulse::auxMixCount> pair{};std::array<bool,pulse::auxMixCount> auxActive{};
   for(int a=0;a<pulse::auxMixCount;++a){pair[a]=auxPair[a].load();bool available=pair[a]!=mPair&&pulse::outputPairAvailable(out,no,pair[a]);for(int j=0;j<a;++j)if(pair[j]==pair[a])available=false;auxAvailable[a]=available;auxActive[a]=available&&auxArmed[a].load()&&enabled.load();auxPeak[a]=0;}
@@ -783,7 +839,7 @@ public:
    if(auxActive[a])applyAuxLevel(out[2*pair[a]],out[2*pair[a]+1],a,n);
   finishBroadcastOutput(auxActive[0]?out[2*pair[0]]:nullptr,auxActive[0]?out[2*pair[0]+1]:nullptr,n,auxActive[0],broadcastActive);
   renderBroadcastCopies(out,no,n,mPair,pair,auxActive[0]);
-  renderDestinations(out,n,pair,auxActive[0]);
+  renderDestinations(out,no,n,pair,auxActive[0]);
   const int sendBase=routed?2*(B+1):2;
   if(pdc&&playback.getNumChannels()>=sendBase+4){
    const int delay=alignmentSamples.load()-timelineLatency;

@@ -41,6 +41,7 @@ Status words:
 | Broadcast automation for pan, buses and broadcast master | Verified | Channel pan, ten buses, broadcast master and lane editing: `testBroadcastAutomation` (BC-04). |
 | Multiple independent virtual instruments | Verified | Eight-slot rack: MIDI assignment, tracks, routing, gain/pan/mute/solo, editors, state recall, automation, crash isolation: `testInstrumentRack` (MIDI-01). |
 | Tempo changes in quantized transitions | Verified | Tempo map for cues, markers, scenes and click: `testTempoTransitions`, DSP tests (LAUNCH-01). |
+| Flexible audio device channel configuration (DEV-02) | Implemented | Local only: `testAudioDeviceChannels`, `testHardwareAssignment`. Missing: CI run on branch `audio-device-channel-config`; real-driver check (HARDWARE_ACCEPTANCE §1b). |
 | Independent Control Room monitoring (Phase 3) | Implemented | Local only: `testControlRoom`, `testBroadcastProgramMaster` (CR-P3-01). Missing: CI run on branch `phase3-control-room`. |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 

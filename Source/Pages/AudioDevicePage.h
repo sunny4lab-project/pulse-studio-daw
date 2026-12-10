@@ -26,8 +26,12 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
    report<<"Buffer size (samples): "<<d->getCurrentBufferSizeSamples()<<"\n";
    report<<"Available input slots: "<<d->getInputChannelNames().size()<<"\n";
    report<<"Available output slots: "<<d->getOutputChannelNames().size()<<"\n";
-   report<<"Enabled inputs: "<<e.activeChannelNames(true).joinIntoString(", ")<<"\n";
-   report<<"Enabled outputs: "<<e.activeChannelNames(false).joinIntoString(", ")<<"\n";
+   report<<"Operation: "<<pulse::devcfg::operationMode(d->getActiveInputChannels().countNumberOfSetBits(),d->getActiveOutputChannels().countNumberOfSetBits())<<"\n";
+   report<<"Input device: "<<e.devices.getAudioDeviceSetup().inputDeviceName<<"\n";
+   report<<"Output device: "<<e.devices.getAudioDeviceSetup().outputDeviceName<<"\n";
+   report<<"Enabled inputs ("<<d->getActiveInputChannels().countNumberOfSetBits()<<"): "<<e.enabledChannelNames(true).joinIntoString(", ")<<"\n";
+   report<<"Enabled outputs ("<<d->getActiveOutputChannels().countNumberOfSetBits()<<"): "<<e.enabledChannelNames(false).joinIntoString(", ")<<"\n";
+   if(e.deviceNotice.isNotEmpty())report<<"Driver notes: "<<e.deviceNotice<<"\n";
    report<<"Driver CPU usage (%): "<<juce::String(e.devices.getCpuUsage()*100,1)<<"\n";
   }
   report<<"Engine fault: "<<(e.deviceFault.load()?"Yes":"No")<<"\n";
@@ -81,21 +85,31 @@ public:
   addAndMakeVisible(disconnect);disconnect.onClick=[this]{if(!e.canEditInserts())return;monitor.beginConfiguration();e.enabled=false;e.disarmAux();e.devices.closeAudioDevice();monitor.tick(false);refresh();};list.setRowHeight(26);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::bgPrimary);list.setOutlineThickness(1);list.setColour(juce::ListBox::outlineColourId,PulseTheme::border);select(0);
  }
  ~AudioDevicePage() override {list.setModel(nullptr);}
+ // Test hooks
+ const juce::StringArray& rowsForTest()const{return lines;}
+ void selectTabForTest(int n){select(n);}
+ juce::String tabTextForTest(int n)const{return n==0?inputs.getButtonText():outputs.getButtonText();}
+ juce::String columnsForTest()const{return columns.getText();}
+ juce::String tipForTest()const{return tip.getText();}
+ juce::String formatForTest()const{return format.getText();}
+ juce::String reportForTest()const{return diagnosticReport();}
+ DeviceConnectPanel* setupForTest(){return inlineSetup.get();}
  void refresh(){if(!inlineSetup){inlineSetup=std::make_unique<DeviceConnectPanel>(e,true);inlineSetup->beforeConnect=[this]{monitor.beginConfiguration();e.startAudio();};inlineSetup->afterConnect=[this]{monitor.tick(false);refresh();};addAndMakeVisible(*inlineSetup);resized();}
   inlineSetup->updateStatus(); // status display follows device changes made elsewhere (repaints only on change)
   auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();live=e.enabled.load();bool idle=e.canEditInserts(),review=monitor.requiresReview();
-  auto ins=e.activeChannelNames(true),outs=e.activeChannelNames(false);
+  auto ins=e.enabledChannelNames(true),outs=e.enabledChannelNames(false);
   deviceName.setText(d?d->getName():"No audio interface connected",juce::dontSendNotification);
   connection.setText(active?"CONNECTED":"NOT CONNECTED",juce::dontSendNotification);connection.setColour(juce::Label::textColourId,active?PulseTheme::cyan:juce::Colour(0xfff59e0b));
-  format.setText(d?d->getTypeName()+"  |  "+juce::String(d->getCurrentSampleRate(),0)+" Hz  |  "+juce::String(d->getCurrentBufferSizeSamples())+" samples  |  "+juce::String(ins.size())+" IN / "+juce::String(outs.size())+" OUT":"Select Configure device to choose a driver and interface.",juce::dontSendNotification);
+  format.setText(d?d->getTypeName()+"  |  "+juce::String(d->getCurrentSampleRate(),0)+" Hz  |  "+juce::String(d->getCurrentBufferSizeSamples())+" samples  |  "+juce::String(ins.size())+" IN / "+juce::String(outs.size())+" OUT  |  "+pulse::devcfg::operationMode(ins.size(),outs.size()):"Select Configure device to choose a driver and interface.",juce::dontSendNotification);
   state.setText(live?"LIVE ON — turn LIVE off to change device or routing.":!idle?"Stop playback or recording to change device settings.":review?"Device needs verification — open Configure device, check and reconnect.":active?"LIVE OFF — ready to patch inputs and outputs.":"Choose and connect an audio device.",juce::dontSendNotification);
   disconnect.setEnabled(idle&&active);configure.setEnabled(idle);scan.setEnabled(idle);save.setEnabled(idle&&active&&!review);bulk.setEnabled(idle&&active&&!ins.isEmpty()&&!review);
-  bulk.setTooltip(!idle?"Turn LIVE off and stop playback/recording":!active?"Connect an audio device first":review?"Verify the device configuration first":ins.isEmpty()?"Enable hardware inputs first":"Create muted mixer strips for unused active input slots");
+  bulk.setTooltip(!idle?"Turn LIVE off and stop playback/recording":!active?"Connect an audio device first":review?"Verify the device configuration first":ins.isEmpty()?"No inputs are enabled (output-only operation). Enable inputs with Channels... in Audio interface":"Create muted mixer strips for unused enabled inputs");
   inputs.setButtonText("Inputs ("+juce::String(ins.size())+")");outputs.setButtonText("Outputs ("+juce::String(outs.size())+")");
   juce::StringArray next;
   if(tab<2){
-   next=tab==0&&assignmentRows?assignmentRows():tab==0?ins:outs;section.setText(tab==0?"Hardware channel assignment":"Enabled hardware outputs",juce::dontSendNotification);columns.setText(tab==0?"CHANNEL / INPUT / DESTINATION / STATUS":"SLOT        HARDWARE CHANNEL / DRIVER NAME",juce::dontSendNotification);
-   tip.setText(next.isEmpty()?"No channels enabled. Open Configure device.":tab==0?"Create mixer inputs, then open Routing to assign mono/stereo sources.":"Use Routing to assign master and auxiliary stereo output pairs.",juce::dontSendNotification);
+   next=tab==0&&assignmentRows?assignmentRows():tab==0?ins:outs;const bool rowsAreStrips=tab==0&&assignmentRows&&!next.isEmpty();if(tab==0&&next.isEmpty())next=ins;
+   section.setText(tab==0?"Hardware channel assignment":"Enabled hardware outputs",juce::dontSendNotification);columns.setText(rowsAreStrips?"HARDWARE INPUT / MIXER CHANNEL / DESTINATION / STATUS   ("+juce::String(ins.size())+" inputs enabled: "+pulse::devcfg::channelList(d?d->getActiveInputChannels():juce::BigInteger{})+")":tab==0?"ENABLED HARDWARE INPUT / DRIVER NAME":"ENABLED HARDWARE OUTPUT / DRIVER NAME   ("+juce::String(outs.size())+" enabled: "+pulse::devcfg::channelList(d?d->getActiveOutputChannels():juce::BigInteger{})+")",juce::dontSendNotification);
+   tip.setText(!d?"No device connected. Open Configure device.":next.isEmpty()?(tab==0?"No inputs enabled: output-only operation. Use Channels... in Audio interface to enable inputs.":"No outputs enabled: input-only operation. Use Channels... in Audio interface to enable outputs."):tab==0?"Create mixer inputs, then open Routing to assign mono/stereo sources.":"Use Routing to assign master and auxiliary stereo output pairs.",juce::dontSendNotification);
   }else if(tab==2){next=monitor.devices();section.setText("DISCOVERED DRIVER ENDPOINTS",juce::dontSendNotification);columns.setText("DRIVER / DEVICE (not necessarily connected)",juce::dontSendNotification);tip.setText("Discovery is separate from the active device. Select Configure device to connect.",juce::dontSendNotification);}
   else{
    section.setText("TECHNICAL DIAGNOSTICS",juce::dontSendNotification);columns.setText("ENGINE / DRIVER STATUS",juce::dontSendNotification);
@@ -107,10 +121,10 @@ public:
   }
   updateLines(next);
   // Lean UI: repaint the connection card only when its values change.
-  pulse::DisplaySignature s;s.flag(active).integer(ins.size()).integer(outs.size());
+  pulse::DisplaySignature s;s.flag(active).integer(ins.size()).integer(outs.size()).text(ins.joinIntoString(",")).text(outs.joinIntoString(","));
   if(active)s.text(d->getName()).text(d->getTypeName()).num(d->getCurrentSampleRate(),1.0).integer(d->getCurrentBufferSizeSamples());
   repaintGate.repaintIfChanged(*this,s);
  }
- void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,setupCard,"Audio interface");pulseui::card(g,connectionCard,"Connection status");pulseui::card(g,assignmentCard,"Hardware channel assignment");auto a=connectionCard.reduced(8).withTrimmedTop(33);auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();pulseui::kv(g,a.removeFromTop(25),"Device",active?d->getName():juce::String("Offline"));pulseui::kv(g,a.removeFromTop(25),"Driver",active?d->getTypeName():juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Input channels",juce::String(e.activeChannelNames(true).size()));pulseui::kv(g,a.removeFromTop(25),"Output channels",juce::String(e.activeChannelNames(false).size()));pulseui::kv(g,a.removeFromTop(25),"Measured round trip","Not measured");pulseui::kv(g,a.removeFromTop(25),"Clock / sample rate",active?juce::String(d->getCurrentSampleRate(),0)+" Hz":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Buffer duration",active&&d->getCurrentSampleRate()>0?juce::String(1000.0*d->getCurrentBufferSizeSamples()/d->getCurrentSampleRate(),2)+" ms":juce::String("--"));}
+ void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,setupCard,"Audio interface");pulseui::card(g,connectionCard,"Connection status");pulseui::card(g,assignmentCard,"Hardware channel assignment");auto a=connectionCard.reduced(8).withTrimmedTop(33);auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();pulseui::kv(g,a.removeFromTop(25),"Device",active?d->getName():juce::String("Offline"));pulseui::kv(g,a.removeFromTop(25),"Driver",active?d->getTypeName():juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Input channels",d?juce::String(d->getActiveInputChannels().countNumberOfSetBits())+"  ("+pulse::devcfg::channelList(d->getActiveInputChannels())+")":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Output channels",d?juce::String(d->getActiveOutputChannels().countNumberOfSetBits())+"  ("+pulse::devcfg::channelList(d->getActiveOutputChannels())+")":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Measured round trip","Not measured");pulseui::kv(g,a.removeFromTop(25),"Clock / sample rate",active?juce::String(d->getCurrentSampleRate(),0)+" Hz":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Buffer duration",active&&d->getCurrentSampleRate()>0?juce::String(1000.0*d->getCurrentBufferSizeSamples()/d->getCurrentSampleRate(),2)+" ms":juce::String("--"));}
  void resized()override{auto a=getLocalBounds().reduced(5);auto top=a.removeFromTop(std::min(300,a.getHeight()*3/5));setupCard=top.removeFromLeft((top.getWidth()-6)/2);top.removeFromLeft(6);connectionCard=top;a.removeFromTop(6);assignmentCard=a;auto left=setupCard.reduced(5);if(inlineSetup)inlineSetup->setBounds(setupCard.reduced(9,0).withTrimmedTop(38).withTrimmedBottom(8));auto right=connectionCard.reduced(7).withTrimmedTop(212);auto row=right.removeFromTop(25);configure.setButtonText("Advanced setup");configure.setBounds(row.removeFromLeft(std::min(115,row.getWidth()/2)).reduced(1));disconnect.setBounds(row.removeFromLeft(std::min(90,row.getWidth())).reduced(1));autoReconnect.setBounds(row.reduced(1));row=right.removeFromTop(25);scan.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(1));save.setBounds(row.reduced(1));result.setBounds(right.removeFromTop(24));for(auto* c:std::array<juce::Component*,6>{&heading,&deviceName,&format,&connection,&state,&section})c->setVisible(false);auto r=assignmentCard.reduced(7).withTrimmedTop(31);row=r.removeFromTop(27);int n=6;for(auto* b:{&inputs,&outputs,&discovered,&debug,&bulk,&routing})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(1));columns.setBounds(r.removeFromTop(20));if(tab==3)exportReport.setBounds(r.removeFromBottom(24).removeFromRight(std::min(150,r.getWidth())).reduced(1));tip.setBounds(r.removeFromBottom(20));list.setBounds(r);}
 };
