@@ -175,11 +175,15 @@ PFL / AFL of Main channels and buses writes the existing cue buffer only.
   reference level, destinations disarmed.
 - Recording and rendering: the Main recorder and the programme recorder write before the Control Room runs; timeline
   export renders from the timeline source and never runs the device callback, so the Control Room cannot reach it.
-- Not supported: PFL of a channel that is not audible anywhere (muted and not feeding Broadcast) is silent, because
-  the engine skips such channels and processing them only for the cue would change bus plug-in tails on Main. One cue
-  target at a time.
+- PFL is independent of channel mute, fader, bus assignment and Main / Broadcast routing. When the mix skips the cued
+  channel (silent everywhere, or Main / Broadcast not rendered), its trim, polarity, EQ / tone and dynamics run on a
+  cue-only copy of the processing state, seeded read-only from the channel, and write only the cue buffer: the
+  channel's own state, inserts, buses and sends are untouched, and channel inserts (post-fader in this engine) never run
+  for the cue. A muted Broadcast bus PFLs its contents without running its rack; while Broadcast is off, an own-patch
+  broadcast input is heard pre-rack. AFL stays after fader and mute. One cue target at a time.
 
-**Evidence (local, Ubuntu 24.04, Xvfb, Release build of this branch).** Native suite 48 of 48 groups pass (47 earlier
+**Evidence.** CI on Windows, macOS and Ubuntu: run [48586909463](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48586909463) at `c4d9f5b` and run [48593669949](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48593669949) at `1f9bc4e` (PFL fix), all
+green. Locally (Ubuntu 24.04, Xvfb, Release): native suite 48 of 48 groups pass (47 earlier
 plus `testControlRoom`); `testBroadcastProgramEngine` keeps its 64-setting isolation check; `testBroadcastProgramMaster`
 covers the new dock controls and project recall.
 
@@ -194,6 +198,12 @@ covers the new dock controls and project recall.
   written; setters refuse pairs without a device; a pair beyond the device's outputs is not written; device stop and
   restart (disarmed, LIVE off, fade-in from silence, nothing on air); project recall, clamping, dropped pairs, older
   projects and safe startup.
+- PFL independence (`1f9bc4e`, twin engine): PFL reads 0.064 with the channel audible, muted, at fader -inf, with no
+  broadcast feed, unrouted (Main pair unavailable and Broadcast disarmed) and as a broadcast-channel cue; trim, EQ and
+  dynamics are in it (trimmed input 0.283); muted Main bus and muted Broadcast bus PFL 0.064; AFL on the muted channel
+  and bus silent; PFL / AFL switching; Solo Clear leaves mute, faders, routing, arming and LIVE unchanged; unmuting
+  after PFL stays bit-identical; insert blocks equal with and without the cue; Main, Broadcast 1-3 and the recorded
+  programme bit-identical throughout. Fallback cost about 7 us per 256-sample block, 0 missed deadlines in 6300 blocks.
 - Cost: no measurable difference at 256 samples in the test (about 173 us per block either way, 5333 us deadline);
   48 KB more buffers (Main pre tap) per engine.
 
