@@ -157,7 +157,10 @@ private:
  void startAudio(){if(shared&&plugin&&!isThreadRunning()&&!startRealtimeThread(juce::Thread::RealtimeOptions{}.withPriority(9)))startThread(juce::Thread::Priority::highest);} // realtime may need privileges
  void stopAudio(){signalThreadShouldExit();if(shared)responseBell.ring(shared->request);stopThread(2000);}
  void run()override{
-  std::uint32_t seen=shared->request.load(std::memory_order_acquire);
+  // PH2-01: start from the last answered request, not the current one. The host may ring for
+  // its first block between Prepare's reply and this line (thread start-up); sampling `request`
+  // here silently skipped that block, so the host waited its whole budget and passed it dry.
+  std::uint32_t seen=shared->response.load(std::memory_order_acquire);
   juce::MidiBuffer midi;midi.ensureSize(maxMidiEvents*8);
   while(!threadShouldExit()){
    if(!requestBell.waitChange(shared->request,seen,.1,false))continue;   // idle wait: block, never spin

@@ -200,6 +200,21 @@ static void testCallbackDeadline(){
  meter.record(-1,480,48000);meter.record(.1,0,48000);meter.record(.1,480,0);assert(meter.missedDeadlines==1);
  meter.record(1e6,480,48000);assert(meter.peakPermille==100000&&meter.missedDeadlines==2);
  meter.reset();assert(meter.latestPermille==0&&meter.peakPermille==0&&meter.missedDeadlines==0);
+ assert(meter.callbacks==0&&meter.maxMicros==0&&meter.percentile(.99)==0);
+ // PH2-01 distribution: 990 callbacks at 20%, 9 at 65%, 1 at 120% of the deadline.
+ for(int i=0;i<990;++i)meter.record(.002,480,48000);
+ for(int i=0;i<9;++i)meter.record(.00655,480,48000);
+ meter.record(.012,480,48000);
+ assert(meter.callbacks==1000&&meter.missedDeadlines==1&&meter.maxMicros==12000);
+ assert(meter.percentile(.5)==21&&meter.percentile(.99)==21&&meter.percentile(.999)==66&&meter.percentile(1)==121);
+ meter.record(5.0,480,48000);assert(meter.histogram[pulse::CallbackDeadline::bins-1]==1&&meter.percentile(1)==pulse::CallbackDeadline::bins);
+ // Start intervals: on time, then a start 2 periods late (callback itself was short).
+ meter.reset();const std::int64_t t0=1000000000,period=10000000;
+ meter.recordStart(t0,480,48000);assert(meter.peakIntervalPermille==0);
+ meter.recordStart(t0+period,480,48000);assert(meter.peakIntervalPermille==1000&&meter.lateStarts==0);
+ meter.recordStart(t0+3*period,480,48000);assert(meter.peakIntervalPermille==2000&&meter.lateStarts==1);
+ meter.recordStart(t0+3*period,480,48000);assert(meter.lateStarts==1);   // non-increasing time ignored
+ meter.reset();assert(meter.lastStartNs==0&&meter.lateStarts==0&&meter.peakIntervalPermille==0);
 }
 static void testAutoMixControl(){
  using pulse::AutoMixControl;

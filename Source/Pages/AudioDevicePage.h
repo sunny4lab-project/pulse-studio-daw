@@ -43,6 +43,12 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   report<<"Broadcast insert policy: stereo 2-in/2-out, zero reported latency; nonzero-latency effects skipped\n";
   report<<"Audio callback peak deadline usage (%): "<<juce::String(e.callbackDeadline.peakPermille.load()/10.0,1)<<"\n";
   report<<"Audio callback deadline warnings: "<<juce::String((juce::int64)e.callbackDeadline.missedDeadlines.load())<<"\n";
+  {const auto& d=e.callbackDeadline;   // PH2-01: distribution of real device callbacks since the device started
+   report<<"Audio callbacks measured: "<<juce::String((juce::int64)d.callbacks.load())<<"\n";
+   report<<"Audio callback % of deadline (1% bins): p50 <="<<juce::String(d.percentile(.5),0)<<"  p99 <="<<juce::String(d.percentile(.99),0)<<"  p99.9 <="<<juce::String(d.percentile(.999),0)<<"\n";
+   report<<"Audio callback longest (us): "<<juce::String((juce::int64)d.maxMicros.load())<<"\n";
+   report<<"Audio callback start interval peak (% of period): "<<juce::String(d.peakIntervalPermille.load()/10.0,1)<<"\n";
+   report<<"Audio callback late starts (>150% of period): "<<juce::String((juce::int64)d.lateStarts.load())<<"\n";}
   report<<"Recording write errors: "<<juce::String((int)e.missedWrites.load())<<"\n";
   report<<"Device error: "<<e.deviceError<<"\n";
   report<<"Detected endpoints:\n"<<monitor.devices().joinIntoString("\n")<<"\n";

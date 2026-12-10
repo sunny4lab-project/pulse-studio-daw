@@ -23,6 +23,18 @@ inline bool testPluginSandbox(){
  gain->getParameters()[0]->setValue(.5f);
  bool applied=false;for(int i=0;i<20&&!applied;++i)applied=std::abs(processed(*gain,.4f)-.4f)<1e-6f;
  if(!applied)return fail(__LINE__);
+ // PH2-01: the first block after Prepare (helper audio thread restarted) must be processed.
+ // The helper used to sample the request counter when its thread started, so a request rung
+ // during thread start-up was skipped and that block came back late and dry. The Offline
+ // policy (2 s budget) takes scheduling noise out: a skipped request is the only way to fail.
+ {gain->getParameters()[0]->setValue(.75f);                                // x1.5, so a dry block (x1) is visible
+  const auto lateBefore=gain->lateBlocks();int dryFirst=0;
+  for(int i=0;i<40;++i){gain->prepareToPlay(rate,n);sandbox::WaitPolicyScope offline(sandbox::WaitPolicy::Offline);
+   if(std::abs(processed(*gain,.4f)-.6f)>1e-6f)++dryFirst;}
+  gain->getParameters()[0]->setValue(.5f);
+  testLogLine("  first block after Prepare: "+juce::String(dryFirst)+" of 40 dry, late "+juce::String((int)(gain->lateBlocks()-lateBefore)));
+  if(dryFirst!=0||gain->lateBlocks()!=lateBefore)return fail(__LINE__);
+  bool restored=false;for(int i=0;i<20&&!restored;++i)restored=std::abs(processed(*gain,.4f)-.4f)<1e-6f;if(!restored)return fail(__LINE__);}
  // State round trip into a second sandbox.
  juce::MemoryBlock state;gain->getStateInformation(state);if(state.getSize()!=sizeof(float))return fail(__LINE__);
  auto second=SandboxedPlugin::create(TestSandboxEffect::description("gain"),rate,n,error);if(!second)return fail(__LINE__);
