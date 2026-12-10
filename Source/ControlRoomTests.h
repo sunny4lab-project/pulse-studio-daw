@@ -2,7 +2,7 @@
 // Phase 3 Control Room engine checks (extends the 64-setting monitoring isolation check in BroadcastProgramTests.h):
 // signal isolation of Main, Broadcast 1-3, programme recording, arming and LIVE over a 384-block sweep of every Control
 // Room control; Main pre / post monitoring; speaker A/B/C and headphone routing; Main channel and bus PFL / AFL; Solo
-// Clear; dim depth; correlation / mono metering; reference level; presets; output conflict protection; unavailable
+// Clear; PFL of muted / -inf / unrouted channels and muted buses with the mix bit-identical; dim depth; correlation / mono metering; reference level; presets; output conflict protection; unavailable
 // routes; device disconnection and restart; project recall with safe startup.
 // Engines are heap-allocated (the Windows main-thread stack is 1 MB).
 #include "TestDiagnostics.h"
@@ -11,6 +11,29 @@
 #include "PerformanceBench.h"
 
 namespace pulse {
+// Synthetic stereo insert that counts processed blocks (unity gain, no latency).
+class CountingEffect final : public juce::AudioPluginInstance {
+public:
+ int blocks=0;
+ CountingEffect():AudioPluginInstance(BusesProperties().withInput("In",juce::AudioChannelSet::stereo()).withOutput("Out",juce::AudioChannelSet::stereo())){}
+ const juce::String getName()const override{return "Counting insert";}
+ void prepareToPlay(double,int)override{}
+ void releaseResources()override{}
+ void processBlock(juce::AudioBuffer<float>&,juce::MidiBuffer&)override{++blocks;}
+ double getTailLengthSeconds()const override{return 0;}
+ bool acceptsMidi()const override{return false;}
+ bool producesMidi()const override{return false;}
+ bool hasEditor()const override{return false;}
+ juce::AudioProcessorEditor* createEditor()override{return nullptr;}
+ int getNumPrograms()override{return 1;}
+ int getCurrentProgram()override{return 0;}
+ void setCurrentProgram(int)override{}
+ const juce::String getProgramName(int)override{return "Default";}
+ void changeProgramName(int,const juce::String&)override{}
+ void getStateInformation(juce::MemoryBlock&)override{}
+ void setStateInformation(const void*,int)override{}
+ void fillInPluginDescription(juce::PluginDescription& d)const override{d.name=getName();d.pluginFormatName="Synthetic Control Room Test";d.fileOrIdentifier="pulse-test-counting";d.uniqueId=73;d.numInputChannels=2;d.numOutputChannels=2;}
+};
 inline bool testControlRoom(){
  auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
  constexpr int samples=256,outs=32,inputs=4;constexpr double fs=48000.0,pi=3.14159265358979323846;
@@ -58,6 +81,74 @@ inline bool testControlRoom(){
   for(int d=0;d<Engine::destinationCount;++d)if(u.destinations[(size_t)d].trim.load()!=1.f||u.destinations[(size_t)d].mute.load())return fail(__LINE__);
   if(u.broadcastAutomation.size()!=t.broadcastAutomation.size()||u.broadcastAutomation.pointCount()!=t.broadcastAutomation.pointCount()||u.broadcastMixAutomation.size()!=t.broadcastMixAutomation.size()||u.broadcastMixAutomation.pointCount()!=t.broadcastMixAutomation.pointCount())return fail(__LINE__);
   pulse::testLogLine("control room: 384 settings (6 sources, speakers A/B/C/off, headphones, 5 cue targets PFL/AFL, dim depth, mono, mute, presets, reference, solo clear): Main, Broadcast 1-3 and the recorded programme bit-identical; arming and LIVE unchanged");}
+
+ // ---- 1b. PFL independent of mute, fader, bus assignment and Main / Broadcast routing (twin engine, bit-identical). ----
+ {auto tHeap=std::make_unique<Engine>(),uHeap=std::make_unique<Engine>();Engine& t=*tHeap;Engine& u=*uHeap;if(!setup(t)||!setup(u))return fail(__LINE__);
+  auto both=[&](auto&& f){f(t);f(u);};
+  // Channel EQ (+9 dB at 300 Hz), trim +3 dB, compressor -30 dB 4:1, and a counting insert on both engines.
+  both([&](Engine& x){auto& y=x.ch[0];y.eqFreq[1]=300.f;y.eqGain[1]=9.f;y.trimDb=3.f;y.threshold=-30.f;y.ratio=4.f;
+   x.pluginBuffer.setSize(2,samples);   /* sized at device start in the app */
+   x.channelInserts[0].slots[0].plugin=std::make_unique<CountingEffect>();x.channelInserts[0].prepare(fs,samples);});
+  u.monitorPair=spkA;u.monitorLevel=1.f;u.headphonePair=phones;u.headphoneLevel=1.f;u.monitorSource=Engine::monitorMain;
+  const auto dir=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("pulse-control-room-pfl","");dir.createDirectory();
+  const auto ft=dir.getChildFile("t.wav"),fu=dir.getChildFile("u.wav");
+  if(!t.broadcastRecorder.start(ft,fs,2,samples)||!u.broadcastRecorder.start(fu,fs,2,samples))return fail(__LINE__);
+  juce::AudioBuffer<float> ot(outs,samples),ou(outs,samples);std::vector<float*> pt,pu;ptrs(ot,pt);ptrs(ou,pu);int mismatch=0;
+  auto step=[&](int blocks){for(int k=0;k<blocks;++k){fill();ot.clear();ou.clear();t.audioDeviceIOCallbackWithContext(ins,inputs,pt.data(),outs,samples,ctx);u.audioDeviceIOCallbackWithContext(ins,inputs,pu.data(),outs,samples,ctx);
+   for(int c=0;c<outs;++c){if(isControlRoom(c))continue;for(int i=0;i<samples;++i)if(ot.getSample(c,i)!=ou.getSample(c,i))++mismatch;}}};
+  auto cuePeak=[&](int pair){float p=0.f;for(int c=0;c<2;++c)for(int i=0;i<samples;++i)p=std::max(p,std::abs(ou.getSample(2*pair+c,i)));return p;};
+  auto inserts=[](Engine& x){return dynamic_cast<CountingEffect*>(x.channelInserts[0].slots[0].plugin.get())->blocks;};
+  // Reference: the channel audible on Main and Broadcast, PFL through the normal path.
+  u.cueTarget=Engine::cueMainChannelBase;u.cueAfl=false;step(60);const float ref=cuePeak(spkA);
+  const float raw=.2f*juce::Decibels::decibelsToGain(3.f);
+  if(ref<.01f||std::abs(ref-raw)<.02f)return fail(__LINE__);   // trim, EQ and dynamics are in the PFL, so it differs from the trimmed input
+  auto near=[&](float v){return std::abs(v-ref)<=.05f*ref;};
+  float got[5]{};
+  // 1. Muted channel (Main and Broadcast mute).
+  both([](Engine& x){x.ch[0].mute=true;x.ch[0].broadcastMute=true;});step(60);got[0]=cuePeak(spkA);if(!near(got[0])||cuePeak(phones)<got[0]*.99f)return fail(__LINE__);
+  // 2. Fader at -inf on Main and Broadcast, not muted.
+  both([](Engine& x){x.ch[0].mute=false;x.ch[0].broadcastMute=false;x.ch[0].gain=0.f;x.ch[0].broadcastGain=0.f;});step(60);got[1]=cuePeak(spkA);if(!near(got[1]))return fail(__LINE__);
+  // 3. Not feeding Broadcast (no broadcast patch) and silent on Main.
+  both([](Engine& x){x.ch[0].broadcastSource=-1;});step(60);got[2]=cuePeak(spkA);if(!near(got[2]))return fail(__LINE__);
+  // 4. Unrouted: Main pair not on the device and Broadcast disarmed; the mix does not process the channel at all.
+  both([](Engine& x){x.ch[0].gain=1.f;x.ch[0].broadcastGain=1.f;x.ch[0].broadcastSource=-2;x.masterPair=20;x.auxArmed[0]=false;});step(60);got[3]=cuePeak(spkA);if(!near(got[3]))return fail(__LINE__);
+  //    Broadcast-channel PFL of the same channel while Broadcast is off.
+  u.cueTarget=0;step(10);got[4]=cuePeak(spkA);if(!near(got[4]))return fail(__LINE__);
+  both([](Engine& x){x.masterPair=0;x.auxArmed[0]=true;x.ch[0].mute=true;x.ch[0].broadcastMute=true;});u.cueTarget=Engine::cueMainChannelBase;step(20);
+  // 7. PFL -> AFL -> PFL on the muted channel: AFL is after the mute (silent), PFL comes back.
+  u.cueAfl=true;step(3);if(cuePeak(spkA)!=0.f)return fail(__LINE__);u.cueAfl=false;step(20);if(!near(cuePeak(spkA)))return fail(__LINE__);
+  // 5. Inserts are post-fader: never run for the cue, never run twice; both engines processed them the same number of times.
+  if(inserts(t)!=inserts(u)||inserts(u)==0)return fail(__LINE__);
+  // 8. Solo Clear: cue ends, the mix is unchanged (mute, faders, routing identical in both engines).
+  u.clearCue();step(3);if(u.cueTarget.load()!=-1||!u.ch[0].mute.load()||!u.ch[0].broadcastMute.load()||u.ch[0].gain.load()!=t.ch[0].gain.load()||u.masterPair.load()!=t.masterPair.load()||!u.auxArmed[0].load()||!u.enabled.load())return fail(__LINE__);
+  // 6. Buses: muted Main bus and muted Broadcast bus still PFL.
+  both([](Engine& x){x.ch[0].mute=false;x.ch[0].broadcastMute=false;x.busMute[3]=true;x.broadcastBusMute[(size_t)std::clamp(x.ch[0].broadcastBus.load(),0,B-1)]=true;});step(20);
+  u.cueTarget=Engine::cueMainBusBase+3;step(5);const float mainBus=cuePeak(spkA);
+  u.cueTarget=Engine::cueBusBase+std::clamp(u.ch[0].broadcastBus.load(),0,B-1);step(5);const float bcBus=cuePeak(spkA);
+  if(mainBus<.01f||bcBus<.01f)return fail(__LINE__);
+  u.cueAfl=true;step(3);if(cuePeak(spkA)!=0.f)return fail(__LINE__);u.cueAfl=false;
+  // 9. After PFL ends the channel is unmuted in both engines: its state was never changed by the cue, so outputs stay identical.
+  u.cueTarget=Engine::cueMainChannelBase;both([](Engine& x){x.busMute[3]=false;x.broadcastBusMute[(size_t)std::clamp(x.ch[0].broadcastBus.load(),0,B-1)]=false;x.ch[0].mute=true;x.ch[0].broadcastMute=true;});step(30);
+  u.clearCue();both([](Engine& x){x.ch[0].mute=false;x.ch[0].broadcastMute=false;});step(60);
+  if(mismatch!=0)return fail(__LINE__);
+  t.stopBroadcastRecording();u.stopBroadcastRecording();
+  {juce::WavAudioFormat wav;std::unique_ptr<juce::AudioFormatReader> rt(wav.createReaderFor(ft.createInputStream().release(),true)),ru(wav.createReaderFor(fu.createInputStream().release(),true));
+   if(!rt||!ru||rt->lengthInSamples!=ru->lengthInSamples||rt->lengthInSamples<samples*300)return fail(__LINE__);
+   const int len=(int)rt->lengthInSamples;juce::AudioBuffer<float> a(2,len),b(2,len);rt->read(&a,0,len,0,true,true);ru->read(&b,0,len,0,true,true);
+   for(int c=0;c<2;++c)for(int i=0;i<len;++i)if(a.getSample(c,i)!=b.getSample(c,i))return fail(__LINE__);}
+  dir.deleteRecursively();
+  pulse::testLogLine("control room PFL: audible "+juce::String(ref,3)+", muted "+juce::String(got[0],3)+", fader -inf "+juce::String(got[1],3)+", no broadcast feed "+juce::String(got[2],3)
+   +", unrouted "+juce::String(got[3],3)+" (broadcast cue "+juce::String(got[4],3)+"), trimmed input "+juce::String(raw,3)+"; muted Main bus "+juce::String(mainBus,3)+", muted Broadcast bus "+juce::String(bcBus,3)
+   +"; Main, Broadcast 1-3 and recorded programme bit-identical; inserts "+juce::String(inserts(u))+" blocks in both engines");
+  // 10. Cost: muted channel, no cue vs fallback PFL, and callback deadline misses (log; generous regression bound).
+  both([](Engine& x){x.ch[0].mute=true;x.ch[0].broadcastMute=true;});
+  auto time=[&](bool cue){u.cueTarget=cue?Engine::cueMainChannelBase:-1;u.cueAfl=false;for(int k=0;k<50;++k){fill();ou.clear();u.audioDeviceIOCallbackWithContext(ins,inputs,pu.data(),outs,samples,ctx);}
+   const auto t0=juce::Time::getHighResolutionTicks();for(int k=0;k<1000;++k){fill();ou.clear();u.audioDeviceIOCallbackWithContext(ins,inputs,pu.data(),outs,samples,ctx);}
+   return 1.0e6*(double)(juce::Time::getHighResolutionTicks()-t0)/(double)juce::Time::getHighResolutionTicksPerSecond()/1000.0;};
+  const auto missedBefore=u.callbackDeadline.missedDeadlines.load();double off=0,on=0;for(int k=0;k<3;++k){off+=time(false);on+=time(true);}off/=3;on/=3;
+  const auto missed=u.callbackDeadline.missedDeadlines.load()-missedBefore;
+  pulse::testLogLine("control room PFL cost, 256 samples, muted channel: no cue "+juce::String(off,1)+" us, PFL fallback "+juce::String(on,1)+" us per block (5333 us deadline); missed deadlines "+juce::String((int)missed)+" in 6300 blocks");
+  if(on>1000.0)return fail(__LINE__);}
 
  // ---- 2. Monitoring content on one engine. ----
  auto eHeap=std::make_unique<Engine>();Engine& e=*eHeap;if(!setup(e))return fail(__LINE__);
