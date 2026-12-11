@@ -70,7 +70,7 @@ Twelve new native groups (78 in total; the 66 earlier groups unchanged). `--test
 | `testEditPerformance` | 60 s stereo, 110 % and +2 st: 5.6-6.0 s (about 10x realtime) on the VM, resident memory +109 MB during the render, back to +12 MB after. Read-ahead cost, 8 tracks x 4 clips: 43 us per 512-frame block plain, 72 us with reverse + envelopes + equal-power fades + automatic crossfades (block period 10 667 us). |
 | `testEditIsolation` | As above (realtime safety and live isolation); job courtesy: 9 pauses in 20 ms of work while live. |
 
-CI: see the development status for the run at the Phase 7 commit.
+CI run 48689014252 at `378bb4d`: green on Windows, macOS and Ubuntu, 78/78 native groups on each (render 60 s stereo 15.9x / 12.1x / 10.2x realtime on macOS / Windows / Ubuntu; no RSS growth on repeat renders). First run failed on MSVC lambda captures and a macOS RSS check; fixed in `378bb4d`.
 
 ## Memory and CPU
 
