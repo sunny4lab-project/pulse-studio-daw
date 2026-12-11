@@ -606,8 +606,9 @@ inline bool testNativeAudioSafety() {
     r.p->endPreviewsForTest(); r.untilSilent(20); r.p->pollForTest();
     if (r.p->sounding.load() != 0) { testLogLine(String("Stuck notes after fuzzing ") + typeName((Type)t)); return fail(__LINE__); }
   }
-  // the probe itself works (sanity): an allocation inside a scope is counted
-  { allocprobe::Scope probe; auto* x = new int(3); delete x; if (probe.count() != 2) return fail(__LINE__); }
+  // the probe itself works (sanity): an allocation inside a scope is counted. Direct operator calls through a volatile
+  // pointer, because clang may elide a new-expression / delete pair (it did on macOS).
+  { static void* volatile sink = nullptr; allocprobe::Scope probe; sink = ::operator new(16); ::operator delete(sink); if (probe.count() != 2) return fail(__LINE__); }
   testLogLine("Native audio safety: " + String(allocations) + " allocations / frees in 2400 fuzzed processBlock calls across all instruments; no stuck notes");
   if (allocations != 0) return fail(__LINE__);
   // level changes are smoothed (no jump when the level parameter moves 9 dB)
