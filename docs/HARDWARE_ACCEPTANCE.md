@@ -58,8 +58,8 @@ unexpected LIVE activation occurs.
    2 inputs open). Realtek ASIO hung inside the driver's open() after several open/close cycles (probe
    since hardened). Dante Virtual Soundcard refused everything while DVS was not running.
 
-1. With LIVE off, connect with In / out set to 0 / 2 (output only), then 2 / 0
-   (input only), then full duplex. On separate-endpoint backends (WASAPI,
+1. With LIVE off, connect with **Input channels** / **Output channels** set to 0 / 2 (output only),
+   then 2 / 0 (input only), then 1 / 0 and 0 / 1, then full duplex. On separate-endpoint backends (WASAPI,
    Core Audio, ALSA) also try a different input and output device.
 2. Open **Channels...**, switch off output 1-2 and switch on a later pair, Apply.
    Check that LIVE is still off, the Main route did not move to another pair
@@ -419,6 +419,55 @@ the worship team's keys player for the listening checks.
 | Splits, layers and set switching in rehearsal (4) | | Pending physical test |
 | CPU and deadlines while LIVE (5) | | Pending physical test |
 | Project recall (6) | | Pending physical test |
+
+## 12. Phase 10 audio device and routing acceptance (AUD-P10-01)
+
+Build: `phase10-integration` `fa2dbcb` (CI run 48815778224). See [PHASE10_INTEGRATION.md](PHASE10_INTEGRATION.md).
+Run with LIVE off unless a step says otherwise. Use the show interface (Focusrite USB ASIO on DESKTOP-12KUPVM)
+and, if available, one multichannel interface. A speaker or headphones on every physical output: listen for
+anything that should be silent.
+
+1. **Independent counts.** Audio interface: Input channels 0..max and Output channels 0..max are offered
+   separately; set 2 / 0, 0 / 2, 1 / 0, 0 / 1, 2 / 2 and Connect each. The setup card names recording-only,
+   playback-only or full duplex. Any driver refusal is shown verbatim.
+2. **Recording only.** 2 / 0: arm a track, record 30 s from input 1 (mono) and input 1-2 (stereo), play back
+   through Main on a later 0 / 2 connection. Main and Broadcast meters move while recording with no outputs.
+3. **Playback only.** 0 / 2: play a project; nothing asks for an input.
+4. **Mono output.** 0 / 1: Main selector shows `Out 1 (mono)` on a 1-output setup; programme plays as a
+   mono fold on output 1.
+5. **Main = No output.** Main master → Output → `No output (internal only)`. LIVE on: Main meters, loudness
+   and limiter still work, **no physical output plays Main**. Then set Broadcast 1 (Broadcast dock or Outputs)
+   to Out 1/2 on the 2-out Focusrite, arm it, LIVE on: only the broadcast programme plays on 1/2.
+6. **Internal AUX / Broadcast.** Route AUX 2 and Broadcast 2 to a pair that is switched off (Channels...):
+   the Outputs page shows "internal only"; nothing plays physically; arming works.
+7. **Explicit No output everywhere.** AUX 1-3: Disabled; Broadcast 1-3: Not routed; Control Room: off; bus
+   direct outs: none. LIVE on with signal: every physical output silent.
+8. **Conflict messages.** Try to put AUX 2 on Main's pair, Broadcast 2 on AUX 1's pair and Main on the
+   Control Room speaker pair. Each refusal names the destination that holds the pair ("Outputs 1/2 already
+   carry Main ..."). With LIVE on, a change is refused with "Stop audio and turn LIVE off ...".
+9. **ASIO shared device.** On ASIO the input device follows the output driver; choose inputs 1 and outputs 2
+   only (0/1 + 1/0 combinations) and confirm the driver enables exactly those (compare with
+   `--probe-channels ASIO`).
+10. **Driver keeps outputs open.** If a driver opens more outputs than requested, the setup card says so and
+    the extra outputs stay silent (listen on each).
+11. **Hardware detection.** Hot-plug: disconnect the interface with LIVE off, reconnect, Refresh; the channel
+    totals and names match the device; stored per-device counts return.
+12. Save the project with Main on No output, reopen: Main is still on No output and nothing plays physically.
+
+| Check | Setup | Result |
+| --- | --- | --- |
+| 1 Independent input / output counts | | Pending physical test |
+| 2 Recording only (mono and stereo inputs) | | Pending physical test |
+| 3 Playback only | | Pending physical test |
+| 4 Mono output | | Pending physical test |
+| 5 Main No output; Broadcast on the only pair | | Pending physical test |
+| 6 Internal AUX / Broadcast | | Pending physical test |
+| 7 Explicit No output on every destination | | Pending physical test |
+| 8 Conflict messages | | Pending operator test |
+| 9 ASIO shared device | | Pending physical test (driver-level probe done, see §1b) |
+| 10 Driver keeps outputs open | | Pending physical test (Focusrite did not do this in the probe) |
+| 11 Hot-plug and detection | | Pending physical test |
+| 12 Project recall of No output | | Pending physical test |
 
 ## Evidence to attach to the acceptance result
 

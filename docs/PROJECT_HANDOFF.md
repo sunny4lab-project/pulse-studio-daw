@@ -4,6 +4,8 @@ Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the co
 
 **Release-candidate freeze (from 2026-12-08).** `release-candidate` holds 0.29.0-rc2. Only fixes for defects found in hardware or operator acceptance, signing and release documentation go in; no new features. The current checkpoint, CI run and installer hashes are in [development status](DEVELOPMENT_STATUS.md), section *Release candidate 0.29.0 rc2*. rc1 (`198fd41`, run 48011772762) and 0.28.0 are the rollback packages.
 
+**Phase 10 (2026-12-11).** All nine development phases, the audio channel-count correction and the Phase 10 output-assignment fixes are consolidated on `phase10-integration`, qualified at `fa2dbcb` (CI run 48815778224, 109/109 native on Windows, macOS and Ubuntu). See [PHASE10_INTEGRATION.md](PHASE10_INTEGRATION.md). It is a development candidate: not merged into `development`, `release-candidate` or `main`, not signed, not published. Feature freeze: only reproducible defects are corrected. Next gate is the physical acceptance in [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) (§12 for the audio device checks).
+
 ## Current priorities
 
 The authoritative list of open work is [OUTSTANDING.md](OUTSTANDING.md).

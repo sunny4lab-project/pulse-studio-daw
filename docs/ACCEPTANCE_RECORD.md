@@ -27,6 +27,8 @@ evidence: leave a row "Pending" rather than copying a CI result into it.
 | 5 Real plugins (in process and crash-safe) | 3.6 | | |
 | 5b Instruments and MIDI latency | 3b | | |
 | 6 Ten-minute stability at show buffer, 128 and 512 | 3.1-3.5 | | |
+| 5c Native instruments (Phase 9) | 11 | | |
+| 5d Audio device and output assignment (Phase 10): counts, recording / playback only, mono, Main No output, internal AUX / Broadcast, conflict messages, ASIO, hot-plug | 1b, 12 | | |
 | 7 Evidence saved | 4 | | |
 
 Plugins left bypassed or moved to separate-process hosting:

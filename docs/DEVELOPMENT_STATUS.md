@@ -284,3 +284,10 @@ Phase 9 (INST-P9-01, [NATIVE_INSTRUMENTS.md](NATIVE_INSTRUMENTS.md)) on branch `
 local Ubuntu 24.04 Release, native 107/107 groups (93 existing + fourteen Phase 9 groups); generated sounds only.
 CI run [48734346124](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48734346124) at `b2ddf0f`: green on Windows, macOS and Ubuntu, 107/107 native groups on each.
 Not merged: waits for the audio device channel correction in `development`, then rebased onto it.
+
+Phase 10 integration candidate ([PHASE10_INTEGRATION.md](PHASE10_INTEGRATION.md)) on branch `phase10-integration`:
+`development` `9f59ee2` + DEV-02b (`3409e12`, `f50b4e9`, probe hardening `fa2dbcb` from `c84e9b0`) + Phase 9 (cherry-picked as `1b6e062`, `1b9200d`, `22b715e`) + AUD-P10-01 (`bb7869f`).
+CI run [48811397580](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48811397580) at `22b715e` (pure integration): green on all three.
+CI run [48815778224](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48815778224) at **`fa2dbcb`**: green on Windows, macOS and Ubuntu, 109/109 native groups each, CTest pass, packages install / upgrade / rollback / uninstall passed.
+Installer SHA-256: Windows `PulseStudio-Setup.exe` `2EF6FB298B27AA526D66AEC7FBB7BD8CA4A619B00F1148BB9F1F67F215F46119`; macOS `PulseStudio-0.29.0-macOS.dmg` `71497487A3F9D8749EB995E2A8B765331E49EDE39D374432DDCF631BB7662766`; Ubuntu `pulse-studio_0.29.0~rc2_amd64.deb` `19DB520100A384B0042548F6457C0D0AA4F8F11011F74CF6E144B36BC488BDD7`. Unsigned.
+Benchmark vs release-candidate `3ebe3ee` on the same Linux VM: p50 about 5-15 % higher (0.3 % of the deadline), p99 within run-to-run spread, overruns on both builds from VM stalls; AI Auto Mix about +1-1.5 CPU points; no memory growth trend. Not merged; `main` 6478b8c and `release-candidate` 3ebe3ee unchanged. Feature freeze.

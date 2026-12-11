@@ -1,5 +1,14 @@
 # Changelog
 
+## Phase 10 integration candidate (branch `phase10-integration`, not merged)
+
+- One candidate from `development` `9f59ee2` + audio channel-count correction (DEV-02b, incl. hardened `--probe-channels`) + Phase 9 native instruments. All earlier phase branches are contained. Qualified source `fa2dbcb`, CI run 48815778224 green on Windows, macOS and Ubuntu, 109/109 native groups each.
+- Main output can be set to **No output (internal only)**: Main keeps mixing, metering, limiting and recording internally and never reaches a physical output. On a 2-output interface this lets Broadcast 1 use Out 1/2.
+- Broadcast 1 in the Broadcast dock has **Not routed** (choosing nothing used to keep the old pair silently).
+- Output selectors list an odd last output as `Out N (mono)`.
+- Route refusals say which destination holds the pair (Main, AUX, Broadcast, Control Room, bus direct out, hardware insert), that the pair is not on the device, or that LIVE must be off.
+- New native group `testOutputAssignment` (109 in total). Report: `PHASE10_INTEGRATION.md`; physical checks: HARDWARE_ACCEPTANCE §12. Feature freeze from here.
+
 ## Native instruments, Phase 9 (branch `phase9-native-instruments`, not merged)
 
 - `development` consolidated with Phase 8 (fast-forward to `9f59ee2`, CI run 48724731363 green).
