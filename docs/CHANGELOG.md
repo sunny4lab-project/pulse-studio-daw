@@ -1,5 +1,17 @@
 # Changelog
 
+## Advanced audio editing, Phase 7 (branch `phase7-audio-editing`, not merged)
+
+- `development` consolidated with Phase 6 (fast-forward to `phase6-broadcast-pdc` `0c2980a`, CI run 48676717637 green, Windows `testPluginScanning` fixed).
+- Non-destructive clip edits; original files are never written. Processed edits render in the background to a cache keyed by original and parameters and are re-created on project load.
+- Elastic audio: high-quality time stretch (25-400 %) and independent pitch (+/-24 st), warp markers, sync to the project tempo map, quantise transients to the grid.
+- Transient detection and split; cycle recording to takes and comping with equal-power seams; automatic (equal power + 2 ms de-click) and manual crossfades, linear / equal-power / S-curve fades; clip gain envelopes.
+- Normalise, reverse, silence removal; audio to MIDI (melody, drums); spectral band edits and noise reduction (profiled or automatic).
+- One labelled undo / redo history shared by the Arrangement page and Timeline editor (100 entries, 32 MB).
+- Timeline editor **Audio edit** menu; edited clips drawn as they play; Arrangement shows reversed clips mirrored and edit tags.
+- Project format 17 only when Phase 7 edits are used (16 otherwise).
+- Twelve new native groups (78 in total); `--test-phase7`. See `AUDIO_EDITING.md`.
+
 ## Professional broadcast plug-in delay compensation, Phase 6 (branch `phase6-broadcast-pdc`, not merged)
 
 - `development` consolidated with Phase 5 (fast-forward to `phase5-ai-mixing` `e75f206`).

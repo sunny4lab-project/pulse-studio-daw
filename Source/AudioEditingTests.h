@@ -19,6 +19,7 @@
 //  testEditPerformance   - render speed, playback callback cost of edited clips, memory peak and release
 //  testEditIsolation     - background renders and refused edits leave LIVE Main, Broadcast and Control Room
 //                          outputs bit-identical; results arriving while LIVE are not applied
+#include <thread>
 #include "TestDiagnostics.h"
 #include "AudioEditCommands.h"
 #include "BroadcastPdcTests.h"
@@ -491,12 +492,16 @@ inline bool testEditPerformance(){
  const int n=48000*60;auto src=make(2,n,[&](int i,int c){return sine(220*(c+1),i,.3f)+.05f*(rnd.nextFloat()*2.f-1.f);});
  const auto f=d.file("minute.wav");if(!writeWav(f,src))return fail(__LINE__);src.setSize(1,1);
  edit::cacheOverride()=d.file("cache");struct Reset{~Reset(){edit::cacheOverride()=juce::File{};}}reset;
- const auto rss0=platform::residentKb(),peak0=platform::peakResidentKb();const double cpu0=platform::processCpuSeconds(),wall0=juce::Time::getMillisecondCounterHiRes();
- ClipProcessing p;p.stretch=1.1;p.pitchSemitones=2;juce::File out;if(edit::renderProcessed(formats,f,p,out).isNotEmpty())return fail(__LINE__);
+ const auto rss0=platform::residentKb();const double cpu0=platform::processCpuSeconds(),wall0=juce::Time::getMillisecondCounterHiRes();
+ // Resident memory sampled every 5 ms while the render runs (the process peak may already be higher from earlier tests).
+ std::atomic<bool> sampling{true};std::atomic<long long> highest{rss0};
+ std::thread sampler([&]{while(sampling.load()){const auto r=platform::residentKb();if(r>highest.load())highest=r;std::this_thread::sleep_for(std::chrono::milliseconds(5));}});
+ ClipProcessing p;p.stretch=1.1;p.pitchSemitones=2;juce::File out;const auto error=edit::renderProcessed(formats,f,p,out);
+ sampling=false;sampler.join();if(error.isNotEmpty())return fail(__LINE__);
  const double cpu=platform::processCpuSeconds()-cpu0,wall=(juce::Time::getMillisecondCounterHiRes()-wall0)/1000.0;
- const auto rss1=platform::residentKb(),peak1=platform::peakResidentKb();
+ const auto rss1=platform::residentKb(),peak0=rss0,peak1=highest.load();
  const double factor=60.0/std::max(1e-3,wall);
- testLogLine("render 60 s stereo (stretch 110 %, +2 st): "+String(wall,2)+" s wall, "+String(cpu,2)+" s CPU = "+String(factor,1)+"x realtime; RSS "+String(rss0/1024)+" -> "+String(rss1/1024)+" MB, peak +"+String(std::max<long long>(0,peak1-peak0)/1024)+" MB");
+ testLogLine("render 60 s stereo (stretch 110 %, +2 st): "+String(wall,2)+" s wall, "+String(cpu,2)+" s CPU = "+String(factor,1)+"x realtime; RSS "+String(rss0/1024)+" -> "+String(rss1/1024)+" MB, highest during render +"+String(std::max<long long>(0,peak1-peak0)/1024)+" MB");
  if(factor<2.0)return fail(__LINE__);
  if(peak1>0&&peak0>0&&peak1-peak0>400*1024)return fail(__LINE__);   // peak growth under 400 MB for a minute of stereo
  if(rss1>0&&rss0>0&&rss1-rss0>64*1024)return fail(__LINE__);        // buffers released afterwards

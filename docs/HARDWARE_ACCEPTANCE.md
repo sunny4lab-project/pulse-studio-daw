@@ -326,6 +326,35 @@ Keep LIVE off unless the step says otherwise. See [BROADCAST_PDC.md](BROADCAST_P
 | A/V sync against video (6) | | Pending: camera / encoder needed |
 | CPU and memory on the show PC (7) | | Pending physical test |
 
+## 9. Advanced audio editing (Phase 7, ED-P7-01)
+
+Keep LIVE off. See [AUDIO_EDITING.md](AUDIO_EDITING.md). Use real multitrack recordings (vocal, drums, bass, a full
+mix) and note their SHA-256 before starting.
+
+1. Time & pitch on a vocal, a drum loop and a full mix at 80 / 125 / 150 % and -5 / +3 semitones: listen for phasiness,
+   transient smearing and pre-echo; compare against the original.
+2. Sync a drum loop of known tempo to a project with a tempo change; record playback and check each hit against the
+   click (expected within 1 ms).
+3. Transient detection, split and quantise on a real drum track; count missed / extra transients.
+4. Record three cycle passes from a physical input into one file, make takes, comp four ranges; listen across the
+   seams.
+5. Noise reduction on a real noisy recording (hum, hiss); spectral cut of a cough or squeak; listen for artefacts.
+6. Audio to MIDI on a sung or played monophonic line and a drum track.
+7. Render a 10-minute stereo clip while LIVE is on with the show workload: record callback deadlines
+   (Export diagnostics) and CPU; the render must not cause misses (PH2-01 rules apply).
+8. Save, move the render cache folder away, reopen: renders re-created; original files' SHA-256 unchanged.
+
+| Check | Setup | Result |
+| --- | --- | --- |
+| Stretch / pitch listening (1) | | Pending: real recordings needed |
+| Tempo sync on hardware playback (2) | | Pending physical test |
+| Transients on real drums (3) | | Pending: real recordings needed |
+| Cycle takes and comping from a physical input (4) | | Pending physical test |
+| Noise reduction / spectral edit listening (5) | | Pending: real recordings needed |
+| Audio to MIDI on real material (6) | | Pending: real recordings needed |
+| Background render while LIVE on the show PC (7) | | Pending physical test |
+| Recall with renders re-created, originals unchanged (8) | | Pending physical test |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

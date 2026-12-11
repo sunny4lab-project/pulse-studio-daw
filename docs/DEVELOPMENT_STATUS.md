@@ -268,3 +268,7 @@ Processing capture checked by eye; synthetic signals and test effects only. CI r
 fast-forwarded to `phase6-broadcast-pdc` on 2026-12-11 (Phase 6 consolidated, verified by CI).
 `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged; PH2-01 open; hardware acceptance evidence untouched.
 
+Phase 7 (ED-P7-01, [AUDIO_EDITING.md](AUDIO_EDITING.md)) on branch `phase7-audio-editing` from `development` `0c2980a`:
+local Ubuntu 24.04 Release, native 78/78 groups (66 existing + twelve Phase 7 groups), CTest pass, Timeline editor
+capture `PulseStudio-UI-AudioEdit.png` checked by eye; synthetic signals only. CI: pending at the time of writing.
+`main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged; PH2-01 open; hardware acceptance evidence untouched.
