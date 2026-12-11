@@ -3,6 +3,7 @@
 // interface, the 0/2, 2/0, 1/0, 0/1, 2/2 and multichannel matrix, mono outputs, internal Main/AUX/
 // Broadcast processing with no physical output, drivers that keep outputs open, and routing safety.
 #include "DeviceChannelTests.h"
+#include "DeviceProbe.h"
 
 namespace pulse {
 namespace devtest {
@@ -218,6 +219,14 @@ inline bool testChannelCountMatrix() {
     if (rig.device()->outputPeak(0) < .01f || e.logicalState[0].load() != Engine::pairMono)
       return fail(__LINE__);
     log("1-output interface: Main assigned to Out 1/2, plays as a mono fold on output 1");
+  }
+  // 6. Real-driver probe guard: a driver call that never returns is reported as hung, not waited on.
+  {
+    auto quick = probeWithTimeout([] { return juce::String("ok"); }, 2000);
+    auto slow = probeWithTimeout([] { juce::Thread::sleep(1500); return juce::String("late"); }, 100);
+    if (quick.hung || quick.text != "ok" || !slow.hung)
+      return fail(__LINE__);
+    log("probe guard: a driver call past its time limit is reported as HUNG and skipped");
   }
   return true;
 }
