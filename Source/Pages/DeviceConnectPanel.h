@@ -75,8 +75,63 @@ class DeviceConnectPanel final : public juce::Component {
   }
   juce::String selectedInput() const { return shared ? selectedName(output, outputNames) : selectedName(input, inputNames); }
   juce::String selectedOutput() const { return selectedName(output, outputNames); }
+  // Channel-count lists come from the interface: 0 to its channel total on each side. The total is
+  // read from the running driver, or remembered from the last time this device was connected.
+  // Before the first connection it is unknown (selection never opens a driver); the fields stay editable.
+  int knownInputs = -1, knownOutputs = -1;
+  void fillCounts(int totalIn, int totalOut) {
+    knownInputs = totalIn;
+    knownOutputs = totalOut;
+    for (auto [box, total] : {std::pair{&inputCount, totalIn}, std::pair{&outputCount, totalOut}}) {
+      const auto keep = box->getText();
+      box->clear(juce::dontSendNotification);
+      const auto items = pulse::devcfg::countChoices(total);
+      for (int i = 0; i < items.size(); ++i)
+        box->addItem(items[i], i + 1);
+      box->setText(keep.isNotEmpty() ? keep : juce::String("2"), juce::dontSendNotification);
+      box->setTooltip(total >= 0 ? (box == &inputCount ? "Input channels to enable (this interface has " : "Output channels to enable (this interface has ") + juce::String(total) + ")"
+                                 : juce::String("Channel count. Connect once to list this interface's actual channels."));
+    }
+  }
+  void updateCountChoices() {
+    int ti = -1, to = -1;
+    auto *d = e.devices.getCurrentAudioDevice();
+    const auto now = e.devices.getAudioDeviceSetup();
+    const auto in = selectedInput(), out = selectedOutput();
+    const bool running = d && d->isPlaying() && backend.getText() == e.devices.getCurrentAudioDeviceType();
+    if (running && in.isNotEmpty() && in == now.inputDeviceName)
+      ti = d->getInputChannelNames().size();
+    if (running && out.isNotEmpty() && out == now.outputDeviceName)
+      to = d->getOutputChannelNames().size();
+    if (preference) {
+      if (ti < 0)
+        ti = preference->totalInputs;
+      if (to < 0)
+        to = preference->totalOutputs;
+    }
+    if (in.isEmpty())
+      ti = 0;
+    if (out.isEmpty())
+      to = 0;
+    if (ti != knownInputs || to != knownOutputs)
+      fillCounts(ti, to);
+    if (in.isEmpty())
+      inputCount.setText("0", juce::dontSendNotification);
+    else if (!inputCount.isEnabled()) // a device was just chosen again
+      inputCount.setText(juce::String(ti < 0 ? 2 : juce::jmin(2, ti)), juce::dontSendNotification);
+    if (out.isEmpty())
+      outputCount.setText("0", juce::dontSendNotification);
+    else if (!outputCount.isEnabled())
+      outputCount.setText(juce::String(to < 0 ? 2 : juce::jmin(2, to)), juce::dontSendNotification);
+    inputCount.setEnabled(in.isNotEmpty());
+    outputCount.setEnabled(out.isNotEmpty());
+  }
   // Restores the last working rate, buffer and channels of the selected endpoints.
   void loadPreference() {
+    loadSavedSelection();
+    updateCountChoices();
+  }
+  void loadSavedSelection() {
     preference.reset();
     const auto in = selectedInput(), out = selectedOutput();
     if (in.isEmpty() && out.isEmpty())
@@ -111,8 +166,12 @@ class DeviceConnectPanel final : public juce::Component {
     r.inputDevice = selectedInput();
     r.sampleRate = sampleRate.getText().getDoubleValue();
     r.bufferSize = bufferSize.getText().getIntValue();
-    const int ni = r.inputDevice.isEmpty() ? 0 : juce::jmax(0, inputCount.getText().getIntValue());
-    const int no = r.outputDevice.isEmpty() ? 0 : juce::jmax(0, outputCount.getText().getIntValue());
+    int ni = r.inputDevice.isEmpty() ? 0 : juce::jmax(0, inputCount.getText().getIntValue());
+    int no = r.outputDevice.isEmpty() ? 0 : juce::jmax(0, outputCount.getText().getIntValue());
+    if (knownInputs >= 0)
+      ni = juce::jmin(ni, knownInputs); // never ask for channels the interface does not have
+    if (knownOutputs >= 0)
+      no = juce::jmin(no, knownOutputs);
     if (preference && preference->inputs.countNumberOfSetBits() == ni && preference->outputs.countNumberOfSetBits() == no) {
       r.inputs = preference->inputs;
       r.outputs = preference->outputs;
@@ -155,6 +214,7 @@ class DeviceConnectPanel final : public juce::Component {
       report.setText("Choose the audio backend and the input and/or output device, then Connect. No audio device is opened by selection alone.\n" + limitationText(), false);
     advanced.setEnabled(d && d->isPlaying());
     updateChannelsButton();
+    updateCountChoices();
     updateStatus();
   }
   void setAdvanced(bool enabled) {
@@ -169,7 +229,6 @@ class DeviceConnectPanel final : public juce::Component {
       box->setVisible(!enabled);
     for (auto &l : labels)
       l.setVisible(!enabled);
-    labels[6].setVisible(false); // input and output counts share the "In / out" label
     for (auto *c : std::array<juce::Component *, 5>{&report, &refresh, &connect, &advanced, &channels})
       c->setVisible(!enabled);
     if (embedded)
@@ -198,7 +257,7 @@ public:
     addChildComponent(header);
     note.setText("Select the interface and startup parameters before opening the driver.", juce::dontSendNotification);
     addChildComponent(note);
-    const char *names[] = {"Backend", "Input", "Output", "Rate", "Buffer", "In / out", ""};
+    const char *names[] = {"Backend", "Input", "Output", "Rate", "Buffer", "Input channels", "Output channels"};
     juce::ComboBox *boxes[] = {&backend, &input, &output, &sampleRate, &bufferSize, &inputCount, &outputCount};
     const char *titles[] = {"Audio backend", "Input device", "Output / shared device", "Sample rate (Hz)", "Buffer (samples)", "Input channels", "Output channels"};
     for (int i = 0; i < 7; ++i) {
@@ -209,11 +268,11 @@ public:
       boxes[i]->setTooltip(titles[i]);
       addAndMakeVisible(*boxes[i]);
     }
-    labels[6].setVisible(false);
     choices(sampleRate, {"Driver default", "44100", "48000", "88200", "96000", "176400", "192000"}, 1);
     choices(bufferSize, {"Driver default", "64", "128", "256", "512", "1024", "2048"}, 1);
-    choices(inputCount, {"0", "1", "2", "4", "8", "16", "24", "32", "48", "64", "128", "256"}, 3);
-    choices(outputCount, {"0", "1", "2", "4", "6", "8", "16", "24", "32", "48", "64", "128", "256"}, 3);
+    fillCounts(-1, -1);
+    inputCount.setText("2", juce::dontSendNotification);
+    outputCount.setText("2", juce::dontSendNotification);
     outputCount.setEditableText(true);
     sampleRate.setEditableText(true);
     bufferSize.setEditableText(true);
@@ -352,6 +411,16 @@ public:
   juce::String reportText() const { return report.getText(); }
   juce::String inputTooltip() { return input.getTooltip(); }
   bool hasSavedSelection() const { return preference.has_value(); }
+  juce::StringArray countItemsForTest(bool inputs) const {
+    juce::StringArray items;
+    auto &box = inputs ? inputCount : outputCount;
+    for (int i = 0; i < box.getNumItems(); ++i)
+      items.add(box.getItemText(i));
+    return items;
+  }
+  juce::String countLabelForTest(bool inputs) const { return labels[inputs ? 5 : 6].getText(); }
+  bool countEnabledForTest(bool inputs) const { return (inputs ? inputCount : outputCount).isEnabled(); }
+  juce::String countTextForTest(bool inputs) const { return (inputs ? inputCount : outputCount).getText(); }
   pulse::devcfg::Request pendingRequest() { return request(); }
   // Recomputes the status display from the open device (if any) or the current selection.
   // Repaints only the display, and only when its text changes. Safe to call periodically.
@@ -425,7 +494,7 @@ public:
     display = r.removeFromTop(52);
     r.removeFromTop(10);
     const int rowH = 24, gap = 6;
-    auto grid = r.removeFromTop(rowH * 3 + gap * 2);
+    auto grid = r.removeFromTop(rowH * 4 + gap * 3);
     auto left = grid.removeFromLeft((grid.getWidth() - 12) / 2);
     grid.removeFromLeft(12);
     auto right = grid;
@@ -444,9 +513,10 @@ public:
     place(left, labels[0], backend, nullptr, 64);
     place(left, labels[1], input, nullptr, 64);
     place(left, labels[2], output, nullptr, 64);
-    place(right, labels[3], sampleRate, nullptr, 58);
-    place(right, labels[4], bufferSize, nullptr, 58);
-    place(right, labels[5], inputCount, &outputCount, 58);
+    place(right, labels[3], sampleRate, nullptr, 96);
+    place(right, labels[4], bufferSize, nullptr, 96);
+    place(right, labels[5], inputCount, nullptr, 96);
+    place(right, labels[6], outputCount, nullptr, 96);
     r.removeFromTop(8);
     auto actions = r.removeFromTop(28);
     connect.setBounds(actions.removeFromRight(std::min(96, actions.getWidth() / 2)));

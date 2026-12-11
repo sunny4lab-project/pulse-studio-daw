@@ -38,7 +38,25 @@ struct Request {
   double sampleRate = 0;
   int bufferSize = 0;
   juce::BigInteger inputs, outputs;
+  int totalInputs = -1, totalOutputs = -1; // channels the interface offers, when known (-1: not yet read)
 };
+
+// Channel-count choices for one direction, built from what the interface offers. Every count
+// from 0 to the interface total is listed (in steps once the list would get long), plus the total.
+// Unknown total (driver not opened yet): common counts, and the field stays editable.
+inline juce::StringArray countChoices(int total) {
+  juce::StringArray items;
+  if (total < 0) {
+    for (int v : {0, 1, 2, 4, 8, 16, 24, 32, 48, 64, 128, 256})
+      items.add(juce::String(v));
+    return items;
+  }
+  total = juce::jmin(total, maxChannels);
+  for (int v = 0; v <= total; v += v < 32 ? 1 : v < 128 ? 8 : 64)
+    items.add(juce::String(v));
+  items.addIfNotAlreadyThere(juce::String(total));
+  return items;
+}
 
 inline juce::BigInteger firstChannels(int count) {
   juce::BigInteger b;
@@ -61,7 +79,7 @@ inline juce::String channelList(const juce::BigInteger &mask) {
 }
 
 inline juce::String operationMode(int ins, int outs) {
-  return ins > 0 && outs > 0 ? "Full duplex" : outs > 0 ? "Output only" : ins > 0 ? "Input only" : "No channels";
+  return ins > 0 && outs > 0 ? "Full duplex" : outs > 0 ? "Playback only" : ins > 0 ? "Recording only" : "No channels";
 }
 
 // Application-level checks only: everything else is left to the driver, whose own
@@ -108,6 +126,7 @@ inline juce::String compareWithRequest(const Request &r, const juce::BigInteger 
 }
 
 inline juce::String stereoNote(const juce::BigInteger &outs) {
+  // Mono outputs are supported: a stereo route on a pair with one enabled channel plays (L+R)/2 there.
   juce::StringArray lonely;
   for (int i = outs.findNextSetBit(0); i >= 0; i = outs.findNextSetBit(i + 1))
     if (!outs[i ^ 1])
@@ -115,7 +134,7 @@ inline juce::String stereoNote(const juce::BigInteger &outs) {
   if (lonely.isEmpty())
     return {};
   return "Output " + lonely.joinIntoString(", ") + (lonely.size() == 1 ? " has" : " have") +
-         " no enabled stereo partner. Stereo routes use adjacent pairs (1/2, 3/4, ...), so enable the partner channel to route a stereo bus there.";
+         " no enabled stereo partner: Main, AUX or Broadcast routed to that pair plays there as mono (L+R)/2. Enable the partner channel for stereo.";
 }
 
 // Last working configuration per device (backend + input device + output device),
@@ -158,6 +177,8 @@ public:
     r.outputDevice = out;
     r.sampleRate = juce::jmax(0.0, x->getDoubleAttribute("rate"));
     r.bufferSize = juce::jlimit(0, 65536, x->getIntAttribute("buffer"));
+    r.totalInputs = x->getIntAttribute("totalIn", -1);
+    r.totalOutputs = x->getIntAttribute("totalOut", -1);
     r.inputs.parseString(x->getStringAttribute("in"), 2);
     r.outputs.parseString(x->getStringAttribute("out"), 2);
     if (r.inputs.getHighestBit() >= maxChannels || r.outputs.getHighestBit() >= maxChannels)
@@ -180,6 +201,8 @@ public:
     x->setAttribute("buffer", r.bufferSize);
     x->setAttribute("in", r.inputs.toString(2));
     x->setAttribute("out", r.outputs.toString(2));
+    x->setAttribute("totalIn", r.totalInputs);
+    x->setAttribute("totalOut", r.totalOutputs);
     while (root->getNumChildElements() > maxEntries)
       root->removeChildElement(root->getChildElement(root->getNumChildElements() - 1), true);
     if (file == juce::File{})

@@ -16,6 +16,7 @@ namespace devtest {
 struct Limits {
   int maxOutputs = -1;         // driver silently enables at most this many outputs
   bool requireOutputs = false; // driver refuses input-only operation
+  bool keepAllOutputs = false; // driver opens every output whatever was requested (some ASIO drivers)
 };
 struct Spec {
   juce::String name;
@@ -56,6 +57,8 @@ public:
     out.setRange(outNames.size(), juce::jmax(0, out.getHighestBit() + 1 - outNames.size()), false);
     if (limits.requireOutputs && out.isZero())
       return error = "Test driver: this driver needs at least one output channel.";
+    if (limits.keepAllOutputs && !out.isZero())
+      out.setRange(0, outNames.size(), true);
     if (limits.maxOutputs >= 0) {
       int kept = 0;
       for (int i = out.findNextSetBit(0); i >= 0; i = out.findNextSetBit(i + 1))
@@ -183,8 +186,8 @@ struct Rig {
     e->devicePreferences.setFile(dir.getChildFile("audio-device-preferences.xml"));
     e->devices.addAudioDeviceType(std::make_unique<VirtualType>(
         separateType, true,
-        std::vector<Spec>{{"Stage Box", 8, 8, {}}, {"Mic Box", 4, 0, {}}, {"Speaker Box", 0, 6, {}}, {"Two Out", 2, 4, Limits{2, false}}, {"Duplex Only", 4, 4, Limits{-1, true}}}));
-    e->devices.addAudioDeviceType(std::make_unique<VirtualType>(sharedType, false, std::vector<Spec>{{"Driver A", 16, 16, {}}, {"Driver B", 2, 2, {}}}));
+        std::vector<Spec>{{"Stage Box", 8, 8, {}}, {"Mic Box", 4, 0, {}}, {"Speaker Box", 0, 6, {}}, {"Two Out", 2, 4, Limits{2, false}}, {"Duplex Only", 4, 4, Limits{-1, true}}, {"All Outs", 2, 8, Limits{-1, false, true}}, {"Mono Out", 2, 1, {}}}));
+    e->devices.addAudioDeviceType(std::make_unique<VirtualType>(sharedType, false, std::vector<Spec>{{"Driver A", 16, 16, {}}, {"Driver B", 2, 2, {}}, {"Focusrite-like", 2, 2, {}}}));
     e->devices.addAudioCallback(e.get());
   }
   ~Rig() {
@@ -245,7 +248,7 @@ inline bool testAudioDeviceChannels() {
       return fail(__LINE__);
     if (devcfg::channelList(bits({0, 1, 2, 3, 6, 8, 9})) != "1-4, 7, 9-10" || devcfg::channelList({}) != "none")
       return fail(__LINE__);
-    if (devcfg::operationMode(2, 0) != "Input only" || devcfg::operationMode(0, 2) != "Output only" || devcfg::operationMode(1, 1) != "Full duplex")
+    if (devcfg::operationMode(2, 0) != "Recording only" || devcfg::operationMode(0, 2) != "Playback only" || devcfg::operationMode(1, 1) != "Full duplex")
       return fail(__LINE__);
     devcfg::Request r;
     r.type = "X";
@@ -278,16 +281,16 @@ inline bool testAudioDeviceChannels() {
     };
     const Case cases[] = {
         {separateType, "Stage Box", "Stage Box", {0, 1}, {0, 1}, "Full duplex"},
-        {separateType, "", "Stage Box", {}, {0, 1, 2, 3, 4, 5, 6, 7}, "Output only"},
-        {separateType, "Stage Box", "", {0, 1, 2, 3, 4, 5, 6, 7}, {}, "Input only"},
-        {separateType, "Stage Box", "Stage Box", {5}, {}, "Input only"},
-        {separateType, "", "Stage Box", {}, {6}, "Output only"},
+        {separateType, "", "Stage Box", {}, {0, 1, 2, 3, 4, 5, 6, 7}, "Playback only"},
+        {separateType, "Stage Box", "", {0, 1, 2, 3, 4, 5, 6, 7}, {}, "Recording only"},
+        {separateType, "Stage Box", "Stage Box", {5}, {}, "Recording only"},
+        {separateType, "", "Stage Box", {}, {6}, "Playback only"},
         {separateType, "Stage Box", "Stage Box", {1, 3, 6}, {2, 3, 6, 7}, "Full duplex"},
         {separateType, "Mic Box", "Speaker Box", {0, 2}, {0, 1, 4, 5}, "Full duplex"},
-        {separateType, "Mic Box", "", {0, 1, 2, 3}, {}, "Input only"},
-        {separateType, "", "Speaker Box", {}, {4, 5}, "Output only"},
-        {sharedType, "Driver A", "Driver A", {}, {0, 1}, "Output only"},
-        {sharedType, "Driver A", "Driver A", {8, 9}, {}, "Input only"},
+        {separateType, "Mic Box", "", {0, 1, 2, 3}, {}, "Recording only"},
+        {separateType, "", "Speaker Box", {}, {4, 5}, "Playback only"},
+        {sharedType, "Driver A", "Driver A", {}, {0, 1}, "Playback only"},
+        {sharedType, "Driver A", "Driver A", {8, 9}, {}, "Recording only"},
         {sharedType, "", "Driver A", {0, 3, 15}, {2, 3, 14, 15}, "Full duplex"},
     };
     for (const auto &c : cases) {
@@ -502,7 +505,7 @@ inline bool testAudioDeviceChannels() {
     panel.setCountsForTest(0, 2);
     panel.clickConnectForTest();
     auto *d = rig.device();
-    if (!d || d->getActiveInputChannels() != juce::BigInteger{} || d->getActiveOutputChannels() != bits({0, 1}) || !panel.reportText().contains("Output only"))
+    if (!d || d->getActiveInputChannels() != juce::BigInteger{} || d->getActiveOutputChannels() != bits({0, 1}) || !panel.reportText().contains("Playback only"))
       return fail(__LINE__);
     if (!panel.channelsAvailable())
       return fail(__LINE__);
@@ -553,7 +556,13 @@ inline bool testAudioDeviceChannels() {
     if (ins != juce::StringArray{"2 | Mic 2", "4 | Mic 4", "5 | Mic 5"})
       return fail(__LINE__);
     page.selectTabForTest(1);
-    if (page.rowsForTest() != juce::StringArray{"1 | Line Out 1", "2 | Line Out 2", "7 | Line Out 7", "8 | Line Out 8"} || !page.columnsForTest().contains("4 enabled: 1-2, 7-8"))
+    {
+      auto rows = page.rowsForTest();
+      if (rows.size() < 5 || juce::StringArray(rows.begin(), 4) != juce::StringArray{"1 | Line Out 1", "2 | Line Out 2", "7 | Line Out 7", "8 | Line Out 8"} ||
+          !page.columnsForTest().contains("4 enabled: 1-2, 7-8") || !rows.contains("Main  ->  Out 1/2  |  stereo") || !rows.contains("AUX 1 / Broadcast 1  ->  Out 3/4  |  internal only, no physical output (silent)"))
+        return fail(__LINE__);
+    }
+    if (false)
       return fail(__LINE__);
     if (!page.formatForTest().contains("3 IN / 4 OUT") || !page.formatForTest().contains("Full duplex"))
       return fail(__LINE__);
@@ -564,7 +573,7 @@ inline bool testAudioDeviceChannels() {
     if (rig.open(separateType, "", "Stage Box", {}, {0, 1}).isNotEmpty())
       return fail(__LINE__);
     page.selectTabForTest(0);
-    if (page.tabTextForTest(0) != "Inputs (0)" || !page.rowsForTest().isEmpty() || !page.tipForTest().contains("output-only operation"))
+    if (page.tabTextForTest(0) != "Inputs (0)" || !page.rowsForTest().isEmpty() || !page.tipForTest().contains("playback-only operation"))
       return fail(__LINE__);
     page.selectTabForTest(1);
     if (!nothingActive(e))

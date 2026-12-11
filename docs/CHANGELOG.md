@@ -1,5 +1,15 @@
 # Changelog
 
+## Audio device channel counts, DEV-02b corrective (branch `audio-channel-counts-fix`, from `development` `9f59ee2`)
+
+- Setup card: the ambiguous **In / out** control is replaced by two labelled controls, **Input channels** and **Output channels**. Both start at 0. Their lists come from the connected interface (0 up to its channel total, read from the running driver or remembered per device); before a device has ever been connected the common counts are offered and the field stays editable. A side whose device is `<none>` shows 0 and is disabled. Requests above the interface's total are clamped.
+- No forced stereo output: one physical output is accepted; Main, AUX or Broadcast routed to a pair with one enabled channel plays a mono fold (L+R)/2 on it. Pairs can be assigned to any pair the interface has (pair setters previously counted only enabled channels).
+- Main, AUX 1-3 and Broadcast 1-3 are mixed and processed (meters, loudness, limiter, programme recording) even when their pair has no enabled physical output: the missing channels are internal buffers that never reach the driver. Recording-only (0 outputs), playback-only (0 inputs) and full duplex are named as such.
+- Outputs a driver keeps open without being requested are reported and cleared every block. Control Room still needs both physical channels of a pair. Conflict protection between Main, AUX, Broadcast copies, Control Room, bus direct outs and external inserts is unchanged.
+- Hardware channel assignment → Outputs lists each logical destination and where it plays (stereo, mono fold, internal only).
+- `--probe-channels [backend]` opens and closes 0/2, 2/0, 1/0, 0/1, 2/2 and all/all on every real device without starting audio and writes `PulseStudio-channel-probe.txt` (driver refusals verbatim, channels actually enabled).
+- New native group `testChannelCountMatrix` (0/2, 2/0, 1/0, 0/1, 2/2, 1/1, 3/5, 8/8 on a separate-endpoint backend; 0/2, 2/0, 1/0, 0/1, 2/2, 16/16 and a 2x2 Focusrite-like driver on an ASIO-style backend; internal processing; driver keeping outputs open; mono interface). Native 94/94 locally.
+
 ## Advanced MIDI production, Phase 8 (branch `phase8-midi-production`, not merged)
 
 - `development` consolidated with Phase 7 (fast-forward to `phase7-audio-editing` `7281558`, CI run 48689014252 green).

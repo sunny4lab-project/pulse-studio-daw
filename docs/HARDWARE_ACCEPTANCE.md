@@ -45,6 +45,11 @@ unexpected LIVE activation occurs.
 
 ## 1b. Channel configuration (DEV-02)
 
+0. Run `"Pulse Studio.exe" --probe-channels ASIO` (or without a backend name for all) with
+   other audio applications closed. It opens and closes 0/2, 2/0, 1/0, 0/1, 2/2 and all/all
+   on each device without playing anything and writes `PulseStudio-channel-probe.txt`.
+   Attach the file: it is the record of what the real driver accepts and refuses.
+
 1. With LIVE off, connect with In / out set to 0 / 2 (output only), then 2 / 0
    (input only), then full duplex. On separate-endpoint backends (WASAPI,
    Core Audio, ALSA) also try a different input and output device.
