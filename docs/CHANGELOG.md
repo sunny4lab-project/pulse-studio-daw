@@ -1,5 +1,16 @@
 # Changelog
 
+## Native instruments, Phase 9 (branch `phase9-native-instruments`, not merged)
+
+- `development` consolidated with Phase 8 (fast-forward to `9f59ee2`, CI run 48724731363 green).
+- Eight native rack instruments ("Pulse Native" plug-in format): acoustic piano, electric piano, tonewheel organ with drawbars, percussion, click and rotary, poly synth, bass synth, drum sampler, multisample player, strings and pads.
+- Controls: ADSR, filter and envelopes, velocity, bend, mod wheel, sustain / sostenuto / soft, expression, channel and poly aftertouch, polyphony and stealing, mono / glide, chorus, delay, reverb, drive.
+- Sampler: WAV / AIFF / FLAC import, name-based key / velocity / round-robin mapping, loop and trim, choke groups, waveform and preview.
+- Sound library: 29 original worship and live presets, search, categories, favourites, user presets, library import. Generated sounds only, no third-party samples.
+- Live performance: per-slot splits, velocity windows, transpose, volume; performance sets, templates, program change recall; preset switches keep tails and sustain.
+- CI run 48734346124 at `b2ddf0f` green on Windows, macOS and Ubuntu (107/107 native each).
+- Project format 19 only when splits or performance sets are used. Fourteen new native groups (107 in total); `--test-phase9`. See `NATIVE_INSTRUMENTS.md`.
+
 ## Advanced MIDI production, Phase 8 (branch `phase8-midi-production`, not merged)
 
 - `development` consolidated with Phase 7 (fast-forward to `phase7-audio-editing` `7281558`, CI run 48689014252 green).

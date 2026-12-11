@@ -278,3 +278,9 @@ Phase 8 (MIDI-P8-01, [MIDI_PRODUCTION.md](MIDI_PRODUCTION.md)) on branch `phase8
 local Ubuntu 24.04 Release, native 93/93 groups (78 existing + fifteen Phase 8 groups), CTest pass; synthetic
 instrument only. CI run [48724731363](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48724731363) at `ba45c57`: green on Windows, macOS and Ubuntu, 93/93 native groups on each.
 `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged; PH2-01 open; hardware acceptance evidence untouched.
+`development` fast-forwarded to `9f59ee2` on 2026-12-11 (Phase 8 consolidated, verified by CI).
+
+Phase 9 (INST-P9-01, [NATIVE_INSTRUMENTS.md](NATIVE_INSTRUMENTS.md)) on branch `phase9-native-instruments` from `development` `9f59ee2`:
+local Ubuntu 24.04 Release, native 107/107 groups (93 existing + fourteen Phase 9 groups); generated sounds only.
+CI run [48734346124](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48734346124) at `b2ddf0f`: green on Windows, macOS and Ubuntu, 107/107 native groups on each.
+Not merged: waits for the audio device channel correction in `development`, then rebased onto it.
