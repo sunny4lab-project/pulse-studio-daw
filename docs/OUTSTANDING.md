@@ -46,7 +46,8 @@ Status words:
 | Advanced routing and signal inspection (Phase 4) | Verified on branch `phase4-advanced-routing` | RT-P4-01, `ROUTING.md`: nine native groups; CI run [48637190647](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48637190647) at `70b2100` (59/59 native on Windows); LIVE routing block and override at `233b3c2`, run [48647635705](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48647635705). Not merged. Remaining: HARDWARE_ACCEPTANCE §6, operator review. |
 | Professional AI mixing (Phase 5) | Verified on branch `phase5-ai-mixing` (synthetic tests only) | AI-P5-01, `AI_PHASE5_REPORT.md`: native `testProMix`, DSP tests; CI run [48661818975](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48661818975) at `441fd75` (60/60 native on Windows, macOS, Ubuntu). Not merged. Default mode Assisted (owner decision). Remaining: real-recording validation, listening. |
 | Professional broadcast plug-in delay compensation (Phase 6) | Verified (synthetic tests only); in `development` | BC-P6-01, `BROADCAST_PDC.md`: six native impulse groups, 66/66 native, CI green on all three platforms (run 48676717637). Remaining: HARDWARE_ACCEPTANCE §8, hardware-insert UI. |
-| Advanced audio editing (Phase 7) | Verified on branch `phase7-audio-editing` (synthetic tests only) | ED-P7-01, `AUDIO_EDITING.md`: twelve native groups, 78/78 native, CI 48689014252 green on all three. Not merged. Remaining: HARDWARE_ACCEPTANCE §9 (real recordings, listening, show-PC render while LIVE). |
+| Advanced audio editing (Phase 7) | Verified (synthetic tests only); in `development` | ED-P7-01, `AUDIO_EDITING.md`: twelve native groups, 78/78 native, CI 48689014252 green on all three. Remaining: HARDWARE_ACCEPTANCE §9 (real recordings, listening, show-PC render while LIVE). |
+| Advanced MIDI production (Phase 8) | Implemented on branch `phase8-midi-production` (synthetic instrument only) | MIDI-P8-01, `MIDI_PRODUCTION.md`: fifteen native groups, 93/93 native, CI run 48724731363 green on all three. Not merged. Remaining: HARDWARE_ACCEPTANCE §10 (keyboard, real instruments, MPE hardware). |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
@@ -67,6 +68,7 @@ Status words:
 | AI mixing with real sources: AI on/off callback deadlines on the show PC, modes in rehearsal, real multitrack comparison against manual reference mixes | Hardware-blocked / recordings needed | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §7, AI-P5-01 |
 | Broadcast PDC with real plug-ins, outboard gear (insert round trip) and camera / encoder A/V sync | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §8, BC-P6-01 |
 | Audio editing with real recordings: stretch / pitch / noise reduction listening, takes from a physical input, background render while LIVE on the show PC | Hardware-blocked / recordings needed | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §9, ED-P7-01 |
+| MIDI production with real hardware: keyboard through live MIDI effects, cycle takes, controllers, MPE, MIDI exchange with another DAW, panic while LIVE on the show PC | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §10, MIDI-P8-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 
 ## Release

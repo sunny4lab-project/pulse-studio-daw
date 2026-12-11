@@ -272,3 +272,9 @@ Phase 7 (ED-P7-01, [AUDIO_EDITING.md](AUDIO_EDITING.md)) on branch `phase7-audio
 local Ubuntu 24.04 Release, native 78/78 groups (66 existing + twelve Phase 7 groups), CTest pass, Timeline editor
 capture `PulseStudio-UI-AudioEdit.png` checked by eye; synthetic signals only. CI run 48689014252 at `378bb4d`: green on Windows, macOS and Ubuntu, 78/78 native groups on each (render 60 s stereo 15.9x / 12.1x / 10.2x realtime on macOS / Windows / Ubuntu; no RSS growth on repeat renders).
 `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged; PH2-01 open; hardware acceptance evidence untouched.
+`development` fast-forwarded to `phase7-audio-editing` `7281558` on 2026-12-11 (Phase 7 consolidated, verified by CI).
+
+Phase 8 (MIDI-P8-01, [MIDI_PRODUCTION.md](MIDI_PRODUCTION.md)) on branch `phase8-midi-production` from `development` `7281558`:
+local Ubuntu 24.04 Release, native 93/93 groups (78 existing + fifteen Phase 8 groups), CTest pass; synthetic
+instrument only. CI run [48724731363](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48724731363) at `ba45c57`: green on Windows, macOS and Ubuntu, 93/93 native groups on each.
+`main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged; PH2-01 open; hardware acceptance evidence untouched.

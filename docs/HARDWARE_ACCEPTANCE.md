@@ -355,6 +355,34 @@ mix) and note their SHA-256 before starting.
 | Background render while LIVE on the show PC (7) | | Pending physical test |
 | Recall with renders re-created, originals unchanged (8) | | Pending physical test |
 
+## 10. Advanced MIDI production (Phase 8, MIDI-P8-01)
+
+Keep LIVE off except where noted. See [MIDI_PRODUCTION.md](MIDI_PRODUCTION.md). Use the show's keyboard, a
+licensed instrument in the rack and, if available, an MPE controller and MPE instrument.
+
+1. Piano roll with mouse and keyboard on the show PC: create, move, resize, duplicate, delete, undo; audition from
+   the key column through a rack instrument.
+2. Play a chord into a rack slot with the arpeggiator, chord generator and repeater on; with the transport running
+   the arpeggio must follow the click; stop the transport while holding keys: no hanging notes.
+3. Cycle-record four passes from the keyboard into takes; choose takes; replace and overdub.
+4. Sustain pedal, mod wheel, pitch bend and expression: record, edit in the controller lane, play back.
+5. MPE controller into an MPE instrument (if available): per-note bend and pressure.
+6. Export a MIDI file and open it in another DAW; import a third-party multitrack MIDI file with tempo changes.
+7. With LIVE on and the show workload, play the keyboard through live MIDI effects and press **Panic**: Main and
+   Broadcast must not change; record callback deadlines (Export diagnostics, PH2-01 rules apply).
+8. Save, reopen, compare playback (format 18).
+
+| Check | Setup | Result |
+| --- | --- | --- |
+| Piano roll and audition on the show PC (1) | | Pending physical test |
+| Live MIDI effects with a keyboard (2) | | Pending physical test |
+| Cycle takes, replace, overdub from a keyboard (3) | | Pending physical test |
+| Controllers from real hardware (4) | | Pending physical test |
+| MPE controller and instrument (5) | | Pending: MPE hardware needed |
+| MIDI file exchange with another DAW (6) | | Pending operator test |
+| Live effects and panic while LIVE (7) | | Pending physical test |
+| Project recall (8) | | Pending physical test |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

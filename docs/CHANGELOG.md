@@ -1,5 +1,18 @@
 # Changelog
 
+## Advanced MIDI production, Phase 8 (branch `phase8-midi-production`, not merged)
+
+- `development` consolidated with Phase 7 (fast-forward to `phase7-audio-editing` `7281558`, CI run 48689014252 green).
+- Piano roll: selection, group move / resize / duplicate / delete, keyboard commands, triplet grids and snap, velocity and controller lanes, zoom and scroll, ghost notes of other tracks, key-column audition.
+- Quantise (straight / triplet, swing, groove templates, strength, starts / ends, capture window), non-destructive quantise on play, tempo-map aware.
+- Scales with highlight and lock, chords and inversions, progressions with voice leading, transpose / octave / in-scale, humanise, legato.
+- MIDI effect chain (arpeggiator, chord generator, note repeater, transpose, velocity, channel filter) with order and bypass, offline for playback and realtime for live input.
+- Step sequencer with drum lanes, accent, velocity, probability, variations and Arrangement pattern clips.
+- Replace and cycle recording with takes; controller lanes (sustain, modulation, expression, pitch bend, pressure, poly aftertouch); per-track channel, rack layers, MPE; MIDI file export and full import (channels, controllers, tempo map); Panic.
+- Fixes found by the new tests: note-offs from flushing the live chain on a transport stop were discarded (stuck arpeggio note); voice leading overflowed a 32-bit `long` on Windows.
+- CI run 48724731363 at `ba45c57` green on Windows, macOS and Ubuntu (93/93 native each).
+- Project format 18 only when Phase 8 data is used. Fifteen new native groups (93 in total); `--test-phase8`. See `MIDI_PRODUCTION.md`.
+
 ## Advanced audio editing, Phase 7 (branch `phase7-audio-editing`, not merged)
 
 - `development` consolidated with Phase 6 (fast-forward to `phase6-broadcast-pdc` `0c2980a`, CI run 48676717637 green, Windows `testPluginScanning` fixed).
