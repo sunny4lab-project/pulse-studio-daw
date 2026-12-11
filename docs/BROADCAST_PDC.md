@@ -114,6 +114,24 @@ Memory added (48 kHz, allocated only where noted):
 | Hardware insert pass-through ring | per hardware insert | 96 KB each |
 | Round-trip measurement burst and capture | always | 0.22 MB |
 
+### CI
+
+Run [48676717637](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48676717637) at `e57515b` is green on Windows, macOS and Ubuntu, 66/66 native groups on each, all six Phase 6 groups
+included. The first Phase 6 CI (runs 48671686500 / 48671689918 at `a6fc8b5`) failed only in tests outside Phase 6:
+
+- Windows `testPluginScanning` (recurring, PLUG-01): the scan helper that deliberately aborts was reported as
+  *Timed out* instead of *crashed*. Cause: `abort()` in the helper went to Windows Error Reporting (MSVC's
+  `_CALL_REPORTFAULT` uses `__fastfail`), and WerFault held the dying process about 2 s, past the Plugin Manager's
+  1.5 s scan timeout (the show PC measured 2.1 s). Fix `e57515b`: helper processes (plugin scan, plugin sandbox,
+  instrument render) call `platform::exitImmediatelyOnCrash()` first, which on Windows suppresses the fault box and
+  report-fault and terminates the process at once on `SIGABRT` or an unhandled exception, and on macOS / Linux
+  `_exit`s on fatal signals so the crash reporter does not run. The scan timeout and the test's assertions are
+  unchanged. `testPluginScanHelper` now also launches a crashing helper directly and requires a failure exit within
+  1.2 s: Windows 15 ms, macOS 372 ms, Linux 10 ms in run 48676717637.
+- macOS `testSandboxInstrument`: one crashing-instrument block took 6.31 ms (helper wait 2.70 ms) against the 4.8 ms
+  limit on the VM, the rest being the crash reporter loading the 3-core runner. With the helper no longer reported
+  by ReportCrash the same block took 2.81 ms in run 48676717637. The limit is unchanged.
+
 ## Limitations
 
 - Synthetic only. No real plug-in, outboard device, converter, camera or encoder was measured here.

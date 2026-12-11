@@ -9,6 +9,7 @@
 - Hardware inserts: round-trip measurement (burst + cross-correlation, LIVE off) and hardware insert slots compensated like plug-ins; send only while LIVE; restored inserts send only after the ports are confirmed (engine and project format; no UI yet).
 - Broadcast A/V sync: Manual, or Auto from the video path delay (sample-exact, held while LIVE until Re-sync).
 - Latency reports in samples and ms for Main and Broadcast; Broadcast dock Processing and Diagnostics show uncompensated or unavailable paths.
+- PLUG-01 fix: helper processes (plugin scan, sandbox, instrument render) exit at once on a crash without the OS crash reporter; fixes the recurring Windows `testPluginScanning` *Timed out* failure (`e57515b`).
 - Six new native groups (`testBroadcastPdc`, `testPdcIsolation`, `testPdcSendsSidechain`, `testPdcCrashSafe`, `testHardwareInsert`, `testBroadcastAvSync`); 66 in total. See `BROADCAST_PDC.md`.
 
 ## Professional AI mixing, Phase 5 (branch `phase5-ai-mixing`, not merged)

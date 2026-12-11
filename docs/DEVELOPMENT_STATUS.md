@@ -263,6 +263,8 @@ cloud VM shows no change in callback mean or p99. Real-recording validation not 
 `development` was fast-forwarded to `phase5-ai-mixing` on 2026-12-10 (`e75f206`; Phase 5 consolidated, verified by CI).
 Phase 6 (BC-P6-01, [BROADCAST_PDC.md](BROADCAST_PDC.md)) on branch `phase6-broadcast-pdc` from it: local Ubuntu 24.04
 Release, native 66/66 groups (60 existing + six impulse-based Phase 6 groups), CTest pass, `--capture-ui` Broadcast
-Processing capture checked by eye; synthetic signals and test effects only. CI: see the Phase 6 report.
+Processing capture checked by eye; synthetic signals and test effects only. CI run [48676717637](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48676717637) at `e57515b`
+(with the Windows `testPluginScanning` fix) green on Windows, macOS and Ubuntu, 66/66 native each. `development` was
+fast-forwarded to `phase6-broadcast-pdc` on 2026-12-11 (Phase 6 consolidated, verified by CI).
 `main` (`6478b8c`) and `release-candidate` (`3ebe3ee`) unchanged; PH2-01 open; hardware acceptance evidence untouched.
 
