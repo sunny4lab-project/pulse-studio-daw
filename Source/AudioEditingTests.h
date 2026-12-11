@@ -215,7 +215,7 @@ inline bool testEditClipOps(){
  }
  // Normalise (clip gain only) and silence removal through the editor commands.
  auto e=std::make_unique<Engine>();edit::Commands cmd(*e);
- {const auto quiet=make(1,n*3,[](int i,int){return (i<n||i>=2*n)?sine(330,i,.25f):0.f;});const auto qf=d.file("parts.wav");if(!writeWav(qf,quiet))return fail(__LINE__);
+ {const auto quiet=make(1,n*3,[n](int i,int){return (i<n||i>=2*n)?sine(330,i,.25f):0.f;});const auto qf=d.file("parts.wav");if(!writeWav(qf,quiet))return fail(__LINE__);
   TimelineSession s=one(clipOf(qf,n*3));if(e->setTimeline(s,0).isNotEmpty())return fail(__LINE__);
   edit::Request r;r.track=0;r.clip=0;r.value=-1;if(cmd.run(edit::cmdNormalise,r).isNotEmpty()||!waitJobs(*e,cmd)||cmd.lastResult.isNotEmpty())return fail(__LINE__);
   auto now=e->timelineSession();AudioBuffer<float> out;if(!play(formats,now,0,n*3,out))return fail(__LINE__);
@@ -499,12 +499,17 @@ inline bool testEditPerformance(){
  ClipProcessing p;p.stretch=1.1;p.pitchSemitones=2;juce::File out;const auto error=edit::renderProcessed(formats,f,p,out);
  sampling=false;sampler.join();if(error.isNotEmpty())return fail(__LINE__);
  const double cpu=platform::processCpuSeconds()-cpu0,wall=(juce::Time::getMillisecondCounterHiRes()-wall0)/1000.0;
- const auto rss1=platform::residentKb(),peak0=rss0,peak1=highest.load();
+ const auto rss1=platform::residentKb(),peak0=rss0,peak1=std::max(highest.load(),platform::residentKb());
  const double factor=60.0/std::max(1e-3,wall);
  testLogLine("render 60 s stereo (stretch 110 %, +2 st): "+String(wall,2)+" s wall, "+String(cpu,2)+" s CPU = "+String(factor,1)+"x realtime; RSS "+String(rss0/1024)+" -> "+String(rss1/1024)+" MB, highest during render +"+String(std::max<long long>(0,peak1-peak0)/1024)+" MB");
  if(factor<2.0)return fail(__LINE__);
  if(peak1>0&&peak0>0&&peak1-peak0>400*1024)return fail(__LINE__);   // peak growth under 400 MB for a minute of stereo
- if(rss1>0&&rss0>0&&rss1-rss0>64*1024)return fail(__LINE__);        // buffers released afterwards
+ // Leak check: allocators (notably macOS, and glibc thread arenas) keep freed pages resident, so RSS can stay raised
+ // after a render. Two more different renders must settle: the last one may not grow RSS further.
+ {long long after[3]={rss1,0,0};for(int k=1;k<3;++k){ClipProcessing p2=p;p2.pitchSemitones=2.0+k;juce::File out2;if(edit::renderProcessed(formats,f,p2,out2).isNotEmpty())return fail(__LINE__);after[k]=platform::residentKb();}
+  testLogLine("repeat renders: RSS "+String(after[0]/1024)+" -> "+String(after[1]/1024)+" -> "+String(after[2]/1024)+" MB");
+  if(rss0>0&&after[2]>0&&std::max(after[1],after[2])-rss0>256*1024)return fail(__LINE__);   // retained across renders stays bounded
+  if(after[1]>0&&after[2]>0&&after[2]-after[1]>16*1024)return fail(__LINE__);}             // no steady growth per render (no leak)
  // Playback cost: 8 tracks with reverse, envelopes and automatic crossfades vs the same plain tracks (512-frame blocks).
  auto session=[&](bool edited){TimelineSession s;for(int k=0;k<8;++k){TimelineTrack t;t.autoCrossfade=edited;for(int c=0;c<4;++c){AudioClip x=clipOf(f,48000*10,(Frame)c*48000*9);x.offset=(Frame)k*48000;
    if(edited){x.reverse=(c%2)==1;x.gainEnvelope={{0,.5f},{240000,1.f},{479999,.7f}};x.fadeCurve=fadeEqualPower;x.fadeIn=x.fadeOut=4800;}t.clips.push_back(x);}s.tracks.push_back(t);}return s;};

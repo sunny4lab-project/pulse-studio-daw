@@ -250,9 +250,9 @@ private:
       r.processing.cuts.push_back({(Frame)std::llround(s0),(Frame)std::llround(s1-s0),(float)lo,(float)hi,(float)g});return true;});return;}
    case cmdCrossfadeNext:{auto r=editRequest();r.value=4800;r.value2=pulse::fadeEqualPower;runEdit(id,r);return;}
    case cmdAddTake:chooseFileThenRun(id);return;
-   case cmdCycleTakes:askThenRun(id,"Cycle recording to takes (choose the file next)",{{"Loop start (s)","0"},{"Loop length (s)","8"},{"Recording started at (s)","0"}},[this](Request& r,const juce::StringArray& v){double a,b,c0;
+   case cmdCycleTakes:{TimelineEditor* self=this;askThenRun(id,"Cycle recording to takes (choose the file next)",{{"Loop start (s)","0"},{"Loop length (s)","8"},{"Recording started at (s)","0"}},[self](Request& r,const juce::StringArray& v){double a,b,c0;
      if(!number(v[0],0,86400,a)||!number(v[1],.1,3600,b)||!number(v[2],0,86400,c0)||c0>a)return false;const auto from=(Frame)std::llround(a*pulse::timelineRate),to=from+(Frame)std::llround(b*pulse::timelineRate),at=(Frame)std::llround(c0*pulse::timelineRate);
-     juce::MessageManager::callAsync([safe=juce::Component::SafePointer<TimelineEditor>(this),from,to,at]{if(safe)safe->chooseFileThenRun(cmdCycleTakes,[from,to,at](Request& q){q.from=from;q.to=to;q.at=at;});});return false;});return;
+     juce::Component::SafePointer<TimelineEditor> safe(self);juce::MessageManager::callAsync([safe,from,to,at]{if(safe)safe->chooseFileThenRun(cmdCycleTakes,[from,to,at](Request& q){q.from=from;q.to=to;q.at=at;});});return false;});return;}
    case cmdCompTake:{auto& t=model.tracks[(size_t)selectedTrack];const double at=e.transport.getCurrentPosition();
     askThenRun(id,"Comp: play a take in a range",{{"Take (1-"+juce::String((int)t.takes.size())+")","1"},{"From (s)",juce::String(at,3)},{"To (s)",juce::String(at+2.0,3)}},[](Request& r,const juce::StringArray& v){double k,a,b;
      if(!number(v[0],1,pulse::maxTakes,k)||!number(v[1],0,86400,a)||!number(v[2],0,86400,b)||b<=a)return false;r.take=(int)k-1;r.from=(Frame)std::llround(a*pulse::timelineRate);r.to=(Frame)std::llround(b*pulse::timelineRate);return true;});return;}
