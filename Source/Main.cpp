@@ -2080,9 +2080,11 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
    // Real-driver channel probe: opens and closes each configuration, never starts audio.
    AudioDeviceManager manager;OwnedArray<AudioIODeviceType> types;manager.createAudioDeviceTypes(types);
    auto only=args.fromFirstOccurrenceOf("--probe-channels",false,false).trim().unquoted();
-   auto report=pulse::probeChannelConfigurations(types,only.startsWith("--")?String():only);
-   File::getCurrentWorkingDirectory().getChildFile("PulseStudio-channel-probe.txt").replaceWithText(report);
-   std::cout<<report<<std::flush;setApplicationReturnValue(0);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
+   auto file=File::getCurrentWorkingDirectory().getChildFile("PulseStudio-channel-probe.txt");
+   const bool hung=pulse::probeChannelConfigurations(types,file,only.startsWith("--")?String():only);
+   std::cout<<file.loadFileAsString()<<std::flush;
+   if(hung)std::_Exit(2); // a driver thread is stuck inside the driver: normal shutdown would wait on it forever
+   setApplicationReturnValue(0);quit();});return;}if(args.contains("--list-devices")){MessageManager::callAsync([this]{
    // Driver discovery report for the show-PC check: every backend and the devices it exposes.
    AudioDeviceManager manager;OwnedArray<AudioIODeviceType> types;manager.createAudioDeviceTypes(types);
    auto* root=new DynamicObject();Array<var> list;

@@ -49,6 +49,14 @@ unexpected LIVE activation occurs.
    other audio applications closed. It opens and closes 0/2, 2/0, 1/0, 0/1, 2/2 and all/all
    on each device without playing anything and writes `PulseStudio-channel-probe.txt`.
    Attach the file: it is the record of what the real driver accepts and refuses.
+   A driver call that does not return within 15 s is reported as HUNG and that device is skipped.
+
+   **Result 2026-12-11, show PC (DESKTOP-12KUPVM, Windows 11, build of `f50b4e9`):** Focusrite USB ASIO
+   (2 in / 2 out) opened 0/2, 2/0, 1/0, 0/1 and 2/2 with exactly the requested channels. Windows Audio and
+   DirectSound: every attempted configuration opened as requested, except Windows Audio Exclusive Mode,
+   which refuses a mono input on "Analogue 1 + 2 (Focusrite USB Audio)" ("Couldn't open the input device!";
+   2 inputs open). Realtek ASIO hung inside the driver's open() after several open/close cycles (probe
+   since hardened). Dante Virtual Soundcard refused everything while DVS was not running.
 
 1. With LIVE off, connect with In / out set to 0 / 2 (output only), then 2 / 0
    (input only), then full duplex. On separate-endpoint backends (WASAPI,
