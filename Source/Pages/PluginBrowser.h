@@ -31,7 +31,10 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  std::unique_ptr<juce::ChildProcess> child;juce::File requestDir;
  juce::String currentPath;double startedAt=0;bool discovering=false,scanning=false,instruments=false;
  inline static PluginBrowser* scanOwner=nullptr;
- static constexpr double scanTimeoutMs=90000,discoveryTimeoutMs=120000;double scanTimeout=scanTimeoutMs;
+ // A shell bundle can hold hundreds of plugins: on the show PC WaveShell1-VST3 16.7 lists 716 and its helper takes
+ // about 253 s (PH11-01), so 90 s timed it out and skipped every plugin in it. A hung helper is still ended at the
+ // limit, and Stop scan ends it at once.
+ static constexpr double scanTimeoutMs=600000,discoveryTimeoutMs=120000;double scanTimeout=scanTimeoutMs;
  std::function<void(const juce::PluginDescription&)> onLoad;
  static juce::File directory(){return testDirectory!=juce::File{}?testDirectory:Engine::deviceSettingsFile().getParentDirectory();}
  static juce::File cache(){return directory().getChildFile("plugin-library.xml");}

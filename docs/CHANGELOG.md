@@ -1,5 +1,9 @@
 # Changelog
 
+## Phase 11 hardware qualification (branch `claude/project-thread-bh6e9d`, not merged)
+
+- PH11-01: the plugin scan gave each bundle 90 s, but a large shell bundle needs longer. On the show PC WaveShell1-VST3 16.7 lists 716 Waves plugins and its helper takes about 253 s, so every scan marked it Timed out and none of its plugins could be used. The per-bundle limit is now 10 minutes; Stop scan still ends a helper at once.
+
 ## Phase 10 integration candidate (branch `phase10-integration`, not merged)
 
 - One candidate from `development` `9f59ee2` + audio channel-count correction (DEV-02b, incl. hardened `--probe-channels`) + Phase 9 native instruments. All earlier phase branches are contained. Qualified source `fa2dbcb`, CI run 48815778224 green on Windows, macOS and Ubuntu, 109/109 native groups each.
