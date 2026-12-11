@@ -1,6 +1,8 @@
 #pragma once
 #include "PluginSafety.h"
 #include "AudioEngine.h"
+#include "EditProject.h"
+#include "AudioEditing.h"
 #include <optional>
 namespace pulse {
 // Project files reference original media paths, never duplicate large WAV files.
@@ -101,7 +103,8 @@ public:
     paused.emplace(e);
    }
    std::size_t trackStateBytes=0;
-   auto* list=root.createNewChildElement("Timeline");for(const auto& t:snapshot.tracks){auto* x=list->createNewChildElement("Track");x->setAttribute("name",t.name);x->setAttribute("gain",(double)t.gain);x->setAttribute("pan",(double)t.pan);x->setAttribute("mute",t.mute);x->setAttribute("solo",t.solo);x->setAttribute("reverbSend",(double)t.sends[0]);x->setAttribute("delaySend",(double)t.sends[1]);x->setAttribute("automationGainTrim",(double)t.automationGainTrim);x->setAttribute("automationPanOffset",(double)t.automationPanOffset);x->setAttribute("instrument",t.instrument);x->setAttribute("bus",t.bus);
+   if(editproject::sessionUsesEdits(snapshot))root.setAttribute("version",std::max(root.getIntAttribute("version"),editproject::formatVersion));   // Phase 7 edits: format 17
+   auto* list=root.createNewChildElement("Timeline");for(const auto& t:snapshot.tracks){auto* x=list->createNewChildElement("Track");x->setAttribute("name",t.name);x->setAttribute("gain",(double)t.gain);x->setAttribute("pan",(double)t.pan);x->setAttribute("mute",t.mute);x->setAttribute("solo",t.solo);x->setAttribute("reverbSend",(double)t.sends[0]);x->setAttribute("delaySend",(double)t.sends[1]);x->setAttribute("automationGainTrim",(double)t.automationGainTrim);x->setAttribute("automationPanOffset",(double)t.automationPanOffset);x->setAttribute("instrument",t.instrument);x->setAttribute("bus",t.bus);editproject::saveTrack(t,*x);
    if(root.getIntAttribute("version")>=10){
     const auto error=saveTrackRack(*t.inserts,*x,trackStateBytes);
     if(error.isNotEmpty())return error;
@@ -109,7 +112,7 @@ public:
   if(!t.controls.empty()){std::string data;data.reserve(t.controls.size()*16);for(const auto& c:t.controls){data+=std::to_string(c.frame)+":"+std::to_string(c.type)+":"+std::to_string(c.number)+":"+std::to_string(c.value)+" ";}x->createNewChildElement("Controls")->setAttribute("data",juce::String(data).trimEnd());}
   for(auto& n:t.notes){auto* y=x->createNewChildElement("Note");y->setAttribute("start",juce::String(n.start));y->setAttribute("length",juce::String(n.length));y->setAttribute("pitch",n.pitch);y->setAttribute("velocity",(double)n.velocity);}
   auto savePoints=[&](const char* tag,const std::vector<AutomationPoint>& points){for(auto& p:points){auto* y=x->createNewChildElement(tag);y->setAttribute("frame",juce::String(p.frame));y->setAttribute("value",(double)p.value);}};savePoints("GainPoint",t.gainAutomation);for(const auto& lane:t.pluginAutomation){auto* y=x->createNewChildElement("PluginLane");y->setAttribute("slot",lane.slot);y->setAttribute("parameter",lane.parameter);y->setAttribute("name",lane.name);for(const auto& q:lane.points){auto* z=y->createNewChildElement("Point");z->setAttribute("frame",juce::String(q.frame));z->setAttribute("value",(double)q.value);}}savePoints("PanPoint",t.panAutomation);
-  for(auto& c:t.clips){auto* y=x->createNewChildElement("Clip");y->setAttribute("path",c.file.getFullPathName());y->setAttribute("start",juce::String(c.start));y->setAttribute("offset",juce::String(c.offset));y->setAttribute("length",juce::String(c.length));y->setAttribute("fadeIn",juce::String(c.fadeIn));y->setAttribute("fadeOut",juce::String(c.fadeOut));y->setAttribute("gain",(double)c.gain);y->setAttribute("playRate",c.playbackRate);}}return {};}
+  for(auto& c:t.clips){auto* y=x->createNewChildElement("Clip");y->setAttribute("path",c.file.getFullPathName());y->setAttribute("start",juce::String(c.start));y->setAttribute("offset",juce::String(c.offset));y->setAttribute("length",juce::String(c.length));y->setAttribute("fadeIn",juce::String(c.fadeIn));y->setAttribute("fadeOut",juce::String(c.fadeOut));y->setAttribute("gain",(double)c.gain);y->setAttribute("playRate",c.playbackRate);editproject::saveClip(c,*y);}}return {};}
   for(int i=0;i<e.stemFiles.size();++i){
    root.setAttribute("mediaPath"+juce::String(i),e.stemFiles[i].getFullPathName());
    root.setAttribute("mediaTrim"+juce::String(i),(double)e.stemTrims[i].load());
@@ -125,8 +128,9 @@ public:
   if(auto* list=root.getChildByName("Timeline")){
    if(n||root.getIntAttribute("version")<6)return "Invalid mixed timeline and legacy media section.";
    std::size_t trackStateBytes=0;
-   TimelineSession model;for(auto* x:list->getChildIterator()){if(!x->hasTagName("Track"))return "Invalid timeline track.";TimelineTrack t;t.name=x->getStringAttribute("name");t.gain=(float)x->getDoubleAttribute("gain",1);t.pan=(float)x->getDoubleAttribute("pan",0);t.mute=x->getBoolAttribute("mute",false);t.solo=x->getBoolAttribute("solo",false);t.sends={(float)x->getDoubleAttribute("reverbSend",0),(float)x->getDoubleAttribute("delaySend",0)};t.automationGainTrim=(float)x->getDoubleAttribute("automationGainTrim",1);t.automationPanOffset=(float)x->getDoubleAttribute("automationPanOffset",0);t.instrument=x->getIntAttribute("instrument",0);t.bus=x->getIntAttribute("bus",-1);
+   TimelineSession model;for(auto* x:list->getChildIterator()){if(!x->hasTagName("Track"))return "Invalid timeline track.";TimelineTrack t;t.name=x->getStringAttribute("name");t.gain=(float)x->getDoubleAttribute("gain",1);t.pan=(float)x->getDoubleAttribute("pan",0);t.mute=x->getBoolAttribute("mute",false);t.solo=x->getBoolAttribute("solo",false);t.sends={(float)x->getDoubleAttribute("reverbSend",0),(float)x->getDoubleAttribute("delaySend",0)};t.automationGainTrim=(float)x->getDoubleAttribute("automationGainTrim",1);t.automationPanOffset=(float)x->getDoubleAttribute("automationPanOffset",0);t.instrument=x->getIntAttribute("instrument",0);t.bus=x->getIntAttribute("bus",-1);editproject::loadTrack(*x,t);
     for(auto* y:x->getChildIterator()){
+    {juce::String takeError;if(editproject::loadTrackChild(*y,t,root.getIntAttribute("version"),takeError)){if(takeError.isNotEmpty())return takeError;continue;}}
     if(y->hasTagName("TrackInserts")){
      if(root.getIntAttribute("version")<10)return "Timeline effects require project format 10.";
      const auto error=loadTrackRack(e,*y,t,trackStateBytes);
@@ -144,7 +148,9 @@ public:
     if(y->hasTagName("Controls")){if(!t.controls.empty())return "Invalid MIDI controller data.";for(auto& token:juce::StringArray::fromTokens(y->getStringAttribute("data")," ","")){auto parts=juce::StringArray::fromTokens(token,":","");if(parts.size()!=4)return "Invalid MIDI controller data.";t.controls.push_back({parts[0].getLargeIntValue(),parts[1].getIntValue(),parts[2].getIntValue(),parts[3].getIntValue()});if(t.controls.size()>200000)return "Invalid MIDI controller data.";}continue;}
     if(y->hasTagName("Note")){MidiNote n;n.start=y->getStringAttribute("start").getLargeIntValue();n.length=y->getStringAttribute("length").getLargeIntValue();n.pitch=y->getIntAttribute("pitch",-1);n.velocity=(float)y->getDoubleAttribute("velocity",-1);t.notes.push_back(n);continue;}
     if(y->hasTagName("GainPoint")||y->hasTagName("PanPoint")){AutomationPoint p;p.frame=y->getStringAttribute("frame").getLargeIntValue();p.value=(float)y->getDoubleAttribute("value",0);(y->hasTagName("GainPoint")?t.gainAutomation:t.panAutomation).push_back(p);continue;}
-    auto path=y->getStringAttribute("path");if(!y->hasTagName("Clip")||!juce::File::isAbsolutePath(path))return "Invalid timeline clip path.";AudioClip c;c.file=juce::File(path);c.start=y->getStringAttribute("start").getLargeIntValue();c.offset=y->getStringAttribute("offset").getLargeIntValue();c.length=y->getStringAttribute("length").getLargeIntValue();c.fadeIn=y->getStringAttribute("fadeIn").getLargeIntValue();c.fadeOut=y->getStringAttribute("fadeOut").getLargeIntValue();c.gain=(float)y->getDoubleAttribute("gain",1);c.playbackRate=y->getDoubleAttribute("playRate",1);t.clips.push_back(std::move(c));}reconcileLanes(t);model.tracks.push_back(std::move(t));}
+    auto path=y->getStringAttribute("path");if(!y->hasTagName("Clip")||!juce::File::isAbsolutePath(path))return "Invalid timeline clip path.";AudioClip c;c.file=juce::File(path);c.start=y->getStringAttribute("start").getLargeIntValue();c.offset=y->getStringAttribute("offset").getLargeIntValue();c.length=y->getStringAttribute("length").getLargeIntValue();c.fadeIn=y->getStringAttribute("fadeIn").getLargeIntValue();c.fadeOut=y->getStringAttribute("fadeOut").getLargeIntValue();c.gain=(float)y->getDoubleAttribute("gain",1);c.playbackRate=y->getDoubleAttribute("playRate",1);if(auto editError=editproject::loadClip(*y,c,root.getIntAttribute("version"));editError.isNotEmpty())return editError;t.clips.push_back(std::move(c));}reconcileLanes(t);if(auto compError=editproject::validateTrack(t);compError.isNotEmpty())return compError;model.tracks.push_back(std::move(t));}
+   // Processed clips: re-create renders missing from the cache (never in the audio callback; originals are only read).
+   if(auto renderError=edit::restoreRenders(e.formats,model);renderError.isNotEmpty())return renderError;
    juce::String error;timeline=TimelineSource::create(e.formats,std::move(model),error);return timeline?juce::String():error;
   }
   if(!n)return {};

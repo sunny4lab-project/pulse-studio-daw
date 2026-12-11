@@ -11,6 +11,7 @@
 #include "BroadcastEq.h"
 #include "StemSource.h"
 #include "TimelineSource.h"
+#include "AudioEditing.h"
 #include "MixIntelligence.h"
 #include "OutputMix.h"
 #include "AudioChannelConfig.h"
@@ -1474,4 +1475,17 @@ public:
  bool recordInputs(const File& f){if(trackRecorder.active())return false;auto* d=devices.getCurrentAudioDevice();if(!d||!d->isPlaying())return false;return multitrack.start(f,d->getCurrentSampleRate(),d->getActiveInputChannels().countNumberOfSetBits(),d->getCurrentBufferSizeSamples());}
  bool record(File f){stopRecord(); auto stream=f.createOutputStream(); if(!stream)return false; WavAudioFormat wav; auto* w=wav.createWriterFor(stream.get(),rate,2,24,{},0); if(!w)return false; stream.release(); auto next=std::make_unique<AudioFormatWriter::ThreadedWriter>(w,disk,65536); const ScopedLock lock(recordLock); writer=std::move(next);stereoRecording=true; return true;}
  void stopRecord(){std::unique_ptr<AudioFormatWriter::ThreadedWriter> old; {const ScopedLock lock(recordLock); old=std::move(writer);stereoRecording=false;} }
+ // ---- Phase 7 audio editing (ED-P7-01) ----
+ // One undo / redo history for every arrangement and audio edit (Arrangement page and Timeline editor).
+ pulse::EditHistory editHistory;
+ // Applies an arrangement edit (transport stopped, LIVE off, not recording: setTimeline refuses otherwise, so an
+ // edit never interrupts live audio) and records the previous arrangement for undo under `label`.
+ String commitEdit(const String& label,pulse::TimelineSession next){auto before=timelineSession();if(auto error=setTimeline(std::move(next),transport.getCurrentPosition());error.isNotEmpty())return error;editHistory.push(label,std::move(before));return {};}
+ String undoRedo(bool back){const auto* entry=editHistory.peek(back);if(!entry)return back?"Nothing to undo.":"Nothing to redo.";auto current=timelineSession();
+  if(auto error=setTimeline(entry->session,transport.getCurrentPosition());error.isNotEmpty())return error;editHistory.commitStep(back,std::move(current));return {};}
+ // Background editing jobs (render, analysis): one low-priority thread, throttled while live audio runs.
+ pulse::edit::Jobs& editJobs(){if(!jobs)jobs=std::make_unique<pulse::edit::Jobs>([this]{return enabled.load()||transport.isPlaying();});return *jobs;}
+ bool editJobsBusy()const{return jobs&&jobs->busy();}
+private:
+ std::unique_ptr<pulse::edit::Jobs> jobs;   // last member: stopped before anything a job could use
 };

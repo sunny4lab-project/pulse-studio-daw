@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <memory>
 #include "TimelineMusic.h"
+#include "ClipEdits.h"
 #include "MixerTopology.h"
 #include "InsertRack.h"
 #include "PluginSandbox.h"
@@ -14,6 +15,15 @@ inline constexpr double timelineRate=48000.0;
 inline constexpr Frame timelineLimit=48LL*60*60*48000;
 struct AudioClip {
  juce::File file;Frame start=0,offset=0,length=0,fadeIn=0,fadeOut=0;float gain=1.f;double playbackRate=1.0;
+ // Phase 7 non-destructive edits (ClipEdits.h). `file` is what plays: the original, or the cached render of
+ // `processing` when that is active (then `source` is the original, which is never written).
+ juce::File source;ClipProcessing processing;
+ std::vector<AutomationPoint> gainEnvelope;   // clip gain envelope: clip-relative frames, linear 0..4, times `gain`
+ bool reverse=false;int fadeCurve=fadeLinear;
+ std::vector<Frame> transients;               // detected / edited transients, frames of the played file
+ int compTake=-1;                             // >= 0: generated from that take by the track's comp
+ const juce::File& original()const noexcept{return source!=juce::File{}?source:file;}
+ bool usesEdits()const{return source!=juce::File{}||processing.active()||!gainEnvelope.empty()||reverse||fadeCurve!=fadeLinear||!transients.empty()||compTake>=0;}
 };
 // Automation of one plugin parameter in a track's insert rack. Values are the plugin's normalised
 // 0..1 range. `name` records the parameter's name when it was written, so a project can check it
@@ -30,6 +40,11 @@ struct TimelineTrack {
  std::shared_ptr<InsertRack> inserts;
  std::vector<PluginAutomation> pluginAutomation;
  std::vector<MidiControl> controls;   // sustain, pitch bend and other controllers (Live instrument tracks)
+ // Phase 7: automatic crossfades where clips overlap (equal power) plus 2 ms de-click fades at clip edges.
+ // Off for tracks from earlier projects, so they play exactly as before; on for new audio tracks.
+ bool autoCrossfade=false;
+ std::vector<Take> takes;std::vector<CompSegment> comp;Frame compFade=480;
+ bool usesEdits()const{if(autoCrossfade||!takes.empty()||!comp.empty())return true;for(auto& c:clips)if(c.usesEdits())return true;return false;}
 };
 struct TimelineTrackMix {
  float gain=1.f,pan=0.f;
@@ -49,17 +64,33 @@ struct TimelineSession {
   if(track<0||track>=(int)tracks.size())return false;auto& v=tracks[track].clips;
   if(clip<0||clip>=(int)v.size())return false;auto c=v[clip];Frame cut=at-c.start;if(cut<=0||cut>=c.length)return false;
   auto right=c;right.start=at;right.offset+=(Frame)std::llround(cut*c.playbackRate);right.length-=cut;right.fadeIn=0;right.fadeOut=std::min(right.fadeOut,right.length);
+  if(c.reverse){right.offset=c.offset;c.offset+=(Frame)std::llround((c.length-cut)*c.playbackRate);}   // reversed: the left part plays the end of the source
+  splitEnvelope(c.gainEnvelope,right.gainEnvelope,cut);
   c.length=cut;c.fadeOut=0;c.fadeIn=std::min(c.fadeIn,c.length);v[clip]=c;v.insert(v.begin()+clip+1,right);return true;
+ }
+ // Clip gain envelope cut at clip-relative frame `cut`: the left keeps what is before (plus the value at the cut),
+ // the right gets the rest moved to its own start.
+ static void splitEnvelope(std::vector<AutomationPoint>& left,std::vector<AutomationPoint>& right,Frame cut){
+  if(left.empty()){right.clear();return;}
+  const float at=automationAt(left,cut,1.f);std::vector<AutomationPoint> a,b;
+  for(auto& p:left){if(p.frame<cut)a.push_back(p);else if(p.frame>cut)b.push_back({p.frame-cut,p.value});}
+  a.push_back({cut,at});b.insert(b.begin(),{0,at});left=std::move(a);right=std::move(b);
  }
  static Frame duration(const juce::AudioFormatReader& r){return (Frame)std::min((double)timelineLimit,std::floor((double)r.lengthInSamples*timelineRate/r.sampleRate));}
 };
+inline bool validClipEdits(const AudioClip& c){
+ if(c.fadeCurve<fadeLinear||c.fadeCurve>fadeSCurve||c.gainEnvelope.size()>100000||c.transients.size()>100000||c.compTake<-1||c.compTake>=maxTakes)return false;
+ if(!validAutomation(c.gainEnvelope,c.length,0.f,4.f))return false;
+ for(std::size_t i=0;i<c.transients.size();++i)if(c.transients[i]<0||(i>0&&c.transients[i]<=c.transients[i-1]))return false;
+ return !c.processing.active()||c.source!=juce::File{};
+}
 inline bool validClip(const AudioClip& c,Frame available){
- return c.start>=0&&c.start<=timelineLimit&&c.offset>=0&&c.offset<=available&&c.length>0&&std::isfinite(c.playbackRate)&&c.playbackRate>=.5&&c.playbackRate<=2&&std::ceil(c.length*c.playbackRate)<=available-c.offset&&c.length<=timelineLimit-c.start&&c.fadeIn>=0&&c.fadeOut>=0&&c.fadeIn<=c.length&&c.fadeOut<=c.length&&std::isfinite(c.gain)&&c.gain>=0&&c.gain<=4;
+ return validClipEdits(c)&&c.start>=0&&c.start<=timelineLimit&&c.offset>=0&&c.offset<=available&&c.length>0&&std::isfinite(c.playbackRate)&&c.playbackRate>=.5&&c.playbackRate<=2&&std::ceil(c.length*c.playbackRate)<=available-c.offset&&c.length<=timelineLimit-c.start&&c.fadeIn>=0&&c.fadeOut>=0&&c.fadeIn<=c.length&&c.fadeOut<=c.length&&std::isfinite(c.gain)&&c.gain>=0&&c.gain<=4;
 }
 // Immutable session snapshot, rendered by the transport read-ahead thread.
 // The fixed 48 kHz project clock supports mixed file rates via linear interpolation.
 class TimelineSource final : public juce::PositionableAudioSource {
- struct Item {const AudioClip* clip;std::unique_ptr<juce::AudioFormatReader> reader;};
+ struct Item {const AudioClip* clip;std::unique_ptr<juce::AudioFormatReader> reader;Frame autoIn=0,autoOut=0;};
  static constexpr int renderFrames=512;
  static constexpr int mixRampFrames=480;
  // Automation the render thread reads: one immutable snapshot for all tracks, swapped
@@ -139,6 +170,7 @@ public:
     if(!r||r->numChannels<1||r->numChannels>2||!std::isfinite(r->sampleRate)||r->sampleRate<8000||r->sampleRate>384000||r->lengthInSamples<=0||!validClip(c,TimelineSession::duration(*r))){error="Missing or invalid clip: "+c.file.getFileName();return {};}
     src->items.push_back({&c,std::move(r)});
    }
+   if(t.autoCrossfade)autoFades(src->items,src->trackItemEnds.empty()?0:src->trackItemEnds.back());
    src->trackItemEnds.push_back(src->items.size());
   }
   const bool initialSolo=std::any_of(src->model.tracks.begin(),src->model.tracks.end(),[](const auto& t){return t.solo;});
@@ -159,6 +191,20 @@ public:
   }
   {auto snap=std::make_unique<AutomationSnapshot>();for(auto& t:src->model.tracks)snap->tracks.push_back({t.gainAutomation,t.panAutomation,t.pluginAutomation});src->publishAutomation(std::move(snap));}
   src->total=src->model.length();error.clear();return src;
+ }
+ // Automatic crossfades (Phase 7): where two clips of a track overlap, the earlier fades out and the later fades in
+ // across the overlap (equal power); every clip edge also gets a 2 ms de-click fade. Manual fades longer than the
+ // automatic ones win. Computed once here, on the message thread.
+ static void autoFades(std::vector<Item>& items,std::size_t first){
+  std::vector<std::size_t> order;for(auto i=first;i<items.size();++i)order.push_back(i);
+  std::stable_sort(order.begin(),order.end(),[&](std::size_t a,std::size_t b){return items[a].clip->start<items[b].clip->start;});
+  for(auto i:order){auto& it=items[i];it.autoIn=std::min(declickFrames,it.clip->length/2);it.autoOut=it.autoIn;}
+  for(std::size_t a=0;a<order.size();++a)for(std::size_t b=a+1;b<order.size();++b){
+   auto& x=items[order[a]];auto& y=items[order[b]];const Frame xEnd=x.clip->start+x.clip->length;if(y.clip->start>=xEnd)break;
+   const Frame overlap=std::min(xEnd,y.clip->start+y.clip->length)-y.clip->start;
+   if(y.clip->start+y.clip->length>=xEnd)x.autoOut=std::max(x.autoOut,std::min(overlap,x.clip->length));
+   y.autoIn=std::max(y.autoIn,std::min(overlap,y.clip->length));
+  }
  }
  static_assert(instrumentAutomationSlot==insertsPerRack,"instrument automation lanes sit just past the insert slots");
  static juce::String automationError(const std::vector<AutomationPoint>& gain,const std::vector<AutomationPoint>& pan,const std::vector<PluginAutomation>& plugin,bool instrumentTrack){
@@ -382,6 +428,7 @@ private:
 
  void renderClip(const Item& item,Frame start,int frames){
   const auto& clip=*item.clip;
+  if(clip.reverse||item.autoIn>0||item.autoOut>0||!clip.gainEnvelope.empty()||clip.fadeCurve!=fadeLinear){renderEditedClip(item,start,frames);return;}
   auto& reader=*item.reader;
   const Frame begin=std::max(start,clip.start);
   const Frame end=std::min(start+frames,clip.start+clip.length);
@@ -406,6 +453,49 @@ private:
    for(int channel=0;channel<2;++channel){
     const auto* data=scratch.getReadPointer(reader.numChannels==1?0:channel);
     const float value=(data[index]+fraction*(data[index+1]-data[index]))*gain;
+    if(std::isfinite(value))
+     trackScratch.addSample(channel,(int)(begin-start)+i,value);
+   }
+  }
+ }
+
+ // Phase 7 realtime clip edits: reverse, clip gain envelope, fade curves and automatic crossfades. Same
+ // interpolation as renderClip; no allocation, no locks. A clip without these edits takes the original path, so
+ // earlier projects render bit-identically.
+ void renderEditedClip(const Item& item,Frame start,int frames){
+  const auto& clip=*item.clip;
+  auto& reader=*item.reader;
+  const Frame begin=std::max(start,clip.start);
+  const Frame end=std::min(start+frames,clip.start+clip.length);
+  if(end<=begin||clip.gain==0)return;
+  const int count=(int)(end-begin);
+  const double scale=reader.sampleRate/timelineRate;
+  const Frame l0=begin-clip.start;
+  // File position (file samples) of clip-relative frame L.
+  auto at=[&](Frame local){const double p=clip.reverse?(double)(clip.length-1-local):(double)local;return (clip.offset+p*clip.playbackRate)*scale;};
+  const double p0=at(l0),p1=at(l0+count-1);
+  const double lo=std::min(p0,p1),hi=std::max(p0,p1);
+  const Frame base=(Frame)std::floor(lo);
+  const int need=(int)std::floor(hi-base)+2;
+  const int available=(int)std::min<Frame>(need,std::max<Frame>(0,reader.lengthInSamples-base));
+  scratch.clear();
+  if(available<=0||!reader.read(&scratch,0,available,base,true,true)){readError=true;return;}
+  const Frame fadeInLength=std::max(clip.fadeIn,item.autoIn),fadeOutLength=std::max(clip.fadeOut,item.autoOut);
+  const int inCurve=clip.fadeIn>=item.autoIn?clip.fadeCurve:(int)fadeEqualPower,outCurve=clip.fadeOut>=item.autoOut?clip.fadeCurve:(int)fadeEqualPower;
+  for(int i=0;i<count;++i){
+   const Frame local=l0+i;
+   const double x=at(local)-(double)base;
+   const int index=std::clamp((int)x,0,std::max(0,available-1));
+   const float fraction=(float)(x-index);
+   float envelope=1.f;
+   if(fadeInLength>0)envelope=std::min(envelope,fadeShape(inCurve,(float)local/(float)fadeInLength));
+   if(fadeOutLength>0)envelope=std::min(envelope,fadeShape(outCurve,(float)(clip.length-1-local)/(float)fadeOutLength));
+   float gain=clip.gain*envelope;
+   if(!clip.gainEnvelope.empty())gain*=automationAt(clip.gainEnvelope,local,1.f);
+   for(int channel=0;channel<2;++channel){
+    const auto* data=scratch.getReadPointer(reader.numChannels==1?0:channel);
+    const float next=index+1<available?data[index+1]:data[index];
+    const float value=(data[index]+fraction*(next-data[index]))*gain;
     if(std::isfinite(value))
      trackScratch.addSample(channel,(int)(begin-start)+i,value);
    }

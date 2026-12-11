@@ -101,6 +101,13 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  int trackAt(int y,bool edge=false)const{int at=clipRegion().getY();for(int i=firstVisibleTrack;i<(int)model.tracks.size()&&at<clipRegion().getBottom();++i){int bottom=at+heightFor(i);if(edge){if(bottom<=clipRegion().getBottom()&&std::abs(y-bottom)<=4)return i;}else if(y>=at&&y<bottom)return i;at=bottom;}return -1;}
  void clampScroll(){firstVisibleTrack=juce::jlimit(0,maxFirstTrack(),firstVisibleTrack);}
  void chooseTrackHeight(){juce::PopupMenu menu;int id=1;for(int h:{30,55,90,130,0}){menu.addItem(id++,h==0?juce::String("Fit all tracks"):juce::String(h)+" px",true,rowPixels==h);}juce::Component::SafePointer<TimelineArrangementPage> safe(this);menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&rowSize),[safe](int choice){if(!safe||choice<1||choice>5)return;const int heights[]={30,55,90,130,0};safe->rowPixels=heights[choice-1];safe->individualHeights.assign(safe->model.tracks.size(),0);safe->dragTrack=-1;safe->rowSize.setButtonText(safe->rowPixels?"Height: "+juce::String(safe->rowPixels):juce::String("Fit tracks"));safe->clampScroll();safe->updateTrackActions();safe->repaint();});}
+ // Short label of a clip's Phase 7 edits, after its name.
+ static juce::String editTag(const pulse::AudioClip& c){
+  juce::StringArray t;if(c.reverse)t.add("REV");const auto& p=c.processing;
+  if(!p.warp.empty())t.add("WARP");else if(p.stretch!=1.0)t.add(juce::String(p.stretch*100.0,0)+"%");
+  if(p.pitchSemitones!=0.0)t.add((p.pitchSemitones>0?"+":"")+juce::String(p.pitchSemitones,1)+" st");if(p.denoiseDb>0)t.add("NR");if(!p.cuts.empty())t.add("SPEC");
+  if(!c.gainEnvelope.empty())t.add("ENV");if(c.compTake>=0)t.add("TAKE "+juce::String(c.compTake+1));
+  return t.isEmpty()?juce::String():"  ["+t.joinIntoString(" ")+"]";}
  juce::AudioThumbnail* waveFor(const juce::File& file)const{for(const auto& w:waves)if(w.file==file)return w.thumbnail.get();return nullptr;}
  void prepareVisibleWaveforms(){
   if(clipRegion().isEmpty())return;juce::Array<juce::File> wanted;
@@ -168,8 +175,6 @@ private:
  enum ContextAction{ctxMute=1,ctxSolo,ctxOpenEditor,ctxCut,ctxCopy,ctxPaste,ctxDuplicateClip,ctxSplitHere,ctxSplitPlayhead,ctxDeleteClip,
   ctxRenameTrack,ctxDuplicateTrack,ctxDeleteTrack,ctxInsertAudio,ctxAddMarker,ctxUndo,ctxRedo,ctxSelectAll,ctxInsertMidi=100};   /* ctxInsertMidi+voice */
  std::optional<pulse::AudioClip> clipClipboard;
- std::vector<pulse::TimelineSession> undoHistory,redoHistory;
- static constexpr std::size_t historyLimit=32;
  bool clipValid(int track,int clip)const{return juce::isPositiveAndBelow(track,(int)model.tracks.size())&&juce::isPositiveAndBelow(clip,(int)model.tracks[(size_t)track].clips.size());}
  pulse::Frame frameOf(double s)const{return juce::jlimit<pulse::Frame>(0,pulse::timelineLimit,(pulse::Frame)std::llround(std::max(0.0,s)*pulse::timelineRate));}
  // Applies one edit to the engine's arrangement; on success the previous arrangement is kept for undo.
@@ -178,15 +183,13 @@ private:
   auto before=e.timelineSession();auto next=before;if(!change(next))return false;
   const double cursor=e.transport.getCurrentPosition();
   if(auto error=e.setTimeline(std::move(next),cursor);error.isNotEmpty()){warn(what+" failed",error);return false;}
-  undoHistory.push_back(std::move(before));if(undoHistory.size()>historyLimit)undoHistory.erase(undoHistory.begin());redoHistory.clear();
+  e.editHistory.push(what,std::move(before));   // shared, labelled history (Phase 7)
   refresh(true);selectedTrack=juce::isPositiveAndBelow(selectTrack,(int)model.tracks.size())?selectTrack:-1;selectedClip=clipValid(selectedTrack,selectClip)?selectClip:-1;updateActions();repaint();return true;
  }
  bool history(bool back){
-  auto& from=back?undoHistory:redoHistory;auto& to=back?redoHistory:undoHistory;
-  if(from.empty()||!editable())return false;
-  auto current=e.timelineSession();
-  if(auto error=e.setTimeline(from.back(),e.transport.getCurrentPosition());error.isNotEmpty()){warn(back?"Undo failed":"Redo failed",error);return false;}
-  from.pop_back();to.push_back(std::move(current));refresh(true);return true;
+  if(!(back?e.editHistory.canUndo():e.editHistory.canRedo())||!editable())return false;
+  if(auto error=e.undoRedo(back);error.isNotEmpty()){warn(back?"Undo failed":"Redo failed",error);return false;}
+  refresh(true);return true;
  }
  static juce::String voiceName(int voice){
   static const char* builtIn[]={"Sine","Electric keys","Organ","Pluck"};
@@ -201,7 +204,7 @@ private:
   return m;
  }
  void addEditItems(juce::PopupMenu& m)const{
-  m.addItem(ctxUndo,"Undo",!undoHistory.empty()&&editable());m.addItem(ctxRedo,"Redo",!redoHistory.empty()&&editable());
+  m.addItem(ctxUndo,"Undo",e.editHistory.canUndo()&&editable());m.addItem(ctxRedo,"Redo",e.editHistory.canRedo()&&editable());
  }
  // The menu for a right-click: on a clip, on a track header, or on empty lane space (track may be -1).
  juce::PopupMenu contextMenu(int track,int clip,bool header)const{
@@ -255,8 +258,8 @@ public:
  // Item labels of a context menu with their enabled state ("*" prefix = disabled), for tests.
  juce::StringArray contextMenuLabels(int track,int clip,bool header){refresh();juce::StringArray out;auto m=contextMenu(track,clip,header);
   for(juce::PopupMenu::MenuItemIterator it(m,true);it.next();){auto& i=it.getItem();if(i.isSeparator||i.isSectionHeader)continue;out.add((i.isEnabled?"":"*")+i.text);}return out;}
- bool canUndo()const{return !undoHistory.empty();}
- bool canRedo()const{return !redoHistory.empty();}
+ bool canUndo()const{return e.editHistory.canUndo();}
+ bool canRedo()const{return e.editHistory.canRedo();}
  bool hasClipboard()const{return clipClipboard.has_value();}
  int selectedTrackIndex()const{return selectedTrack;}
  int selectedClipIndex()const{return selectedClip;}
@@ -583,14 +586,20 @@ public:
     g.setColour(PulseTheme::trackSurface.interpolatedWith(colour,selected?.48f:.30f));g.fillRoundedRectangle(box.toFloat(),4);
     g.setColour(colour);g.fillRect(box.getX()+2,box.getY(),std::max(0,box.getWidth()-4),2);
     if(selected)g.drawRoundedRectangle(box.toFloat().reduced(.5f),4,1);
-    auto content=box.reduced(5,2);g.setFont(10.f);g.drawFittedText(clip.file.getFileNameWithoutExtension(),content.removeFromTop(std::min(14,content.getHeight())),juce::Justification::centredLeft,1);
+    auto content=box.reduced(5,2);g.setFont(10.f);g.drawFittedText(clip.original().getFileNameWithoutExtension()+editTag(clip),content.removeFromTop(std::min(14,content.getHeight())),juce::Justification::centredLeft,1);
     if(auto* w=waveFor(clip.file);w&&w->getTotalLength()>0&&content.getHeight()>3&&content.getWidth()>3){
      const double timelineLeft=(double)(content.getX()-row.getX())/std::max(1,row.getWidth())*seconds;
      const double timelineRight=(double)(content.getRight()-row.getX())/std::max(1,row.getWidth())*seconds;
      const double clipStart=clip.start/pulse::timelineRate,offset=clip.offset/pulse::timelineRate;
-     const double sourceStart=juce::jlimit(0.0,w->getTotalLength(),offset+std::max(0.0,timelineLeft-clipStart)*clip.playbackRate);
-     const double sourceEnd=juce::jlimit(sourceStart,w->getTotalLength(),offset+std::min(clip.length/pulse::timelineRate,std::max(0.0,timelineRight-clipStart))*clip.playbackRate);
-     if(sourceEnd>sourceStart){g.setColour(colour.withAlpha(.85f));w->drawChannels(g,content,sourceStart,sourceEnd,1.f);}
+     const double clipSeconds=clip.length/pulse::timelineRate;
+     const double localLeft=juce::jlimit(0.0,clipSeconds,timelineLeft-clipStart),localRight=juce::jlimit(0.0,clipSeconds,timelineRight-clipStart);
+     // Reversed clips (Phase 7) show the source mirrored, as they play.
+     const double a=clip.reverse?clipSeconds-localRight:localLeft,b=clip.reverse?clipSeconds-localLeft:localRight;
+     const double sourceStart=juce::jlimit(0.0,w->getTotalLength(),offset+a*clip.playbackRate);
+     const double sourceEnd=juce::jlimit(sourceStart,w->getTotalLength(),offset+b*clip.playbackRate);
+     if(sourceEnd>sourceStart){g.setColour(colour.withAlpha(.85f));juce::Graphics::ScopedSaveState state(g);
+      if(clip.reverse)g.addTransform(juce::AffineTransform::scale(-1.f,1.f,(float)content.getCentreX(),0.f));
+      w->drawChannels(g,content,sourceStart,sourceEnd,1.f);}
     }
    }
    // MIDI parts (as in the approved frame): notes grouped into regions separated by a gap of
