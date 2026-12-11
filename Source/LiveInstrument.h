@@ -24,6 +24,7 @@
 #include "InsertRack.h"
 #include "PluginSandbox.h"
 #include "TimelineSource.h"
+#include "MidiEffects.h"
 
 namespace pulse {
 
@@ -32,8 +33,20 @@ struct RecordedMidiEvent {
   int pitch = 60;
   float velocity = 0.f;
   bool on = false;
-  int control = -1;   // -1 note; 0 controller (pitch = CC number, value); 1 pitch bend (value)
+  int control = -1;   // -1 note; 0 controller (pitch = CC number, value); 1 pitch bend (value); 2 channel pressure; 3 poly pressure (pitch, value)
   int value = 0;
+  int channel = 0;    // MIDI channel 1-16 it arrived on (Phase 8: MPE and multi-channel recording); 0 = unknown
+};
+
+// Phase 8: the MIDI side of an instrument slot besides its notes: the live MIDI effect chain (applied to MIDI
+// input; Arrangement notes are rendered through the same chain on the message thread), the tempo map for
+// time-based effects, and MPE.
+struct LiveMidiSetup {
+  std::vector<midi::Effect> effects;
+  midi::Scale scale;
+  launch::TempoMap tempo;
+  bool mpe = false;
+  int bendRange = 48;
 };
 
 // Instrument rack: independent live instruments (slots). Slot k is played by Arrangement
@@ -56,6 +69,7 @@ class LiveInstrument {
     right.assign(maxBlock, 0.f);
     work.setSize(2, maxBlock);
     midi.ensureSize(4096);
+    liveMidi.ensureSize(4096);
     collector.reset(48000.0);
   }
   ~LiveInstrument() { unload(); }
@@ -142,7 +156,8 @@ class LiveInstrument {
   };
   // Notes the Arrangement plays through this instrument (all tracks set to it).
   void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls = {}) { setNotes(std::move(notes), std::move(controls), TrackMix()); }
-  void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls, TrackMix mix) {
+  void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls, TrackMix mix) { setNotes(std::move(notes), std::move(controls), std::move(mix), LiveMidiSetup()); }
+  void setNotes(std::vector<MidiNote> notes, std::vector<MidiControl> controls, TrackMix mix, const LiveMidiSetup& setup) {
     std::sort(notes.begin(), notes.end(), [](const MidiNote& a, const MidiNote& b) { return a.start < b.start; });
     std::stable_sort(controls.begin(), controls.end(), [](const MidiControl& a, const MidiControl& b) { return a.frame < b.frame; });
     auto set = std::make_shared<NoteSet>();
@@ -152,6 +167,17 @@ class LiveInstrument {
     mix.parameters.erase(std::remove_if(mix.parameters.begin(), mix.parameters.end(), [](const PluginAutomation& l) { return l.slot != instrumentAutomationSlot; }), mix.parameters.end());
     if ((int)mix.parameters.size() > maxParameterLanes) mix.parameters.resize((std::size_t)maxParameterLanes);
     set->mix = std::move(mix);
+    set->tempo = setup.tempo;
+    // The live chain is kept (with its state) when its configuration is unchanged, so held notes keep sounding.
+    {
+      std::shared_ptr<midi::fx::Chain> keep;
+      { const juce::SpinLock::ScopedLockType lock(mutex); if (playbackNotes) keep = playbackNotes->chain; }
+      bool anyEffect = false; for (auto& f : setup.effects) anyEffect |= !f.bypass;
+      if (keep && keep->same(setup.effects, setup.scale)) set->chain = keep;
+      else if (anyEffect) set->chain = std::make_shared<midi::fx::Chain>(setup.effects, setup.scale);
+    }
+    if (setup.mpe) for (auto& m : midi::mpeConfiguration(setup.bendRange)) set->mpeSetup.push_back(juce::MidiMessage(m[0], m[1], m[2]));
+    set->mpe = setup.mpe;
     std::shared_ptr<const NoteSet> old;
     {
       const juce::SpinLock::ScopedLockType lock(mutex);
@@ -168,7 +194,7 @@ class LiveInstrument {
     auto set = std::make_shared<NoteSet>();
     {
       const juce::SpinLock::ScopedLockType lock(mutex);
-      if (playbackNotes) { set->notes = playbackNotes->notes; set->controls = playbackNotes->controls; set->maxLength = playbackNotes->maxLength; }
+      if (playbackNotes) { set->notes = playbackNotes->notes; set->controls = playbackNotes->controls; set->maxLength = playbackNotes->maxLength; set->chain = playbackNotes->chain; set->tempo = playbackNotes->tempo; set->mpe = playbackNotes->mpe; set->mpeSent = true; }
     }
     set->mix = std::move(mix);
     std::shared_ptr<const NoteSet> old;
@@ -180,6 +206,32 @@ class LiveInstrument {
   TrackMix trackMix() const { const juce::SpinLock::ScopedLockType lock(mutex); return playbackNotes ? playbackNotes->mix : TrackMix(); }
   int playbackNoteCount() const { return playbackNotes ? (int)playbackNotes->notes.size() : 0; }
   int playbackControlCount() const { return playbackNotes ? (int)playbackNotes->controls.size() : 0; }
+  // Phase 8: is a live MIDI effect chain active on this slot? (message thread, for status text and tests)
+  bool liveEffectsActive() const { const juce::SpinLock::ScopedLockType lock(mutex); return playbackNotes && playbackNotes->chain && playbackNotes->chain->active(); }
+  bool mpeEnabled() const { const juce::SpinLock::ScopedLockType lock(mutex); return playbackNotes && playbackNotes->mpe; }
+  // Does the loaded instrument declare MPE support? (MPE data is sent either way; this is shown to the user.)
+  bool instrumentSupportsMpe() const { return loaded() && plugin && plugin->supportsMPE(); }
+
+  // Note preview / keyboard audition (message thread): plays through this slot like MIDI input, so it never
+  // touches the Arrangement or any output path. previewOff() or panic() ends it.
+  void previewNote(int pitch, float velocity, int channel = 1) {
+    if (pitch < 0 || pitch > 127) return;
+    const int c = std::clamp(channel, 1, 16);
+    collector.addMessageToQueue(juce::MidiMessage::noteOn(c, pitch, std::clamp(velocity, 1.f / 127.f, 1.f)).withTimeStamp(juce::Time::getMillisecondCounterHiRes() * .001));
+    previewing[(std::size_t)c - 1][(std::size_t)pitch] = true;
+  }
+  void previewOff(int pitch, int channel = 1) {
+    if (pitch < 0 || pitch > 127) return;
+    const int c = std::clamp(channel, 1, 16);
+    collector.addMessageToQueue(juce::MidiMessage::noteOff(c, pitch).withTimeStamp(juce::Time::getMillisecondCounterHiRes() * .001));
+    previewing[(std::size_t)c - 1][(std::size_t)pitch] = false;
+  }
+  void previewAllOff() { for (int c = 0; c < 16; ++c) for (int p = 0; p < 128; ++p) if (previewing[(std::size_t)c][(std::size_t)p]) previewOff(p, c + 1); }
+  // Ends every note this slot has sounding (Arrangement, live input, MIDI effects, previews) at the next block,
+  // with sustain released and all-notes-off on every channel.
+  void panic() { previewAllOff(); panicRequested.store(true, std::memory_order_release); }
+  std::atomic<int> panics{0};   // blocks that executed a panic (tests)
+  std::atomic<bool> catchUpJumps{false};   // set while cycle playback is on (Engine::setCycle)
 
   // Recorded events since the last call (message thread).
   void drain(std::vector<RecordedMidiEvent>& out) {
@@ -231,14 +283,70 @@ class LiveInstrument {
       for (const auto meta : midi) {
         const auto m = meta.getMessage();
         const Frame at = std::max<Frame>(0, start + (Frame)std::llround((meta.samplePosition - latency) * clock / rate));
-        if (m.isNoteOnOrOff()) push({at, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : 0.f, m.isNoteOn()});
-        else if (m.isController()) push({at, m.getControllerNumber(), 0.f, false, 0, m.getControllerValue()});   // sustain = CC 64
-        else if (m.isPitchWheel()) push({at, 0, 0.f, false, 1, m.getPitchWheelValue()});
+        const int c = m.getChannel();
+        if (m.isNoteOnOrOff()) push({at, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : 0.f, m.isNoteOn(), -1, 0, c});
+        else if (m.isController()) push({at, m.getControllerNumber(), 0.f, false, 0, m.getControllerValue(), c});   // sustain = CC 64
+        else if (m.isPitchWheel()) push({at, 0, 0.f, false, 1, m.getPitchWheelValue(), c});
+        else if (m.isChannelPressure()) push({at, 0, 0.f, false, 2, m.getChannelPressureValue(), c});
+        else if (m.isAftertouch()) push({at, m.getNoteNumber(), 0.f, false, 3, m.getAfterTouchValue(), c});
       }
     }
 
     const juce::SpinLock::ScopedTryLockType lock(mutex);
     if (!lock.isLocked() || !plugin) { peak = 0.f; wasPlaying = playing; return; }
+
+    // Phase 8: live MIDI input through the slot's MIDI effect chain (recording above keeps what was played).
+    // Time-based effects follow the transport's beat grid while playing and a free-running clock otherwise; the
+    // chain is flushed (all its notes ended) when that changes, on stop/jump and when the chain is replaced.
+    {
+      midi::fx::Chain* chain = playbackNotes && playbackNotes->chain ? playbackNotes->chain.get() : nullptr;
+      const double rateNow = rate > 0 ? rate : 48000.0;
+      const bool transportBase = playing;
+      const double from = transportBase ? seconds : freeSeconds;
+      const double to = from + n / rateNow;
+      const bool rebase = transportBase != liveTransportBase || (transportBase && std::abs(from - liveExpected) > 2.0 / rateNow);
+      auto sendOffs = [&](const midi::fx::Events& ev) { for (const auto& e : ev) if (e.kind == 0) addLive(e, from, rateNow, n); };
+      if (chain != liveChain) {   // replaced (or removed): end what the previous chain started
+        // notes played straight through (no chain before) keep sounding until their keys are released
+        if (liveChain != nullptr) for (int c = 0; c < 16; ++c) for (int p = 0; p < 128; ++p) if (liveOut[(std::size_t)c][(std::size_t)p]) { liveMidi.addEvent(juce::MidiMessage::noteOff(c + 1, p), 0); liveOut[(std::size_t)c][(std::size_t)p] = false; }
+        liveChain = chain;
+        if (chain) chain->flush(from);
+      } else if (chain && rebase) sendOffs(chain->flush(from));
+      liveTransportBase = transportBase; liveExpected = to; freeSeconds += n / rateNow;
+      if (chain && chain->active()) {
+        int count = 0;
+        for (const auto meta : midi) {
+          if (count >= (int)liveIn.size()) { droppedEvents.fetch_add(1, std::memory_order_relaxed); continue; }
+          const auto m = meta.getMessage();
+          midi::fx::Event e; e.t = from + meta.samplePosition / rateNow; e.channel = (std::uint8_t)std::max(1, m.getChannel());
+          if (m.isNoteOn()) { e.kind = 1; e.data1 = (std::uint8_t)m.getNoteNumber(); e.data2 = (std::uint8_t)std::max(1, (int)m.getVelocity()); keyDown[(std::size_t)e.channel - 1][e.data1] = true; }
+          else if (m.isNoteOff()) { e.kind = 0; e.data1 = (std::uint8_t)m.getNoteNumber(); keyDown[(std::size_t)e.channel - 1][e.data1] = false; }
+          else if (m.getRawDataSize() <= 3 && m.getChannel() > 0) { e.kind = 2; const auto* raw = m.getRawData(); e.status = raw[0]; e.data1 = m.getRawDataSize() > 1 ? raw[1] : 0; e.data2 = m.getRawDataSize() > 2 ? raw[2] : 0; }
+          else continue;   // system messages are not passed to instruments
+          liveIn[(std::size_t)count++] = e;
+        }
+        const auto& out = chain->process(liveIn.data(), count, from, to, transportBase ? playbackNotes->tempo : freeTempo(playbackNotes->tempo));
+        midi.clear();
+        for (const auto& e : out) addLive(e, from, rateNow, n);
+      } else {
+        for (const auto meta : midi) { const auto m = meta.getMessage(); if (m.getChannel() > 0 && m.isNoteOnOrOff()) { keyDown[(std::size_t)m.getChannel() - 1][(std::size_t)m.getNoteNumber()] = m.isNoteOn(); liveOut[(std::size_t)m.getChannel() - 1][(std::size_t)m.getNoteNumber()] = m.isNoteOn(); } }
+      }
+      if (!liveMidi.isEmpty()) { midi.addEvents(liveMidi, 0, n, 0); liveMidi.clear(); }
+    }
+    if (panicRequested.exchange(false, std::memory_order_acq_rel)) {
+      for (int c = 0; c < 16; ++c) {
+        for (int p = 0; p < 128; ++p) if (sounding[(std::size_t)c][(std::size_t)p] || liveOut[(std::size_t)c][(std::size_t)p]) midi.addEvent(juce::MidiMessage::noteOff(c + 1, p), n - 1);
+        midi.addEvent(juce::MidiMessage::controllerEvent(c + 1, 64, 0), n - 1);
+        midi.addEvent(juce::MidiMessage::allNotesOff(c + 1), n - 1);
+        sounding[(std::size_t)c].reset(); liveOut[(std::size_t)c].reset(); keyDown[(std::size_t)c].reset();
+      }
+      if (liveChain) liveChain->flush(seconds);
+      panics.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (playbackNotes && playbackNotes->mpe && !mpeSentFor(playbackNotes.get())) {
+      for (const auto& m : playbackNotes->mpeSetup) midi.addEvent(m, 0);
+      mpeSent = playbackNotes.get();
+    }
 
     // Arrangement notes: stop what is sounding on stop or jump, then schedule this window.
     // A transport waiting for its read-ahead does not advance: hold, don't treat it as a jump.
@@ -252,14 +360,22 @@ class LiveInstrument {
     const bool lagging = playing && wasPlaying && !stalled
                          && ((behind > 2 && behind <= end - start) || (heldLast && behind < -2 && -behind <= heldFrames + (end - start)));
     const bool jumped = playing && wasPlaying && !stalled && !lagging && std::llabs(behind) > 2;
-    const Frame from = lagging ? expectedStart : start;
+    // Cycle playback (Phase 8): after the jump back to the cycle start, notes that began in the part of the block
+    // played after the jump are not lost; they start at the beginning of this block.
+    const Frame from = lagging ? expectedStart : (jumped && catchUpJumps.load(std::memory_order_relaxed) ? std::max<Frame>(0, start - (end - start)) : start);
     if (resetPlayback || (wasPlaying && !playing) || jumped) {
-      for (int p = 0; p < 128; ++p) if (sounding[(std::size_t)p]) midi.addEvent(juce::MidiMessage::noteOff(1, p), 0);
-      sounding.reset();
+      for (int c = 0; c < 16; ++c) {
+        if (sounding[(std::size_t)c].none()) continue;
+        for (int p = 0; p < 128; ++p) if (sounding[(std::size_t)c][(std::size_t)p]) midi.addEvent(juce::MidiMessage::noteOff(c + 1, p), 0);
+        sounding[(std::size_t)c].reset();
+      }
       if (controlsSent) {   // release sustain and centre pitch bend played back from the Arrangement
-        midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), 0);
-        midi.addEvent(juce::MidiMessage::pitchWheel(1, 8192), 0);
-        controlsSent = false;
+        for (int c = 0; c < 16; ++c) if (controlChannels & (1u << c)) {
+          midi.addEvent(juce::MidiMessage::controllerEvent(c + 1, 64, 0), 0);
+          midi.addEvent(juce::MidiMessage::pitchWheel(c + 1, 8192), 0);
+          if (c > 0 || (controlChannels & ~1u)) midi.addEvent(juce::MidiMessage::channelPressureChange(c + 1, 0), 0);
+        }
+        controlsSent = false; controlChannels = 0;
       }
       resetPlayback = false;
       lastParameter.fill(-1.f);
@@ -270,8 +386,12 @@ class LiveInstrument {
       auto it = std::lower_bound(v.begin(), v.end(), from, [](const MidiControl& c, Frame f) { return c.frame < f; });
       for (; it != v.end() && it->frame < end; ++it) {
         const int at = std::clamp((int)((it->frame - start) * rate / clock), 0, n - 1);
-        midi.addEvent(it->type == 1 ? juce::MidiMessage::pitchWheel(1, it->value) : juce::MidiMessage::controllerEvent(1, it->number, it->value), at);
-        controlsSent = true;
+        const int c = std::clamp(it->channel, 0, 16) > 0 ? it->channel : 1;
+        if (it->type == 1) midi.addEvent(juce::MidiMessage::pitchWheel(c, it->value), at);
+        else if (it->type == 2) midi.addEvent(juce::MidiMessage::channelPressureChange(c, it->value), at);
+        else if (it->type == 3) midi.addEvent(juce::MidiMessage::aftertouchChange(c, it->number, it->value), at);
+        else midi.addEvent(juce::MidiMessage::controllerEvent(c, it->number, it->value), at);
+        controlsSent = true; controlChannels |= 1u << (c - 1);
       }
     }
     if (playing && !stalled && playbackNotes && !playbackNotes->notes.empty()) {
@@ -280,16 +400,20 @@ class LiveInstrument {
       auto first = std::lower_bound(v.begin(), v.end(), from - playbackNotes->maxLength, [](const MidiNote& a, Frame f) { return a.start < f; });
       for (auto it = first; it != v.end() && it->start < end; ++it) {   // note-offs first
         const Frame stop = it->start + it->length;
-        if (stop >= from && stop < end && sounding[(std::size_t)it->pitch]) {
-          midi.addEvent(juce::MidiMessage::noteOff(1, it->pitch), offset(stop));
-          sounding[(std::size_t)it->pitch] = false;
+        const int c = it->channel > 0 ? it->channel : 1;
+        if (stop >= from && stop < end && sounding[(std::size_t)c - 1][(std::size_t)it->pitch]) {
+          midi.addEvent(juce::MidiMessage::noteOff(c, it->pitch), offset(stop));
+          sounding[(std::size_t)c - 1][(std::size_t)it->pitch] = false;
         }
       }
       for (auto it = first; it != v.end() && it->start < end; ++it) {
         if (it->start >= from) {
-          midi.addEvent(juce::MidiMessage::noteOn(1, it->pitch, std::clamp(it->velocity, 0.f, 1.f)), offset(it->start));
-          sounding[(std::size_t)it->pitch] = it->start + it->length >= end;
-          if (!sounding[(std::size_t)it->pitch]) midi.addEvent(juce::MidiMessage::noteOff(1, it->pitch), offset(it->start + it->length));
+          const int c = it->channel > 0 ? it->channel : 1;
+          auto& s = sounding[(std::size_t)c - 1];
+          if (s[(std::size_t)it->pitch]) midi.addEvent(juce::MidiMessage::noteOff(c, it->pitch), offset(it->start));   // overlapping same note: end it first
+          midi.addEvent(juce::MidiMessage::noteOn(c, it->pitch, std::clamp(it->velocity, 0.f, 1.f)), offset(it->start));
+          s[(std::size_t)it->pitch] = it->start + it->length >= end;
+          if (!s[(std::size_t)it->pitch]) midi.addEvent(juce::MidiMessage::noteOff(c, it->pitch), offset(it->start + it->length));
         }
       }
     }
@@ -346,7 +470,34 @@ class LiveInstrument {
 
  private:
   static constexpr int maxParameterLanes = 64;
-  struct NoteSet { std::vector<MidiNote> notes; std::vector<MidiControl> controls; Frame maxLength = 0; TrackMix mix; };
+  struct NoteSet {
+    std::vector<MidiNote> notes; std::vector<MidiControl> controls; Frame maxLength = 0; TrackMix mix;
+    std::shared_ptr<midi::fx::Chain> chain;   // live MIDI effects (state changed only by the audio thread)
+    launch::TempoMap tempo;
+    bool mpe = false, mpeSent = false;
+    std::vector<juce::MidiMessage> mpeSetup;
+  };
+  // Live input path (audio thread).
+  void addLive(const midi::fx::Event& e, double from, double rateNow, int n) {
+    const int at = std::clamp((int)std::floor((e.t - from) * rateNow + 1e-6), 0, n - 1);
+    const int c = std::clamp((int)e.channel, 1, 16);
+    // into liveMidi, merged after the incoming keys are replaced by the chain's output (flush offs survive that)
+    if (e.kind == 1) { liveMidi.addEvent(juce::MidiMessage::noteOn(c, e.data1, (juce::uint8)e.data2), at); liveOut[(std::size_t)c - 1][e.data1] = true; }
+    else if (e.kind == 0) { liveMidi.addEvent(juce::MidiMessage::noteOff(c, e.data1), at); liveOut[(std::size_t)c - 1][e.data1] = false; }
+    else { const juce::uint8 raw[3]{e.status, e.data1, e.data2}; liveMidi.addEvent(raw, juce::MidiMessage::getMessageLengthFromFirstByte(e.status), at); }
+  }
+  static launch::TempoMap freeTempo(const launch::TempoMap& m) { launch::TempoMap f; f.bpm = m.bpm; f.beatsPerBar = m.beatsPerBar; return f; }
+  bool mpeSentFor(const NoteSet* s) const { return s->mpeSent || mpeSent == s; }
+  midi::fx::Chain* liveChain = nullptr;
+  std::array<midi::fx::Event, 1024> liveIn{};
+  std::array<std::bitset<128>, 16> liveOut{}, keyDown{};
+  std::array<std::array<bool, 128>, 16> previewing{};
+  juce::MidiBuffer liveMidi;
+  double freeSeconds = 0, liveExpected = -1;
+  bool liveTransportBase = false;
+  const NoteSet* mpeSent = nullptr;
+  std::atomic<bool> panicRequested{false};
+  std::uint32_t controlChannels = 0;
   float mixL = 1.f, mixR = 1.f;
   bool parametersChanged = false;
   std::array<float, maxParameterLanes> lastParameter = [] { std::array<float, maxParameterLanes> a{}; a.fill(-1.f); return a; }();
@@ -367,7 +518,7 @@ class LiveInstrument {
   std::vector<float> left, right;
   juce::AudioBuffer<float> work;
   juce::MidiBuffer midi;
-  std::bitset<128> sounding;
+  std::array<std::bitset<128>, 16> sounding{};   // Arrangement notes sounding, per MIDI channel
   Frame expectedStart = 0, lastStart = -1;
   bool heldLast = false;
   Frame heldFrames = 0;
@@ -376,26 +527,30 @@ class LiveInstrument {
   std::array<RecordedMidiEvent, 4096> events{};
 };
 
-// Turns recorded on/off events into notes (message thread).
+// Turns recorded on/off events into notes (message thread). Channel 1 (or unknown) is stored as the track
+// channel (0), so a single-channel recording saves exactly as before; channels 2-16 (MPE, multi-channel
+// controllers) are kept on the notes and controller events.
 class MidiOverdub {
  public:
+  static int storedChannel(int c) { return c >= 2 && c <= 16 ? c : 0; }
   void add(const RecordedMidiEvent& e) {
-    if (e.control >= 0) {   // controllers and pitch bend are kept as they arrive
-      MidiControl c{e.frame, e.control, e.control == 1 ? 0 : e.pitch, e.value};
+    if (e.control >= 0) {   // controllers, pitch bend and pressure are kept as they arrive
+      MidiControl c{e.frame, e.control, (e.control == 1 || e.control == 2) ? 0 : e.pitch, e.value, storedChannel(e.channel)};
       if (validControl(c, timelineLimit)) controls.push_back(c);
       return;
     }
     if (e.pitch < 0 || e.pitch > 127) return;
-    auto& h = held[(std::size_t)e.pitch];
-    if (h.start >= 0 && e.frame > h.start) take.push_back({h.start, e.frame - h.start, e.pitch, h.velocity});
+    const int ch = storedChannel(e.channel);
+    auto& h = held[(std::size_t)(ch * 128 + e.pitch)];
+    if (h.start >= 0 && e.frame > h.start) take.push_back({h.start, e.frame - h.start, e.pitch, h.velocity, ch});
     h = {};
     if (e.on && e.velocity > 0.f) h = {e.frame, e.velocity};
   }
   // Closes notes still held at `frame` and returns the take.
   std::vector<MidiNote> finish(Frame frame) {
-    for (int p = 0; p < 128; ++p) {
-      auto& h = held[(std::size_t)p];
-      if (h.start >= 0 && frame > h.start) take.push_back({h.start, frame - h.start, p, h.velocity});
+    for (int i = 0; i < (int)held.size(); ++i) {
+      auto& h = held[(std::size_t)i];
+      if (h.start >= 0 && frame > h.start) take.push_back({h.start, frame - h.start, i % 128, h.velocity, i / 128});
       h = {};
     }
     std::vector<MidiNote> out;
@@ -420,9 +575,48 @@ class MidiOverdub {
 
  private:
   struct Held { Frame start = -1; float velocity = 0.f; };
-  std::array<Held, 128> held{};
+  std::array<Held, 17 * 128> held{};
   std::vector<MidiNote> take;
   std::vector<MidiControl> controls;
+};
+
+// Phase 8 cycle recording: splits the recorded stream into passes. A pass ends when the transport jumps back
+// (the cycle wrapped: an event arrives earlier than the previous one by more than `jumpFrames`) or when
+// recording stops. Notes held across the wrap end at the cycle end.
+class CycleRecorder {
+ public:
+  void begin(Frame cycleStart, Frame cycleEnd, bool cycling) { start = cycleStart; end = cycleEnd; cycle = cycling && cycleEnd > cycleStart; passes.clear(); current.clear(); last = -1; passStart = -1; }
+  void add(const RecordedMidiEvent& e) {
+    if (cycle && last >= 0 && e.frame + jumpFrames < last) closePass(end);
+    if (passStart < 0) passStart = cycle ? start : e.frame;
+    last = std::max(last, e.frame);
+    current.add(e);
+  }
+  // The transport wrapped without any event in the new pass (called from the message thread poll).
+  void wrapped() { if (cycle && !current.empty()) closePass(end); else if (cycle) { passStart = -1; last = -1; } }
+  std::vector<midi::Pass> finish(Frame stopFrame) {
+    if (!current.empty()) closePass(cycle ? std::min(stopFrame > start ? stopFrame : end, end) : stopFrame);
+    return std::move(passes);
+  }
+  int passCount() const { return (int)passes.size() + (current.empty() ? 0 : 1); }
+  int notesSoFar() const { int n = current.noteCount(); for (auto& p : passes) n += (int)p.notes.size(); return n; }
+  static constexpr Frame jumpFrames = 4800;   // 100 ms
+
+ private:
+  void closePass(Frame at) {
+    midi::Pass p;
+    p.notes = current.finish(std::max(at, last + 1));
+    p.controls = current.takeControls();
+    p.start = cycle ? start : (passStart >= 0 ? passStart : 0);
+    p.end = cycle ? end : std::max(at, p.start + 1);
+    if (!cycle && !p.notes.empty()) { p.start = std::min(p.start, p.notes.front().start); for (auto& n : p.notes) p.end = std::max(p.end, n.start + n.length); }
+    if (!p.notes.empty() || !p.controls.empty()) passes.push_back(std::move(p));
+    current.clear(); last = -1; passStart = -1;
+  }
+  Frame start = 0, end = 0, last = -1, passStart = -1;
+  bool cycle = false;
+  MidiOverdub current;
+  std::vector<midi::Pass> passes;
 };
 
 }  // namespace pulse

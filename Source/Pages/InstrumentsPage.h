@@ -1,5 +1,6 @@
 #pragma once
 #include "../AudioEngine.h"
+#include "../MidiCommands.h"
 #include "../UI/EnterpriseTheme.h"
 #include "PluginBrowser.h"
 #include <optional>
@@ -18,6 +19,9 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  pulse::LiveInstrument& live(){return e.instrumentSlot(slot);}
  juce::Label liveName,liveStatus,overdubStatus;juce::ToggleButton liveSandbox{"Load in a separate process (crash-safe)"};juce::TextButton loadLive{"Load instrument..."},editorLive{"Editor"},unloadLive{"Unload"},overdub{"Overdub"},undoOverdub{"Undo overdub"};juce::ComboBox target;
  pulse::MidiOverdub recorder;std::vector<pulse::RecordedMidiEvent> incoming;bool wasPlaying=false;double lastPosition=0;std::vector<pulse::MidiNote> pendingTake;std::vector<pulse::MidiControl> pendingControls;int pendingTrack=-1;
+ // Phase 8: record mode (overdub / replace / cycle takes), cycle playback, MIDI panic, take selection.
+ juce::ComboBox recordMode,takeBox;juce::ToggleButton cycle{"Cycle"};juce::TextEditor cycleBars;juce::TextButton panicBtn{"Panic"};
+ pulse::CycleRecorder cycleRec;bool usingCycleRec=false;int lastPasses=0;std::vector<pulse::midi::Pass> pendingPasses;int pendingMode=0;
  struct UndoOverdub{int track;std::vector<pulse::MidiNote> notes;int instrument;std::vector<pulse::MidiControl> controls;};std::optional<UndoOverdub> undoState;
  std::array<std::unique_ptr<juce::DocumentWindow>,pulse::instrumentSlots> editorWindows;juce::Component::SafePointer<juce::DialogWindow> browserDialog;juce::StringArray trackNames;
  struct Note {float start=0,length=0;int pitch=60;};
@@ -58,9 +62,18 @@ public:
   loadLive.onClick=[this]{openInstrumentBrowser();};unloadLive.onClick=[this]{closeEditor();live().unload();fillSlots();updateLive();};editorLive.onClick=[this]{openEditor();};
   overdub.setClickingTogglesState(true);overdub.setTooltip("While the transport plays, record what you play into the selected track. The take is added when the transport stops (existing notes are kept).");
   overdub.onClick=[this]{const bool on=overdub.getToggleState();if(on&&target.getSelectedId()<1){overdub.setToggleState(false,juce::dontSendNotification);overdubStatus.setText("Choose the track to record into.",juce::dontSendNotification);return;}
-   if(on)recordSlot=slot;live().recording=on;if(!on&&!e.transport.isPlaying())finishTake();updateLive();};
+   if(on){recordSlot=slot;usingCycleRec=recordMode.getSelectedId()>1||cycle.getToggleState();if(usingCycleRec){const auto [a,b]=cycleFrames();cycleRec.begin(a,b,cycle.getToggleState());lastPasses=e.cyclePasses;}}
+   live().recording=on;if(!on&&!e.transport.isPlaying())finishTake();updateLive();};
   undoOverdub.setTooltip("Remove the last overdub take");undoOverdub.onClick=[this]{undoLastOverdub();};
-  target.setTextWhenNothingSelected("Record into track...");target.setTooltip("Arrangement track that overdubs are added to");
+  target.onChange=[this]{fillTakes();};target.setTextWhenNothingSelected("Record into track...");target.setTooltip("Arrangement track that overdubs are added to");
+  // ---- Phase 8 recording controls
+  for(auto* c:std::array<juce::Component*,5>{&recordMode,&takeBox,&cycle,&cycleBars,&panicBtn})addAndMakeVisible(c);
+  for(int m=0;m<3;++m)recordMode.addItem(pulse::midi::recordModeName(m),m+1);recordMode.setSelectedId(1,juce::dontSendNotification);
+  recordMode.setTooltip("Overdub adds to the track; Replace removes what was there in the recorded range; Cycle takes keeps every loop pass as a take");
+  cycleBars.setText("1-5",juce::dontSendNotification);cycleBars.setTooltip("Cycle range in bars: from-to (the end bar is not included)");
+  cycle.setTooltip("Loop playback between the cycle bars (for cycle recording)");cycle.onClick=[this]{applyCycle();};cycleBars.onReturnKey=[this]{if(cycle.getToggleState())applyCycle();};
+  panicBtn.setTooltip("MIDI panic: end every sounding note on every instrument");panicBtn.onClick=[this]{e.midiPanic();overdubStatus.setText("All notes off sent to every instrument.",juce::dontSendNotification);};
+  takeBox.setTextWhenNothingSelected("MIDI takes");takeBox.setTooltip("Choose which recorded take plays (target track)");takeBox.onChange=[this]{const int k=takeBox.getSelectedId()-1;if(k<0)return;const auto error=pulse::midi::chooseTake(e,target.getSelectedId()-1,k);overdubStatus.setText(error.isEmpty()?"Take "+juce::String(k+1)+" plays.":error,juce::dontSendNotification);refresh();};
   startTimerHz(15);liveStatus.setText("Load a VST3/AU instrument to play it from a MIDI keyboard.",juce::dontSendNotification);updateLive();
   midiInput.setText("MIDI editor / imported notes",juce::dontSendNotification);grid.setText("1/4 - timeline grid",juce::dontSendNotification);voice.setText("Choose a voice in the timeline editor",juce::dontSendNotification);
   refresh();
@@ -139,7 +152,25 @@ public:
   juce::StringArray names;auto session=e.timelineSession();for(auto& t:session.tracks)names.add(t.name.isEmpty()?juce::String("Track"):t.name);
   if(names==trackNames)return;trackNames=names;const int keep=target.getSelectedId();target.clear(juce::dontSendNotification);
   for(int i=0;i<names.size();++i)target.addItem(juce::String(i+1)+". "+names[i],i+1);if(keep>0&&keep<=names.size())target.setSelectedId(keep,juce::dontSendNotification);}
- void finishTake(){
+ std::pair<pulse::Frame,pulse::Frame> cycleFrames()const{const auto map=e.tempo();auto parts=juce::StringArray::fromTokens(cycleBars.getText(),"-",{});const int a=std::max(1,parts.size()>0?parts[0].getIntValue():1),b=std::max(a+1,parts.size()>1?parts[1].getIntValue():a+4);
+  return {pulse::midi::framesAt(map.secondsAtBar(a)),pulse::midi::framesAt(map.secondsAtBar(b))};}
+ void applyCycle(){const auto [a,b]=cycleFrames();const auto error=e.setCycle(cycle.getToggleState(),pulse::midi::secondsOf(a),pulse::midi::secondsOf(b));
+  if(error.isNotEmpty()){cycle.setToggleState(false,juce::dontSendNotification);overdubStatus.setText(error,juce::dontSendNotification);return;}
+  overdubStatus.setText(cycle.getToggleState()?"Cycle on: bars "+cycleBars.getText()+" loop while playing.":juce::String("Cycle off."),juce::dontSendNotification);}
+ void fillTakes(){takeBox.clear(juce::dontSendNotification);auto session=e.timelineSession();const int t=target.getSelectedId()-1;if(!juce::isPositiveAndBelow(t,(int)session.tracks.size()))return;
+  const auto& d=session.tracks[(size_t)t].midi;for(int k=0;k<(int)d.takes.size();++k)takeBox.addItem(d.takes[(size_t)k].name+" ("+juce::String((int)d.takes[(size_t)k].notes.size())+" notes)",k+1);if(d.activeTake>=0)takeBox.setSelectedId(d.activeTake+1,juce::dontSendNotification);}
+ // Phase 8 recording (replace / cycle takes / any cycle): passes go through MidiCommands (undoable).
+ void finishCycleTake(){
+  auto passes=cycleRec.finish((pulse::Frame)std::llround(lastPosition*pulse::LiveInstrument::clock));usingCycleRec=false;
+  if(passes.empty())return;pendingPasses.insert(pendingPasses.end(),passes.begin(),passes.end());pendingMode=recordMode.getSelectedId()-1;pendingTrack=target.getSelectedId()-1;commitPendingPasses();}
+ void commitPendingPasses(){
+  if(pendingPasses.empty())return;
+  if(!e.canEditInserts()){overdubStatus.setText(juce::String((int)pendingPasses.size())+" recorded passes waiting - turn LIVE off to add them",juce::dontSendNotification);return;}
+  int notes=0;for(auto& p:pendingPasses)notes+=(int)p.notes.size();const int passes=(int)pendingPasses.size();
+  const auto error=pulse::midi::commitRecording(e,pendingTrack,pendingPasses,pendingMode,recordSlot);pendingPasses.clear();
+  overdubStatus.setText(error.isEmpty()?juce::String(pulse::midi::recordModeName(pendingMode))+": "+juce::String(notes)+" notes from "+juce::String(passes)+" pass"+(passes==1?"":"es")+" on track "+juce::String(pendingTrack+1)+" (undo with Ctrl+Z in the Arrangement)":"Recording not added: "+error,juce::dontSendNotification);
+  trackNames.clear();refresh();fillTakes();updateLive();}
+ void finishTake(){if(usingCycleRec){finishCycleTake();return;}
   auto take=recorder.finish((pulse::Frame)std::llround(lastPosition*pulse::LiveInstrument::clock));auto controls=recorder.takeControls();
   if(take.empty()&&controls.empty())return;pendingTake.insert(pendingTake.end(),take.begin(),take.end());pendingControls.insert(pendingControls.end(),controls.begin(),controls.end());pendingTrack=target.getSelectedId()-1;commitPending();}
  // Adds the take to the track once the session can be edited (transport stopped, LIVE off).
@@ -166,20 +197,23 @@ public:
   editorLive.setEnabled(loaded);unloadLive.setEnabled(loaded);mixerChannel.setEnabled(loaded);undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());
   overdub.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xffb23b3b));}
  void timerCallback()override{
-  refreshTargets();incoming.clear();e.instrumentSlot(recordSlot).drain(incoming);for(auto& ev:incoming)recorder.add(ev);
+  refreshTargets();incoming.clear();e.instrumentSlot(recordSlot).drain(incoming);for(auto& ev:incoming){if(usingCycleRec)cycleRec.add(ev);else recorder.add(ev);}
+  if(usingCycleRec&&e.cyclePasses!=lastPasses){lastPasses=e.cyclePasses;if(incoming.empty())cycleRec.wrapped();}
   for(int k=0;k<pulse::instrumentSlots;++k)if(k!=recordSlot){incoming.clear();e.instrumentSlot(k).drain(incoming);}   /* keep the other recorders' queues empty */
   incoming.clear();
   const bool playing=e.transport.isPlaying();if(playing)lastPosition=e.transport.getCurrentPosition();
-  if(wasPlaying&&!playing)finishTake();else if(!playing)commitPending();
+  if(wasPlaying&&!playing)finishTake();else if(!playing){commitPending();commitPendingPasses();}
   wasPlaying=playing;
   if(live().loaded()){const auto devices=juce::MidiInput::getAvailableDevices();int enabled=0;for(auto& d:devices)if(e.devices.isMidiInputDeviceEnabled(d.identifier))++enabled;
    const juce::String text=live().stopped()?juce::String("Instrument process stopped (crashed or not responding). Load it again to restart."):live().fault.load()?juce::String("Output invalid - muted. Check the instrument."):juce::String(enabled)+" MIDI input"+(enabled==1?"":"s")+" | "+juce::String(live().playbackNoteCount())+" arrangement notes | level "+juce::String(juce::Decibels::gainToDecibels(live().peak.load(),-100.f),0)+" dB";
    if(liveStatus.getText()!=text)liveStatus.setText(text,juce::dontSendNotification);}
-  if(overdub.getToggleState()&&playing){const auto t="Recording into track "+juce::String(target.getSelectedId())+" - "+juce::String(recorder.noteCount())+" notes so far";if(overdubStatus.getText()!=t)overdubStatus.setText(t,juce::dontSendNotification);}
+  if(overdub.getToggleState()&&playing){const auto t="Recording into track "+juce::String(target.getSelectedId())+" - "+(usingCycleRec?juce::String(cycleRec.notesSoFar())+" notes, pass "+juce::String(std::max(1,cycleRec.passCount())):juce::String(recorder.noteCount())+" notes so far");if(overdubStatus.getText()!=t)overdubStatus.setText(t,juce::dontSendNotification);}
   undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());}
  // Test hooks
  void selectTargetForTest(int track){refreshTargets();target.setSelectedId(track+1,juce::dontSendNotification);}
  void armOverdubForTest(bool on){overdub.setToggleState(on,juce::sendNotificationSync);}
+ void setRecordModeForTest(int mode){recordMode.setSelectedId(mode+1,juce::dontSendNotification);}
+ void setCycleForTest(bool on,const juce::String& bars){cycleBars.setText(bars,juce::dontSendNotification);cycle.setToggleState(on,juce::sendNotificationSync);}
  void pollForTest(){timerCallback();}
  bool undoOverdubForTest(){return undoLastOverdub();}
  juce::String overdubStatusForTest()const{return overdubStatus.getText();}
@@ -219,7 +253,9 @@ public:
   {auto row=controls.removeFromTop(28);mixerChannel.setBounds(row.removeFromRight(110).reduced(1));latency.setBounds(row.removeFromRight(78).reduced(1));midiChannel.setBounds(row.removeFromRight(80).reduced(1));midiDevice.setBounds(row.reduced(1));}
   {auto row=controls.removeFromTop(24);liveSandbox.setBounds(row.removeFromRight(std::min(270,row.getWidth()/2)));liveStatus.setBounds(row);}controls.removeFromTop(6);
   {auto row=controls.removeFromTop(28);undoOverdub.setBounds(row.removeFromRight(104).reduced(1));overdub.setBounds(row.removeFromRight(84).reduced(1));target.setBounds(row.reduced(1));}
-  overdubStatus.setBounds(controls.removeFromTop(24));controls.removeFromTop(6);edit.setBounds(controls.removeFromTop(28));
+  overdubStatus.setBounds(controls.removeFromTop(24));
+  {auto row=controls.removeFromTop(28);panicBtn.setBounds(row.removeFromRight(60).reduced(1));takeBox.setBounds(row.removeFromRight(150).reduced(1));cycleBars.setBounds(row.removeFromRight(56).reduced(1));cycle.setBounds(row.removeFromRight(64));recordMode.setBounds(row.reduced(1));}
+  controls.removeFromTop(4);edit.setBounds(controls.removeFromTop(28));
   auto bottom=rollRect.reduced(12).removeFromBottom(31);import.setBounds(bottom.removeFromLeft(std::min(190,bottom.getWidth())));status.setBounds(bottom.reduced(8,0));
  }
 };

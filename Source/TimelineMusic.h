@@ -15,9 +15,12 @@ inline bool isInstrumentVoice(int voice){return voice>=liveInstrumentVoice&&voic
 inline int slotForVoice(int voice){return voice-liveInstrumentVoice;}
 // Controller data recorded with notes on Live instrument tracks: CC (type 0, number 0-127, value
 // 0-127, e.g. 64 = sustain pedal) or pitch bend (type 1, value 0-16383, 8192 = centre).
-struct MidiControl {Frame frame=0;int type=0,number=0,value=0;};
-inline bool validControl(const MidiControl& c,Frame limit){return c.frame>=0&&c.frame<limit&&((c.type==0&&c.number>=0&&c.number<128&&c.value>=0&&c.value<128)||(c.type==1&&c.number==0&&c.value>=0&&c.value<16384));}
-struct MidiNote {Frame start=0,length=24000;int pitch=60;float velocity=.8f;};
+// Phase 8: channel pressure (type 2, value 0-127), polyphonic pressure (type 3, number = note, value 0-127),
+// and a MIDI channel (0 = the track's channel, 1-16), so MPE per-note expression can be stored.
+struct MidiControl {Frame frame=0;int type=0,number=0,value=0;int channel=0;};
+inline bool validControl(const MidiControl& c,Frame limit){return c.frame>=0&&c.frame<limit&&c.channel>=0&&c.channel<=16&&((c.type==0&&c.number>=0&&c.number<128&&c.value>=0&&c.value<128)||(c.type==1&&c.number==0&&c.value>=0&&c.value<16384)||(c.type==2&&c.number==0&&c.value>=0&&c.value<128)||(c.type==3&&c.number>=0&&c.number<128&&c.value>=0&&c.value<128));}
+// channel: 0 = the track's channel (channel 1 unless the track routes elsewhere), 1-16 = this channel (MPE, multi-channel parts).
+struct MidiNote {Frame start=0,length=24000;int pitch=60;float velocity=.8f;int channel=0;};
 struct AutomationPoint {Frame frame=0;float value=1.f;};
 inline bool validAutomation(const std::vector<AutomationPoint>& points,Frame limit,float low,float high){
  Frame last=-1;for(auto& p:points){if(p.frame<=last||p.frame>limit||!std::isfinite(p.value)||p.value<low||p.value>high)return false;last=p.frame;}return true;

@@ -9,6 +9,7 @@
 #include "MixerTopology.h"
 #include "InsertRack.h"
 #include "PluginSandbox.h"
+#include "MidiProduction.h"
 namespace pulse {
 using Frame=juce::int64;
 inline constexpr double timelineRate=48000.0;
@@ -44,6 +45,9 @@ struct TimelineTrack {
  // Off for tracks from earlier projects, so they play exactly as before; on for new audio tracks.
  bool autoCrossfade=false;
  std::vector<Take> takes;std::vector<CompSegment> comp;Frame compFade=480;
+ // Phase 8 (MIDI-P8-01): quantize, scale, MIDI effects, routing, chords, step patterns and MIDI takes (MidiData.h).
+ // Default for tracks from earlier projects, which then play exactly as before.
+ midi::TrackData midi;
  bool usesEdits()const{if(autoCrossfade||!takes.empty()||!comp.empty())return true;for(auto& c:clips)if(c.usesEdits())return true;return false;}
 };
 struct TimelineTrackMix {
@@ -59,6 +63,9 @@ struct TimelineTrackMix {
 };
 struct TimelineSession {
  std::vector<TimelineTrack> tracks;
+ // Tempo map the MIDI of this arrangement is rendered with (quantize grid, step patterns, MIDI effects). Set by
+ // Engine::setTimeline from the project tempo; it does not change how audio clips play.
+ launch::TempoMap tempo;
  Frame length()const{Frame end=0;for(auto& t:tracks){for(auto& c:t.clips)end=std::max(end,c.start+c.length);for(auto& n:t.notes)end=std::max(end,n.start+n.length);}return end;}
  bool split(int track,int clip,Frame at){
   if(track<0||track>=(int)tracks.size())return false;auto& v=tracks[track].clips;
@@ -121,6 +128,9 @@ class TimelineSource final : public juce::PositionableAudioSource {
  };
  static_assert(std::atomic<float>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
  TimelineSession model;std::vector<Item> items;
+ // Phase 8: notes each built-in-synth track plays (its notes through quantize, patterns and MIDI effects), computed
+ // once in create() on the message thread. Identical to the track notes when the track uses no Phase 8 processing.
+ std::vector<std::vector<MidiNote>> playNotes;
  std::vector<TrackMixState> mixes;
  std::vector<std::size_t> trackItemEnds;
  std::vector<std::array<float,2>> blockPeaks;
@@ -164,7 +174,11 @@ public:
    if(error=automationError(t.gainAutomation,t.panAutomation,t.pluginAutomation,isInstrumentVoice(t.instrument));error.isNotEmpty())return {};
    if(t.controls.size()>200000){error="Too many MIDI controller events.";return {};}
    for(std::size_t k=0;k<t.controls.size();++k)if(!validControl(t.controls[k],timelineLimit)||(k>0&&t.controls[k].frame<t.controls[k-1].frame)){error="Invalid MIDI controller event.";return {};}
-   for(auto& n:t.notes)if(n.start<0||n.start>=timelineLimit||n.length<=0||n.length>timelineLimit-n.start||n.pitch<0||n.pitch>127||!std::isfinite(n.velocity)||n.velocity<0||n.velocity>1){error="Invalid MIDI note.";return {};}
+   for(auto& n:t.notes)if(n.start<0||n.start>=timelineLimit||n.length<=0||n.length>timelineLimit-n.start||n.pitch<0||n.pitch>127||!std::isfinite(n.velocity)||n.velocity<0||n.velocity>1||n.channel<0||n.channel>16){error="Invalid MIDI note.";return {};}
+   if(t.notes.size()>(std::size_t)midi::maxNotes){error="Too many MIDI notes.";return {};}
+   if(error=midi::validate(t.midi);error.isNotEmpty())return {};
+   src->playNotes.push_back(isInstrumentVoice(t.instrument)?std::vector<MidiNote>{}:midi::playback(t.notes,{},t.midi,src->model.tempo).notes);
+   if(t.bus>=0&&!src->playNotes.back().empty())src->routeMask|=1u<<t.bus;
    for(auto& c:t.clips){
     std::unique_ptr<juce::AudioFormatReader> r(formats.createReaderFor(c.file));
     if(!r||r->numChannels<1||r->numChannels>2||!std::isfinite(r->sampleRate)||r->sampleRate<8000||r->sampleRate>384000||r->lengthInSamples<=0||!validClip(c,TimelineSession::duration(*r))){error="Missing or invalid clip: "+c.file.getFileName();return {};}
@@ -190,7 +204,8 @@ public:
    }
   }
   {auto snap=std::make_unique<AutomationSnapshot>();for(auto& t:src->model.tracks)snap->tracks.push_back({t.gainAutomation,t.panAutomation,t.pluginAutomation});src->publishAutomation(std::move(snap));}
-  src->total=src->model.length();error.clear();return src;
+  src->total=src->model.length();for(auto& v:src->playNotes)for(auto& n:v)src->total=std::max(src->total,n.start+n.length);
+  for(auto& t:src->model.tracks)for(auto& c:t.midi.patternClips)src->total=std::max(src->total,std::min(timelineLimit,c.start+midi::patternClipLength(t.midi.patterns[(std::size_t)c.pattern],c,src->model.tempo)));error.clear();return src;
  }
  // Automatic crossfades (Phase 7): where two clips of a track overlap, the earlier fades out and the later fades in
  // across the overlap (equal power); every clip edge also gets a 2 ms de-click fade. Manual fades longer than the
@@ -544,12 +559,13 @@ private:
      continue;
     }
     const auto first=i==0?0:trackItemEnds[i-1];
-    if(first==trackItemEnds[i]&&(track.notes.empty()||isInstrumentVoice(track.instrument)))continue;
+    const auto& notes=playNotes[i];
+    if(first==trackItemEnds[i]&&(notes.empty()||isInstrumentVoice(track.instrument)))continue;
     const int output=outputStart(track);
     if(output>=info.buffer->getNumChannels())continue;
     trackScratch.clear();
     for(auto item=first;item<trackItemEnds[i];++item)renderClip(items[item],start,frames);
-    if(!isInstrumentVoice(track.instrument))for(const auto& note:track.notes){
+    if(!isInstrumentVoice(track.instrument))for(const auto& note:notes){
      const auto begin=std::max(start,note.start);
      const auto end=std::min(start+frames,note.start+note.length);
      for(Frame frame=begin;frame<end;++frame){
