@@ -160,7 +160,7 @@ inline bool decode(const std::string& text,int auxCount,int copyCount,int maxCha
  if(text.size()>1<<20)return false;const auto part=split(text,'|');if(part.size()!=4||part[0]!="v1")return false;
  Snapshot s;const int pairLimit=4096/2;
  auto inRange=[](long long v,long long lo,long long hi){return v>=lo&&v<=hi;};
- {const auto p=numbers(part[1]);if((int)p.size()!=1+auxCount+copyCount||!inRange(p[0],0,pairLimit-1))return false;s.masterPair=(int)p[0];
+ {const auto p=numbers(part[1]);if((int)p.size()!=1+auxCount+copyCount||!inRange(p[0],-1,pairLimit-1))return false;s.masterPair=(int)p[0];
   for(int a=0;a<auxCount;++a){if(!inRange(p[(std::size_t)(1+a)],-1,pairLimit-1))return false;s.auxPair[(std::size_t)a]=(int)p[(std::size_t)(1+a)];}
   for(int c=0;c<copyCount;++c){const auto v=p[(std::size_t)(1+auxCount+c)];if(!inRange(v,-1,pairLimit-1))return false;s.copyPair[(std::size_t)c]=(int)v;}}
  {const auto b=split(part[2],';');if(b.size()!=s.buses.size())return false;

@@ -10,8 +10,9 @@ class OutputMixPage : public Component {
  // Additional broadcast destinations: copies of the AUX 1 broadcast output on further pairs.
  std::array<ComboBox,Engine::broadcastCopyCount> copyRoute;std::array<Slider,Engine::broadcastCopyCount> copyLevel;std::array<TextButton,Engine::broadcastCopyCount> copyArm;std::array<Label,Engine::broadcastCopyCount> copyHeading,copyStatus;
  int selectedBus() const {return jlimit(0,B-1,bus.getSelectedId()-1);}
- void updateRoute(ComboBox& box,int mix,int pair,const StringArray& outputs,bool rebuild){if(rebuild){box.clear(dontSendNotification);if(mix!=0)box.addItem("Disabled",1);for(int i=0;i<outputs.size()/2;++i)box.addItem(outputs[2*i]+" / "+outputs[2*i+1],i+2);}if(pair>=outputs.size()/2&&pair>=0&&box.indexOfItemId(pair+2)<0)box.addItem("Pair "+String(pair+1)+" (unavailable)",pair+2);box.setSelectedId(pair+2,dontSendNotification);}
- void routeChanged(int mix,ComboBox& box){if(!e.setOutputPair(mix,box.getSelectedId()-2))AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Output route","Select an available, unused pair while audio is stopped. Disable an auxiliary route to free its pair.");refresh();}
+ void updateRoute(ComboBox& box,int mix,int pair,const StringArray& outputs,bool rebuild){const auto labels=Engine::pairLabels(outputs);if(rebuild){box.clear(dontSendNotification);box.addItem(mix==0?"No output (internal only)":"Disabled",1);for(int i=0;i<labels.size();++i)box.addItem(labels[i],i+2);}if(pair>=labels.size()&&pair>=0&&box.indexOfItemId(pair+2)<0)box.addItem("Pair "+String(pair+1)+" (unavailable)",pair+2);box.setSelectedId(pair+2,dontSendNotification);}
+ void routeChanged(int mix,ComboBox& box){const int id=box.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(mix,pair);if(!e.setOutputPair(mix,pair)){lastRefusal=why.isNotEmpty()?why:String("Select an available, unused pair while audio is stopped.");if(!quietRefusals)AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Output route",lastRefusal);}else lastRefusal.clear();refresh();}
+ String lastRefusal;bool quietRefusals=false;
  void syncSends(){for(int a=0;a<pulse::auxMixCount;++a)send[a].setValue(Decibels::gainToDecibels(e.getAuxSend(selectedBus(),a),-60.f),dontSendNotification);}
 public:
  OutputMixPage(Engine& engine,std::array<String,B>& n):e(engine),names(n){

@@ -25,8 +25,8 @@ public:
   name.setTooltip("Destination name (double-click to rename)");name.onTextChange=[this]{auto t=name.getText().trim().substring(0,40);if(t.isEmpty())t="Broadcast "+juce::String(d+1);e.destinations[(size_t)d].name=t;name.setText(t,juce::dontSendNotification);};
   PulseTheme::style(device,10,false,PulseTheme::muted);PulseTheme::style(status,10,false,PulseTheme::muted);
   route.setTooltip(d==0?"Broadcast 1 output pair (AUX 1). Change with audio stopped.":"Output pair for this copy of the finished programme. Change with audio stopped.");
-  route.onChange=[this]{const int pair=route.getSelectedId()-2;const bool ok=d==0?e.setOutputPair(1,pair<0?e.auxPair[0].load():pair):e.setBroadcastCopyPair(d-1,pair);
-   if(!ok)status.setText(e.canEditInserts()?"That pair is used by another output or not on this device":"Stop audio to change routing",juce::dontSendNotification);refresh();};
+  route.onChange=[this]{const int id=route.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(d==0?1:1+pulse::auxMixCount+d-1,pair);const bool ok=d==0?e.setOutputPair(1,pair):e.setBroadcastCopyPair(d-1,pair);
+   refresh();if(!ok)status.setText(why.isNotEmpty()?why:juce::String("That output cannot be used"),juce::dontSendNotification);};
   mono.setClickingTogglesState(true);mono.setTooltip("Fold the programme to mono on both channels of this destination");mono.onClick=[this]{e.destinations[(size_t)d].mono=mono.getToggleState();refresh();};
   trim.setSliderStyle(juce::Slider::LinearHorizontal);trim.setRange(-60,0,.1);trim.setTextBoxStyle(juce::Slider::TextBoxRight,false,50,18);trim.setTextValueSuffix(" dB");trim.setDoubleClickReturnValue(true,0);
   trim.setTooltip("Destination trim. Attenuates only, so true-peak protection holds.");
@@ -61,8 +61,8 @@ public:
   juce::String where=dev?dev->getTypeName()+" | "+dev->getName():juce::String("No audio device");
   if(p>=0)where<<" | "<<(2*p+1<outs.size()?outs[2*p]+" / "+outs[2*p+1]:"Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+" (not on device)");
   device.setText(where,juce::dontSendNotification);
-  if(outs!=lastOutputs||route.getNumItems()==0){lastOutputs=outs;route.clear(juce::dontSendNotification);if(d>0)route.addItem("Not routed",1);
-   for(int i=0;i+1<outs.size();i+=2)route.addItem(outs[i]+" / "+outs[i+1],i/2+2);}
+  if(outs!=lastOutputs||route.getNumItems()==0){lastOutputs=outs;route.clear(juce::dontSendNotification);route.addItem("Not routed",1);
+   const auto labels=Engine::pairLabels(outs);for(int i=0;i<labels.size();++i)route.addItem(labels[i],i+2);}
   const int id=p+2;if(p>=0&&route.indexOfItemId(id)<0)route.addItem("Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+" (unavailable)",id);
   route.setSelectedId(p<0?1:id,juce::dontSendNotification);route.setEnabled(e.canEditInserts());
   mono.setToggleState(x.mono.load(),juce::dontSendNotification);mono.setButtonText(x.mono.load()?"Mono":"Stereo");

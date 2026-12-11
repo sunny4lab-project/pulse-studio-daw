@@ -268,8 +268,30 @@ public:
   if(!canEditInserts())return false;if(on==broadcastQualityMode.load())return true;
   if(started)devices.removeAudioCallback(this);broadcastQualityMode=on;prepareAlignment();if(started)devices.addAudioCallback(this);return true;}
  static int broadcastRackLatency(const pulse::InsertRack& rack)noexcept{return rack.renderFailed.load(std::memory_order_relaxed)||!rack.active(true)?0:rack.latency(true);}
+ // Who already carries an output pair (empty: free). skipLogical is the destination being changed (0 Main, 1..3 AUX,
+ // 4.. Broadcast copies), skipCr a Control Room slot. Used for accurate conflict messages in every route selector.
+ String outputPairUser(int pair,int skipLogical=-1,int skipCr=-1)const{
+  if(pair<0)return {};
+  if(skipLogical!=0&&masterPair.load()==pair)return "Main";
+  for(int a=0;a<pulse::auxMixCount;++a)if(skipLogical!=1+a&&auxPair[(size_t)a].load()==pair)return a==0?String("Broadcast 1 (AUX 1)"):"AUX "+String(a+1);
+  for(int c=0;c<broadcastCopyCount;++c)if(skipLogical!=1+pulse::auxMixCount+c&&broadcastCopyPair[(size_t)c].load()==pair)return "Broadcast "+String(c+2);
+  for(int s=0;s<pulse::cr::slotCount;++s)if(s!=skipCr&&controlRoomPair(s)==pair)return s==pulse::cr::headphones?String("Control Room headphones"):"Control Room speaker "+String::charToString((juce_wchar)('A'+s));
+  for(int b=0;b<B;++b)if(directCovers(b,2*pair)||directCovers(b,2*pair+1))return busName(b)+" direct output";
+  if(externalInsertUsesPair(pair))return "an external hardware insert";
+  return {};}
+ // Selector labels for output pairs: "A / B", or "C (mono)" for an odd last channel, which plays a mono fold.
+ static StringArray pairLabels(const StringArray& outs){StringArray r;for(int i=0;i<outs.size();i+=2)r.add(i+1<outs.size()?outs[i]+" / "+outs[i+1]:outs[i]+" (mono)");return r;}
+ static String pairName(int pair){return "Outputs "+String(2*pair+1)+"/"+String(2*pair+2);}
+ // Why a route change would be refused, in operator words (empty: it would be accepted). logical as in outputPairUser.
+ String outputRouteRefusal(int logical,int pair){
+  if(!canEditInserts())return "Stop audio and turn LIVE off to change output routing.";
+  if(pair<0)return {};
+  auto* d=devices.getCurrentAudioDevice();if(!d)return "No audio device is open. Connect one in Audio interface first.";
+  if(2*pair>=d->getOutputChannelNames().size())return pairName(pair)+" are not on "+d->getName()+" ("+String(d->getOutputChannelNames().size())+" outputs).";
+  if(auto u=outputPairUser(pair,logical);u.isNotEmpty())return pairName(pair)+" already carry "+u+". Choose another pair, or set "+u+" to No output first.";
+  return {};}
  bool setOutputPair(int mix,int pair){
-  if(!canEditInserts()||mix<0||mix>pulse::auxMixCount||pair<-1||pair>=pulse::maxOutputChannels/2||(mix==0&&pair<0))return false;
+  if(!canEditInserts()||mix<0||mix>pulse::auxMixCount||pair<-1||pair>=pulse::maxOutputChannels/2)return false; // pair -1: No output (Main still mixes internally)
   auto* d=devices.getCurrentAudioDevice();if(pair>=0&&(!d||2*pair>=d->getOutputChannelNames().size()))return false; // any pair the interface has: enabled (stereo or mono fold) or internal only
   if(pair>=0){if(mix!=0&&masterPair.load()==pair)return false;for(int a=0;a<pulse::auxMixCount;++a)if(mix!=a+1&&auxPair[a].load()==pair)return false;for(auto& c:broadcastCopyPair)if(c.load()==pair)return false;if(controlRoomUses(pair)||busDirectUsesPair(pair)||externalInsertUsesPair(pair))return false;}
   disarmAux();if(mix==0)masterPair=pair;else auxPair[mix-1]=pair;return true;
@@ -539,6 +561,7 @@ public:
  std::vector<float*> logicalOut;AudioBuffer<float> internalOut;
  std::array<int,2*logicalPairCount> internalBound{};int internalCount=0;
  std::array<int,logicalPairCount> monoFold{};int monoFoldCount=0;
+ int mainBoundPair=-1; // audio thread: the pair Main is mixed into this block (internal pair when Main has No output)
  std::array<std::atomic<int>,logicalPairCount> logicalState{}; // per destination: PairState as int
  enum PairState{pairNone=-1,pairInternal=0,pairMono=1,pairStereo=2};
  // Physical state of an output pair on the running device (message thread).
@@ -551,18 +574,20 @@ public:
   for(int c=0;c<broadcastCopyCount;++c)pairs[(size_t)(1+pulse::auxMixCount+c)]=broadcastCopyPair[(size_t)c].load();
   for(int k=0;k<logicalPairCount;++k){const int p=pairs[(size_t)k];
    const String name=k==0?String("Main"):k==1?String("AUX 1 / Broadcast 1"):k<=pulse::auxMixCount?"AUX "+String(k):"Broadcast "+String(k-pulse::auxMixCount+1);
-   rows.add(name+"  ->  "+(p<0?String("--"):"Out "+String(2*p+1)+"/"+String(2*p+2))+"  |  "+pairStateText(p<0?pairNone:pairPhysicalState(p)));}
+   rows.add(name+"  ->  "+(p<0?String(k==0?"No output":"--"):"Out "+String(2*p+1)+"/"+String(2*p+2))+"  |  "+(p<0&&k==0?String("internal only, no physical output (silent)"):pairStateText(p<0?pairNone:pairPhysicalState(p))));}
   return rows;
  }
  float* const* bindLogicalOutputs(float* const* out,int& no,int n) noexcept {
   internalCount=0;monoFoldCount=0;
-  if(logicalOut.size()<(size_t)pulse::maxOutputChannels||n>internalOut.getNumSamples()||internalOut.getNumChannels()<2*logicalPairCount){for(auto& s:logicalState)s=pairNone;return out;}
+  if(logicalOut.size()<(size_t)pulse::maxOutputChannels||n>internalOut.getNumSamples()||internalOut.getNumChannels()<2*logicalPairCount){for(auto& s:logicalState)s=pairNone;mainBoundPair=-1;return out;}
   const int physical=std::min(no,pulse::maxOutputChannels);
   for(int c=0;c<physical;++c)logicalOut[(size_t)c]=out?out[c]:nullptr;
   int span=physical;
   std::array<int,logicalPairCount> pairs{};pairs[0]=masterPair.load(std::memory_order_relaxed);
   for(int a=0;a<pulse::auxMixCount;++a)pairs[(size_t)(1+a)]=auxPair[(size_t)a].load(std::memory_order_relaxed);
   for(int c=0;c<broadcastCopyCount;++c)pairs[(size_t)(1+pulse::auxMixCount+c)]=broadcastCopyPair[(size_t)c].load(std::memory_order_relaxed);
+  if(pairs[0]<0){int q=(physical+1)/2;for(bool clash=true;clash&&q<pulse::maxOutputChannels/2;){clash=false;for(int k=1;k<logicalPairCount;++k)if(pairs[(size_t)k]==q){clash=true;++q;break;}}pairs[0]=q<pulse::maxOutputChannels/2?q:-1;}
+  mainBoundPair=pairs[0];
   for(int k=0;k<logicalPairCount;++k){const int p=pairs[(size_t)k];
    if(p<0||p>=pulse::maxOutputChannels/2){logicalState[(size_t)k]=pairNone;continue;}
    int phys=0;
@@ -918,7 +943,7 @@ public:
    x.source=r.source;x.rightSource=r.source<0?-1:r.rightSource;x.bus=std::clamp(r.bus,0,B-1);x.broadcastSource=r.broadcastSource;x.broadcastRightSource=r.broadcastRightSource;x.broadcastBus=std::clamp(r.broadcastBus,0,B-1);x.keySource=r.key;}
   // Outputs: Main first, then AUX, Broadcast copies, Control Room (unchanged) and bus directs; later collisions are dropped.
   for(auto& d:busDirect)d.first=-1;
-  masterPair=std::max(0,s.masterPair);
+  masterPair=std::max(-1,s.masterPair);
   for(int a=0;a<pulse::auxMixCount;++a){int p=s.auxPair[(size_t)a];if(p>=0&&(p==masterPair.load()||[&]{for(int j=0;j<a;++j)if(auxPair[(size_t)j].load()==p)return true;return false;}())){notes.add("AUX "+String(a+1)+" collided with another output and was disabled.");p=-1;}auxPair[(size_t)a]=p;}
   for(int c=0;c<broadcastCopyCount;++c){int p=s.copyPair[(size_t)c];if(p>=0){bool clash=p==masterPair.load();for(auto& a:auxPair)clash|=a.load()==p;for(int j=0;j<c;++j)clash|=broadcastCopyPair[(size_t)j].load()==p;if(clash){notes.add("Broadcast "+String(c+2)+" collided with another output and was disabled.");p=-1;}}broadcastCopyPair[(size_t)c]=p;}
   for(int s2=0;s2<pulse::cr::slotCount;++s2)if(const int p=controlRoomPair(s2);p>=0&&transmittedUses(p)){notes.add("A Control Room output collided with the recalled outputs and was switched off.");setControlRoomPairUnchecked(s2,-1);}
@@ -1288,7 +1313,8 @@ public:
   for(int c=0;c<no;++c) if(out[c]) FloatVectorOperations::clear(out[c],n);
   deviceIo.in=hardwareIn;deviceIo.ni=hardwareInputs;deviceIo.out=out;deviceIo.no=no;deviceIo.live=enabled.load(std::memory_order_relaxed);
   loopMeasure.process(hardwareIn,hardwareInputs,out,no,n,deviceIo.live);
-  int mPair=masterPair.load();std::array<int,pulse::auxMixCount> pair{};std::array<bool,pulse::auxMixCount> auxActive{};
+  int mPair=masterPair.load();if(mPair<0)mPair=mainBoundPair; // No output: mixed into an internal pair, never a physical one
+  std::array<int,pulse::auxMixCount> pair{};std::array<bool,pulse::auxMixCount> auxActive{};
   for(int a=0;a<pulse::auxMixCount;++a){pair[a]=auxPair[a].load();bool available=pair[a]!=mPair&&pulse::outputPairAvailable(out,no,pair[a]);for(int j=0;j<a;++j)if(pair[j]==pair[a])available=false;auxAvailable[a]=available;auxActive[a]=available&&auxArmed[a].load()&&enabled.load();auxPeak[a]=0;}
   bool broadcastActive=auxActive[0]&&broadcastDirectEnabled.load()&&n<=broadcastBuses[0].getNumSamples();bool anyBroadcastSolo=false,anyBroadcastBusSolo=false;std::array<float,B> broadcastGains{};for(int i=0;i<broadcastChannelCount();++i)anyBroadcastSolo|=broadcastChannel(i).broadcastSolo.load();for(auto& b:broadcastBusSolo)anyBroadcastBusSolo|=b.load();for(int b=0;b<B;++b){broadcastBusL[b]=0;broadcastBusR[b]=0;broadcastGains[b]=broadcastBusMute[b].load()||(anyBroadcastBusSolo&&!broadcastBusSolo[b].load())?0.f:broadcastBusGain[b].load()*broadcastBusAiGain[b].load(std::memory_order_relaxed);if(broadcastActive)broadcastBuses[b].clear(0,n);}
   if(!broadcastActive){if(broadcastEq.active)broadcastEq.reset();if(broadcastDynamicsWasActive){broadcastDynamics.reset();broadcastDynamics.clearDelay();broadcastDynamicsLowReductionDb=0.f;broadcastDynamicsGlueReductionDb=0.f;broadcastDynamicsWasActive=false;}if(broadcastLimiterWasActive){broadcastLimiter.reset();broadcastLimiterWasActive=false;}broadcastLimiterReductionDb=0.f;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;broadcastMeterActive=false;}
