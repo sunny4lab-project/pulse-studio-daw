@@ -29,6 +29,7 @@
 #include "LaunchQuantize.h"
 #include "BroadcastAutomation.h"
 #include "LiveInstrument.h"
+#include "PerformanceSet.h"
 #include "MidiLatency.h"
 #include "HardwareInsert.h"
 #include "ChannelSpectrum.h"
@@ -68,12 +69,14 @@ public:
  bool anyInstrumentLoaded()const{for(auto& i:instruments)if(i->loaded())return true;return false;}
  // Routes each MIDI message to the instruments whose input assignment matches (MIDI thread).
  pulse::midilatency::Meter midiLatency;
+ std::atomic<bool> performanceProgramChange{false};std::atomic<int> pendingPerformanceSet{-1};std::vector<pulse::perform::Set> performanceSets;int activePerformanceSet=-1;   /* Phase 9 live performance (LivePerformance.h) */
  std::atomic<unsigned> fohRecalls{0},broadcastRecalls{0};   /* scene / cue recalls: fader moves the AI treats as automation */
  struct MidiRouter final:MidiInputCallback{Engine& e;explicit MidiRouter(Engine& engine):e(engine){}
   void handleIncomingMidiMessage(MidiInput* source,const MidiMessage& m)override{
    if(e.midiLatency.received(m,Time::getMillisecondCounterHiRes()))return;   /* latency probe: never reaches an instrument */
    const juce::int64 h=source?source->getIdentifier().hashCode64():0;
-   for(auto& i:e.instruments)if(i->loaded()&&i->acceptsMidi(h,m))i->collector.addMessageToQueue(m);}
+   if(m.isProgramChange()&&e.performanceProgramChange.load()){e.pendingPerformanceSet.store(m.getProgramChangeNumber());return;}   /* Phase 9: program change recalls a performance set */
+   for(auto& i:e.instruments)if(i->loaded()&&i->acceptsMidi(h,m)){MidiMessage routed(m);if(i->perform.route(routed))i->collector.addMessageToQueue(routed);}}
  } midiRouter{*this};
  pulse::bcauto::Lanes broadcastAutomation; int broadcastAutomationMode=0; /* message thread only; see BroadcastAutomation.h */
  pulse::bcauto::Lanes broadcastMixAutomation; /* broadcast buses 0..B-1 and the broadcast master (lane B); same modes; message thread only */
@@ -427,7 +430,7 @@ public:
  }
  std::unique_ptr<AudioPluginInstance>& masterPlugin=masterInserts.slots[0].plugin; AudioBuffer<float> pluginBuffer; MidiBuffer pluginMidi; std::atomic<bool>& pluginBypass=masterInserts.slots[0].bypass; String deviceError; bool started=false;
  std::atomic<bool> deviceFault{false},deviceFaultNotice{false};std::atomic<unsigned> deviceStopSerial{0};
- Engine(){for(auto& t:busOutput)t=pulse::routing::toMain;broadcastMixAutomation.resize(B+1);devices.addMidiInputDeviceCallback({},&midiRouter);for(auto& b:broadcastBuses)b.setSize(2,2048);for(auto& b:broadcastLate)b.setSize(2,2048);broadcastSendLate.setSize(4,2048);sendScratch.setSize(2,2048);for(auto* b:{&programPre,&programPost,&cueBuffer,&mainPre})b->setSize(2,2048);for(int d=0;d<destinationCount;++d)destinations[(size_t)d].name="Broadcast "+String(d+1);for(auto& g:broadcastBusGain)g=1.f;for(auto& g:busAiGain)g=1.f;for(auto& g:broadcastBusAiGain)g=1.f;for(auto& v:dcaGain)v=1.f;for(auto& v:dcaMute)v=false;for(auto& v:auxSend)v=0.f;for(auto& v:auxGain)v=0.25f;for(auto& v:auxPeak)v=0.f;for(auto& a:auxArmed)a=false;for(auto& a:auxAvailable)a=false;for(auto& t:stemTrims)t=1.f;for(auto& m:stemMutes)m=false;juce::addDefaultFormatsToManager(pluginFormats);for(auto& g:busGain)g.store(1.f);for(auto& p:busPeak)p.store(0.f);formats.registerBasicFormats(); disk.startThread();stemDisk.startThread();}
+ Engine(){for(auto& t:busOutput)t=pulse::routing::toMain;broadcastMixAutomation.resize(B+1);devices.addMidiInputDeviceCallback({},&midiRouter);for(auto& b:broadcastBuses)b.setSize(2,2048);for(auto& b:broadcastLate)b.setSize(2,2048);broadcastSendLate.setSize(4,2048);sendScratch.setSize(2,2048);for(auto* b:{&programPre,&programPost,&cueBuffer,&mainPre})b->setSize(2,2048);for(int d=0;d<destinationCount;++d)destinations[(size_t)d].name="Broadcast "+String(d+1);for(auto& g:broadcastBusGain)g=1.f;for(auto& g:busAiGain)g=1.f;for(auto& g:broadcastBusAiGain)g=1.f;for(auto& v:dcaGain)v=1.f;for(auto& v:dcaMute)v=false;for(auto& v:auxSend)v=0.f;for(auto& v:auxGain)v=0.25f;for(auto& v:auxPeak)v=0.f;for(auto& a:auxArmed)a=false;for(auto& a:auxAvailable)a=false;for(auto& t:stemTrims)t=1.f;for(auto& m:stemMutes)m=false;juce::addDefaultFormatsToManager(pluginFormats);pulse::native::addFormat(pluginFormats);for(auto& g:busGain)g.store(1.f);for(auto& p:busPeak)p.store(0.f);formats.registerBasicFormats(); disk.startThread();stemDisk.startThread();}
  static File deviceSettingsFile(){return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("PulseStudio").getChildFile("audio-device.xml");}
  String saveDeviceSettings(){
   if(!canEditInserts())return "Stop live audio, playback and recording before saving device settings.";

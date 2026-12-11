@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "NativeInstrumentPlugin.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <atomic>
@@ -123,7 +124,7 @@ private:
 // ---- Helper process side ------------------------------------------------------------------
 class Worker final : public juce::ChildProcessWorker, private juce::Thread {
 public:
- Worker():juce::Thread("Pulse sandbox audio"){juce::addDefaultFormatsToManager(formats);}
+ Worker():juce::Thread("Pulse sandbox audio"){juce::addDefaultFormatsToManager(formats);native::addFormat(formats);}
  ~Worker()override{stopAudio();beating=false;if(beatThread.joinable())beatThread.join();}
  void handleConnectionLost()override{stopAudio();juce::MessageManager::callAsync([]{if(auto* app=juce::JUCEApplicationBase::getInstance())app->systemRequestedQuit();});}
  void handleMessageFromCoordinator(const juce::MemoryBlock& m)override{

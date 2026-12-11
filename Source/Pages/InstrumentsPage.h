@@ -3,6 +3,7 @@
 #include "../MidiCommands.h"
 #include "../UI/EnterpriseTheme.h"
 #include "PluginBrowser.h"
+#include "SoundLibraryPanel.h"
 #include <optional>
 
 // A lightweight view of the actual timeline instruments and MIDI notes.
@@ -29,6 +30,11 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  int trackCount=0;
  float span=1;
  juce::Rectangle<int> libraryRect,controlRect,rollRect;
+ // Phase 9: sound library / live performance / built-in timeline synths tabs in the library card.
+ std::unique_ptr<pulse::native::SoundLibrary> library;std::unique_ptr<pulse::native::SoundLibraryPanel> sounds;pulse::native::PerformancePanel perform{e};
+ juce::TextButton tabSounds{"Sounds"},tabPerform{"Performance"},tabBuiltin{"Timeline synths"};int libraryTab=0;
+ void showLibraryTab(int t){libraryTab=t;tabSounds.setToggleState(t==0,juce::dontSendNotification);tabPerform.setToggleState(t==1,juce::dontSendNotification);tabBuiltin.setToggleState(t==2,juce::dontSendNotification);
+  if(sounds)sounds->setVisible(t==0);perform.setVisible(t==1);for(auto& b:select)b.setVisible(t==2);if(t==1)perform.refresh();resized();repaint();}
  static void card(juce::Graphics& g,juce::Rectangle<int> area,const juce::String& caption){
   g.setColour(PulseTheme::panel);g.fillRoundedRectangle(area.toFloat(),5);
   g.setColour(PulseTheme::border);g.drawRoundedRectangle(area.toFloat().reduced(.5f),5,1);
@@ -40,13 +46,17 @@ public:
  std::function<juce::String(int)> onCreateChannel;   // adds a mixer channel patched to slot k (app)
  explicit InstrumentsPage(Engine& engine):e(engine){
   for(auto& b:select){addAndMakeVisible(b);b.onClick=[this]{if(onEdit)onEdit();};}
+  library=std::make_unique<pulse::native::SoundLibrary>();sounds=std::make_unique<pulse::native::SoundLibraryPanel>(e,*library);addAndMakeVisible(*sounds);addChildComponent(perform);
+  sounds->slot=[this]{return slot;};perform.slot=[this]{return slot;};sounds->onLoaded=[this](const juce::String&){closeEditor();fillSlots();updateLive();};perform.onRackChanged=[this]{closeAllEditors();fillSlots();updateLive();};
+  for(auto* b:{&tabSounds,&tabPerform,&tabBuiltin}){addAndMakeVisible(b);b->setClickingTogglesState(false);b->setColour(juce::TextButton::buttonOnColourId,PulseTheme::active);}
+  tabSounds.onClick=[this]{showLibraryTab(0);};tabPerform.onClick=[this]{showLibraryTab(1);};tabBuiltin.onClick=[this]{showLibraryTab(2);};
   for(auto* b:{&edit,&import}){addAndMakeVisible(b);b->onClick=[this]{if(onEdit)onEdit();};}
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);status.setJustificationType(juce::Justification::centredLeft);
   for(auto* field:{&midiInput,&grid,&voice}){addAndMakeVisible(field);PulseTheme::style(*field,12);field->setColour(juce::Label::backgroundColourId,PulseTheme::header);field->setColour(juce::Label::outlineColourId,PulseTheme::border);}
   for(auto* field:{&midiInput,&grid,&voice})field->setVisible(false);
   for(auto* c:std::array<juce::Component*,14>{&liveName,&liveStatus,&overdubStatus,&loadLive,&editorLive,&unloadLive,&overdub,&undoOverdub,&target,&liveSandbox,&slotBox,&midiDevice,&midiChannel,&mixerChannel})addAndMakeVisible(c);
   slotBox.setTooltip("Instrument rack: each instrument has its own plugin, MIDI input, mixer inputs and Arrangement tracks");fillSlots();slotBox.setSelectedId(1,juce::dontSendNotification);
-  slotBox.onChange=[this]{if(live().recording.load()){slotBox.setSelectedId(slot+1,juce::dontSendNotification);overdubStatus.setText("Stop the overdub before switching instruments.",juce::dontSendNotification);return;}slot=juce::jlimit(0,pulse::instrumentSlots-1,slotBox.getSelectedId()-1);showMidiAssignment();updateLive();};
+  slotBox.onChange=[this]{if(live().recording.load()){slotBox.setSelectedId(slot+1,juce::dontSendNotification);overdubStatus.setText("Stop the overdub before switching instruments.",juce::dontSendNotification);return;}slot=juce::jlimit(0,pulse::instrumentSlots-1,slotBox.getSelectedId()-1);showMidiAssignment();updateLive();perform.refresh();};
   midiDevice.setTooltip("MIDI input that plays this instrument");midiChannel.setTooltip("MIDI channel (Omni = all channels)");
   midiChannel.addItem("Omni",1);for(int c=1;c<=16;++c)midiChannel.addItem("Ch "+juce::String(c),c+1);
   midiDevice.onChange=[this]{applyMidiAssignment();};midiChannel.onChange=[this]{applyMidiAssignment();};
@@ -76,8 +86,11 @@ public:
   takeBox.setTextWhenNothingSelected("MIDI takes");takeBox.setTooltip("Choose which recorded take plays (target track)");takeBox.onChange=[this]{const int k=takeBox.getSelectedId()-1;if(k<0)return;const auto error=pulse::midi::chooseTake(e,target.getSelectedId()-1,k);overdubStatus.setText(error.isEmpty()?"Take "+juce::String(k+1)+" plays.":error,juce::dontSendNotification);refresh();};
   startTimerHz(15);liveStatus.setText("Load a VST3/AU instrument to play it from a MIDI keyboard.",juce::dontSendNotification);updateLive();
   midiInput.setText("MIDI editor / imported notes",juce::dontSendNotification);grid.setText("1/4 - timeline grid",juce::dontSendNotification);voice.setText("Choose a voice in the timeline editor",juce::dontSendNotification);
-  refresh();
+  refresh();showLibraryTab(0);
  }
+ pulse::native::SoundLibraryPanel& soundsForTest(){return *sounds;}
+ pulse::native::PerformancePanel& performForTest(){return perform;}
+ int libraryTabForTest()const{return libraryTab;}
  void refresh(){
   auto session=e.timelineSession();notes.clear();trackCount=0;span=1;
   for(const auto& t:session.tracks)if(!t.notes.empty()){
@@ -88,12 +101,13 @@ public:
   repaint();
  }
  void paint(juce::Graphics& g)override{
-  g.fillAll(PulseTheme::bgPrimary);card(g,libraryRect,"Instrument library");card(g,controlRect,"Instrument rack & MIDI overdub");card(g,rollRect,"Piano roll - current arrangement");
+  g.fillAll(PulseTheme::bgPrimary);card(g,libraryRect,libraryTab==0?"Sound library":libraryTab==1?"Live performance":"Timeline synths");card(g,controlRect,"Instrument rack & MIDI overdub");card(g,rollRect,"Piano roll - current arrangement");
+  if(libraryTab==2){
   auto table=libraryRect.reduced(12);table.removeFromTop(45);auto head=table.removeFromTop(26);
   g.setColour(PulseTheme::muted);g.setFont(11.f);g.drawText("Instrument",head.removeFromLeft(head.getWidth()/2),juce::Justification::centredLeft);g.drawText("Engine",head,juce::Justification::centredLeft);
   constexpr const char* names[]={"Sine Synth","Electric Keys","Organ","Pluck"};
   for(int i=0;i<4;++i){auto row=table.removeFromTop(37);g.setColour(i%2?PulseTheme::panel:PulseTheme::header);g.fillRect(row);g.setColour(PulseTheme::text);g.setFont(12.f);g.drawText(names[i],row.removeFromLeft(row.getWidth()/2).reduced(5,0),juce::Justification::centredLeft);g.setColour(PulseTheme::muted);g.drawText("Native synth",row.reduced(5,0),juce::Justification::centredLeft);}
-  auto message=libraryRect.reduced(12);message.removeFromTop(45+26+4*37+12);auto banner=message.removeFromTop(32);g.setColour(PulseTheme::cyan.withAlpha(.15f));g.fillRoundedRectangle(banner.toFloat(),3);g.setColour(PulseTheme::cyan);g.setFont(11.f);g.drawFittedText("Built-in synths render timeline MIDI. A loaded live instrument plays tracks set to Live instrument.",banner.reduced(7,0),juce::Justification::centredLeft,2);
+  auto message=libraryRect.reduced(12);message.removeFromTop(45+26+4*37+12);auto banner=message.removeFromTop(32);g.setColour(PulseTheme::cyan.withAlpha(.15f));g.fillRoundedRectangle(banner.toFloat(),3);g.setColour(PulseTheme::cyan);g.setFont(11.f);g.drawFittedText("Built-in synths render timeline MIDI. A loaded live instrument plays tracks set to Live instrument.",banner.reduced(7,0),juce::Justification::centredLeft,2);}
   auto control=controlRect.reduced(12);control.removeFromTop(45);g.setColour(PulseTheme::muted);g.setFont(11.f);
   (void)control;
   auto area=rollRect.reduced(12);area.removeFromTop(43);area.removeFromBottom(36);
@@ -247,6 +261,8 @@ public:
  }
  void resized()override{
   auto r=getLocalBounds().reduced(4);auto top=r.removeFromTop(std::min(285,std::max(200,r.getHeight()*46/100)));auto left=top.removeFromLeft(top.getWidth()*51/100);libraryRect=left.reduced(2);controlRect=top.reduced(2);rollRect=r.reduced(2);
+  {auto tabs=libraryRect.reduced(12).removeFromTop(34).removeFromRight(std::min(330,libraryRect.getWidth()-150));const int w=tabs.getWidth()/3;for(auto* b:{&tabSounds,&tabPerform,&tabBuiltin})b->setBounds(tabs.removeFromLeft(w).reduced(2,5));}
+  {auto content=libraryRect.reduced(12);content.removeFromTop(42);if(sounds)sounds->setBounds(content);perform.setBounds(content);}
   auto rows=libraryRect.reduced(12);rows.removeFromTop(45+26);
   for(auto& button:select){auto line=rows.removeFromTop(37);button.setBounds(line.removeFromRight(86).reduced(3,5));}
   auto controls=controlRect.reduced(12);controls.removeFromTop(45);{auto row=controls.removeFromTop(28);unloadLive.setBounds(row.removeFromRight(64).reduced(1));editorLive.setBounds(row.removeFromRight(64).reduced(1));loadLive.setBounds(row.removeFromRight(124).reduced(1));slotBox.setBounds(row.reduced(1));liveName.setVisible(false);}

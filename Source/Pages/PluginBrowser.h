@@ -57,7 +57,8 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  void updateList(bool updateFilters=false){
   if(updateFilters){juce::StringArray makers,cats;for(auto& p:known.getTypes())if(p.isInstrument==instruments){makers.add(p.manufacturerName);cats.add(p.category);}populate(manufacturer,makers,"All manufacturers");populate(category,cats,"All categories");}
   filtered.clear();auto term=search.getText().trim();
-  for(auto& p:known.getTypes()){
+  auto types=known.getTypes();if(instruments)types.addArray(pulse::native::descriptions());   // Phase 9: built-in instruments are always listed
+  for(auto& p:types){
    if(p.isInstrument!=instruments)continue;
    if(manufacturer.getSelectedId()>1&&p.manufacturerName!=manufacturer.getText())continue;
    if(category.getSelectedId()>1&&p.category!=category.getText())continue;
