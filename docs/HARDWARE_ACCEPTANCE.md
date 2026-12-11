@@ -388,6 +388,30 @@ licensed instrument in the rack and, if available, an MPE controller and MPE ins
 | Live effects and panic while LIVE (7) | | Pending physical test |
 | Project recall (8) | | Pending physical test |
 
+## 11. Native instruments (Phase 9, INST-P9-01)
+
+See [NATIVE_INSTRUMENTS.md](NATIVE_INSTRUMENTS.md). Use the show's keyboard with sustain and expression pedals, and
+the worship team's keys player for the listening checks.
+
+1. Play every factory category (piano, EP, organ, synth, bass, pads, strings, drums, felt keys) through the show
+   system; the music team rates each sound for Sunday use and notes level differences between presets.
+2. Organ: drawbars, percussion, rotary slow / fast from the mod wheel; expression pedal as swell.
+3. Import a licensed or self-recorded multisample (WAV / AIFF / FLAC); check mapping, layers, loop and choke.
+4. Rehearsal: bass / piano split and piano + pad layer; switch performance sets between songs while holding the
+   sustain pedal and chords: no gaps, jumps or hanging notes.
+5. With LIVE on and the show workload, play dense parts on two or three native slots; record callback deadlines
+   (Export diagnostics, PH2-01 rules apply); Main and Broadcast unaffected by switches and panic.
+6. Save, reopen, compare (format 19 when splits or sets are used).
+
+| Check | Setup | Result |
+| --- | --- | --- |
+| Listening review of factory sounds (1) | | Pending operator test |
+| Organ controls and pedals (2) | | Pending physical test |
+| Licensed sample import (3) | | Pending operator test |
+| Splits, layers and set switching in rehearsal (4) | | Pending physical test |
+| CPU and deadlines while LIVE (5) | | Pending physical test |
+| Project recall (6) | | Pending physical test |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

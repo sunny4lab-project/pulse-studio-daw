@@ -49,6 +49,7 @@ Status words:
 | Professional broadcast plug-in delay compensation (Phase 6) | Verified (synthetic tests only); in `development` | BC-P6-01, `BROADCAST_PDC.md`: six native impulse groups, 66/66 native, CI green on all three platforms (run 48676717637). Remaining: HARDWARE_ACCEPTANCE §8, hardware-insert UI. |
 | Advanced audio editing (Phase 7) | Verified (synthetic tests only); in `development` | ED-P7-01, `AUDIO_EDITING.md`: twelve native groups, 78/78 native, CI 48689014252 green on all three. Remaining: HARDWARE_ACCEPTANCE §9 (real recordings, listening, show-PC render while LIVE). |
 | Advanced MIDI production (Phase 8) | Implemented on branch `phase8-midi-production` (synthetic instrument only) | MIDI-P8-01, `MIDI_PRODUCTION.md`: fifteen native groups, 93/93 native, CI run 48724731363 green on all three. Not merged. Remaining: HARDWARE_ACCEPTANCE §10 (keyboard, real instruments, MPE hardware). |
+| Professional native instruments (Phase 9) | Implemented on branch `phase9-native-instruments` (generated sounds only) | INST-P9-01, `NATIVE_INSTRUMENTS.md`: fourteen native groups, 107/107 native, CI run [48734346124](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48734346124) green on Windows, macOS and Ubuntu. Not merged (waits for the audio device channel correction). Remaining: HARDWARE_ACCEPTANCE §11 (keyboard and pedals, listening review, rehearsal switching, CPU while LIVE). |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
 ## Hardware and operator acceptance
@@ -70,6 +71,7 @@ Status words:
 | Broadcast PDC with real plug-ins, outboard gear (insert round trip) and camera / encoder A/V sync | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §8, BC-P6-01 |
 | Audio editing with real recordings: stretch / pitch / noise reduction listening, takes from a physical input, background render while LIVE on the show PC | Hardware-blocked / recordings needed | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §9, ED-P7-01 |
 | MIDI production with real hardware: keyboard through live MIDI effects, cycle takes, controllers, MPE, MIDI exchange with another DAW, panic while LIVE on the show PC | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §10, MIDI-P8-01 |
+| Native instruments on the show PC: listening review by the music team, pedals, licensed sample import, split / set switching in rehearsal, CPU and deadlines while LIVE | Hardware-blocked / operator | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §11, INST-P9-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 
 ## Release

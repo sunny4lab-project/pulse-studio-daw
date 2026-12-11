@@ -1,5 +1,16 @@
 # Changelog
 
+## Native instruments, Phase 9 (branch `phase9-native-instruments`, not merged)
+
+- `development` consolidated with Phase 8 (fast-forward to `9f59ee2`, CI run 48724731363 green).
+- Eight native rack instruments ("Pulse Native" plug-in format): acoustic piano, electric piano, tonewheel organ with drawbars, percussion, click and rotary, poly synth, bass synth, drum sampler, multisample player, strings and pads.
+- Controls: ADSR, filter and envelopes, velocity, bend, mod wheel, sustain / sostenuto / soft, expression, channel and poly aftertouch, polyphony and stealing, mono / glide, chorus, delay, reverb, drive.
+- Sampler: WAV / AIFF / FLAC import, name-based key / velocity / round-robin mapping, loop and trim, choke groups, waveform and preview.
+- Sound library: 29 original worship and live presets, search, categories, favourites, user presets, library import. Generated sounds only, no third-party samples.
+- Live performance: per-slot splits, velocity windows, transpose, volume; performance sets, templates, program change recall; preset switches keep tails and sustain.
+- CI run 48734346124 at `b2ddf0f` green on Windows, macOS and Ubuntu (107/107 native each).
+- Project format 19 only when splits or performance sets are used. Fourteen new native groups (107 in total); `--test-phase9`. See `NATIVE_INSTRUMENTS.md`.
+
 ## Audio device channel counts, DEV-02b corrective (branch `audio-channel-counts-fix`, from `development` `9f59ee2`)
 
 - Setup card: the ambiguous **In / out** control is replaced by two labelled controls, **Input channels** and **Output channels**. Both start at 0. Their lists come from the connected interface (0 up to its channel total, read from the running driver or remembered per device); before a device has ever been connected the common counts are offered and the field stays editable. A side whose device is `<none>` shows 0 and is disabled. Requests above the interface's total are clamped.
