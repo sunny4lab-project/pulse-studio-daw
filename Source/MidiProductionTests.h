@@ -732,8 +732,8 @@ inline bool testMidiRecall(const std::function<bool(const std::function<bool(Rec
     auto bad = juce::XmlDocument::parse(project); auto* midiX = bad->getChildByName("Timeline")->getChildElement(0)->getChildByName("Midi"); midiX->getChildByName("Effect")->setAttribute("p", "1 2 3");
     const auto broken = dir.file("broken.pulse"); bad->writeTo(broken);
     if (!withNewApp([&](RecallHost& h) { const auto error = h.load(broken); testLogLine("malformed MIDI data: " + error); return error.isNotEmpty() ? true : fail(__LINE__); })) return false;
-    auto newer = juce::XmlDocument::parse(project); newer->setAttribute("version", 19); const auto nf = dir.file("newer.pulse"); newer->writeTo(nf);
-    if (!withNewApp([&](RecallHost& h) { return h.load(nf).isNotEmpty() ? true : fail(__LINE__); })) return false; }
+    auto newer = juce::XmlDocument::parse(project); newer->setAttribute("version", pulse::InstrumentProject::formatVersion + 1); const auto nf = dir.file("newer.pulse"); newer->writeTo(nf);
+    if (!withNewApp([&](RecallHost& h) { return h.load(nf).isNotEmpty() ? true : fail(__LINE__); })) return false; }   // newer than this build
   return true;
 }
 

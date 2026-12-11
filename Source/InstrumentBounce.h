@@ -1,5 +1,6 @@
 #pragma once
 #include "TimelineSource.h"
+#include "NativeInstrumentPlugin.h"
 namespace pulse {
 // Runs in a separate helper process, never on the device callback.
 // Only a simple stereo instrument layout is supported; the plugin's default
@@ -16,7 +17,7 @@ inline juce::String renderInstrumentRequest(const juce::File& request){
   events.push_back({start,MidiMessage::noteOn(1,pitch,velocity)});events.push_back({start+length,MidiMessage::noteOff(1,pitch)});end=std::max(end,start+length);}
  if(events.empty())return "No notes to render.";
  std::stable_sort(events.begin(),events.end(),[](auto& a,auto& b){if(a.first!=b.first)return a.first<b.first;return a.second.isNoteOff()&&!b.second.isNoteOff();});
- AudioPluginFormatManager formats;juce::addDefaultFormatsToManager(formats);String error;constexpr int block=512;
+ AudioPluginFormatManager formats;juce::addDefaultFormatsToManager(formats);native::addFormat(formats);String error;constexpr int block=512;
  auto plugin=formats.createPluginInstance(description,timelineRate,block,error);if(!plugin)return error.isEmpty()?String("Instrument could not be opened."):error;
  if(plugin->getTotalNumInputChannels()!=0||plugin->getTotalNumOutputChannels()!=2||!plugin->acceptsMidi())return "Only MIDI instruments with zero audio inputs and stereo outputs are supported.";
  plugin->setNonRealtime(true);plugin->prepareToPlay(timelineRate,block);

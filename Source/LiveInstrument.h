@@ -49,6 +49,34 @@ struct LiveMidiSetup {
   int bendRange = 48;
 };
 
+// Phase 9 (INST-P9-01) live performance settings of a rack slot: keyboard split (key range), velocity window,
+// transpose, slot volume and whether the slot takes new notes. Written on the message thread, read by the MIDI
+// thread(s) and the audio thread. Every note-on records what it was sent as, so its note-off reaches the same note
+// even if the range or transpose changed while the key was held (no stuck notes during transitions).
+struct SlotPerformance {
+  std::atomic<int> keyLow{0}, keyHigh{127}, velLow{1}, velHigh{127}, transpose{0};
+  std::atomic<float> volume{1.f};
+  std::atomic<bool> enabled{true};   // false: no new notes; sounding notes, pedals and tails continue
+  std::array<std::array<std::atomic<int>, 128>, 16> sentAs;
+  SlotPerformance() { for (auto& c : sentAs) for (auto& k : c) k.store(-1); }
+  bool isDefault() const { return keyLow.load() == 0 && keyHigh.load() == 127 && velLow.load() == 1 && velHigh.load() == 127 && transpose.load() == 0 && volume.load() == 1.f && enabled.load(); }
+  void reset() { keyLow = 0; keyHigh = 127; velLow = 1; velHigh = 127; transpose = 0; volume = 1.f; enabled = true; }
+  // MIDI thread: false = the message is not for this slot.
+  bool route(juce::MidiMessage& m) {
+    if (!m.isNoteOnOrOff() && !m.isAftertouch()) return true;
+    const int c = m.getChannel() - 1; if (c < 0 || c > 15) return true;
+    const int key = m.getNoteNumber(); auto& sent = sentAs[(size_t)c][(size_t)key];
+    if (m.isNoteOn()) {
+      const int v = m.getVelocity();
+      if (!enabled.load(std::memory_order_relaxed) || key < keyLow.load(std::memory_order_relaxed) || key > keyHigh.load(std::memory_order_relaxed) || v < velLow.load(std::memory_order_relaxed) || v > velHigh.load(std::memory_order_relaxed)) return false;
+      const int out = key + transpose.load(std::memory_order_relaxed); if (out < 0 || out > 127) return false;
+      sent.store(out, std::memory_order_relaxed); m.setNoteNumber(out); return true;
+    }
+    if (m.isNoteOff()) { const int out = sent.exchange(-1, std::memory_order_relaxed); if (out < 0) return false; m.setNoteNumber(out); return true; }   // only to the note this slot started
+    const int out = sent.load(std::memory_order_relaxed); if (out < 0) return false; m.setNoteNumber(out); return true;   // poly aftertouch follows its note
+  }
+};
+
 // Instrument rack: independent live instruments (slots). Slot k is played by Arrangement
 // tracks whose voice is liveInstrumentVoice + k, appears to the mixer as virtual inputs
 // inputFor(k), +1, takes MIDI from its own input assignment, and can run crash-safe.
@@ -129,7 +157,7 @@ class LiveInstrument {
   }
 
   bool loaded() const { return present.load(std::memory_order_acquire); }
-  juce::String name() const { return loaded() ? description.name : juce::String(); }
+  juce::String name() const { if (!loaded()) return {}; if (description.pluginFormatName == "Pulse Native" && plugin && !sandboxed()) return plugin->getName(); return description.name; }   // native: current sound
   juce::AudioPluginInstance* instance() const { return plugin.get(); }
   // Crash-safe hosting state (message thread).
   sandbox::SandboxedPlugin* sandboxed() const { return dynamic_cast<sandbox::SandboxedPlugin*>(plugin.get()); }
@@ -258,6 +286,7 @@ class LiveInstrument {
     return channel == 0 || m.getChannel() == 0 || m.getChannel() == channel;
   }
 
+  SlotPerformance perform;   // Phase 9: split / layer / transpose / volume (LivePerformance.h)
   std::atomic<bool> recording{false};
   std::atomic<int> outputLatency{0};   // samples, set from the device
   std::atomic<float> peak{0.f};
@@ -460,6 +489,12 @@ class LiveInstrument {
       }
       mixL = targetL; mixR = targetR;
     }
+    // Phase 9 slot volume (live performance), ramped across the block; unity leaves the output untouched.
+    {
+      const float target = std::clamp(perform.volume.load(std::memory_order_relaxed), 0.f, 2.f);
+      if (target != 1.f || slotGain != 1.f) { const float step = (target - slotGain) / (float)n; for (int i = 0; i < n; ++i) { slotGain += step; left[(size_t)i] *= slotGain; right[(size_t)i] *= slotGain; } }
+      slotGain = target;
+    }
     float p = 0.f;
     for (int i = 0; i < n; ++i) p = std::max(p, std::max(std::abs(left[(std::size_t)i]), std::abs(right[(std::size_t)i])));
     peak = std::max(p, peak.load() * 0.9f);
@@ -470,6 +505,7 @@ class LiveInstrument {
 
  private:
   static constexpr int maxParameterLanes = 64;
+  float slotGain = 1.f;
   struct NoteSet {
     std::vector<MidiNote> notes; std::vector<MidiControl> controls; Frame maxLength = 0; TrackMix mix;
     std::shared_ptr<midi::fx::Chain> chain;   // live MIDI effects (state changed only by the audio thread)
