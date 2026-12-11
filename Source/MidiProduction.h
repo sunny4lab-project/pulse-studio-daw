@@ -226,11 +226,11 @@ inline void voiceLead(std::vector<ChordEvent>& chords) {
   std::vector<int> prev;
   for (auto& c : chords) {
     if (prev.empty()) { prev = chordPitches(c.root, c.quality, c.inversion); continue; }
-    int best = c.inversion; long bestCost = 1L << 40; int bestRoot = c.root;
+    int best = c.inversion; long long bestCost = 1LL << 40; int bestRoot = c.root;
     for (int shift : {-12, 0, 12}) for (int inv = 0; inv < (int)chordIntervals(c.quality).size(); ++inv) {
       const auto p = chordPitches(c.root + shift, c.quality, inv);
       if (p.empty() || p.front() < 24 || p.back() > 108) continue;
-      long cost = 0; for (int x : p) { int d = 1000; for (int y : prev) d = std::min(d, std::abs(x - y)); cost += d; }
+      long long cost = 0; for (int x : p) { int d = 1000; for (int y : prev) d = std::min(d, std::abs(x - y)); cost += d; }
       if (cost < bestCost) { bestCost = cost; best = inv; bestRoot = c.root + shift; }
     }
     c.inversion = best; c.root = bestRoot; prev = chordPitches(c.root, c.quality, c.inversion);

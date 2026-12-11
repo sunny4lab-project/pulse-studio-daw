@@ -569,7 +569,7 @@ inline bool testMidiRecording() {
   auto e = std::make_unique<Engine>();
   { TimelineSession s; TimelineTrack t; t.name = "Keys"; t.notes = base; s.tracks.push_back(t); if (e->setTimeline(s, 0).isNotEmpty()) return fail(__LINE__); }
   if (midi::commitRecording(*e, 0, passes, midi::recordTakes, 2).isNotEmpty()) return fail(__LINE__);
-  { const auto& t = e->timelineSession().tracks[0]; if (t.midi.takes.size() != 3 || t.instrument != liveInstrumentVoice + 2 || e->instrumentSlot(2).playbackNoteCount() != 4) return fail(__LINE__); }
+  { const auto& t = e->timelineSession().tracks[0]; if (t.midi.takes.size() != 3 || t.instrument != liveInstrumentVoice + 2 || e->instrumentSlot(2).playbackNoteCount() != 4) { testLogLine("commit: takes " + String((int)t.midi.takes.size()) + " instrument " + String(t.instrument - liveInstrumentVoice) + " notes " + String((int)t.notes.size()) + " slot notes " + String(e->instrumentSlot(2).playbackNoteCount())); return fail(__LINE__); } }
   if (midi::chooseTake(*e, 0, 1).isNotEmpty() || !hasNote(e->timelineSession().tracks[0].notes, a + 1000, 61)) return fail(__LINE__);
   if (e->undoRedo(true).isNotEmpty() || !hasNote(e->timelineSession().tracks[0].notes, a + 1000, 62)) return fail(__LINE__);
   if (e->undoRedo(true).isNotEmpty() || !e->timelineSession().tracks[0].midi.takes.empty()) return fail(__LINE__);
