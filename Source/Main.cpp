@@ -1373,6 +1373,18 @@ bool testMainStereoMaster(){
    e.midiRouter.handleIncomingMidiMessage(nullptr,MidiMessage::noteOn(2,62,.8f).withTimeStamp(now()));
    for(int k=0;k<4;++k)block();
    if(!a->held[60]||a->held[62]||!b->held[62]||b->held[60])return (void)done(__LINE__);
+   // PH12-03: the Instruments page shows MIDI activity for the selected slot, and its MIDI input selector is a
+   // labelled full-width row wide enough for a long device name at 1366x768 and 1700x1000 (no "...").
+   if(s0.midiSeen.load()<1)return (void)done(__LINE__);
+   instrumentsPage.selectSlotForTest(0);instrumentsPage.setMidiForTest({},1);instrumentsPage.pollForTest();
+   e.midiRouter.handleIncomingMidiMessage(nullptr,MidiMessage::controllerEvent(1,1,64).withTimeStamp(now()));instrumentsPage.pollForTest();
+   if(!instrumentsPage.midiLitForTest()||!instrumentsPage.midiActivityForTest().startsWith("1 MIDI message"))return (void)done(__LINE__);
+   for(auto [w,h]:std::array<std::pair<int,int>,3>{{{1366,697},{1700,929},{800,529}}}){
+    setSize(w,h);workspaces.select(Workspace::Instruments);resized();
+    instrumentsPage.addMidiDeviceForTest("KL Essential 88 mk3 MIDI");const auto box=instrumentsPage.midiDeviceBoundsForTest(),rack=instrumentsPage.rackBoundsForTest();
+    if(instrumentsPage.midiDeviceTextForTest()!="KL Essential 88 mk3 MIDI"||box.getWidth()<rack.getWidth()-40)return (void)done(__LINE__);
+    if(GlyphArrangement::getStringWidth(instrumentsPage.midiDeviceFontForTest(),"KL Essential 88 mk3 MIDI")>box.getWidth()-box.getHeight()-10)return (void)done(__LINE__);}
+   instrumentsPage.selectSlotForTest(0);
    s3.setMidiInput("dev-A",0);if(s3.acceptsMidi(0,MidiMessage::noteOn(1,60,.5f))||!s3.acceptsMidi(String("dev-A").hashCode64(),MidiMessage::noteOn(5,60,.5f)))return (void)done(__LINE__);
    // Each slot is its own pair of virtual inputs; a mixer channel created for slot 2 hears only slot 2.
    if(std::abs(s2.leftChannel()[10]-.25f)>1e-6f||std::abs(s0.leftChannel()[10]-.25f)>1e-6f)return (void)done(__LINE__);

@@ -30,6 +30,11 @@ class InstrumentsPage final : public juce::Component, private juce::Timer {
  int trackCount=0;
  float span=1;
  juce::Rectangle<int> libraryRect,controlRect,rollRect;
+ // PH12-03: the rack card is split into labelled sections (instrument, MIDI input, audio routing, recording) with a
+ // full-width MIDI input selector, a Refresh button and a live activity light.
+ struct ActivityLight final:juce::Component,public juce::SettableTooltipClient{bool lit=false;void paint(juce::Graphics& g)override{auto c=getLocalBounds().toFloat().withSizeKeepingCentre(10,10);g.setColour(lit?PulseTheme::active.brighter(.6f):PulseTheme::header.brighter(.15f));g.fillEllipse(c);g.setColour(PulseTheme::border);g.drawEllipse(c,1);}};
+ ActivityLight midiLight;juce::Label slotLabel,deviceLabel,channelLabel,activityText,routingHint;juce::TextButton refreshMidi{"Refresh"};
+ std::array<juce::Label,4> sectionHead;std::array<int,4> sectionY{};unsigned lastSeen=0;double litUntil=0;unsigned eventsShown=0;
  // Phase 9: sound library / live performance / built-in timeline synths tabs in the library card.
  std::unique_ptr<pulse::native::SoundLibrary> library;std::unique_ptr<pulse::native::SoundLibraryPanel> sounds;pulse::native::PerformancePanel perform{e};
  juce::TextButton tabSounds{"Sounds"},tabPerform{"Performance"},tabBuiltin{"Timeline synths"};int libraryTab=0;
@@ -65,6 +70,13 @@ public:
   latency.setTooltip("Measure MIDI input latency: connect a MIDI cable (or loopback port) from a MIDI output to this instrument's MIDI input, then choose that output");
   latency.onClick=[this]{showLatencyMenu();};addAndMakeVisible(latency);
   e.midiLatency.onFinished=[this](const pulse::midilatency::Stats& st){probeOutput.reset();overdubStatus.setText(latencyText(st),juce::dontSendNotification);latency.setButtonText("Latency...");};
+  {const char* heads[]={"INSTRUMENT","MIDI INPUT","AUDIO ROUTING","RECORDING"};for(int i=0;i<4;++i){sectionHead[(size_t)i].setText(heads[i],juce::dontSendNotification);PulseTheme::style(sectionHead[(size_t)i],10,true,PulseTheme::muted);addAndMakeVisible(sectionHead[(size_t)i]);}
+   slotLabel.setText("Instrument slot",juce::dontSendNotification);deviceLabel.setText("MIDI input device",juce::dontSendNotification);channelLabel.setText("MIDI channel",juce::dontSendNotification);
+   for(auto* l:{&slotLabel,&deviceLabel,&channelLabel}){PulseTheme::style(*l,11,false,PulseTheme::muted);l->setJustificationType(juce::Justification::centredLeft);addAndMakeVisible(*l);}
+   PulseTheme::style(activityText,11,false,PulseTheme::muted);activityText.setJustificationType(juce::Justification::centredRight);activityText.setText("No MIDI received",juce::dontSendNotification);addAndMakeVisible(activityText);
+   midiLight.setTooltip("Lights when a MIDI message arrives from the selected input on the selected channel");addAndMakeVisible(midiLight);
+   PulseTheme::style(routingHint,11,false,PulseTheme::muted);routingHint.setJustificationType(juce::Justification::centredLeft);addAndMakeVisible(routingHint);
+   refreshMidi.setTooltip("Look for MIDI devices again (after plugging in a keyboard)");refreshMidi.onClick=[this]{fillMidiDevices();showMidiAssignment();activityText.setText(juce::String(midiDevices.size())+" MIDI input"+(midiDevices.size()==1?"":"s")+" found",juce::dontSendNotification);};addAndMakeVisible(refreshMidi);}
   fillMidiDevices();showMidiAssignment();
   liveSandbox.setTooltip("Run the instrument in a helper process: if it crashes or hangs, only the instrument goes silent and Pulse Studio keeps running. Costs a little CPU per block.");
   PulseTheme::style(liveName,13,true);for(auto* l:{&liveStatus,&overdubStatus}){PulseTheme::style(*l,11,false,PulseTheme::muted);l->setJustificationType(juce::Justification::centredLeft);}
@@ -101,7 +113,8 @@ public:
   repaint();
  }
  void paint(juce::Graphics& g)override{
-  g.fillAll(PulseTheme::bgPrimary);card(g,libraryRect,libraryTab==0?"Sound library":libraryTab==1?"Live performance":"Timeline synths");card(g,controlRect,"Instrument rack & MIDI overdub");card(g,rollRect,"Piano roll - current arrangement");
+  g.fillAll(PulseTheme::bgPrimary);card(g,libraryRect,libraryTab==0?"Sound library":libraryTab==1?"Live performance":"Timeline synths");card(g,controlRect,"Instrument rack & MIDI");
+  g.setColour(PulseTheme::border.withAlpha(.6f));for(int i=1;i<4;++i)if(sectionY[(size_t)i]>0)g.drawHorizontalLine(sectionY[(size_t)i]-3,(float)controlRect.getX()+12,(float)controlRect.getRight()-12);card(g,rollRect,"Piano roll - current arrangement");
   if(libraryTab==2){
   auto table=libraryRect.reduced(12);table.removeFromTop(45);auto head=table.removeFromTop(26);
   g.setColour(PulseTheme::muted);g.setFont(11.f);g.drawText("Instrument",head.removeFromLeft(head.getWidth()/2),juce::Justification::centredLeft);g.drawText("Engine",head,juce::Justification::centredLeft);
@@ -142,9 +155,10 @@ public:
   for(int i=0;i<midiDevices.size();++i)midiDevice.addItem(midiDevices[i].name,i+2);}
  void showMidiAssignment(){const auto& id=live().midiDevice;int sel=1;for(int i=0;i<midiDevices.size();++i)if(midiDevices[i].identifier==id)sel=i+2;
   if(id.isNotEmpty()&&sel==1){midiDevice.addItem("(not connected) "+id,999);sel=999;}
-  midiDevice.setSelectedId(sel,juce::dontSendNotification);midiChannel.setSelectedId(live().midiChannel.load()+1,juce::dontSendNotification);}
+  midiDevice.setSelectedId(sel,juce::dontSendNotification);midiChannel.setSelectedId(live().midiChannel.load()+1,juce::dontSendNotification);showDeviceTooltip();}
+ void showDeviceTooltip(){midiDevice.setTooltip("MIDI input that plays this instrument: "+midiDevice.getText());lastSeen=live().midiSeen.load();eventsShown=0;litUntil=0;}
  void applyMidiAssignment(){const int d=midiDevice.getSelectedId();if(d==999)return;const auto id=d>=2&&d-2<midiDevices.size()?midiDevices[d-2].identifier:juce::String();
-  live().setMidiInput(id,midiChannel.getSelectedId()-1);if(id.isNotEmpty())e.devices.setMidiInputDeviceEnabled(id,true);updateLive();}
+  live().setMidiInput(id,midiChannel.getSelectedId()-1);if(id.isNotEmpty())e.devices.setMidiInputDeviceEnabled(id,true);showDeviceTooltip();activityText.setText("Waiting for MIDI...",juce::dontSendNotification);updateLive();}
  // Test hooks for the rack.
  void closeAllEditors(){for(auto& w:editorWindows)w.reset();}
  void rackChanged(){fillSlots();fillMidiDevices();showMidiAssignment();updateLive();}
@@ -208,7 +222,8 @@ public:
   overdubStatus.setText("Removed the last overdub take",juce::dontSendNotification);undoState.reset();refresh();updateLive();return true;}
  void updateLive(){
   const bool loaded=live().loaded();liveName.setText(loaded?live().name():juce::String("No live instrument"),juce::dontSendNotification);
-  editorLive.setEnabled(loaded);unloadLive.setEnabled(loaded);mixerChannel.setEnabled(loaded);undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());
+  editorLive.setEnabled(loaded);unloadLive.setEnabled(loaded);mixerChannel.setEnabled(loaded);
+  routingHint.setText(loaded?"Mixer input: "+inputName(slot)+" L / R":juce::String("Load an instrument to route it to the mixer"),juce::dontSendNotification);undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());
   overdub.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xffb23b3b));}
  void timerCallback()override{
   refreshTargets();incoming.clear();e.instrumentSlot(recordSlot).drain(incoming);for(auto& ev:incoming){if(usingCycleRec)cycleRec.add(ev);else recorder.add(ev);}
@@ -222,7 +237,17 @@ public:
    const juce::String text=live().stopped()?juce::String("Instrument process stopped (crashed or not responding). Load it again to restart."):live().fault.load()?juce::String("Output invalid - muted. Check the instrument."):juce::String(enabled)+" MIDI input"+(enabled==1?"":"s")+" | "+juce::String(live().playbackNoteCount())+" arrangement notes | level "+juce::String(juce::Decibels::gainToDecibels(live().peak.load(),-100.f),0)+" dB";
    if(liveStatus.getText()!=text)liveStatus.setText(text,juce::dontSendNotification);}
   if(overdub.getToggleState()&&playing){const auto t="Recording into track "+juce::String(target.getSelectedId())+" - "+(usingCycleRec?juce::String(cycleRec.notesSoFar())+" notes, pass "+juce::String(std::max(1,cycleRec.passCount())):juce::String(recorder.noteCount())+" notes so far");if(overdubStatus.getText()!=t)overdubStatus.setText(t,juce::dontSendNotification);}
-  undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());}
+  undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());
+  {const unsigned seen=live().midiSeen.load(std::memory_order_relaxed);const double now=juce::Time::getMillisecondCounterHiRes();
+   if(seen!=lastSeen){eventsShown+=seen-lastSeen;lastSeen=seen;litUntil=now+250;activityText.setText(juce::String(eventsShown)+" MIDI message"+(eventsShown==1?"":"s")+" received",juce::dontSendNotification);}
+   const bool lit=now<litUntil;if(lit!=midiLight.lit){midiLight.lit=lit;midiLight.repaint();}}}
+ bool midiLitForTest()const{return midiLight.lit;}
+ juce::String midiActivityForTest()const{return activityText.getText();}
+ juce::Rectangle<int> midiDeviceBoundsForTest()const{return midiDevice.getBounds();}
+ juce::Rectangle<int> rackBoundsForTest()const{return controlRect;}
+ juce::String midiDeviceTextForTest()const{return midiDevice.getText();}
+ juce::Font midiDeviceFontForTest(){return getLookAndFeel().getComboBoxFont(midiDevice);}
+ void addMidiDeviceForTest(const juce::String& name){midiDevice.addItem(name,900);midiDevice.setSelectedId(900,juce::dontSendNotification);showDeviceTooltip();}
  // Test hooks
  void selectTargetForTest(int track){refreshTargets();target.setSelectedId(track+1,juce::dontSendNotification);}
  void armOverdubForTest(bool on){overdub.setToggleState(on,juce::sendNotificationSync);}
@@ -260,18 +285,32 @@ public:
   return t+".";
  }
  void resized()override{
-  auto r=getLocalBounds().reduced(4);auto top=r.removeFromTop(std::min(285,std::max(200,r.getHeight()*46/100)));auto left=top.removeFromLeft(top.getWidth()*51/100);libraryRect=left.reduced(2);controlRect=top.reduced(2);rollRect=r.reduced(2);
+  // PH12-03: library and piano roll on the left, the instrument rack card full height on the right, in four
+  // labelled sections. The MIDI input selector gets its own full-width row so long device names stay readable.
+  auto r=getLocalBounds().reduced(4);
+  auto right=r.removeFromRight(std::clamp(r.getWidth()*42/100,std::min(330,r.getWidth()/2),560));controlRect=right.reduced(2);
+  auto top=r.removeFromTop(std::max(200,r.getHeight()*55/100));libraryRect=top.reduced(2);rollRect=r.reduced(2);
   {auto tabs=libraryRect.reduced(12).removeFromTop(34).removeFromRight(std::min(330,libraryRect.getWidth()-150));const int w=tabs.getWidth()/3;for(auto* b:{&tabSounds,&tabPerform,&tabBuiltin})b->setBounds(tabs.removeFromLeft(w).reduced(2,5));}
   {auto content=libraryRect.reduced(12);content.removeFromTop(42);if(sounds)sounds->setBounds(content);perform.setBounds(content);}
   auto rows=libraryRect.reduced(12);rows.removeFromTop(45+26);
   for(auto& button:select){auto line=rows.removeFromTop(37);button.setBounds(line.removeFromRight(86).reduced(3,5));}
-  auto controls=controlRect.reduced(12);controls.removeFromTop(45);{auto row=controls.removeFromTop(28);unloadLive.setBounds(row.removeFromRight(64).reduced(1));editorLive.setBounds(row.removeFromRight(64).reduced(1));loadLive.setBounds(row.removeFromRight(124).reduced(1));slotBox.setBounds(row.reduced(1));liveName.setVisible(false);}
-  {auto row=controls.removeFromTop(28);mixerChannel.setBounds(row.removeFromRight(110).reduced(1));latency.setBounds(row.removeFromRight(78).reduced(1));midiChannel.setBounds(row.removeFromRight(80).reduced(1));midiDevice.setBounds(row.reduced(1));}
-  {auto row=controls.removeFromTop(24);liveSandbox.setBounds(row.removeFromRight(std::min(270,row.getWidth()/2)));liveStatus.setBounds(row);}controls.removeFromTop(6);
-  {auto row=controls.removeFromTop(28);undoOverdub.setBounds(row.removeFromRight(104).reduced(1));overdub.setBounds(row.removeFromRight(84).reduced(1));target.setBounds(row.reduced(1));}
-  overdubStatus.setBounds(controls.removeFromTop(24));
-  {auto row=controls.removeFromTop(28);panicBtn.setBounds(row.removeFromRight(60).reduced(1));takeBox.setBounds(row.removeFromRight(150).reduced(1));cycleBars.setBounds(row.removeFromRight(56).reduced(1));cycle.setBounds(row.removeFromRight(64));recordMode.setBounds(row.reduced(1));}
-  controls.removeFromTop(4);edit.setBounds(controls.removeFromTop(28));
+  auto c=controlRect.reduced(12);c.removeFromTop(40);liveName.setVisible(false);
+  auto section=[&](int i,int h){if(i>0)c.removeFromTop(6);sectionY[(size_t)i]=c.getY();auto head=c.removeFromTop(h);sectionHead[(size_t)i].setBounds(head.removeFromLeft(std::min(120,head.getWidth()/3)));return head;};
+  section(0,18);
+  {auto row=c.removeFromTop(28);slotLabel.setBounds(row.removeFromLeft(std::min(104,row.getWidth()/3)));slotBox.setBounds(row.reduced(1));}
+  {auto row=c.removeFromTop(28);const int w=row.getWidth();loadLive.setBounds(row.removeFromLeft(w*46/100).reduced(1));editorLive.setBounds(row.removeFromLeft(w*27/100).reduced(1));unloadLive.setBounds(row.reduced(1));}
+  liveSandbox.setBounds(c.removeFromTop(22));liveStatus.setBounds(c.removeFromTop(20));
+  {auto head=section(1,24);refreshMidi.setBounds(head.removeFromRight(std::min(76,head.getWidth()/3)).reduced(1));midiLight.setBounds(head.removeFromRight(18));activityText.setBounds(head.withTrimmedRight(4));}
+  deviceLabel.setBounds(c.removeFromTop(16));midiDevice.setBounds(c.removeFromTop(28).reduced(1));
+  {auto row=c.removeFromTop(28);channelLabel.setBounds(row.removeFromLeft(std::min(90,row.getWidth()/4)));midiChannel.setBounds(row.removeFromLeft(std::min(100,row.getWidth()/2)).reduced(1));latency.setBounds(row.removeFromRight(std::min(96,row.getWidth())).reduced(1));}
+  section(2,18);
+  {auto row=c.removeFromTop(28);mixerChannel.setBounds(row.removeFromLeft(std::min(130,row.getWidth()/2)).reduced(1));routingHint.setBounds(row.withTrimmedLeft(8));}
+  section(3,18);
+  {auto row=c.removeFromTop(28);undoOverdub.setBounds(row.removeFromRight(std::min(104,row.getWidth()/4)).reduced(1));overdub.setBounds(row.removeFromRight(std::min(84,row.getWidth()/3)).reduced(1));target.setBounds(row.reduced(1));}
+  {auto row=c.removeFromTop(28);panicBtn.setBounds(row.removeFromRight(std::min(60,row.getWidth()/5)).reduced(1));cycleBars.setBounds(row.removeFromRight(std::min(56,row.getWidth()/4)).reduced(1));cycle.setBounds(row.removeFromRight(std::min(64,row.getWidth()/3)));recordMode.setBounds(row.reduced(1));}
+  {auto row=c.removeFromTop(28);takeBox.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(1));edit.setBounds(row.reduced(1));}
+  overdubStatus.setBounds(c.removeFromTop(22));
   auto bottom=rollRect.reduced(12).removeFromBottom(31);import.setBounds(bottom.removeFromLeft(std::min(190,bottom.getWidth())));status.setBounds(bottom.reduced(8,0));
+  repaint();
  }
 };

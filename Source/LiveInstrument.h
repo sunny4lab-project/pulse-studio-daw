@@ -272,6 +272,7 @@ class LiveInstrument {
   // (0 = every enabled input) and channel (0 = omni, 1-16).
   std::atomic<juce::int64> midiDeviceHash{0};
   std::atomic<int> midiChannel{0};
+  std::atomic<unsigned> midiSeen{0};   // PH12: MIDI messages that matched this slot's input assignment (activity light), loaded or not
   juce::String midiDevice;   // identifier, message thread (UI, project)
   void setMidiInput(const juce::String& deviceIdentifier, int channel) {
     midiDevice = deviceIdentifier;

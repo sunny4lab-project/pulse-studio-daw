@@ -76,7 +76,7 @@ public:
    if(e.midiLatency.received(m,Time::getMillisecondCounterHiRes()))return;   /* latency probe: never reaches an instrument */
    const juce::int64 h=source?source->getIdentifier().hashCode64():0;
    if(m.isProgramChange()&&e.performanceProgramChange.load()){e.pendingPerformanceSet.store(m.getProgramChangeNumber());return;}   /* Phase 9: program change recalls a performance set */
-   for(auto& i:e.instruments)if(i->loaded()&&i->acceptsMidi(h,m)){MidiMessage routed(m);if(i->perform.route(routed))i->collector.addMessageToQueue(routed);}}
+   for(auto& i:e.instruments)if(i->acceptsMidi(h,m)){i->midiSeen.fetch_add(1,std::memory_order_relaxed);if(i->loaded()){MidiMessage routed(m);if(i->perform.route(routed))i->collector.addMessageToQueue(routed);}}}
  } midiRouter{*this};
  pulse::bcauto::Lanes broadcastAutomation; int broadcastAutomationMode=0; /* message thread only; see BroadcastAutomation.h */
  pulse::bcauto::Lanes broadcastMixAutomation; /* broadcast buses 0..B-1 and the broadcast master (lane B); same modes; message thread only */
