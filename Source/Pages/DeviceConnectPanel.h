@@ -69,7 +69,7 @@ class DeviceConnectPanel final : public juce::Component {
     // showing a disabled box; input and output channels stay independent below.
     const auto sharedText = backend.getText() + " uses one driver for inputs and outputs: the input device follows the selected driver. Set input channels to 0 for output-only.";
     input.setTooltip(shared ? sharedText : juce::String("Input device, or <none> for output-only operation"));
-    sharedNote.setText(juce::String::fromUTF8("Same driver as Device Â· inputs and outputs set independently"), juce::dontSendNotification);
+    sharedNote.setText(juce::String("Same driver as Device. Input and output channels are set independently."), juce::dontSendNotification);
     sharedNote.setTooltip(sharedText);
     labels[1].setText(shared ? "Inputs" : "Input", juce::dontSendNotification);
     labels[2].setText(shared ? "Device" : "Output", juce::dontSendNotification);

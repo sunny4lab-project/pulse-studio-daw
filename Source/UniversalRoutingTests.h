@@ -329,7 +329,7 @@ inline bool testUniversalRouting() {
         return fail(__LINE__); // AUX 1 on Out 3/4
       ioui::Picker picker(e, 0, e.masterPair.load());
       picker.chooseForTest(3, 6);
-      if (picker.canUseForTest() || !picker.hintForTest().contains("Output 4"))
+      if (picker.canUseForTest() || !picker.hintForTest().contains("Output 4 already carries Broadcast 1 (AUX 1)"))
         return fail(__LINE__);
       picker.chooseForTest(4, 12);
       if (!picker.canUseForTest() || !picker.hintForTest().contains("not enabled"))
@@ -380,5 +380,83 @@ inline bool testUniversalRouting() {
       return fail(__LINE__);
   }
   return true;
+}
+} // namespace pulse
+
+namespace pulse {
+// --capture-io: device setup, Channels... and the custom output picker on simulated devices (PNG files in the working folder).
+inline bool captureUniversalRouting() {
+  using namespace iotest;
+  juce::PNGImageFormat png;
+  bool ok = true;
+  auto save = [&](juce::Component &c, const juce::String &name) {
+    auto img = c.createComponentSnapshot(c.getLocalBounds(), true, 1.f);
+    auto f = juce::File::getCurrentWorkingDirectory().getChildFile("PulseStudio-IO-" + name + ".png");
+    f.deleteFile();
+    auto s = f.createOutputStream();
+    ok = s != nullptr && png.writeImageToStream(img, *s) && ok;
+  };
+  Rig rig({{"Stage Rack 32", 32, 32, {}}, {"Virtual Loopback 2", 2, 2, {}}}, {{"Dante Network 64", 64, 64, {}}, {"USB Interface 2x2", 2, 2, {}}});
+  auto &e = *rig.e;
+  {
+    DeviceConnectPanel panel(e);
+    panel.setSize(640, 360);
+    panel.selectForTest(sharedType, "", "Dante Network 64");
+    panel.setCountsForTest(16, 16);
+    save(panel, "DeviceSetup-SingleDriver");
+    panel.selectForTest(separateType, "Stage Rack 32", "Stage Rack 32");
+    save(panel, "DeviceSetup-SeparateEndpoints");
+  }
+  if (rig.openMasks(separateType, "Stage Rack 32", "Stage Rack 32", first(16), first(12)).isNotEmpty())
+    return false;
+  e.setChannelAlias(true, 0, "Kick");
+  e.setChannelAlias(true, 1, "Snare top");
+  e.setChannelAlias(true, 4, "Lead vocal");
+  e.setChannelAlias(false, 4, "Wedge 1");
+  e.setChannelAlias(false, 9, "Stream encoder");
+  {
+    ChannelSelectionPanel channels(e);
+    save(channels, "Channels-Aliases");
+  }
+  clearAux(e);
+  e.setOutputPair(0, 0);
+  e.setOutputPair(1, 1);
+  {
+    ioui::Picker picker(e, 2, -1);
+    picker.chooseForTest(4, 9);
+    save(picker, "CustomPair-Picker");
+    picker.chooseForTest(2, 7);
+    save(picker, "CustomPair-Conflict");
+  }
+  e.setOutputPair(2, e.outputTargetPair({4, 9}));
+  e.setBroadcastCopyPair(0, e.outputTargetPair({10, -1}));
+  {
+    // The shared output list, drawn as its popup would show it.
+    juce::ComboBox box;
+    const auto outs = e.activeChannelNames(false);
+    ioui::fill(box, e, outs, "Disabled");
+    ioui::select(box, e, e.auxPair[1].load(), outs);
+    juce::Component list;
+    list.setSize(360, 22 * (box.getNumItems() + 4));
+    juce::Image img(juce::Image::ARGB, list.getWidth(), list.getHeight(), true);
+    juce::Graphics g(img);
+    g.fillAll(PulseTheme::bgPrimary);
+    g.setFont(PulseTheme::font(12));
+    int y = 4;
+    for (int i = 0; i < box.getNumItems(); ++i, y += 22) {
+      const bool sel = box.getItemId(i) == box.getSelectedId();
+      if (sel) {
+        g.setColour(PulseTheme::active);
+        g.fillRect(0, y, list.getWidth(), 22);
+      }
+      g.setColour(box.getItemId(i) == ioui::pickerId ? PulseTheme::cyan : PulseTheme::text);
+      g.drawText(box.getItemText(i), 10, y, list.getWidth() - 20, 22, juce::Justification::centredLeft);
+    }
+    auto f = juce::File::getCurrentWorkingDirectory().getChildFile("PulseStudio-IO-OutputList.png");
+    f.deleteFile();
+    if (auto s = f.createOutputStream())
+      ok = png.writeImageToStream(img, *s) && ok;
+  }
+  return ok;
 }
 } // namespace pulse

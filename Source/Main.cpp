@@ -2219,6 +2219,7 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
     auto img=preview.createComponentSnapshot(preview.getLocalBounds());const char* w[]={"standard","compact","expanded"};
     auto f=File::getCurrentWorkingDirectory().getChildFile("PulseStudio-Strip-"+String(st==0?"Approved":st==1?"A-Console":st==2?"B-StudioPlate":"C-Rail")+"-"+w[width]+".png");f.deleteFile();auto stream=f.createOutputStream();ok=stream!=nullptr&&png.writeImageToStream(img,*stream)&&ok;}
    setApplicationReturnValue(ok?0:1);quit();});return;}
+ if(args.contains("--capture-io")){MessageManager::callAsync([this]{const bool ok=pulse::captureUniversalRouting();setApplicationReturnValue(ok?0:1);quit();});return;}
  if(args.contains("--capture-ui-sizes")){MessageManager::callAsync([this,args]{
    // PH12 GUI acceptance: capture every workspace at operator screen sizes. The content area is the screen less a
    // 40 px taskbar and a 31 px native title bar (maximized window), e.g. --capture-ui-sizes 800x600,1366x768
