@@ -77,7 +77,7 @@ inline bool testOutputAssignment() {
     e.disarmAux();
   }
 
-  // 3. Conflict messages name the destination that holds the pair, the device limit, and the LIVE guard.
+  // 3. Conflict messages name the destination that holds the pair, the device limit, and the routing lock.
   {
     Rig rig;
     auto &e = *rig.e;
@@ -95,7 +95,7 @@ inline bool testOutputAssignment() {
     if (!e.outputRouteRefusal(0, -1).contains("Routing is locked") || e.setOutputPair(0, -1))
       return fail(__LINE__);
     e.routingLock = false;
-    log("refusals name the holder (AUX 2, Broadcast 1, Main, Control Room speaker A), the device limit and the LIVE guard");
+    log("refusals name the holder (AUX 2, Broadcast 1, Main, Control Room speaker A), the device limit and the routing lock");
   }
 
   // 4. Pair labels include an odd last channel as a mono destination; No output survives a routing snapshot.

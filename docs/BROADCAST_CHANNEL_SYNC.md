@@ -181,7 +181,7 @@ These tests encoded "refused while LIVE". Each was changed to the Phase 12 rule;
 
 ## 3. Broadcast Mixer interface (pending owner approval)
 
-All visual proposals sit behind switches. The approved design remains the default until the owner chooses:
+Owner decisions 2026-12-12: **Program Master layout A (console column, 170 px) is the default**, expandable with More; new projects start in **Auto Sync with new Broadcast channels muted** (loaded legacy projects keep their behaviour). The refined strip stays a proposal behind a switch:
 `BroadcastPage::setProposalStyles(strip, width, master, expanded)`.
 
 ### Functional changes now in the default

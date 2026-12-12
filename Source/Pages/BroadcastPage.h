@@ -459,7 +459,7 @@ private:
  // PH12 proposals for owner approval (request "Broadcast Mixer Professional Interface Correction"). 0 = approved
  // design, which stays the default until the owner picks: strip 1 = refined strip; width 0/1/2 = compact/standard/
  // expanded; master 1/2/3 = Program Master layouts A/B/C, expanded = full controls.
- int stripStyle=0,stripWidthMode=1,masterStyle=0;bool masterExpanded=false;
+ int stripStyle=0,stripWidthMode=1,masterStyle=1;bool masterExpanded=false;   // owner approved Program Master A (2026-12-12)
 public:
  void setProposalStyles(int strip,int width,int master,bool expanded){stripStyle=strip;stripWidthMode=juce::jlimit(0,2,width);masterStyle=master;masterExpanded=expanded;
   for(auto* row:rows){row->style=strip;row->resized();}programMaster.setLayoutStyle(master,expanded);resized();refresh();}
@@ -739,7 +739,7 @@ public:
  }
  explicit BroadcastPage(Engine& engine):e(engine){setOpaque(true);
   addAndMakeVisible(programMaster);addAndMakeVisible(dock);dock.toBack();   // the page's EQ / compressor controls sit on top of the Processing section
-  programMaster.onExpand=[this]{setProposalStyles(stripStyle,stripWidthMode,masterStyle,!masterExpanded);};programMaster.onRack=[this]{if(onEffects)onEffects();};
+  programMaster.setLayoutStyle(masterStyle,masterExpanded);programMaster.onExpand=[this]{setProposalStyles(stripStyle,stripWidthMode,masterStyle,!masterExpanded);};programMaster.onRack=[this]{if(onEffects)onEffects();};
   programMaster.onProcessing=[this]{dock.show(BroadcastDock::processing);};
   programMaster.onOutputs=[this]{dock.show(BroadcastDock::outputs);};
   programMaster.onRecord=[this]{if(onRecordProgram)onRecordProgram();};
