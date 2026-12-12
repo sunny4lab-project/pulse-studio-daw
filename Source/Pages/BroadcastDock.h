@@ -34,8 +34,8 @@ public:
   mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff8a2430));mute.setTooltip("Mute this destination only");
   mute.onClick=[this]{e.destinations[(size_t)d].mute=mute.getToggleState();refresh();};
   arm.setClickingTogglesState(false);arm.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff17665b));
-  arm.setTooltip("Arm this destination. Arming needs LIVE off; disarming works any time.");
-  arm.onClick=[this]{auto& a=armedFlag();if(a.load())a=false;else if(!e.enabled.load()&&available())a=true;refresh();};
+  arm.setTooltip("Arm this destination. Arming puts this destination on air while the audio engine is connected; disarming works any time.");
+  arm.onClick=[this]{auto& a=armedFlag();if(a.load())a=false;else if(e.enabled.load()&&!e.deviceFault.load()&&available())a=true;refresh();};
   refresh();
  }
  bool available()const{return d==0?e.auxAvailable[0].load():e.broadcastCopyAvailable[(size_t)d-1].load();}
@@ -47,7 +47,7 @@ public:
   if(e.deviceFault.load()||e.devices.getCurrentAudioDevice()==nullptr)return "Audio device unavailable";
   if(!available())return "Output pair unavailable on this device";
   if(!const_cast<BroadcastDestinationRow*>(this)->armedFlag().load())return "Disarmed";
-  if(!e.enabled.load())return "Armed - LIVE off";
+  if(!e.enabled.load())return "Armed - engine disconnected";
   if(x.mute.load())return "Muted";
   juce::String s=bcdock::present(std::max(x.peakL.load(),x.peakR.load()))?"Sending signal":"Sending - silent";
   if(e.monitorDestinationIndex.load()==d&&e.returnLeft.load()>=0)s<<(returnPresent?" | return: signal present":" | return: silent");
@@ -68,7 +68,7 @@ public:
   mono.setToggleState(x.mono.load(),juce::dontSendNotification);mono.setButtonText(x.mono.load()?"Mono":"Stereo");
   mute.setToggleState(x.mute.load(),juce::dontSendNotification);
   const float g=d==0?x.trim.load():e.broadcastCopyGain[(size_t)d-1].load();if(!trim.isMouseButtonDown())trim.setValue(juce::Decibels::gainToDecibels(g,-60.f),juce::dontSendNotification);
-  const bool armed=armedFlag().load();arm.setToggleState(armed,juce::dontSendNotification);arm.setButtonText(armed?"Armed":available()?"Arm":"Unavailable");arm.setEnabled(armed||(!e.enabled.load()&&available()));
+  const bool armed=armedFlag().load();arm.setToggleState(armed,juce::dontSendNotification);arm.setButtonText(armed?"Armed":available()?"Arm":"Unavailable");arm.setEnabled(armed||(e.enabled.load()&&!e.deviceFault.load()&&available()));
   const auto st=statusText(returnPresent);status.setText(st+(x.clip.load()?" | CLIPPED (reset on the master)":""),juce::dontSendNotification);
   status.setColour(juce::Label::textColourId,x.clip.load()||st.startsWith("Audio device")||st.startsWith("Output pair")?juce::Colour(0xfffb7185):st.startsWith("Sending signal")?PulseTheme::accent:PulseTheme::muted);
   pulse::DisplaySignature s;s.integer((int)std::lround(juce::Decibels::gainToDecibels(x.peakL.load(),-60.f))).integer((int)std::lround(juce::Decibels::gainToDecibels(x.peakR.load(),-60.f))).flag(x.clip.load());gate.repaintIfChanged(*this,s);

@@ -52,11 +52,11 @@ public:
   record.setClickingTogglesState(false);record.setTooltip("Record the processed programme (after the limiter) to a stereo WAV");
   record.onClick=[this]{if(onRecord)onRecord();};
   outputs.setTooltip("Show the Broadcast destinations");outputs.onClick=[this]{if(onOutputs)onOutputs();};
-  // Arming stays visible here for B1-B3: the same rules as the Outputs tab (arming needs LIVE off and an available pair; disarm any time).
+  // Arming stays visible here for B1-B3: the same rules as the Outputs tab (arming needs a connected engine and an available pair; disarm any time).
   for(int d=0;d<Engine::destinationCount;++d){auto& b=arm[(size_t)d];addAndMakeVisible(b);b.setButtonText("B"+juce::String(d+1));b.setClickingTogglesState(false);
    b.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff17665b));
-   b.setTooltip("Arm or disarm Broadcast "+juce::String(d+1)+". Arming needs LIVE off and an available output pair.");
-   b.onClick=[this,d]{auto& a=armedFlag(d);if(a.load())a=false;else if(!e.enabled.load()&&destinationAvailable(d)&&destinationPair(d)>=0)a=true;update();};}
+   b.setTooltip("Arm or disarm Broadcast "+juce::String(d+1)+". Arming puts it on air when the audio engine is connected and the output pair is available.");
+   b.onClick=[this,d]{auto& a=armedFlag(d);if(a.load())a=false;else if(e.enabled.load()&&!e.deviceFault.load()&&destinationAvailable(d)&&destinationPair(d)>=0)a=true;update();};}
   setInterceptsMouseClicks(false,true);
   update();
  }
@@ -92,7 +92,7 @@ public:
   // Bus compressor (glue band) gain reduction, current block, held like the limiter's. Read-only: the Processing tab owns the peak exchange.
   {const float now=e.broadcastDynamicsEnabled.load()?std::max(0.f,e.broadcastGlueCurrentDb.load()):0.f;if(now>=dynHold){dynHold=now;dynTicks=15;}else if(dynTicks>0)--dynTicks;else dynHold=std::max(now,dynHold-1.f);}
   for(int d=0;d<Engine::destinationCount;++d){auto& b=arm[(size_t)d];const bool on=armedFlag(d).load();b.setToggleState(on,juce::dontSendNotification);
-   b.setEnabled(on||(!e.enabled.load()&&destinationAvailable(d)&&destinationPair(d)>=0));}
+   b.setEnabled(on||(e.enabled.load()&&!e.deviceFault.load()&&destinationAvailable(d)&&destinationPair(d)>=0));}
   const auto lat=e.broadcastLatency();const double fs=std::max(8000.0,e.rate.load());
   const juce::String ai=aiSummary?aiSummary():juce::String();
   auto grText=[active](float x){return active?(x<.05f?juce::String("0.0"):"-"+juce::String(x,1))+" dB":juce::String("--");};

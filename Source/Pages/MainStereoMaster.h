@@ -45,8 +45,8 @@ public:
  }
  void update(){
   auto* dev=e.devices.getCurrentAudioDevice();const bool online=dev&&dev->isPlaying()&&!e.deviceFault.load(),live=e.enabled.load();
-  const juce::String st=captureSample?"SAMPLE":!online?"OFFLINE":live?"LIVE":"LIVE OFF";
-  state.setText(st,juce::dontSendNotification);state.setColour(juce::Label::textColourId,st=="LIVE"||st=="SAMPLE"?PulseTheme::accent:PulseTheme::muted);
+  const juce::String st=captureSample?"SAMPLE":!online?"OFFLINE":live?"CONNECTED":"DISCONNECTED";
+  state.setText(st,juce::dontSendNotification);state.setColour(juce::Label::textColourId,st=="CONNECTED"||st=="SAMPLE"?PulseTheme::accent:PulseTheme::muted);
   const bool active=(online&&live)||captureSample;
   const float m=e.momentaryLufs.load(),s=e.shortLufs.load(),i=e.integratedLufs.load(),tp=juce::Decibels::gainToDecibels(e.estimatedTruePeak.load(),-100.f);
   auto v=[active](float x){return active&&x>-99.f?juce::String(x,1):juce::String("--");};

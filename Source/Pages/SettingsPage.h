@@ -67,7 +67,7 @@ public:
   save.onClick=[this]{status.setText(onSave?onSave():"Preferences are not connected.",juce::dontSendNotification);};
   for(auto* c:std::array<juce::Component*,5>{&checkUpdate,&updateAction,&updateCandidates,&updateAtStartup,&updateStatus})addAndMakeVisible(c);
   PulseTheme::style(updateStatus,11,false,PulseTheme::muted);updateAction.setVisible(false);
-  checkUpdate.setTooltip("Looks for a newer published release on GitHub. Not available while LIVE is on, audio is playing or recording.");
+  checkUpdate.setTooltip("Looks for a newer published release on GitHub. Not available while the Broadcast output is armed, audio is playing or recording.");
   updateCandidates.setTooltip("Also offer release candidates (pre-releases). Leave off on a show computer.");
   updateAtStartup.setTooltip("Check once at startup and report here. Nothing is downloaded or installed automatically.");
   checkUpdate.onClick=[this]{updater.includePrereleases=updateCandidates.getToggleState();const auto r=updater.check();if(r.isNotEmpty())updateStatus.setText(r,juce::dontSendNotification);else startTimer(250);refreshUpdate();};

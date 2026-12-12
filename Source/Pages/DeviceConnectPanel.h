@@ -207,7 +207,7 @@ class DeviceConnectPanel final : public juce::Component {
     if (d && d->isPlaying())
       report.setText("Connected: " + pulse::devcfg::operationMode(d->getActiveInputChannels().countNumberOfSetBits(), d->getActiveOutputChannels().countNumberOfSetBits()) +
                          ", inputs " + pulse::devcfg::channelList(d->getActiveInputChannels()) + ", outputs " + pulse::devcfg::channelList(d->getActiveOutputChannels()) +
-                         ". Verify routing, then enable LIVE manually." + (e.deviceNotice.isNotEmpty() ? "\n" + e.deviceNotice : juce::String()) +
+                         ". Outputs stay disarmed: verify routing, then arm outputs individually." + (e.deviceNotice.isNotEmpty() ? "\n" + e.deviceNotice : juce::String()) +
                          "\nUse Channels... to enable or disable individual hardware channels." + (selectionDiffersFromDevice() ? "\n\nSelected (not yet connected): " + limitationText() : juce::String()),
                      false);
     else
@@ -365,7 +365,7 @@ public:
     const bool online = d && d->isPlaying(), idle = e.canEditInserts();
     channels.setEnabled(online && idle);
     channels.setTooltip(!online ? "Connect the device first: channel names are read from the running driver (selecting a device never opens it)."
-                        : !idle ? "Turn LIVE off and stop playback or recording to change channels."
+                        : !idle ? "Disarm the Broadcast output and stop playback or recording to change channels."
                                 : "Enable or disable individual input and output channels");
   }
   void openChannels() {

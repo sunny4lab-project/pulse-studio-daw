@@ -22,7 +22,7 @@ public:
  // Lean UI: periodic refresh repaints only when a drawn value changes.
  void refresh(){
   pulse::DisplaySignature s;const float peak=e.peak.load();
-  s.flag(compact).integer(mixMode).flag(e.enabled.load()).flag(e.allowLiveRoutingEdits.load()).db(peak).flag(peak>=.99f).num(e.shortLufs.load(),.1);
+  s.flag(compact).integer(mixMode).flag(e.enabled.load()).flag(e.routingLock.load()).flag(e.onAir()).db(peak).flag(peak>=.99f).num(e.shortLufs.load(),.1);
   if(!compact)for(int i=0;i<B;++i)s.text(names[i]).db(e.busPeak[i].load());
   gate.repaintIfChanged(*this,s);
  }
@@ -38,9 +38,9 @@ public:
    int meterHeight=std::min(146,std::max(0,r.getHeight()-112));auto meter=r.removeFromTop(meterHeight).withSizeKeepingCentre(10,meterHeight); 
    if(!meter.isEmpty()){g.setColour(Colour(0xff243445));g.fillRoundedRectangle(meter.toFloat(),3);float v=jlimit(0.f,1.f,(Decibels::gainToDecibels(peak,-60.f)+60.f)/60.f);g.setColour(peak>=.99f?Colours::orange:PulseTheme::cyan);if(v>0)g.fillRoundedRectangle(meter.removeFromBottom((int)(meter.getHeight()*v)).toFloat(),3);}
    line(peak>0?dbText(peak):String("-inf"),11,PulseTheme::text,17,true);line("dBFS",9,PulseTheme::muted,13);
-   r.removeFromTop(5);line(mixMode==1?"MAN":mixMode==2?"AST":mixMode==4?"HYB":"AUTO",10,PulseTheme::cyan,19,true);line(e.enabled.load()?"LIVE":"OFF",10,e.enabled.load()?Colour(0xff53d69a):PulseTheme::muted,18,true);if(e.allowLiveRoutingEdits.load())line("RTE EDIT",9,Colours::orange,16,true);return;
+   r.removeFromTop(5);line(mixMode==1?"MAN":mixMode==2?"AST":mixMode==4?"HYB":"AUTO",10,PulseTheme::cyan,19,true);line(e.onAir()?"ON AIR":e.enabled.load()?"ENGINE":"OFFLINE",10,e.onAir()?Colour(0xffffb547):e.enabled.load()?Colour(0xff53d69a):PulseTheme::muted,18,true);if(e.routingLock.load())line("RTE LOCK",9,PulseTheme::cyan,16,true);return;
   }
-  line("MONITOR",12,PulseTheme::text,24,true);if(e.allowLiveRoutingEdits.load())line("LIVE ROUTING EDITS ALLOWED",10,Colours::orange,17,true);r.removeFromTop(5);
+  line("MONITOR",12,PulseTheme::text,24,true);if(e.routingLock.load())line("ROUTING LOCKED",10,PulseTheme::cyan,17,true);r.removeFromTop(5);
   line("OUTPUT",10,PulseTheme::muted,16,true);
   line(dbText(peak)+" dBFS",18,peak>=.99f?Colours::orange:PulseTheme::cyan,25,true);
   horizontalMeter(g,r.removeFromTop(9).reduced(0,1),peak);line(lufs>-99?String(lufs,1)+" LUFS short-term":"LUFS — waiting for audio",11,PulseTheme::muted,19);
@@ -48,7 +48,7 @@ public:
   int rowHeight=jlimit(13,19,(r.getHeight()-58)/B);
   for(int i=0;i<B&&r.getHeight()>=rowHeight;++i){auto row=r.removeFromTop(rowHeight);auto label=row.removeFromLeft(juce::jlimit(65,100,row.getWidth()/2));g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11));g.drawFittedText(names[i],label,Justification::centredLeft,1,.8f);auto number=row.removeFromRight(32);horizontalMeter(g,row.reduced(4,5),e.busPeak[i].load());g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(9));g.drawFittedText(dbText(e.busPeak[i].load()),number,Justification::centredRight,1,.8f);}
   r.removeFromTop(5);line("AI ENGINEER",10,PulseTheme::muted,17,true);
-  line(String(mixMode==1?"Manual":mixMode==2?"Assisted":mixMode==4?"Hybrid":"Autonomous")+(e.enabled.load()?" / Live":" / Live off"),12,PulseTheme::cyan,20,true);
+  line(String(mixMode==1?"Manual":mixMode==2?"Assisted":mixMode==4?"Hybrid":"Autonomous")+(e.onAir()?" / Broadcast on air":e.enabled.load()?" / Engine connected":" / Engine disconnected"),12,PulseTheme::cyan,20,true);
   line("Feedback analysis unavailable",10,PulseTheme::muted,16);
  }
 };

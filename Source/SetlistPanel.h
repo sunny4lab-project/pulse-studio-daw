@@ -39,7 +39,7 @@ public:
  for(int i=0;i<Engine::dcaCount;++i){addAndMakeVisible(dca[i]);addAndMakeVisible(mute[i]);dca[i].setSliderStyle(Slider::LinearHorizontal);dca[i].setRange(-60,0,.1);dca[i].setTextBoxStyle(Slider::TextBoxRight,false,42,18);dca[i].onValueChange=[this,i]{e.dcaGain[i]=Decibels::decibelsToGain((float)dca[i].getValue(),-60.f);};mute[i].setButtonText("M");mute[i].setClickingTogglesState(true);mute[i].onClick=[this,i]{e.dcaMute[i]=mute[i].getToggleState();};}setStage(false);
  }
  ~SetlistPanel()override{list.setModel(nullptr);}
- bool activate(int i){if(!isPositiveAndBelow(i,files.size())||!onOpen)return false;if(!e.canEditInserts()){status="Stop LIVE, playback and recording before loading a song.";repaint();return false;}if(onOpen(File(files[i]))){loaded=i;e.projectBpm=tempos[i];status="Loaded "+song(i);repaint();return true;}return false;}
+ bool activate(int i){if(!isPositiveAndBelow(i,files.size())||!onOpen)return false;if(!e.canEditInserts()){status="Stop playback and recording before loading a song.";repaint();return false;}if(onOpen(File(files[i]))){loaded=i;e.projectBpm=tempos[i];status="Loaded "+song(i);repaint();return true;}return false;}
  void setLauncher(pulse::launch::CueLauncher* l){launcher=l;refresh();}
  // Test hooks
  void selectSongForTest(int i,int cueIndex){list.selectRow(i);cue=cueIndex;syncMarker();}

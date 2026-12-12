@@ -104,7 +104,7 @@ public:
  void setTempoChanges(const pulse::launch::TempoMap& m){tempoChanges=m;tempoChanges.bpm=120;tempoChanges.beatsPerBar=4;publishTempo();}
  pulse::launch::PendingCue launchCue; std::atomic<int> launchQuantize{0}; /* see LaunchQuantize.h / CueLauncher.h */std::atomic<bool> playbackClick{false},stereoRecording{false};
  std::atomic<bool> broadcastEqEnabled{false};std::array<std::atomic<float>,pulse::BroadcastEq::bands> broadcastEqGain{};pulse::BroadcastEq broadcastEq;
- /* Broadcast bus compressor (two-band, ahead of the limiter; BroadcastBusDynamics.h). Off by default; settings may change during LIVE. */
+ /* Broadcast bus compressor (two-band, ahead of the limiter; BroadcastBusDynamics.h). Off by default; settings may change while on air. */
  pulse::BroadcastBusDynamics broadcastDynamics;bool broadcastDynamicsWasActive=false;std::atomic<bool> broadcastDynamicsEnabled{false};
  std::atomic<float> broadcastDynamicsLowThresholdDb{-18.f},broadcastDynamicsGlueThresholdDb{-18.f},broadcastDynamicsMakeupDb{0.f};
  std::atomic<float> broadcastDynamicsLowReductionDb{0},broadcastDynamicsGlueReductionDb{0}; /* largest reduction since the display last read it (dB, >= 0) */
@@ -578,7 +578,7 @@ public:
  std::atomic<bool> broadcastAvAuto{false},broadcastAvResync{false},broadcastAvClamped{false};
  static constexpr int maxVideoDelayMs=2000;
  bool setBroadcastAvSync(bool automatic,int videoMs){if(!canChangeLatencyMode())return false;broadcastVideoDelayMs=std::clamp(videoMs,0,maxVideoDelayMs);broadcastAvAuto=automatic;broadcastAvResync=true;return true;}   // applied on the next block
- void requestAvResync(){broadcastAvResync=true;}   // operator action, allowed while LIVE: the new delay starts from silence
+ void requestAvResync(){broadcastAvResync=true;}   // operator action, allowed while on air: the new delay starts from silence
  int broadcastProcessingLatencyRt()const noexcept{const double fs=std::max(8000.0,rate.load(std::memory_order_relaxed));
   return pulse::BroadcastTruePeakLimiter::latencySamples+pulse::BroadcastBusDynamics::lookaheadSamples(fs)+(broadcastQualityMode.load(std::memory_order_relaxed)?std::max(0,broadcastInserts.latency(true)):0)
    +broadcastChannelAlign.load(std::memory_order_relaxed)+broadcastBusAlign.load(std::memory_order_relaxed);}
@@ -838,7 +838,6 @@ public:
  // Pre-fader (true) or post-fader (false, the pre-Phase-4 behaviour) for each bus's AUX sends and its reverb/delay sends.
  // Pre-fader sends follow the bus mute but not its fader, pan or solo.
  std::array<std::atomic<bool>,B*pulse::auxMixCount> auxSendPre{};std::array<std::atomic<bool>,B> fxSendPre{};
- std::atomic<bool> allowLiveRoutingEdits{false};  // operator override: channel input patch / bus assignment while LIVE. Never saved, never set automatically.
  std::atomic<bool> routingLock{false};            // operator lock: refuses every routing edit, even when idle
  std::atomic<unsigned> brokenBusCycles{0};        // audio thread: snapshots that needed a cycle broken (should stay 0)
  std::array<std::atomic<float>,pulse::routing::activityInputs> inputActivity{};   // audio thread: per-input block peak
@@ -855,7 +854,7 @@ public:
  String stripRouteGuard(){if(routingLock.load())return routingLockedMessage();if(recordingActive())return "Recording is running: stop it before changing input or bus routes.";
   return feedbackLoop();}
  // Same rule for the Routing Matrix grid, the Input Patch page and the engine API (patchChannel / setChannelBus).
- bool canEditChannelRoutes(){if(canEditRouting())return true;return allowLiveRoutingEdits.load()&&!routingLock.load()&&!recordingActive();}
+ bool canEditChannelRoutes(){return !routingLock.load()&&!recordingActive();}   // Phase 12: channel input patch / bus assignment follow the routing lock and recording protection only
  static String routingLockedMessage(){return "Routing is locked: release the routing lock (Routing > Buses & flow), and stop recording or arrangement playback, to change routes.";}
  std::array<int,B> busTargets()const{std::array<int,B> t{};for(int b=0;b<B;++b)t[(size_t)b]=busOutput[(size_t)b].load(std::memory_order_relaxed);return t;}
  bool directCovers(int bus,int channel)const{const int f=busDirect[(size_t)bus].first.load(std::memory_order_relaxed);return f>=0&&channel>=0&&(channel==f||(!busDirect[(size_t)bus].mono.load(std::memory_order_relaxed)&&channel==f+1));}
@@ -1625,6 +1624,27 @@ public:
  // they are held while the Broadcast output is armed (on air), as well as during recording and arrangement playback.
  bool onAir()const{return auxArmed[0].load()&&enabled.load();}   // Broadcast output armed with the engine running
  bool canChangeLatencyMode(){return canEditStructure()&&!onAir();}
+ // Phase 12: engine status replaces the old global LIVE indicator. Highest-priority state first;
+ // level 0 neutral, 1 good, 2 attention (armed / recording), 3 fault.
+ struct EngineStatus{juce::String text;int level=0;juce::StringArray all;};
+ EngineStatus engineStatus(){
+  EngineStatus st;const bool fault=deviceFault.load(),on=enabled.load();bool recording=false;{const ScopedLock lock(recordLock);recording=writer!=nullptr||multitrack.active()||trackRecorder.active();}
+  const bool armed=auxArmed[0].load(),active=armed&&on&&auxAvailable[0].load();
+  if(fault)st.all.add("Device Fault");
+  st.all.add(on?"Audio Engine Connected":"Audio Engine Disconnected");
+  if(recording)st.all.add("Recording");
+  if(transport.isPlaying())st.all.add("Playing");
+  if(active)st.all.add("Broadcast Output Active");else if(armed)st.all.add("Broadcast Armed");
+  if(routingLock.load())st.all.add("Routing Locked");
+  if(fault){st.text="Device Fault";st.level=3;}
+  else if(!on){st.text="Audio Engine Disconnected";st.level=0;}
+  else if(recording){st.text="Recording";st.level=2;}
+  else if(active){st.text="Broadcast Output Active";st.level=2;}
+  else if(armed){st.text="Broadcast Armed";st.level=2;}
+  else if(transport.isPlaying()){st.text="Playing";st.level=1;}
+  else if(routingLock.load()){st.text="Routing Locked";st.level=1;}
+  else{st.text="Audio Engine Connected";st.level=1;}
+  return st;}
  // Offline session setup does not open or arm any physical device. Plugins
  // are re-prepared at the actual device rate/block in audioDeviceAboutToStart.
  struct PluginPreparation {double sampleRate=48000.0;int blockSize=256;bool connected=false;};

@@ -78,7 +78,7 @@ public:
   heading.setText("AUDIO DEVICE SETUP",juce::dontSendNotification);PulseTheme::style(heading,16,true);
   PulseTheme::style(deviceName,16,true);PulseTheme::style(format,12,false,PulseTheme::muted);PulseTheme::style(connection,12,true,PulseTheme::cyan);PulseTheme::style(state,12,false,PulseTheme::muted);PulseTheme::style(section,11,true);PulseTheme::style(columns,11,false,PulseTheme::muted);PulseTheme::style(tip,11,false,PulseTheme::muted);PulseTheme::style(result,11,false,PulseTheme::cyan);
   configure.setColour(juce::TextButton::buttonColourId,PulseTheme::active);configure.onClick=[this]{if(onConfigure)onConfigure();};
-  scan.onClick=[this]{if(!monitor.scanNow()){result.setText("Switch LIVE off and stop playback/recording before scanning.",juce::dontSendNotification);return;}result.setText("Device inventory refreshed.",juce::dontSendNotification);refresh();};
+  scan.onClick=[this]{if(!monitor.scanNow()){result.setText("Disarm the Broadcast output and stop playback/recording before scanning.",juce::dontSendNotification);return;}result.setText("Device inventory refreshed.",juce::dontSendNotification);refresh();};
   save.onClick=[this]{auto error=e.saveDeviceSettings();result.setText(error.isEmpty()?juce::String("Device setup saved."):error,juce::dontSendNotification);};
   bulk.onClick=[this]{if(onBulkAdd)onBulkAdd();};routing.onClick=[this]{if(onRouting)onRouting();};
   autoReconnect.setClickingTogglesState(true);autoReconnect.setToggleState(monitor.autoEnabled(),juce::dontSendNotification);autoReconnect.onClick=[this]{monitor.setAutoEnabled(autoReconnect.getToggleState());};
@@ -102,14 +102,14 @@ public:
  DeviceConnectPanel* setupForTest(){return inlineSetup.get();}
  void refresh(){if(!inlineSetup){inlineSetup=std::make_unique<DeviceConnectPanel>(e,true);inlineSetup->beforeConnect=[this]{monitor.beginConfiguration();e.startAudio();};inlineSetup->afterConnect=[this]{monitor.tick(false);refresh();};addAndMakeVisible(*inlineSetup);resized();}
   inlineSetup->updateStatus(); // status display follows device changes made elsewhere (repaints only on change)
-  auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();live=e.enabled.load();bool idle=e.canEditInserts(),review=monitor.requiresReview();
+  auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();live=e.enabled.load();bool idle=e.canChangeLatencyMode(),review=monitor.requiresReview();
   auto ins=e.enabledChannelNames(true),outs=e.enabledChannelNames(false);
   deviceName.setText(d?d->getName():"No audio interface connected",juce::dontSendNotification);
   connection.setText(active?"CONNECTED":"NOT CONNECTED",juce::dontSendNotification);connection.setColour(juce::Label::textColourId,active?PulseTheme::cyan:juce::Colour(0xfff59e0b));
   format.setText(d?d->getTypeName()+"  |  "+juce::String(d->getCurrentSampleRate(),0)+" Hz  |  "+juce::String(d->getCurrentBufferSizeSamples())+" samples  |  "+juce::String(ins.size())+" IN / "+juce::String(outs.size())+" OUT  |  "+pulse::devcfg::operationMode(ins.size(),outs.size()):"Select Configure device to choose a driver and interface.",juce::dontSendNotification);
-  state.setText(live?"LIVE ON — turn LIVE off to change device or routing.":!idle?"Stop playback or recording to change device settings.":review?"Device needs verification — open Configure device, check and reconnect.":active?"LIVE OFF — ready to patch inputs and outputs.":"Choose and connect an audio device.",juce::dontSendNotification);
+  state.setText(!idle?(e.onAir()?"Broadcast Output Active — disarm the Broadcast output to change device settings.":"Stop playback or recording to change device settings."):review?"Device needs verification — open Configure device, check and reconnect.":active?(live?"Audio Engine Connected — ready to patch inputs and outputs.":"Device running — starting the audio engine."):"Choose and connect an audio device.",juce::dontSendNotification);
   disconnect.setEnabled(idle&&active);configure.setEnabled(idle);scan.setEnabled(idle);save.setEnabled(idle&&active&&!review);bulk.setEnabled(idle&&active&&!ins.isEmpty()&&!review);
-  bulk.setTooltip(!idle?"Turn LIVE off and stop playback/recording":!active?"Connect an audio device first":review?"Verify the device configuration first":ins.isEmpty()?"No inputs are enabled (output-only operation). Enable inputs with Channels... in Audio interface":"Create muted mixer strips for unused enabled inputs");
+  bulk.setTooltip(!idle?"Disarm the Broadcast output and stop playback/recording":!active?"Connect an audio device first":review?"Verify the device configuration first":ins.isEmpty()?"No inputs are enabled (output-only operation). Enable inputs with Channels... in Audio interface":"Create muted mixer strips for unused enabled inputs");
   inputs.setButtonText("Inputs ("+juce::String(ins.size())+")");outputs.setButtonText("Outputs ("+juce::String(outs.size())+")");
   juce::StringArray next;
   if(tab<2){

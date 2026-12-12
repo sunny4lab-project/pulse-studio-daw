@@ -153,7 +153,7 @@ public:
         downloads(folder != juce::File() ? folder : juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Pulse Studio").getChildFile("Updates")) {}
   ~Updater() override { stopThread(4000); }
 
-  std::function<bool()> safeToRun;   // false while LIVE, playing or recording
+  std::function<bool()> safeToRun;   // false while the Broadcast output is armed, playing or recording
   bool includePrereleases = false;
 
   Snapshot snapshot() const { const juce::ScopedLock l(lock); return snap; }
@@ -168,7 +168,7 @@ public:
 
   // Hands the verified package to the platform installer. Returns what happens next.
   juce::String install(std::function<void()> quitApp) {
-    if (safeToRun && !safeToRun()) return "Stop audio, turn LIVE off and stop recording before installing.";
+    if (safeToRun && !safeToRun()) return "Disarm the Broadcast output, stop playback and recording before installing.";
     const auto s = snapshot();
     if (s.state != State::Ready || !s.package.existsAsFile()) return "Download and verify the update first.";
     if (sha256Of(s.package) != verifiedHash) { set(State::Failed, "The downloaded file changed after it was verified. Download it again."); return snapshot().message; }
@@ -201,7 +201,7 @@ private:
 
   juce::String start(Task t) {
     if (isThreadRunning()) return "An update task is already running.";
-    if (safeToRun && !safeToRun()) return "Stop audio, turn LIVE off and stop recording first. Updates never run during a show.";
+    if (safeToRun && !safeToRun()) return "Disarm the Broadcast output, stop playback and recording first. Updates never run during a show.";
     task = t;
     set(t == Task::Check ? State::Checking : State::Downloading, t == Task::Check ? "Checking for updates..." : "Downloading...");
     startThread(juce::Thread::Priority::low);

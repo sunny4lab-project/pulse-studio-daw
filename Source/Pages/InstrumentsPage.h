@@ -193,7 +193,7 @@ public:
   if(passes.empty())return;pendingPasses.insert(pendingPasses.end(),passes.begin(),passes.end());pendingMode=recordMode.getSelectedId()-1;pendingTrack=target.getSelectedId()-1;commitPendingPasses();}
  void commitPendingPasses(){
   if(pendingPasses.empty())return;
-  if(!e.canEditInserts()){overdubStatus.setText(juce::String((int)pendingPasses.size())+" recorded passes waiting - turn LIVE off to add them",juce::dontSendNotification);return;}
+  if(!e.canEditInserts()){overdubStatus.setText(juce::String((int)pendingPasses.size())+" recorded passes waiting - stop playback and recording to add them",juce::dontSendNotification);return;}
   int notes=0;for(auto& p:pendingPasses)notes+=(int)p.notes.size();const int passes=(int)pendingPasses.size();
   const auto error=pulse::midi::commitRecording(e,pendingTrack,pendingPasses,pendingMode,recordSlot);pendingPasses.clear();
   overdubStatus.setText(error.isEmpty()?juce::String(pulse::midi::recordModeName(pendingMode))+": "+juce::String(notes)+" notes from "+juce::String(passes)+" pass"+(passes==1?"":"es")+" on track "+juce::String(pendingTrack+1)+" (undo with Ctrl+Z in the Arrangement)":"Recording not added: "+error,juce::dontSendNotification);
@@ -204,7 +204,7 @@ public:
  // Adds the take to the track once the session can be edited (transport stopped, LIVE off).
  void commitPending(){
   if(pendingTake.empty()&&pendingControls.empty())return;
-  if(!e.canEditInserts()){overdubStatus.setText(juce::String(pendingTake.size())+" recorded notes waiting - turn LIVE off to add them",juce::dontSendNotification);return;}
+  if(!e.canEditInserts()){overdubStatus.setText(juce::String(pendingTake.size())+" recorded notes waiting - stop playback and recording to add them",juce::dontSendNotification);return;}
   auto session=e.timelineSession();if(!juce::isPositiveAndBelow(pendingTrack,(int)session.tracks.size())){overdubStatus.setText("The overdub track no longer exists; take discarded.",juce::dontSendNotification);pendingTake.clear();pendingControls.clear();return;}
   auto& t=session.tracks[(size_t)pendingTrack];UndoOverdub undo{pendingTrack,t.notes,t.instrument,t.controls};
   for(auto n:pendingTake){n.start=std::clamp<pulse::Frame>(n.start,0,pulse::timelineLimit-1);n.length=std::clamp<pulse::Frame>(n.length,1,pulse::timelineLimit-n.start);t.notes.push_back(n);}

@@ -114,7 +114,7 @@ private:
    const bool same=e.editHistory.changes()==revision&&juce::isPositiveAndBelow(r.track,(int)now.tracks.size())&&juce::isPositiveAndBelow(r.clip,(int)now.tracks[(size_t)r.track].clips.size())
      &&[&]{const auto& c=now.tracks[(size_t)r.track].clips[(size_t)r.clip];return c.file==before.file&&c.start==before.start&&c.offset==before.offset&&c.length==before.length&&c.processing==before.processing;}();
    if(!same){fail(label+": the arrangement changed while processing; nothing was applied.");return;}
-   if(!e.canEditInserts()){fail(label+": stop playback and LIVE, then run it again (nothing was applied).");return;}
+   if(!e.canEditInserts()){fail(label+": stop playback and recording, then run it again (nothing was applied).");return;}
    if(commit(label,*result).isEmpty()&&message->isNotEmpty()&&onMessage)onMessage(label+" done: "+*message+". Undo: Ctrl/Cmd+Z");
   };
   ++pendingJobs;e.editJobs().add(std::move(j));

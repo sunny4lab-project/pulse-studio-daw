@@ -110,7 +110,7 @@ public:
   videoMs.setSliderStyle(juce::Slider::IncDecButtons);videoMs.setTextBoxStyle(juce::Slider::TextBoxLeft,false,64,22);videoMs.setRange(0,Engine::maxVideoDelayMs,1);videoMs.setTextValueSuffix(" ms video");
   videoMs.setTooltip("Video path delay (camera to programme output), used by A/V Auto");videoMs.setValue(e.broadcastVideoDelayMs.load(),juce::dontSendNotification);
   videoMs.onValueChange=[this]{if(!e.setBroadcastAvSync(e.broadcastAvAuto.load(),(int)videoMs.getValue()))videoMs.setValue(e.broadcastVideoDelayMs.load(),juce::dontSendNotification);};
-  resync.setTooltip("Apply the computed A/V delay now. While LIVE the Broadcast output is silent for the new delay length.");resync.onClick=[this]{e.requestAvResync();refresh();};
+  resync.setTooltip("Apply the computed A/V delay now. While the Broadcast output is armed it is silent for the new delay length.");resync.onClick=[this]{e.requestAvResync();refresh();};
   layout();
  }
  int preferredHeight(bool compact)const{return expanded?(compact?186:214):32;}

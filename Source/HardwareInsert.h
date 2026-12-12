@@ -60,7 +60,7 @@ public:
  // Message thread, after done: lag of the strongest correlation, confidence = peak / next-best peak away from it.
  Result result()const{
   Result r;const int st=state.load(std::memory_order_acquire);
-  if(st==aborted){r.error="Measurement stopped: LIVE was on, or the send or return channel is not available.";return r;}
+  if(st==aborted){r.error="Measurement stopped: the Broadcast output was armed, recording started, or the send or return channel is not available.";return r;}
   if(st!=done){r.error="Measurement not finished.";return r;}
   const int lags=captureLength-burstLength;std::vector<double> c((size_t)lags,0.0);double best=0;int at=-1;
   for(int lag=0;lag<lags;++lag){double sum=0;const float* x=capture.data()+lag;for(int i=0;i<burstLength;++i)sum+=(double)x[i]*burst[(size_t)i];c[(size_t)lag]=sum;if(std::abs(sum)>best){best=std::abs(sum);at=lag;}}

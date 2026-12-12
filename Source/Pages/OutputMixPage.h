@@ -29,7 +29,7 @@ public:
    send[a].setTooltip("Selected bus send level");level[a].setTooltip("Aux master level");
    send[a].onValueChange=[this,a]{e.auxSend[selectedBus()*pulse::auxMixCount+a]=Decibels::decibelsToGain((float)send[a].getValue(),-60.f);};
    level[a].onValueChange=[this,a]{e.auxGain[a]=Decibels::decibelsToGain((float)level[a].getValue(),-60.f);};
-   arm[a].setColour(TextButton::buttonOnColourId,Colour(0xff17665b));arm[a].onClick=[this,a]{if(e.auxArmed[a].load()){e.auxArmed[a]=false;}else if(!e.enabled.load()&&e.auxAvailable[a].load()){e.auxArmed[a]=true;}refresh();};
+   arm[a].setColour(TextButton::buttonOnColourId,Colour(0xff17665b));arm[a].onClick=[this,a]{if(e.auxArmed[a].load()){e.auxArmed[a]=false;}else if(e.enabled.load()&&!e.deviceFault.load()&&e.auxAvailable[a].load()){e.auxArmed[a]=true;}refresh();};
   }
  for(int c=0;c<Engine::broadcastCopyCount;++c){
    for(auto* x:std::array<Component*,5>{&copyHeading[c],&copyStatus[c],&copyRoute[c],&copyLevel[c],&copyArm[c]})addAndMakeVisible(x);
@@ -39,23 +39,23 @@ public:
    copyLevel[c].setSliderStyle(Slider::LinearHorizontal);copyLevel[c].setRange(-60,0,.1);copyLevel[c].setTextBoxStyle(Slider::TextBoxRight,false,57,20);copyLevel[c].setTextValueSuffix(" dB");copyLevel[c].setTooltip("Destination level");
    copyLevel[c].onValueChange=[this,c]{e.broadcastCopyGain[(size_t)c]=Decibels::decibelsToGain((float)copyLevel[c].getValue(),-60.f);};
    copyArm[c].setColour(TextButton::buttonOnColourId,Colour(0xff17665b));
-   copyArm[c].onClick=[this,c]{auto& armed=e.broadcastCopyArmed[(size_t)c];if(armed.load())armed=false;else if(!e.enabled.load()&&e.broadcastCopyAvailable[(size_t)c].load())armed=true;refresh();};}
+   copyArm[c].onClick=[this,c]{auto& armed=e.broadcastCopyArmed[(size_t)c];if(armed.load())armed=false;else if(e.enabled.load()&&!e.deviceFault.load()&&e.broadcastCopyAvailable[(size_t)c].load())armed=true;refresh();};}
   syncSends();refresh();
  }
  void refresh(){for(int b=0;b<B;++b){auto n=names[b].isEmpty()?busName(b):names[b];if(bus.getItemText(b)!=n)bus.changeItemText(b+1,n);}
-  bool live=e.enabled.load();bus.setEnabled(!live);auto outputs=e.activeChannelNames(false);bool rebuild=outputs!=lastOutputs||masterRoute.getNumItems()==0;lastOutputs=outputs;updateRoute(masterRoute,0,e.masterPair.load(),outputs,rebuild);masterRoute.setEnabled(!live);
-  for(int a=0;a<pulse::auxMixCount;++a){bool armed=e.auxArmed[a].load(),available=e.auxAvailable[a].load();updateRoute(routes[a],a+1,e.auxPair[a].load(),outputs,rebuild);routes[a].setEnabled(!live);
-   arm[a].setButtonText(armed?"Disarm":available?"Arm":"Unavailable");arm[a].setToggleState(armed,dontSendNotification);arm[a].setEnabled(armed||(!live&&available));
-   send[a].setEnabled(!live&&!armed);level[a].setEnabled(!live&&!armed);
+  bool live=e.enabled.load()&&!e.deviceFault.load(),locked=!e.canEditRouting();bus.setEnabled(!locked);auto outputs=e.activeChannelNames(false);bool rebuild=outputs!=lastOutputs||masterRoute.getNumItems()==0;lastOutputs=outputs;updateRoute(masterRoute,0,e.masterPair.load(),outputs,rebuild);masterRoute.setEnabled(!locked);
+  for(int a=0;a<pulse::auxMixCount;++a){bool armed=e.auxArmed[a].load(),available=e.auxAvailable[a].load();updateRoute(routes[a],a+1,e.auxPair[a].load(),outputs,rebuild);routes[a].setEnabled(!locked);
+   arm[a].setButtonText(armed?"Disarm":available?"Arm":"Unavailable");arm[a].setToggleState(armed,dontSendNotification);arm[a].setEnabled(armed||(live&&available));
+   send[a].setEnabled(!armed);level[a].setEnabled(!armed);
    if(!send[a].isMouseButtonDown())send[a].setValue(Decibels::gainToDecibels(e.getAuxSend(selectedBus(),a),-60.f),dontSendNotification);
    if(!level[a].isMouseButtonDown())level[a].setValue(Decibels::gainToDecibels(e.auxGain[a].load(),-60.f),dontSendNotification);
-   status[a].setText(!available?"No callback pair":!armed?"Disarmed":!live?"Armed / live off":String(Decibels::gainToDecibels(e.auxPeak[a].load(),-100.f),1)+" dBFS sample peak",dontSendNotification);
+   status[a].setText(!available?"No callback pair":!armed?"Disarmed":!live?"Armed / engine disconnected":String(Decibels::gainToDecibels(e.auxPeak[a].load(),-100.f),1)+" dBFS sample peak",dontSendNotification);
   }
   for(int c=0;c<Engine::broadcastCopyCount;++c){const bool armed=e.broadcastCopyArmed[(size_t)c].load(),available=e.broadcastCopyAvailable[(size_t)c].load(),configured=e.broadcastCopyPair[(size_t)c].load()>=0;
-   updateRoute(copyRoute[c],1,e.broadcastCopyPair[(size_t)c].load(),outputs,rebuild);copyRoute[c].setEnabled(!live);
-   copyArm[c].setButtonText(armed?"Disarm":available?"Arm":"Unavailable");copyArm[c].setToggleState(armed,dontSendNotification);copyArm[c].setEnabled(armed||(!live&&available));
+   updateRoute(copyRoute[c],1,e.broadcastCopyPair[(size_t)c].load(),outputs,rebuild);copyRoute[c].setEnabled(!locked);
+   copyArm[c].setButtonText(armed?"Disarm":available?"Arm":"Unavailable");copyArm[c].setToggleState(armed,dontSendNotification);copyArm[c].setEnabled(armed||(live&&available));
    if(!copyLevel[c].isMouseButtonDown())copyLevel[c].setValue(Decibels::gainToDecibels(e.broadcastCopyGain[(size_t)c].load(),-60.f),dontSendNotification);
-   copyStatus[c].setText(!configured?"Disabled":!available?"No callback pair":!armed?"Disarmed":!live?"Armed / live off":!e.auxArmed[0].load()?"Waiting for AUX 1 (broadcast)":String(Decibels::gainToDecibels(e.broadcastCopyPeak[(size_t)c].load(),-100.f),1)+" dBFS sample peak",dontSendNotification);}
+   copyStatus[c].setText(!configured?"Disabled":!available?"No callback pair":!armed?"Disarmed":!live?"Armed / engine disconnected":!e.auxArmed[0].load()?"Waiting for AUX 1 (broadcast)":String(Decibels::gainToDecibels(e.broadcastCopyPeak[(size_t)c].load(),-100.f),1)+" dBFS sample peak",dontSendNotification);}
   repaint();}
  void resized() override {auto r=getLocalBounds().reduced(8);auto row=r.removeFromTop(26);disarm.setBounds(row.removeFromRight(100).reduced(2));title.setBounds(row);note.setBounds(r.removeFromTop(38));auto m=r.removeFromTop(28);masterHeading.setBounds(m.removeFromLeft(120));masterRoute.setBounds(m.reduced(2));bus.setBounds(r.removeFromTop(26).reduced(2));for(int a=0;a<pulse::auxMixCount;++a){auto q=r.removeFromTop(106).reduced(2);auto h=q.removeFromTop(24);arm[a].setBounds(h.removeFromRight(96));heading[a].setBounds(h.removeFromLeft(55));routes[a].setBounds(h.reduced(2));auto s=q.removeFromTop(24);send[a].setBounds(s.removeFromLeft(s.getWidth()/2).reduced(2));level[a].setBounds(s.reduced(2));status[a].setBounds(q.removeFromTop(22));}
   for(int c=0;c<Engine::broadcastCopyCount;++c){auto q=r.removeFromTop(52).reduced(2);auto h=q.removeFromTop(24);copyArm[c].setBounds(h.removeFromRight(96));copyHeading[c].setBounds(h.removeFromLeft(110));copyLevel[c].setBounds(h.removeFromRight(std::min(220,h.getWidth()/2)).reduced(2));copyRoute[c].setBounds(h.reduced(2));copyStatus[c].setBounds(q.removeFromTop(22));}}

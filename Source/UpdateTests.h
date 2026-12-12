@@ -71,9 +71,9 @@ inline bool testOnlineUpdate() {
     if (s.state != Updater::State::Ready || !s.package.existsAsFile() || s.package.getFileName() != packageName(stable)) return fail(__LINE__);
     if (sha256Of(s.package) != sha256Of(dir.getChildFile(stable.toString()).getChildFile(packageName(stable)))) return fail(__LINE__);
     if (s.package.getSiblingFile(s.package.getFileName() + ".part").exists()) return fail(__LINE__);
-    // Install refuses while live and refuses a file changed after verification.
+    // Install refuses while unsafe (Broadcast armed, playing or recording) and refuses a file changed after verification.
     safe = false;
-    if (!u.install({}).containsIgnoreCase("LIVE")) return fail(__LINE__);
+    if (!u.install({}).containsIgnoreCase("Disarm the Broadcast output")) return fail(__LINE__);
     safe = true;
     s.package.appendText("tampered");
     if (!u.install({}).containsIgnoreCase("changed") || u.snapshot().state != Updater::State::Failed) return fail(__LINE__);
