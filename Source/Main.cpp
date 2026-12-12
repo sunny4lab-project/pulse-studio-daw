@@ -1390,6 +1390,11 @@ bool testMainStereoMaster(){
    if(std::abs(s2.leftChannel()[10]-.25f)>1e-6f||std::abs(s0.leftChannel()[10]-.25f)>1e-6f)return (void)done(__LINE__);
    const auto created=createInstrumentChannel(2);auto& c=e.ch[(size_t)e.channelCount()-1];
    if(c.source.load()!=pulse::LiveInstrument::inputFor(2)||c.rightSource.load()!=pulse::LiveInstrument::inputFor(2)+1)return (void)done(__LINE__);
+   // PH12-05: a second Mixer channel click selects the existing channel instead of adding another, and the strip
+   // names the instrument instead of its internal input number.
+   {const int count=e.channelCount();const auto again=createInstrumentChannel(2);
+    if(e.channelCount()!=count||!again.contains("already plays instrument 3"))return (void)done(__LINE__);
+    const auto route=strips.getLast()->routeText();if(route.contains("In 2")||!route.startsWith(e.instrumentSlot(2).name()))return (void)done(__LINE__);}
    for(int k=0;k<4;++k)block();if(c.peak.load()<.2f)return (void)done(__LINE__);
    e.midiRouter.handleIncomingMidiMessage(nullptr,MidiMessage::noteOff(2,62).withTimeStamp(now()));for(int k=0;k<6;++k)block();
    if(b->held.any()||!a->held[60]||c.peak.load()>.2f)return (void)done(__LINE__);
@@ -1964,7 +1969,7 @@ bool testMainStereoMaster(){
    if(target)target->repaint();
   });
  }
- void appendStrip(int i){auto* s=strips.add(new Strip(e.ch[i],i));s->displayRack=&e.channelInserts[i];s->refreshInserts();bank.addAndMakeVisible(s);s->onSelect=[this](Strip& t){selectStrip(t);};s->onAiMenu=[this](Strip& t){showAiChannelMenu(pulse::aimix::Target::FOH,strips.indexOf(&t));};s->onContext=[this](Strip& t){openTrackMenu(&t);};s->onFX=[this](Strip& t){selectStrip(t);workspaces.select(2);rackButton.setToggleState(true,dontSendNotification);rackPanel.selectChannel(strips.indexOf(&t));resized();};s->refreshInputs(activeInputs());for(int b=0;b<B;++b)s->group.changeItemText(b+1,customNames[b]);s->canArm=[this]{return e.canEditInserts();};s->routeGuard=[this]{return e.stripRouteGuard();};s->busLabel=[this](int b){return b>=0&&b<B&&customNames[b].isNotEmpty()?customNames[b]:busName(b);};s->updateRoute();s->setDetailed(details.getToggleState());}
+ void appendStrip(int i){auto* s=strips.add(new Strip(e.ch[i],i));s->displayRack=&e.channelInserts[i];s->refreshInserts();bank.addAndMakeVisible(s);s->onSelect=[this](Strip& t){selectStrip(t);};s->onAiMenu=[this](Strip& t){showAiChannelMenu(pulse::aimix::Target::FOH,strips.indexOf(&t));};s->onContext=[this](Strip& t){openTrackMenu(&t);};s->onFX=[this](Strip& t){selectStrip(t);workspaces.select(2);rackButton.setToggleState(true,dontSendNotification);rackPanel.selectChannel(strips.indexOf(&t));resized();};s->refreshInputs(activeInputs());for(int b=0;b<B;++b)s->group.changeItemText(b+1,customNames[b]);s->canArm=[this]{return e.canEditInserts();};s->routeGuard=[this]{return e.stripRouteGuard();};s->busLabel=[this](int b){return b>=0&&b<B&&customNames[b].isNotEmpty()?customNames[b]:busName(b);};s->instrumentName=[this](int k){auto& slot=e.instrumentSlot(k);return slot.loaded()?slot.name():String();};s->updateRoute();s->setDetailed(details.getToggleState());}
  void rebuildStrips(){strips.clear();for(int i=0;i<e.channelCount();++i)appendStrip(i);}
  void topologyChanged(){scenes.invalidate();inspector.refresh();rackPanel.refresh();resized();repaint();}
  void refreshBusNames(){for(int b=0;b<B;++b){busChoice.changeItemText(b+1,customNames[b]);for(auto* s:strips)s->group.changeItemText(b+1,customNames[b]);}}
@@ -1990,6 +1995,10 @@ bool testMainStereoMaster(){
  String createInstrumentChannel(int k){
   if(!e.canEditInserts())return "Stop LIVE, playback and recording to add a mixer channel.";
   if(!e.instrumentSlot(k).loaded())return "Load an instrument first.";
+  // PH12-05: clicking Mixer channel again must not add a second channel for the same instrument.
+  for(int i=0;i<e.channelCount();++i)if(e.ch[(size_t)i].source.load()==pulse::LiveInstrument::inputFor(k)){
+   if(isPositiveAndBelow(i,strips.size()))selectStrip(*strips[i]);
+   return "Mixer channel "+String(i+1)+" ("+(isPositiveAndBelow(i,strips.size())?strips[i]->name.getText():String())+") already plays instrument "+String(k+1)+".";}
   if(!e.addChannel())return "No more mixer channels available.";
   const int i=e.channelCount()-1;auto& c=e.ch[(size_t)i];c.source=pulse::LiveInstrument::inputFor(k);c.rightSource=pulse::LiveInstrument::inputFor(k)+1;
   appendStrip(i);strips.getLast()->name.setText("Inst "+String(k+1)+" "+e.instrumentSlot(k).name().substring(0,24),dontSendNotification);topologyChanged();

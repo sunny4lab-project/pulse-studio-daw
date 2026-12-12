@@ -52,25 +52,37 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
   }
   if(scanOwner==nullptr){juce::PluginDirectoryScanner::applyBlacklistingsFromDeadMansPedal(known,pedal());persist();pedal().deleteFile();}
  }
+ // PH12: plugins report categories like "Fx|Dynamics"; show them as "Fx / Dynamics". When two library rows would
+ // look identical (e.g. the same Waves plugin from WaveShell 11.0 and 16.7), the format column names the bundle.
+ juce::StringArray ambiguous;
+ static juce::String categoryText(const juce::PluginDescription& p){return p.category.replace("|"," / ").trim();}
+ static juce::String rowKey(const juce::PluginDescription& p){return p.name+"\n"+p.manufacturerName+"\n"+p.pluginFormatName+"\n"+p.category;}
+ juce::String formatText(const juce::PluginDescription& p)const{
+  if(!ambiguous.contains(rowKey(p)))return p.pluginFormatName;
+  auto bundle=p.fileOrIdentifier.upToFirstOccurrenceOf(".vst3",false,true).fromLastOccurrenceOf("/",false,false).fromLastOccurrenceOf("\\",false,false);
+  return p.pluginFormatName+" | "+(bundle.isNotEmpty()?bundle:p.fileOrIdentifier);}
+ juce::String getTooltipForRow(int row)override{if(!juce::isPositiveAndBelow(row,filtered.size()))return {};auto& p=filtered.getReference(row);return p.name+" | "+p.manufacturerName+" | "+p.pluginFormatName+" "+p.version+"\n"+p.fileOrIdentifier;}
  static void populate(juce::ComboBox& box,juce::StringArray values,const juce::String& all){
   auto current=box.getText();values.removeEmptyStrings();values.removeDuplicates(true);values.sort(true);
   box.clear(juce::dontSendNotification);box.addItem(all,1);for(int i=0;i<values.size();++i)box.addItem(values[i],i+2);
   int idx=values.indexOf(current);box.setSelectedId(idx>=0?idx+2:1,juce::dontSendNotification);
  }
  void updateList(bool updateFilters=false){
-  if(updateFilters){juce::StringArray makers,cats;for(auto& p:known.getTypes())if(p.isInstrument==instruments){makers.add(p.manufacturerName);cats.add(p.category);}populate(manufacturer,makers,"All manufacturers");populate(category,cats,"All categories");}
+  if(updateFilters){juce::StringArray makers,cats;for(auto& p:known.getTypes())if(p.isInstrument==instruments){makers.add(p.manufacturerName);cats.add(categoryText(p));}populate(manufacturer,makers,"All manufacturers");populate(category,cats,"All categories");}
   filtered.clear();auto term=search.getText().trim();
   auto types=known.getTypes();if(instruments)types.addArray(pulse::native::descriptions());   // Phase 9: built-in instruments are always listed
   for(auto& p:types){
    if(p.isInstrument!=instruments)continue;
    if(manufacturer.getSelectedId()>1&&p.manufacturerName!=manufacturer.getText())continue;
-   if(category.getSelectedId()>1&&p.category!=category.getText())continue;
+   if(category.getSelectedId()>1&&categoryText(p)!=category.getText())continue;
    if(onlyFavorites.getToggleState()&&!favorites.contains(p.createIdentifierString()))continue;
    if(term.isNotEmpty()&&!(p.name+" "+p.manufacturerName+" "+p.category+" "+p.pluginFormatName).containsIgnoreCase(term))continue;
    filtered.add(p);
   }
   struct Compare{int compareElements(const juce::PluginDescription& a,const juce::PluginDescription& b)const{return (a.manufacturerName+" "+a.name).compareNatural(b.manufacturerName+" "+b.name);}} compare;
-  filtered.sort(compare);list.updateContent();list.repaint();updateButtons();updateEmpty();
+  filtered.sort(compare);
+  {juce::StringArray seen;ambiguous.clear();for(auto& p:filtered){const auto k=rowKey(p);if(seen.contains(k))ambiguous.addIfNotAlreadyThere(k);else seen.add(k);}}
+  list.updateContent();list.repaint();updateButtons();updateEmpty();
  }
  void updateButtons(){bool idle=!scanning&&scanOwner==nullptr&&e.canEditInserts(),selected=juce::isPositiveAndBelow(list.getSelectedRow(),filtered.size());scan.setEnabled(idle);file.setEnabled(idle);clearBlacklist.setEnabled(idle);cancel.setEnabled(scanning);load.setEnabled(idle&&selected);favorite.setEnabled(selected);}
  int getNumRows() override{return filtered.size();}
@@ -80,8 +92,8 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
   g.setColour(PulseTheme::text);g.setFont(12.f);
   g.drawFittedText((favorites.contains(p.createIdentifierString())?juce::String("* "):juce::String())+p.name,a.removeFromLeft(width*29/100).reduced(2,0),juce::Justification::centredLeft,1);
   g.drawFittedText(p.manufacturerName,a.removeFromLeft(width*23/100).reduced(2,0),juce::Justification::centredLeft,1);
-  g.drawFittedText(p.pluginFormatName,a.removeFromLeft(width*19/100).reduced(2,0),juce::Justification::centredLeft,1);
-  g.drawFittedText(p.category,a.reduced(2,0),juce::Justification::centredLeft,1);
+  g.drawFittedText(formatText(p),a.removeFromLeft(width*19/100).reduced(2,0),juce::Justification::centredLeft,1);
+  g.drawFittedText(categoryText(p),a.reduced(2,0),juce::Justification::centredLeft,1);
   g.setColour(PulseTheme::border.withAlpha(.55f));g.drawHorizontalLine(h-1,0,(float)w);
  }
  void selectedRowsChanged(int)override{updateButtons();}
@@ -208,6 +220,10 @@ public:
  juce::File requestDirForTest()const{return requestDir;}
  const juce::KnownPluginList& libraryForTest()const{return known;}
  const juce::StringArray& failuresForTest()const{return failures;}
+ juce::String formatTextForTest(const juce::PluginDescription& p)const{return formatText(p);}
+ void addTypesForTest(const juce::Array<juce::PluginDescription>& types){for(auto& d:types)known.addType(d);updateList(true);}
+ int rowsForTest()const{return filtered.size();}
+ juce::StringArray categoriesForTest()const{juce::StringArray c;for(int i=0;i<category.getNumItems();++i)c.add(category.getItemText(i));return c;}
  void cancelForTest(){finish(true,true);}
  void shutdownForTest(){shutdown();}
  static juce::File pendingMarkerForTest(){return pedal();}

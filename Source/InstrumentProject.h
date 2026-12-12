@@ -117,6 +117,10 @@ struct InstrumentProject {
       if (!s.hasPlugin) continue;
       const auto error = slot.load(e.pluginFormats, s.description, s.sandbox, &s.state);
       if (error.isNotEmpty()) pluginsafety::notices().add("Instrument " + juce::String(s.slot + 1) + " (" + s.description.name + ") was not restored: " + error);
+      // PH12-04: a reopened project (or a restart) must also open the instrument's MIDI input, or the keyboard
+      // reaches nothing until the device setup is saved again. Opening an input never makes sound by itself.
+      if (slot.loaded()) for (auto& d : juce::MidiInput::getAvailableDevices())
+        if (s.midiDevice.isEmpty() || d.identifier == s.midiDevice) e.devices.setMidiInputDeviceEnabled(d.identifier, true);
     }
   }
 };

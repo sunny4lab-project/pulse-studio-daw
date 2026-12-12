@@ -78,6 +78,7 @@ public:
  static constexpr int rowHeight=64;
  static int preferredHeight(int width){return width<1000?92:rowHeight;}
  void paint(juce::Graphics& g)override{
+  g.fillAll(PulseTheme::bgPrimary);   // PH12: opaque, so a page scrolled under the header never shows in the gap between its rows
   const bool wide=getWidth()>=1000;const int split=wide?getHeight():43;
   if(!PulseTheme::lowGraphics){// 3D console: one raised console-face bar (cached chrome)
    if(wide)pulse::chrome::panel(g,getLocalBounds(),juce::Colour(0xff1f2328),juce::Colour(0xff15171b),juce::Colour(0x00000000),0.f);

@@ -67,6 +67,17 @@ inline bool testPluginScanning(Engine& e){
   PluginBrowser browser(e,[](const PluginDescription&){});
   if(!browser.libraryForTest().getBlacklistedFiles().contains(second)||PluginBrowser::pendingMarkerForTest().exists())return fail(__LINE__);
  }
+ // PH12: readable categories, and identical-looking rows from two shell bundles name their bundle.
+ {
+  PluginBrowser browser(e,[](const PluginDescription&){});
+  PluginDescription a;a.name="C1 comp";a.manufacturerName="Waves";a.pluginFormatName="VST3";a.category="Fx|Dynamics";a.uniqueId=7;a.isInstrument=false;
+  a.fileOrIdentifier="C:\\Program Files\\Common Files\\VST3\\WaveShell1-VST3 11.0_x64.vst3";
+  auto b=a;b.fileOrIdentifier="C:\\Program Files\\Common Files\\VST3\\WaveShell1-VST3 16.7_x64.vst3";
+  auto c=a;c.name="Only once";c.fileOrIdentifier="/plugins/Other.vst3";
+  browser.addTypesForTest({a,b,c});
+  if(!browser.categoriesForTest().contains("Fx / Dynamics")||browser.categoriesForTest().contains("Fx|Dynamics"))return fail(__LINE__);
+  if(browser.formatTextForTest(a)!="VST3 | WaveShell1-VST3 11.0_x64"||browser.formatTextForTest(b)!="VST3 | WaveShell1-VST3 16.7_x64"||browser.formatTextForTest(c)!="VST3")return fail(__LINE__);
+ }
  if(tempScans()!=scansBefore)return fail(__LINE__);   // no request folders left behind
  return true;
 }
