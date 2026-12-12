@@ -1,5 +1,9 @@
 # Changelog
 
+## Universal audio device and channel routing (branch `universal-audio-routing`, not merged)
+
+- UNI-IO-01: Main, AUX, Broadcast destinations and Control Room outputs can use any two physical outputs as a stereo pair (nonconsecutive, either order) or any single output as a true mono output (**Custom pair or mono...** in every output selector, with conflict and disabled-channel notes before applying). Conflicts and feedback are checked on physical channels. Channel aliases (right-click in Channels...) replace driver names in every channel list and are kept per device. Devices are tagged physical / virtual / network from generic words, overridable per device. Single-driver backends show one Device selector instead of a disabled input box. New native group `testUniversalRouting` and `--test-io`; `--capture-io` writes the new views. See docs/UNIVERSAL_ROUTING.md. Physical show-PC checks pending.
+
 ## Phase 12 operator experience audit (branch `phase12-operator-audit`, not merged)
 
 - PH12-01: with the 10-minute per-bundle scan limit (PH11-01) a genuinely hung plugin could still be stopped, but Stop scan did not skip it, so the next scan waited on it again for up to 10 minutes, and the status line gave no sign of progress. The status now shows elapsed time against the limit (`2:13 of 10:00`) and, after 10 s, that Stop scan skips the plugin. Stop scan while a bundle is scanning adds it to the skipped list (`Stopped by operator after m:ss`); **Retry skipped** scans it again. Closing the window or losing insert access mid-scan stops without skipping. Covered by `testPluginScanning`.
