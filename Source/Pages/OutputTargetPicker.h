@@ -75,8 +75,8 @@ class Picker final : public juce::Component {
         why = e.outputRouteRefusal(logical, pair);
       else
         for (int c : {t.left, t.right})
-          if (c >= 0 && e.outputChannelTaken(c) && !(logical >= 0 && e.pairCovers(currentPair, c)))
-            why = "Output " + juce::String(c + 1) + " already carries another destination.";
+          if (const auto user = e.outputChannelUser(c, logical, logical < 0 ? -1 - logical : -1); c >= 0 && user.isNotEmpty() && why.isEmpty())
+            why = "Output " + juce::String(c + 1) + " already carries " + user + ". Choose another channel, or move " + user + " first.";
     }
     juce::StringArray notes;
     if (why.isNotEmpty())

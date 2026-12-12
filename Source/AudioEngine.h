@@ -514,6 +514,16 @@ public:
   {const auto t=pairTarget(pair);for(int b=0;b<B;++b)if(directCovers(b,t.left)||directCovers(b,t.right))return busName(b)+" direct output";}
   if(externalInsertUsesPair(pair))return "an external hardware insert";
   return {};}
+ // Who writes one physical output channel (empty: free). skip* as in outputPairUser.
+ String outputChannelUser(int channel,int skipLogical=-1,int skipCr=-1)const{
+  if(channel<0)return {};
+  if(skipLogical!=0&&pairCovers(masterPair.load(),channel))return "Main";
+  for(int a=0;a<pulse::auxMixCount;++a)if(skipLogical!=1+a&&pairCovers(auxPair[(size_t)a].load(),channel))return a==0?String("Broadcast 1 (AUX 1)"):"AUX "+String(a+1);
+  for(int c=0;c<broadcastCopyCount;++c)if(skipLogical!=1+pulse::auxMixCount+c&&pairCovers(broadcastCopyPair[(size_t)c].load(),channel))return "Broadcast "+String(c+2);
+  for(int s=0;s<pulse::cr::slotCount;++s)if(s!=skipCr&&pairCovers(controlRoomPair(s),channel))return s==pulse::cr::headphones?String("Control Room headphones"):"Control Room speaker "+String::charToString((juce_wchar)('A'+s));
+  for(int b=0;b<B;++b)if(directCovers(b,channel))return busName(b)+" direct output";
+  if(externalInsertUsesPair(channel/2))return "an external hardware insert";
+  return {};}
  // Selector labels for output pairs: "A / B", or "C (mono)" for an odd last channel, which plays a mono fold.
  static StringArray pairLabels(const StringArray& outs){StringArray r;for(int i=0;i<outs.size();i+=2)r.add(i+1<outs.size()?outs[i]+" / "+outs[i+1]:outs[i]+" (mono)");return r;}
  static String pairName(int pair){return "Outputs "+String(2*pair+1)+"/"+String(2*pair+2);}
