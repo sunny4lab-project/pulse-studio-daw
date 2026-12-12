@@ -14,6 +14,8 @@
 #include "../UI/VerticalStereoMeter.h"
 #include "../UI/RepaintGate.h"
 #include "../UI/ChromeCache.h"
+#include "../UI/StripParts.h"
+#include "../UI/StripInserts.h"
 #include <cmath>
 #include <optional>
 #include <vector>
@@ -118,7 +120,29 @@ class BroadcastPage : public juce::Component {
   juce::Label title,peak,inputLabel,toLabel,panLabel;juce::ComboBox input,rightInput,destination;juce::TextButton edit{"Select"},solo{"Solo"},effects{"Inserts"};bool selected=false;std::function<void(int)> onSelect,onRemove,onEffects;std::function<void(int,juce::Rectangle<int>)> onSends;juce::StringArray inputNames;juce::Slider level,pan;juce::TextButton mute{"Mute"},lock{"Lock"};
   std::function<void(const juce::String&)> onChange;
   std::function<void(int,int)> onCommand;   // Phase 12 channel management: (index, command id)
-  int style=0;   // PH12 Broadcast strip proposal: 0 = approved strip, 1 = refined (pending owner approval)
+  int style=0;   // PH12 Broadcast strip: 0 = previous strip, 1 = refined proposal, 2 = unified Main strip geometry (default)
+  // PH12 unified mixer: the compact Main strip geometry (name, source line, insert block, pan, fader + meter, M S L).
+  pulse::strip::InsertList inserts;juce::Label routeLine;std::function<void(bool)> onInsertsToggle;
+  pulse::strip::SourceKind sourceKind()const{const auto& c=engine.broadcastChannel(index);const int src=c.broadcastSource.load();
+   if(src==-2)return pulse::strip::SourceKind::Internal;if(src<0)return pulse::strip::SourceKind::None;
+   if(src>=pulse::LiveInstrument::inputIndex)return pulse::strip::SourceKind::Instrument;return pulse::strip::SourceKind::Physical;}
+  bool isStereo()const{const auto& c=engine.broadcastChannel(index);const int src=c.broadcastSource.load();return src==-2?c.rightSource.load()>=0:src>=0&&c.broadcastRightSource.load()>=0;}
+  juce::String inputName(int n)const{if(n>=pulse::LiveInstrument::inputIndex){const int k=(n-pulse::LiveInstrument::inputIndex)/2;return "Instrument "+juce::String(k+1);}return n>=0&&n<inputNames.size()?inputNames[n]:"In "+juce::String(n+1);}
+  juce::String sourceText()const{const auto& c=engine.broadcastChannel(index);const int src=c.broadcastSource.load(),right=c.broadcastRightSource.load();
+   if(src==-2)return "Main processed";if(src<0)return "No input";return right>=0?inputName(src)+" + "+inputName(right):inputName(src);}
+  juce::String routeText()const{return sourceText()+juce::String::fromUTF8(" \xe2\x86\x92 ")+busTitle(engine.broadcastChannel(index).broadcastBus.load());}
+  juce::Rectangle<int> sourceChip;
+  // Source, mono / stereo and bus in one compact menu; each choice goes through the existing selector logic.
+  void showRouteMenu(){juce::PopupMenu m,src,right,bus;
+   for(int k=0;k<input.getNumItems();++k){const int id=input.getItemId(k);src.addItem(1000+id,input.getItemText(k),input.isEnabled()&&input.isItemEnabled(id),input.getSelectedId()==id);}
+   for(int k=0;k<rightInput.getNumItems();++k){const int id=rightInput.getItemId(k);right.addItem(3000+id,rightInput.getItemText(k),rightInput.isEnabled(),rightInput.getSelectedId()==id);}
+   for(int k=0;k<destination.getNumItems();++k){const int id=destination.getItemId(k);bus.addItem(6000+id,destination.getItemText(k),destination.isEnabled(),destination.getSelectedId()==id);}
+   m.addSectionHeader(routeText());m.addSubMenu("Source (left / mono)",src,input.isEnabled());m.addSubMenu("Right input (stereo)",right,rightInput.isEnabled());m.addSubMenu("Bus",bus,destination.isEnabled());
+   if(!engine.canEditInserts())m.addItem(-1,"Stop recording or playback to change routing",false);
+   juce::Component::SafePointer<ChannelRow> safe(this);
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&routeLine),[safe](int id){if(!safe||id<=0)return;
+    if(id>=6000)safe->destination.setSelectedId(id-6000,juce::sendNotificationSync);else if(id>=3000)safe->rightInput.setSelectedId(id-3000,juce::sendNotificationSync);else if(id>=1000)safe->input.setSelectedId(id-1000,juce::sendNotificationSync);
+    safe->refresh();});}
   // Counterparts may carry their own Broadcast colour; Main's colour is never written from here.
   juce::Colour rowColour()const{const auto own=engine.broadcastOwnColour(index);return own?juce::Colour(own):getChannelColour(engine.broadcastChannel(index));}
   bool renameAllowed()const{return !(engine.broadcastSyncedRow(index)&&engine.broadcastSync.names);}
@@ -177,10 +201,16 @@ class BroadcastPage : public juce::Component {
    lock.setToggleState(e.broadcastChannel(i).broadcastLock.load(),juce::dontSendNotification);
    mute.onClick=[this]{engine.broadcastChannel(index).broadcastMute=mute.getToggleState();if(onChange)onChange("CH "+juce::String(index+1)+(mute.getToggleState()?" muted":" unmuted"));};
    lock.onClick=[this]{engine.broadcastChannel(index).broadcastLock=lock.getToggleState();manualHold=lock.getToggleState();if(onChange)onChange("CH "+juce::String(index+1)+(manualHold?" manual lock ON":" manual lock OFF"));};
+   addChildComponent(inserts);addChildComponent(routeLine);inserts.style=1;inserts.fixedRows=pulse::strip::insertRows;inserts.open=true;
+   inserts.onOpenRack=[this](int){if(onEffects)onEffects(index);};inserts.onEditor=[this](int){if(onEffects)onEffects(index);};
+   inserts.onBypass=[this](int k){if(!engine.isIndependentBroadcast(index))return;auto& slot=engine.rackAt(engine.broadcastTrackRackIndex(index-engine.channelCount())).slots[(size_t)k];if(slot.plugin)slot.bypass=!slot.bypass.load();inserts.refresh();};
+   inserts.onToggleAll=[this](bool o){if(onInsertsToggle)onInsertsToggle(o);};
+   routeLine.setFont(PulseTheme::font(9.5f));routeLine.setColour(juce::Label::textColourId,juce::Colour(0xff9aa6b2));routeLine.setJustificationType(juce::Justification::centredLeft);routeLine.setMinimumHorizontalScale(.7f);
+   routeLine.setMouseCursor(juce::MouseCursor::PointingHandCursor);routeLine.addMouseListener(this,false);
   }
-  ~ChannelRow()override{for(auto* button:{&mute,&solo,&lock,&edit,&effects})button->setLookAndFeel(nullptr);}
+  ~ChannelRow()override{routeLine.removeMouseListener(this);for(auto* button:{&mute,&solo,&lock,&edit,&effects})button->setLookAndFeel(nullptr);}
   void setAutomatic(float value){engine.broadcastChannel(index).broadcastGain=value;level.setValue(juce::Decibels::gainToDecibels(value,-60.f),juce::dontSendNotification);}
-  void mouseDown(const juce::MouseEvent& ev)override{if(onSelect)onSelect(index);if(!ev.mods.isPopupMenu())return;auto& c=engine.broadcastChannel(index);juce::PopupMenu m,l,r,colors;bool idle=engine.canEditInserts();m.addItem(1,"Mute broadcast",true,c.broadcastMute.load());m.addItem(2,"Lock automatic mixing",true,c.broadcastLock.load());m.addItem(3,"Reset pan");m.addItem(4,"Reset fader to -12 dB");m.addItem(7,"Clear broadcast automation",hasLane);m.addItem(8,"Edit automation lane...");
+  void mouseDown(const juce::MouseEvent& ev)override{if(onSelect)onSelect(index);if(ev.eventComponent==&routeLine&&!ev.mods.isPopupMenu()){showRouteMenu();return;}if(!ev.mods.isPopupMenu())return;auto& c=engine.broadcastChannel(index);juce::PopupMenu m,l,r,colors;bool idle=engine.canEditInserts();m.addItem(1,"Mute broadcast",true,c.broadcastMute.load());m.addItem(2,"Lock automatic mixing",true,c.broadcastLock.load());m.addItem(3,"Reset pan");m.addItem(4,"Reset fader to -12 dB");m.addItem(7,"Clear broadcast automation",hasLane);m.addItem(8,"Edit automation lane...");
    m.addSeparator();m.addItem(20,"Rename...",renameAllowed());
    {juce::PopupMenu order;order.addItem(23,"Move left");order.addItem(24,"Move right");m.addSubMenu("Order",order,!(engine.broadcastSync.order&&engine.broadcastSyncedRow(index)));}
    if(engine.broadcastLinked(index)){m.addItem(21,"Unlink from Main (keep as Broadcast-only)");if(engine.broadcastSync.mode==pulse::bcinv::Mode::Selective)m.addItem(22,"Sync with Main",true,engine.ch[index].broadcastSynced.load());}
@@ -192,7 +222,23 @@ class BroadcastPage : public juce::Component {
     if(id>=20&&id<=25){if(safe->onCommand)safe->onCommand(safe->index,id);return;}
     if(id>=14000&&id<=14000+pulse::channelPaletteSize&&safe->engine.broadcastLinked(safe->index)){safe->engine.ch[safe->index].broadcastColour=id==14000?0u:(std::uint32_t)pulse::channelPalette[id-14001];safe->refresh();return;}
     if(id==5){if(safe->onRemove)safe->onRemove(safe->index);return;}if(id==6){if(safe->onSends)safe->onSends(safe->index,safe->title.getScreenBounds());return;}if(id==7){if(safe->onClearAutomation)safe->onClearAutomation(safe->index);return;}if(id==8){if(safe->onEditAutomation)safe->onEditAutomation(safe->index);return;}if(id>=13001&&id<=13007&&safe->engine.isIndependentBroadcast(safe->index))c.mixRole=id-13000;else if(id==1)c.broadcastMute=!c.broadcastMute.load();else if(id==2){c.broadcastLock=!c.broadcastLock.load();safe->manualHold=false;}else if(id==3)c.broadcastPan=0.f;else if(id==4){safe->assistedUndo.reset();safe->anchor=juce::Decibels::decibelsToGain(-12.f);safe->setAutomatic(safe->anchor);}else if(id>=1000&&id<5098&&safe->engine.canEditInserts())c.broadcastSource=id-1002;else if(id>=6000&&id<10097&&safe->engine.canEditInserts()&&c.broadcastSource.load()>=0)c.broadcastRightSource=id-6001;else applyTrackColour(c,id,12000);safe->refresh();});}
+  void paintUnified(juce::Graphics& g){
+   // Same chrome as the Main channel strip: raised panel, recessed fader bed, colour bar, chips.
+   const auto colour=rowColour();
+   if(!PulseTheme::lowGraphics){pulse::chrome::panel(g,getLocalBounds().reduced(1),juce::Colour(selected?0xff353e39:0xff2b3036),juce::Colour(selected?0xff222b28:0xff1e2227),selected?juce::Colour(0xffc4f58a):juce::Colour(0xff0f1113),5.f);
+    if(level.getHeight()>40)pulse::chrome::well(g,juce::Rectangle<int>(level.getX()-2,level.getY()+4,getWidth()-level.getX()-1,level.getHeight()-26),juce::Colour(0xff14171b),4.f);}
+   else{g.setColour(selected?juce::Colour(0xff29332b):juce::Colour(0xff262a30));g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1),5);g.setColour(selected?juce::Colour(0xffc4f58a):juce::Colour(0xff373e46));g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),5,selected?1.5f:1.f);}
+   auto header=getLocalBounds().reduced(3).withHeight(std::max(4,inserts.getY()-3)).toFloat();
+   if(selected){g.setColour(juce::Colour(0x26c4f58a));g.fillRoundedRectangle(header,4.f);g.setColour(juce::Colour(0xffc4f58a));g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.5f),5.f,1.6f);}
+   g.setColour(colour);g.fillRoundedRectangle(header.withHeight(3.f),1.f);
+   const auto k=sourceKind();pulse::strip::paintChip(g,sourceChip.toFloat().withSizeKeepingCentre(19.f,11.f),pulse::strip::sourceKindTag(k),pulse::strip::sourceKindColour(k));
+   pulse::strip::paintChip(g,juce::Rectangle<float>((float)title.getRight()+1.f,(float)title.getBounds().getCentreY()-5.5f,15.f,11.f),pulse::strip::channelModeTag(isStereo()),isStereo()?juce::Colour(0xffc4f58a):juce::Colour(0xff8a96a2));
+   auto& c=engine.broadcastChannel(index);drawStereo(g,meterArea(),c.broadcastPostL.load(),c.broadcastPostR.load());
+   if(automationWrite||automationRead||hasLane){auto badge=juce::Rectangle<int>(level.getX(),pan.getY()+1,14,11);g.setColour(automationWrite?juce::Colour(0xffd65b5b):automationRead?PulseTheme::cyan:juce::Colour(0xff4a525c));
+    g.fillRoundedRectangle(badge.toFloat(),2.f);g.setColour(juce::Colour(0xff101214));g.setFont(PulseTheme::font(8.5f,true));g.drawText(automationWrite?"W":automationRead?"R":"A",badge,juce::Justification::centred);}
+  }
   void paint(juce::Graphics& g)override{
+   if(style==2){paintUnified(g);return;}
    auto b=getLocalBounds().toFloat().reduced(1);
    auto bed=juce::Rectangle<int>(7,level.getY()-2,getWidth()-14,level.getHeight()+4);
    if(!PulseTheme::lowGraphics){// 3D console: cached raised panel and recessed fader bed
@@ -215,7 +261,7 @@ class BroadcastPage : public juce::Component {
     g.fillRoundedRectangle(badge.toFloat(),2.f);g.setColour(juce::Colour(0xff101214));g.setFont(PulseTheme::font(10,true));
     g.drawText(automationWrite?"W":automationRead?"R":"A",badge,juce::Justification::centred);}
   }
-  juce::Rectangle<int> meterArea()const{return {getWidth()-31,level.getY()+8,22,std::max(1,level.getHeight()-33)};}
+  juce::Rectangle<int> meterArea()const{return style==2?pulse::strip::meterFor(level.getBounds(),getWidth()):juce::Rectangle<int>{getWidth()-31,level.getY()+8,22,std::max(1,level.getHeight()-33)};}
   pulse::RepaintGate chromeGate,meterGate;
   void refresh(){auto& c=engine.broadcastChannel(index);title.setColour(juce::Label::textColourId,PulseTheme::text);destination.setSelectedId(c.broadcastBus.load()+1,juce::dontSendNotification);destination.setEnabled(engine.canEditInserts());solo.setToggleState(c.broadcastSolo.load(),juce::dontSendNotification);if(!level.isMouseButtonDown())level.setValue(juce::Decibels::gainToDecibels(c.broadcastGain.load(),-60.f),juce::dontSendNotification);
    if(!pan.isMouseButtonDown())pan.setValue(c.broadcastPan.load(),juce::dontSendNotification);const int source=c.broadcastSource.load(),right=c.broadcastRightSource.load();const auto names=engine.activeChannelNames(true);
@@ -236,8 +282,43 @@ class BroadcastPage : public juce::Component {
    peak.setText(juce::String(juce::Decibels::gainToDecibels(c.broadcastPeak.load(),-100.f),0)+" dBFS",juce::dontSendNotification);
    peak.setTooltip(manualHold?"Post-fader peak; manual hold active":"Post-fader broadcast peak");
    lock.setTooltip(c.broadcastLock.load()?"Automatic gain locked; click to release":"Lock this channel against automatic gain riding");
+   if(style==2)refreshUnified();
   }
+  void refreshUnified(){
+   const auto rt=routeText();const auto k=sourceKind();const bool st=isStereo();
+   if(routeLine.getText()!=rt){routeLine.setText(rt,juce::dontSendNotification);routeLine.setTooltip(rt+" ("+juce::String(pulse::strip::sourceKindText(k))+", "+(st?"stereo":"mono")+"). Click to change source, mono / stereo and bus.");}
+   const bool own=engine.isIndependentBroadcast(index);
+   inserts.rack=own?&engine.rackAt(engine.broadcastTrackRackIndex(index-engine.channelCount())):nullptr;
+   const auto status=engine.broadcastStatus(index);const juce::String tag=pulse::bcinv::statusTag(status);
+   const juce::Colour tone=status==pulse::bcinv::Status::SourceMissing?juce::Colour(0xffff6b6b):status==pulse::bcinv::Status::Synced?PulseTheme::cyan:status==pulse::bcinv::Status::Linked?juce::Colour(0xff9fb3c8):juce::Colour(0xffe0b86a);
+   const juce::String unavailable=own?juce::String():juce::String("No FX");
+   if(inserts.badge!=tag||inserts.badgeColour!=tone||inserts.unavailable!=unavailable){inserts.badge=tag;inserts.badgeColour=tone;inserts.unavailable=unavailable;
+    inserts.badgeTip="Broadcast channel status: "+tag+(own?juce::String(" (Broadcast-only channel with its own insert rack)"):juce::String(" (counterpart of a Main channel; its inserts are not duplicated, add a Broadcast-only channel for its own rack)"));inserts.repaint();}
+   inserts.refresh();
+   const float p=engine.broadcastChannel(index).broadcastPan.load();const juce::String pt=std::abs(p)<.01f?juce::String("C"):juce::String(p<0?"L":"R")+juce::String((int)std::lround(std::abs(p)*100));
+   if(panLabel.getText()!=pt)panLabel.setText(pt,juce::dontSendNotification);
+   const juce::String tip=title.getText()+" | "+(st?"stereo":"mono")+" Broadcast channel, "+pulse::strip::sourceKindText(k)+" | "+rt+" | "+tag+"\nClick to select, double-click to rename, right-click for channel options.";
+   if(title.getTooltip()!=tip)title.setTooltip(tip);
+  }
+  void classicVisibility(){for(auto* c:std::array<juce::Component*,7>{&input,&rightInput,&destination,&inputLabel,&toLabel,&peak,&panLabel})c->setVisible(true);
+   effects.setVisible(engine.isIndependentBroadcast(index));inserts.setVisible(false);routeLine.setVisible(false);sourceChip={};panLabel.setText("PAN",juce::dontSendNotification);
+   level.setTextBoxStyle(juce::Slider::TextBoxBelow,false,66,18);panLabel.setJustificationType(juce::Justification::centredLeft);}
+  void resizedUnified(){
+   for(auto* c:std::array<juce::Component*,8>{&input,&rightInput,&destination,&inputLabel,&toLabel,&peak,&edit,&effects})c->setVisible(false);
+   inserts.setVisible(true);routeLine.setVisible(true);panLabel.setVisible(true);panLabel.setJustificationType(juce::Justification::centred);
+   title.setFont(PulseTheme::font(11.5f,true));title.setJustificationType(juce::Justification::centred);title.setMinimumHorizontalScale(.75f);
+   if(level.getTextBoxWidth()!=50){pulse::strip::styleFader(level);level.setTextBoxStyle(juce::Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);}
+   auto r=getLocalBounds().reduced(4);r.removeFromTop(pulse::strip::topPad);
+   title.setBounds(r.removeFromTop(pulse::strip::nameHeight).withTrimmedLeft(4).withTrimmedRight(17));r.removeFromTop(1);
+   auto src=r.removeFromTop(pulse::strip::sourceHeight);sourceChip=src.removeFromLeft(21);routeLine.setBounds(src);r.removeFromTop(2);
+   inserts.setBounds(r.removeFromTop(inserts.preferredHeight()));r.removeFromTop(2);
+   pan.setBounds(r.removeFromTop(pulse::strip::panHeight));panLabel.setBounds(r.removeFromTop(pulse::strip::panTextHeight));
+   auto buttons=r.removeFromBottom(pulse::strip::buttonHeight);const int third=buttons.getWidth()/3;mute.setBounds(buttons.removeFromLeft(third).reduced(1));solo.setBounds(buttons.removeFromLeft(third).reduced(1));lock.setBounds(buttons.reduced(1));
+   mute.setButtonText("M");solo.setButtonText("S");lock.setButtonText("L");
+   r.removeFromRight(pulse::strip::meterColumn);level.setBounds(r);shownAiState=-1;updateAiBadge();refreshUnified();}
   void resized()override{
+   if(style==2){resizedUnified();return;}
+   classicVisibility();mute.setButtonText("Mute");solo.setButtonText("Solo");lock.setButtonText("Lock");
    if(style==1){resizedRefined();return;}
    edit.setVisible(true);effects.setButtonText("Inserts");title.setFont(PulseTheme::font(12,true));inputLabel.setText("SOURCE",juce::dontSendNotification);
    auto r=getLocalBounds().reduced(8);r.removeFromTop(5);title.setBounds(r.removeFromTop(25));r.removeFromTop(3);
@@ -281,11 +362,33 @@ class BroadcastPage : public juce::Component {
   int mode=1,profile=1;
   bool saved=false,dedicatedOnly=false,hasMixSettings=false;
  };
- struct BusRow:juce::Component{Engine& e;int i;char automationState=0;juce::Label title;juce::Slider gain;juce::TextButton mute{"M"},solo{"S"},effects{"FX"},sends{"Snd"};std::function<void(int)> onEffects;std::function<void(int,juce::Rectangle<int>)> onSends;BusRow(Engine& engine,int b):e(engine),i(b){for(auto* c:std::array<juce::Component*,6>{&title,&gain,&mute,&solo,&effects,&sends})addAndMakeVisible(c);title.setText(busTitle(i),juce::dontSendNotification);effects.setTooltip("Open this broadcast bus insert rack");sends.setTooltip("Adjust broadcast reverb and delay sends for this bus");sends.onClick=[this]{if(onSends)onSends(i,sends.getScreenBounds());};effects.onClick=[this]{if(onEffects)onEffects(i);};PulseTheme::style(title,10,true,juce::Colour(0xff080c11));title.setJustificationType(juce::Justification::centred);gain.setSliderStyle(juce::Slider::LinearVertical);gain.setRange(-60,0,.1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(juce::Slider::TextBoxBelow,false,64,18);gain.getProperties().set("pulseCompactFader",true);gain.setSkewFactorFromMidPoint(-12);gain.onValueChange=[this]{e.broadcastBusGain[i]=juce::Decibels::decibelsToGain((float)gain.getValue(),-60.f);};mute.setClickingTogglesState(true);solo.setClickingTogglesState(true);mute.onClick=[this]{e.broadcastBusMute[i]=mute.getToggleState();};solo.onClick=[this]{e.broadcastBusSolo[i]=solo.getToggleState();};}void refresh(){if(!gain.isMouseButtonDown())gain.setValue(juce::Decibels::gainToDecibels(e.broadcastBusGain[i].load(),-60.f),juce::dontSendNotification);mute.setToggleState(e.broadcastBusMute[i].load(),juce::dontSendNotification);solo.setToggleState(e.broadcastBusSolo[i].load(),juce::dontSendNotification);
+ struct BusRow:juce::Component{Engine& e;int i;char automationState=0;juce::Label title;juce::Slider gain;juce::TextButton mute{"M"},solo{"S"},effects{"FX"},sends{"Snd"};std::function<void(int)> onEffects;std::function<void(int,juce::Rectangle<int>)> onSends;
+  int style=0;pulse::strip::InsertList inserts;std::function<void(bool)> onInsertsToggle;juce::Rectangle<int> sourceLine;   // PH12 unified strip (style 2)
+  BusRow(Engine& engine,int b):e(engine),i(b){addChildComponent(inserts);inserts.style=1;inserts.fixedRows=pulse::strip::insertRows;inserts.open=true;inserts.rack=&e.rackAt(e.broadcastBusRackIndex(b));
+   inserts.onOpenRack=[this](int){if(onEffects)onEffects(i);};inserts.onEditor=[this](int){if(onEffects)onEffects(i);};inserts.onToggleAll=[this](bool o){if(onInsertsToggle)onInsertsToggle(o);};
+   inserts.onBypass=[this](int k){auto& slot=e.rackAt(e.broadcastBusRackIndex(i)).slots[(size_t)k];if(slot.plugin)slot.bypass=!slot.bypass.load();inserts.refresh();};for(auto* c:std::array<juce::Component*,6>{&title,&gain,&mute,&solo,&effects,&sends})addAndMakeVisible(c);title.setText(busTitle(i),juce::dontSendNotification);effects.setTooltip("Open this broadcast bus insert rack");sends.setTooltip("Adjust broadcast reverb and delay sends for this bus");sends.onClick=[this]{if(onSends)onSends(i,sends.getScreenBounds());};effects.onClick=[this]{if(onEffects)onEffects(i);};PulseTheme::style(title,10,true,juce::Colour(0xff080c11));title.setJustificationType(juce::Justification::centred);gain.setSliderStyle(juce::Slider::LinearVertical);gain.setRange(-60,0,.1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(juce::Slider::TextBoxBelow,false,64,18);gain.getProperties().set("pulseCompactFader",true);gain.setSkewFactorFromMidPoint(-12);gain.onValueChange=[this]{e.broadcastBusGain[i]=juce::Decibels::decibelsToGain((float)gain.getValue(),-60.f);};mute.setClickingTogglesState(true);solo.setClickingTogglesState(true);mute.onClick=[this]{e.broadcastBusMute[i]=mute.getToggleState();};solo.onClick=[this]{e.broadcastBusSolo[i]=solo.getToggleState();};}void refresh(){if(!gain.isMouseButtonDown())gain.setValue(juce::Decibels::gainToDecibels(e.broadcastBusGain[i].load(),-60.f),juce::dontSendNotification);mute.setToggleState(e.broadcastBusMute[i].load(),juce::dontSendNotification);solo.setToggleState(e.broadcastBusSolo[i].load(),juce::dontSendNotification);if(style==2)inserts.refresh();
    // Lean UI: only the meter repaints, and only when a segment changes.
    const auto area=meterArea();pulse::DisplaySignature m;m.integer(area.getHeight()).integer(PulseMeter::litSegments(area,e.broadcastBusL[i].load())).integer(PulseMeter::litSegments(area,e.broadcastBusR[i].load()));meterGate.repaintIfChanged(*this,m,area);}
-  juce::Rectangle<int> meterArea()const{return {getWidth()-20,gain.getY()+5,15,std::max(1,gain.getHeight()-26)};}pulse::RepaintGate meterGate;
-  void paint(juce::Graphics& g)override{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),5,1);g.setColour(PulseTheme::cyan);g.fillRoundedRectangle(title.getBounds().toFloat(),3);drawStereo(g,meterArea(),e.broadcastBusL[i].load(),e.broadcastBusR[i].load());if(automationState){auto badge=juce::Rectangle<int>(getWidth()-24,title.getBottom()+26,18,13);g.setColour(automationState=='W'?juce::Colour(0xffd65b5b):automationState=='R'?PulseTheme::cyan:juce::Colour(0xff4a525c));g.fillRoundedRectangle(badge.toFloat(),3);g.setColour(juce::Colour(0xff080c11));g.setFont(9.f);g.drawText(juce::String::charToString((juce::juce_wchar)automationState),badge,juce::Justification::centred);}}void resized()override{auto r=getLocalBounds().reduced(5);title.setBounds(r.removeFromTop(22));auto fx=r.removeFromTop(22);effects.setBounds(fx.removeFromLeft(fx.getWidth()/2).reduced(1));sends.setBounds(fx.reduced(1));auto b=r.removeFromBottom(24);mute.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));solo.setBounds(b.reduced(1));r.removeFromRight(18);gain.setBounds(r);}};
+  juce::Rectangle<int> meterArea()const{return style==2?pulse::strip::meterFor(gain.getBounds(),getWidth()):juce::Rectangle<int>{getWidth()-20,gain.getY()+5,15,std::max(1,gain.getHeight()-26)};}pulse::RepaintGate meterGate;
+  void paintUnified(juce::Graphics& g){
+   if(!PulseTheme::lowGraphics){pulse::chrome::panel(g,getLocalBounds().reduced(1),juce::Colour(0xff2d3238),juce::Colour(0xff1d2025),juce::Colour(0xff0f1113),5.f);
+    if(gain.getHeight()>40)pulse::chrome::well(g,juce::Rectangle<int>(gain.getX()-2,gain.getY()+4,getWidth()-gain.getX()-1,gain.getHeight()-26),juce::Colour(0xff14171b),4.f);}
+   else{g.setColour(juce::Colour(0xff262a30));g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1),5);g.setColour(juce::Colour(0xff373e46));g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),5,1);}
+   g.setColour(PulseTheme::cyan);g.fillRoundedRectangle(getLocalBounds().reduced(3).toFloat().withHeight(3.f),1.f);
+   auto line=sourceLine;pulse::strip::paintChip(g,line.removeFromLeft(19).toFloat().withSizeKeepingCentre(19.f,11.f),"BUS",pulse::strip::sourceKindColour(pulse::strip::SourceKind::Internal));
+   g.setColour(juce::Colour(0xff9aa6b2));g.setFont(PulseTheme::font(9.5f));g.drawFittedText(juce::String::fromUTF8("\xe2\x86\x92 Program"),line.withTrimmedLeft(3),juce::Justification::centredLeft,1,.7f);
+   drawStereo(g,meterArea(),e.broadcastBusL[i].load(),e.broadcastBusR[i].load());
+   if(automationState){auto badge=juce::Rectangle<int>(gain.getX(),sends.getBottom()+2,14,11);g.setColour(automationState=='W'?juce::Colour(0xffd65b5b):automationState=='R'?PulseTheme::cyan:juce::Colour(0xff4a525c));g.fillRoundedRectangle(badge.toFloat(),2);g.setColour(juce::Colour(0xff080c11));g.setFont(8.5f);g.drawText(juce::String::charToString((juce::juce_wchar)automationState),badge,juce::Justification::centred);}}
+  void paint(juce::Graphics& g)override{if(style==2){paintUnified(g);return;}g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),5,1);g.setColour(PulseTheme::cyan);g.fillRoundedRectangle(title.getBounds().toFloat(),3);drawStereo(g,meterArea(),e.broadcastBusL[i].load(),e.broadcastBusR[i].load());if(automationState){auto badge=juce::Rectangle<int>(getWidth()-24,title.getBottom()+26,18,13);g.setColour(automationState=='W'?juce::Colour(0xffd65b5b):automationState=='R'?PulseTheme::cyan:juce::Colour(0xff4a525c));g.fillRoundedRectangle(badge.toFloat(),3);g.setColour(juce::Colour(0xff080c11));g.setFont(9.f);g.drawText(juce::String::charToString((juce::juce_wchar)automationState),badge,juce::Justification::centred);}}void resized()override{
+   inserts.setVisible(style==2);effects.setVisible(style!=2);sourceLine={};
+   if(style==2){// PH12 unified strip: same rows and fader travel as the channel strips; the send levels sit in the pan row
+    PulseTheme::style(title,11.5f,true,PulseTheme::text);title.setTooltip(title.getText()+" | stereo Broadcast bus, internal source | feeds the Program Master\nRight-click a channel for routing; FX opens the bus insert rack.");
+    if(gain.getTextBoxWidth()!=50){pulse::strip::styleFader(gain);gain.setTextBoxStyle(juce::Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);}
+    auto r=getLocalBounds().reduced(4);r.removeFromTop(pulse::strip::topPad);title.setBounds(r.removeFromTop(pulse::strip::nameHeight).reduced(2,0));r.removeFromTop(1);sourceLine=r.removeFromTop(pulse::strip::sourceHeight);r.removeFromTop(2);
+    inserts.setBounds(r.removeFromTop(inserts.preferredHeight()));r.removeFromTop(2);sends.setButtonText("Sends");sends.setBounds(r.removeFromTop(pulse::strip::panHeight).reduced(4,6));r.removeFromTop(pulse::strip::panTextHeight);
+    auto b=r.removeFromBottom(pulse::strip::buttonHeight);mute.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));solo.setBounds(b.reduced(1));r.removeFromRight(pulse::strip::meterColumn);gain.setBounds(r);return;}
+   PulseTheme::style(title,10,true,juce::Colour(0xff080c11));sends.setButtonText("Snd");
+   auto r=getLocalBounds().reduced(5);title.setBounds(r.removeFromTop(22));auto fx=r.removeFromTop(22);effects.setBounds(fx.removeFromLeft(fx.getWidth()/2).reduced(1));sends.setBounds(fx.reduced(1));auto b=r.removeFromBottom(24);mute.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));solo.setBounds(b.reduced(1));r.removeFromRight(18);gain.setBounds(r);}};
  Engine& e;juce::Component* aiPanel=nullptr;juce::TextButton aiTab{"AI Mix"};EnterpriseCard route,loudness;juce::OwnedArray<BusRow> busRows;juce::TextButton inputsTab{"Inputs"},busesTab{"Buses"},addChannel{"+ Channel"},channelsMenu{"Channels"},patch{"Patch / I/O"},fxShortcut{"Broadcast FX"},browserToggle{"Browser"},consoleTab{"Console"},checksTab{"Metering & checks"},settingsTab{"Setup"};EmptyState emptyHint;juce::Label deviceLabel,deviceCaption,contextLabel,consoleHeading,selectedLabel,analysisLabel,flowLabel,masterTitle,outputLabel;bool busView=false,checks=false,setupVisible=false;int selectedIndex=0;juce::Rectangle<int> masterMeter,masterPanel,selectedPanel,analysisPanel,flowPanel,historyGraph;juce::Label meterHelp;std::array<float,120> loudnessHistory{};int historyWrite=0,historyCount=0,historyTick=0;MeterWidget output;juce::ComboBox outputPair;juce::StringArray outputNames;juce::Slider masterGain;juce::Label peakInfo;juce::TextButton masterMute{"Mute master"};float restoreGain=1.f;
  pulse::launch::CueLauncher* launcher=nullptr;juce::ComboBox mode,profile,slot;juce::TextButton enable{"Enable broadcast feed"},arm{"Arm broadcast"},save{"Save scene"},recall{"Recall scene"};
  juce::Label avDelayLabel;juce::Slider avDelay;
@@ -302,6 +405,15 @@ public:
  std::function<void()> onRecordProgram;   // set by the window: start or stop the processed-programme recording
  void setAiSummary(std::function<juce::String()> f){programMaster.aiSummary=std::move(f);}
  BroadcastProgramMaster& programMasterForTest(){return programMaster;}
+ int fullyVisibleRowsForTest()const{const auto area=viewport.getViewArea();int n=0;for(auto* row:rows)if(row->isVisible()&&area.contains(row->getBounds()))++n;return n;}
+ juce::Rectangle<int> rowFaderForTest(int i)const{return juce::isPositiveAndBelow(i,rows.size())?rows[i]->level.getBounds():juce::Rectangle<int>();}
+ juce::Rectangle<int> rowMeterForTest(int i)const{return juce::isPositiveAndBelow(i,rows.size())?rows[i]->meterArea():juce::Rectangle<int>();}
+ juce::Rectangle<int> busFaderForTest(int i)const{return juce::isPositiveAndBelow(i,busRows.size())?busRows[i]->gain.getBounds():juce::Rectangle<int>();}
+ int programMasterWidthForTest()const{return programMaster.getWidth();}
+ void expandProgramMasterForTest(bool x){setProposalStyles(stripStyle,stripWidthMode,masterStyle,x);}
+ bool rowInsertsOpenForTest(int i)const{return juce::isPositiveAndBelow(i,rows.size())&&rows[i]->inserts.open;}
+ void showBusesForTest(bool b){busView=b;resized();refresh();}
+ int rowWidthForTest()const{for(auto* row:rows)if(row->isVisible())return row->getWidth();return 0;}
  BroadcastDock& dockForTest(){return dock;}
 private:
  juce::ComboBox automationMode;juce::TextButton undoRides{"Undo rides"},clearAllAutomation{"Clear all automation"},editLanes{"Edit lanes..."};
@@ -460,10 +572,15 @@ private:
  // PH12 proposals for owner approval (request "Broadcast Mixer Professional Interface Correction"). 0 = approved
  // design, which stays the default until the owner picks: strip 1 = refined strip; width 0/1/2 = compact/standard/
  // expanded; master 1/2/3 = Program Master layouts A/B/C, expanded = full controls.
- int stripStyle=0,stripWidthMode=1,masterStyle=1;bool masterExpanded=false;   // owner approved Program Master A (2026-12-12)
+ int stripStyle=2,stripWidthMode=0,masterStyle=1;bool masterExpanded=false;bool insertsOpen=true;   // PH12 unified mixer: strip 2 = Main strip geometry (default)
+   // owner approved Program Master A (2026-12-12)
 public:
+ std::function<void(bool)> onInsertsToggle;   // Main applies the insert block state to both mixers
+ void setStripWidth(int m){stripWidthMode=juce::jlimit(0,2,m);resized();}
+ int stripWidthForTest()const{return stripWidthMode;}
+ void setInsertsOpen(bool o){insertsOpen=o;for(auto* row:rows){row->inserts.open=o;row->resized();row->repaint();}for(auto* row:busRows){row->inserts.open=o;row->resized();row->repaint();}resized();}
  void setProposalStyles(int strip,int width,int master,bool expanded){stripStyle=strip;stripWidthMode=juce::jlimit(0,2,width);masterStyle=master;masterExpanded=expanded;
-  for(auto* row:rows){row->style=strip;row->resized();}programMaster.setLayoutStyle(master,expanded);resized();refresh();}
+  for(auto* row:rows){row->style=strip;row->resized();}for(auto* row:busRows){row->style=strip;row->resized();row->repaint();}programMaster.setLayoutStyle(master,expanded);resized();refresh();}
 private:
  // Phase 12 channel management (row menu and Channels menu). Every action is live-safe: nothing here detaches the
  // callback, and nothing writes a Main Mixer parameter.
@@ -604,7 +721,7 @@ private:
   if(unchanged)for(int i=0;i<rows.size();++i)if(rows[i]->identity!=&e.broadcastChannel(i)){unchanged=false;break;}
   if(unchanged){if(e.broadcastAutomation.size()!=rows.size())syncAutomationLanes();return;}
   rows.clear(true);
-  for(int i=0;i<e.broadcastChannelCount();++i){auto* row=rows.add(new ChannelRow(e,mode,i,[this](const juce::String& text){log(text);}));row->onAiMenu=[this](int k){if(onAiMenu)onAiMenu(k);};bank.addAndMakeVisible(row);row->style=stripStyle;row->title.setText(nameAt(i),juce::dontSendNotification);row->onSelect=[this](int i){selectedIndex=i;refresh();};row->onEffects=[this](int i){if(e.isIndependentBroadcast(i)&&onTrackEffects)onTrackEffects(i-e.channelCount());};row->onSends=[this](int i,juce::Rectangle<int> anchor){openTrackSendLevels(i,anchor);};row->onRemove=[this](int i){channelCommand(i,25);};row->onCommand=[this](int i,int id){channelCommand(i,id);};row->onClearAutomation=[this](int i){e.broadcastAutomation.clear(i);log("Cleared broadcast automation on "+nameAt(i));};row->onEditAutomation=[this](int i){openLaneEditor(i+1);};}syncAutomationLanes();selectedIndex=juce::jlimit(0,std::max(0,rows.size()-1),selectedIndex);resized();}
+  for(int i=0;i<e.broadcastChannelCount();++i){auto* row=rows.add(new ChannelRow(e,mode,i,[this](const juce::String& text){log(text);}));row->onAiMenu=[this](int k){if(onAiMenu)onAiMenu(k);};bank.addAndMakeVisible(row);row->style=stripStyle;row->inserts.open=insertsOpen;row->onInsertsToggle=[this](bool o){if(onInsertsToggle)onInsertsToggle(o);else setInsertsOpen(o);};row->title.setText(nameAt(i),juce::dontSendNotification);row->onSelect=[this](int i){selectedIndex=i;refresh();};row->onEffects=[this](int i){if(e.isIndependentBroadcast(i)&&onTrackEffects)onTrackEffects(i-e.channelCount());};row->onSends=[this](int i,juce::Rectangle<int> anchor){openTrackSendLevels(i,anchor);};row->onRemove=[this](int i){channelCommand(i,25);};row->onCommand=[this](int i,int id){channelCommand(i,id);};row->onClearAutomation=[this](int i){e.broadcastAutomation.clear(i);log("Cleared broadcast automation on "+nameAt(i));};row->onEditAutomation=[this](int i){openLaneEditor(i+1);};}syncAutomationLanes();selectedIndex=juce::jlimit(0,std::max(0,rows.size()-1),selectedIndex);resized();}
  Snapshot captureSnapshot()const{
   Snapshot s;s.mode=mode.getSelectedId();s.profile=profile.getSelectedId();
   s.dedicatedOnly=e.independentBroadcast.size()>0;
@@ -697,8 +814,15 @@ public:
   addChannel.onClick();
   if(e.channelCount()!=house||e.broadcastChannelCount()!=tracks+1
      ||!e.broadcastChannel(tracks).broadcastMute.load())return false;
-  if(rows.size()!=e.broadcastChannelCount()||rows[tracks]->getWidth()<130||rows[tracks]->level.getHeight()<125||rows[tracks]->input.getWidth()<100||rows[tracks]->effects.getBounds().isEmpty())return false;
-  {
+  if(rows.size()!=e.broadcastChannelCount())return false;
+  if(stripStyle==2){// PH12 unified strip: Main strip width, a long fader, the source / bus line, its own insert block, M S L, no Select button
+   auto* row=rows[tracks];row->refresh();
+   if(row->getWidth()!=pulse::strip::pitchFor(stripWidthMode)-pulse::strip::gap||row->level.getHeight()<125||!row->routeLine.isVisible()||row->routeLine.getWidth()<40||row->routeLine.getText().isEmpty())return false;
+   if(!row->inserts.isVisible()||row->inserts.rack==nullptr||row->inserts.unavailable.isNotEmpty()||row->edit.isVisible()||row->input.isVisible())return false;
+   if(row->mute.getButtonText()!="M"||row->solo.getButtonText()!="S"||row->lock.getButtonText()!="L")return false;
+   for(auto* control:std::array<juce::TextButton*,3>{&row->mute,&row->solo,&row->lock})if(control->getWidth()<20||control->getHeight()<19||!row->getLocalBounds().contains(control->getBounds()))return false;
+   if(row->mute.getY()!=row->solo.getY()||row->solo.getY()!=row->lock.getY())return false;
+  }else{
    auto* row=rows[tracks];
    if(row->mute.getButtonText()!="Mute"||row->solo.getButtonText()!="Solo"||row->lock.getButtonText()!="Lock"||row->edit.getButtonText()!="Select"||row->effects.getButtonText()!="Inserts")return false;
    const auto controls=std::array<juce::TextButton*,5>{&row->mute,&row->solo,&row->lock,&row->edit,&row->effects};
@@ -832,7 +956,7 @@ public:
    slider.onDragEnd=[this,i]{log("Broadcast EQ "+eqCaption[(size_t)i].getText()+" "+juce::String(eqGain[(size_t)i].getValue(),1)+" dB");};
   }
   settingsTab.setClickingTogglesState(true);settingsTab.setTooltip("Show broadcast mode, scene recall, 3-band EQ, A/V sync and safe routing setup");settingsTab.onClick=[this]{setupVisible=settingsTab.getToggleState();settingsTab.setButtonText(setupVisible?"Hide setup":"Setup");resized();};
-  inputsTab.onClick=[this]{busView=false;viewport.setViewPosition(0,0);resized();refresh();};busesTab.onClick=[this]{busView=true;viewport.setViewPosition(0,0);resized();refresh();};addChannel.onClick=[this]{const int at=e.addBroadcastChannel();if(at>=0){selectedIndex=at;log("Added Broadcast channel "+e.broadcastChannel(at).broadcastName+" (muted)");}else log("Channel not added: the Broadcast channel limit is reached");ensureRows();refresh();};addChannel.setTooltip("Add a Broadcast-only channel (starts muted at a conservative level). Works while audio runs; the Main mixer is unchanged.");channelsMenu.setTooltip("Broadcast channel management: Import from Mixer, Channel Sync mode, Sync Settings, Sync now, Unlink, Remove");channelsMenu.onClick=[this]{showChannelsMenu();};patch.onClick=[this]{if(onPatch)onPatch();};browserToggle.onClick=[this]{if(onBrowser)onBrowser();};consoleTab.onClick=[this]{checks=false;resized();refresh();};checksTab.onClick=[this]{checks=true;resized();refresh();};for(int b=0;b<B;++b){auto* row=busRows.add(new BusRow(e,b));bank.addAndMakeVisible(row);row->onEffects=[this](int bus){if(onBusEffects)onBusEffects(bus);};row->onSends=[this](int bus,juce::Rectangle<int> anchor){openSendLevels(bus,anchor);};}addAndMakeVisible(meterHelp);PulseTheme::style(meterHelp,11,false,PulseTheme::muted);meterHelp.setJustificationType(juce::Justification::topLeft);addAndMakeVisible(outputPair);addAndMakeVisible(masterGain);addAndMakeVisible(peakInfo);addAndMakeVisible(masterMute);outputPair.setTooltip("Broadcast hardware stereo pair; refused while the routing lock is on or during recording/playback");outputPair.onChange=[this]{if(pulse::ioui::intercept(outputPair,e,1,e.auxPair[0].load()))return;if(!e.setOutputPair(1,outputPair.getSelectedId()-2))log("Output unavailable or already assigned; stop live first");refresh();};masterGain.setSliderStyle(juce::Slider::LinearHorizontal);masterGain.setRange(-60,0,.1);masterGain.setTextValueSuffix(" dB");masterGain.setTextBoxStyle(juce::Slider::TextBoxRight,false,60,20);masterGain.onValueChange=[this]{e.auxGain[0]=juce::Decibels::decibelsToGain((float)masterGain.getValue(),-60.f);};masterMute.onClick=[this]{if(e.auxGain[0].load()>.00001f){restoreGain=e.auxGain[0].load();e.auxGain[0]=0.f;}else e.auxGain[0]=restoreGain;refresh();};peakInfo.setFont(juce::Font(10.f));peakInfo.setJustificationType(juce::Justification::topLeft);addAndMakeVisible(note);addAndMakeVisible(viewport);addAndMakeVisible(history);history.setVisible(false);addAndMakeVisible(patchInputs);addAndMakeVisible(showLog);addAndMakeVisible(exportLog);showLog.setClickingTogglesState(true);showLog.onClick=[this]{logVisible=showLog.getToggleState();history.setVisible(logVisible);if(logVisible)history.setText(changes.joinIntoString("\n"),false);resized();};patchInputs.onClick=[this]{
+  inputsTab.onClick=[this]{busView=false;viewport.setViewPosition(0,0);resized();refresh();};busesTab.onClick=[this]{busView=true;viewport.setViewPosition(0,0);resized();refresh();};addChannel.onClick=[this]{const int at=e.addBroadcastChannel();if(at>=0){selectedIndex=at;log("Added Broadcast channel "+e.broadcastChannel(at).broadcastName+" (muted)");}else log("Channel not added: the Broadcast channel limit is reached");ensureRows();refresh();};addChannel.setTooltip("Add a Broadcast-only channel (starts muted at a conservative level). Works while audio runs; the Main mixer is unchanged.");channelsMenu.setTooltip("Broadcast channel management: Import from Mixer, Channel Sync mode, Sync Settings, Sync now, Unlink, Remove");channelsMenu.onClick=[this]{showChannelsMenu();};patch.onClick=[this]{if(onPatch)onPatch();};browserToggle.onClick=[this]{if(onBrowser)onBrowser();};consoleTab.onClick=[this]{checks=false;resized();refresh();};checksTab.onClick=[this]{checks=true;resized();refresh();};for(int b=0;b<B;++b){auto* row=busRows.add(new BusRow(e,b));bank.addAndMakeVisible(row);row->style=stripStyle;row->inserts.open=insertsOpen;row->onInsertsToggle=[this](bool o){if(onInsertsToggle)onInsertsToggle(o);else setInsertsOpen(o);};row->onEffects=[this](int bus){if(onBusEffects)onBusEffects(bus);};row->onSends=[this](int bus,juce::Rectangle<int> anchor){openSendLevels(bus,anchor);};}addAndMakeVisible(meterHelp);PulseTheme::style(meterHelp,11,false,PulseTheme::muted);meterHelp.setJustificationType(juce::Justification::topLeft);addAndMakeVisible(outputPair);addAndMakeVisible(masterGain);addAndMakeVisible(peakInfo);addAndMakeVisible(masterMute);outputPair.setTooltip("Broadcast hardware stereo pair; refused while the routing lock is on or during recording/playback");outputPair.onChange=[this]{if(pulse::ioui::intercept(outputPair,e,1,e.auxPair[0].load()))return;if(!e.setOutputPair(1,outputPair.getSelectedId()-2))log("Output unavailable or already assigned; stop live first");refresh();};masterGain.setSliderStyle(juce::Slider::LinearHorizontal);masterGain.setRange(-60,0,.1);masterGain.setTextValueSuffix(" dB");masterGain.setTextBoxStyle(juce::Slider::TextBoxRight,false,60,20);masterGain.onValueChange=[this]{e.auxGain[0]=juce::Decibels::decibelsToGain((float)masterGain.getValue(),-60.f);};masterMute.onClick=[this]{if(e.auxGain[0].load()>.00001f){restoreGain=e.auxGain[0].load();e.auxGain[0]=0.f;}else e.auxGain[0]=restoreGain;refresh();};peakInfo.setFont(juce::Font(10.f));peakInfo.setJustificationType(juce::Justification::topLeft);addAndMakeVisible(note);addAndMakeVisible(viewport);addAndMakeVisible(history);history.setVisible(false);addAndMakeVisible(patchInputs);addAndMakeVisible(showLog);addAndMakeVisible(exportLog);showLog.setClickingTogglesState(true);showLog.onClick=[this]{logVisible=showLog.getToggleState();history.setVisible(logVisible);if(logVisible)history.setText(changes.joinIntoString("\n"),false);resized();};patchInputs.onClick=[this]{
    if(!e.canEditInserts())return;
    const auto names=e.activeChannelNames(true);
    std::vector<bool> used((std::size_t)names.size());
@@ -982,7 +1106,9 @@ public:
   patch.setBounds(top.removeFromRight(std::min(87,top.getWidth())).reduced(1));
   settingsTab.setBounds(top.removeFromRight(std::min(83,top.getWidth())).reduced(1));
   fxShortcut.setBounds(top.removeFromRight(std::min(99,top.getWidth())).reduced(1));
-  auto deviceRow=r.removeFromTop(28);deviceCaption.setBounds(deviceRow.removeFromLeft(std::min(90,deviceRow.getWidth()/4)).reduced(2));deviceLabel.setBounds(deviceRow.reduced(2));
+  // PH12 unified mixer: the input-device line repeats the global status bar, so the unified layout gives its row to the bank.
+  deviceCaption.setVisible(stripStyle!=2);deviceLabel.setVisible(stripStyle!=2);
+  if(stripStyle!=2){auto deviceRow=r.removeFromTop(28);deviceCaption.setBounds(deviceRow.removeFromLeft(std::min(90,deviceRow.getWidth()/4)).reduced(2));deviceLabel.setBounds(deviceRow.reduced(2));}
 
   for(auto* c:std::array<juce::Component*,10>{&mode,&profile,&enable,&arm,&slot,&save,&recall,&patchInputs,&avDelayLabel,&avDelay})c->setVisible(setupVisible);
   autoLimitsLabel.setVisible(setupVisible);clearAllAutomation.setVisible(setupVisible);editLanes.setVisible(setupVisible);
@@ -1008,7 +1134,7 @@ public:
   {const auto logs=dock.logArea();for(auto* c:std::array<juce::Component*,2>{&showLog,&exportLog})c->setVisible(!logs.isEmpty());
    if(!logs.isEmpty()){auto a=logs;auto b=a.removeFromTop(26);showLog.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));exportLog.setBounds(b.reduced(1));}}
   auto console=r;
-  programMaster.setBounds(console.removeFromRight(std::min(masterStyle==0||masterExpanded?(compact?206:236):masterStyle==1?170:masterStyle==2?160:180,console.getWidth()/2)).reduced(1));masterPanel={};masterMeter={};
+  programMaster.setBounds(console.removeFromRight(std::min(masterExpanded?(stripStyle==2?300:compact?206:236):masterStyle==0?(compact?206:236):masterStyle==1?170:masterStyle==2?160:180,console.getWidth()/2)).reduced(1));masterPanel={};masterMeter={};
   for(auto* c:std::array<juce::Component*,9>{&masterTitle,&loudness,&peakInfo,&outputLabel,&outputPair,&masterGain,&masterMute,&note,&history})c->setVisible(false);
   if(logVisible&&!dock.logArea().isEmpty()){history.setVisible(true);history.setBounds(dock.logArea().withTrimmedTop(28));}
   route.setVisible(false);output.setVisible(false);
@@ -1024,10 +1150,10 @@ public:
   if(automationMode.isVisible())automationMode.setBounds(bankHeader.removeFromRight(108).reduced(1));
   consoleHeading.setBounds(bankHeader.reduced(3));
   viewport.setVisible(!checks);viewport.setBounds(console);meterHelp.setVisible(checks);historyGraph=checks?console.withTrimmedBottom(38):juce::Rectangle<int>();if(checks)meterHelp.setBounds(console.removeFromBottom(34).reduced(4));
-  const int w=busView?106:stripStyle==0?136:stripWidthMode==0?104:stripWidthMode==2?156:126,h=rows.isEmpty()&&!busView?std::max(1,console.getHeight()):std::max(busView?280:420,console.getHeight()-12);const auto order=e.broadcastRows();const int count=busView?busRows.size():(int)order.size();bank.setSize(std::max(console.getWidth()-12,count*w+4),h);
+  const bool unified=stripStyle==2;const int w=unified?pulse::strip::pitchFor(stripWidthMode):busView?106:stripStyle==0?136:stripWidthMode==0?104:stripWidthMode==2?156:126,h=rows.isEmpty()&&!busView?std::max(1,console.getHeight()):std::max(unified?230:busView?280:420,console.getHeight()-12);const int g=unified?pulse::strip::gap:3;const auto order=e.broadcastRows();const int count=busView?busRows.size():(int)order.size();bank.setSize(std::max(console.getWidth()-12,count*w+4),h);
   for(auto* row:rows)row->setVisible(false);
-  for(size_t k=0;k<order.size();++k)if(juce::isPositiveAndBelow(order[k],rows.size())){auto* row=rows[order[k]];row->setVisible(!busView);row->setBounds((int)k*w,0,w-3,h);}
-  for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(busView);busRows[i]->setBounds(i*w,0,w-3,h);}
+  for(size_t k=0;k<order.size();++k)if(juce::isPositiveAndBelow(order[k],rows.size())){auto* row=rows[order[k]];row->setVisible(!busView);row->setBounds((int)k*w,0,w-g,h);}
+  for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(busView);busRows[i]->setBounds(i*w,0,w-g,h);}
   emptyHint.setVisible(!checks&&!busView&&order.empty());emptyHint.setBounds(viewport.getBounds().reduced(20));emptyHint.toFront(false);
 
   // The former Selected channel / Broadcast analysis / Signal flow cards live on in the dock and the Program Master.

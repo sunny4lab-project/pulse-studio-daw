@@ -16,6 +16,10 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
   const pulse::InsertRack* rack = nullptr;
   std::function<void(int)> onOpenRack, onBypass, onEditor;   // slot index
   std::function<void()> onLayout;                            // open / closed changed the strip's height
+  // PH12 unified mixer: a fixed block (header + fixedRows when open) so every fader in a bank has the same travel;
+  // the header toggles the whole bank through onToggleAll. unavailable = this channel has no insert rack.
+  int fixedRows = -1; std::function<void(bool)> onToggleAll; juce::String unavailable;
+  juce::String badge; juce::Colour badgeColour; juce::String badgeTip;   // optional status tag at the right of the header
 
   static constexpr int rowHeight = 15;
   struct Row { juce::String name; int state = 0; };   // 0 empty, 1 active, 2 bypassed, 3 stopped/fault
@@ -46,6 +50,7 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
   }
   bool collapsible() const { return style != 2; }
   int preferredHeight() const {
+    if (fixedRows >= 0) return rowHeight + (open ? fixedRows * rowHeight : 0) + 1;
     if (style == 2) return 3 * rowHeight + 2;
     const int listed = (int)shownSlots().size();
     return rowHeight + (open ? std::min(listed, 4) * rowHeight : 0) + 1;
@@ -62,15 +67,19 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
       g.setColour(PulseTheme::muted);
       const juce::String chevron = juce::String::fromUTF8(open ? "\xe2\x96\xbe" : "\xe2\x96\xb8");
       g.drawText(chevron, head.removeFromLeft(12), juce::Justification::centred, false);
+      if (badge.isNotEmpty()) { g.setFont(juce::Font(juce::FontOptions(7.5f, juce::Font::bold))); const int bw = juce::GlyphArrangement::getStringWidthInt(g.getCurrentFont(), badge) + 6;
+        auto chip = head.removeFromRight(std::min(bw, head.getWidth() / 2)).toFloat().reduced(.5f, 2.f); g.setColour(badgeColour.withAlpha(.16f)); g.fillRoundedRectangle(chip, 2.f);
+        g.setColour(badgeColour); g.drawRoundedRectangle(chip, 2.f, .8f); g.drawText(badge, chip, juce::Justification::centred, false); g.setFont(font); }
       int active = 0; for (auto& x : rows) if (x.state == 1) ++active;
+      if (unavailable.isNotEmpty()) { g.setColour(PulseTheme::muted); g.drawText(unavailable, head.reduced(2, 0), juce::Justification::centredLeft, true); return; }
       g.setColour(loaded ? PulseTheme::text : PulseTheme::muted);
       g.drawText(loaded == 0 ? juce::String("Inserts") : "FX " + juce::String(loaded) + (active < loaded ? " (" + juce::String(loaded - active) + " byp)" : juce::String()), head.reduced(2, 0), juce::Justification::centredLeft, true);
       if (!open) return;
     }
     const auto shown = shownSlots();
-    const int maxRows = style == 2 ? 3 : 4;
+    const int maxRows = fixedRows >= 0 ? fixedRows : style == 2 ? 3 : 4;
     for (int i = 0; i < (int)shown.size() && i < maxRows; ++i) paintRow(g, r.removeFromTop(rowHeight), shown[(size_t)i]);
-    if (style == 2) for (int i = (int)shown.size(); i < maxRows; ++i) paintRow(g, r.removeFromTop(rowHeight), -1);
+    if (style == 2 || fixedRows >= 0) for (int i = (int)shown.size(); i < maxRows; ++i) paintRow(g, r.removeFromTop(rowHeight), -1);
   }
   void paintRow(juce::Graphics& g, juce::Rectangle<int> row, int slot) {
     const Row x = slot >= 0 ? rows[(size_t)slot] : Row{};
@@ -96,7 +105,8 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
     auto r = getLocalBounds();
     if (collapsible()) { if (r.removeFromTop(rowHeight).contains(p)) return {-2, 0}; if (!open) return {-1, 0}; }
     const auto shown = shownSlots();
-    for (int i = 0; i < (int)shown.size() && i < (style == 2 ? 3 : 4); ++i) {
+    if (unavailable.isNotEmpty()) return {-1, 0};
+    for (int i = 0; i < (int)shown.size() && i < (fixedRows >= 0 ? fixedRows : style == 2 ? 3 : 4); ++i) {
       auto row = r.removeFromTop(rowHeight);
       if (!row.contains(p)) continue;
       const int s = shown[(size_t)i];
@@ -109,7 +119,7 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
   }
   void mouseDown(const juce::MouseEvent& ev) override {
     const auto [slot, part] = hit(ev.getPosition());
-    if (slot == -2) { open = !open; if (onLayout) onLayout(); repaint(); return; }
+    if (slot == -2) { if (onToggleAll) { onToggleAll(!open); return; } open = !open; if (onLayout) onLayout(); repaint(); return; }
     if (slot < 0) return;
     if (ev.mods.isPopupMenu() || part == 0) { if (onOpenRack) onOpenRack(slot); return; }
     if (part == 1 && onBypass) onBypass(slot);
@@ -117,7 +127,8 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
   }
   juce::String getTooltip() override {
     const auto [slot, part] = hit(getMouseXYRelative());
-    if (slot == -2) return open ? "Hide inserts" : "Show inserts";
+    if (slot == -2 && badgeTip.isNotEmpty() && getMouseXYRelative().x > getWidth() / 2) return badgeTip;
+    if (slot == -2) return unavailable.isNotEmpty() ? juce::String("This channel has no insert rack of its own") : onToggleAll ? juce::String(open ? "Hide inserts on every strip" : "Show inserts on every strip") : juce::String(open ? "Hide inserts" : "Show inserts");
     if (slot < 0) return {};
     const auto& x = rows[(size_t)slot];
     if (x.state == 0) return "Empty insert " + juce::String(slot + 1) + ": click to choose an effect";

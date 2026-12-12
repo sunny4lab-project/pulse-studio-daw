@@ -117,8 +117,8 @@ public:
  bool isExpanded()const{return expanded;}
  Section current()const{return section;}
  void show(Section s){section=s;expanded=true;userChose=true;layout();if(onLayoutChange)onLayoutChange();}
- // Small screens start with the dock collapsed (its status line stays visible) until the operator opens it.
- void adaptTo(bool compact){if(!userChose&&expanded==compact){expanded=!compact;layout();}}
+  // PH12 unified mixer: the dock starts collapsed at every size so the channel bank gets the height; its status line stays visible.
+ void adaptTo(bool){if(!userChose&&expanded){expanded=false;layout();}}
  // In the parent's coordinates, for controls the page owns and lays out on top of the dock.
  juce::Rectangle<int> processingArea()const{return expanded&&section==processing?processingBounds+getPosition():juce::Rectangle<int>();}
  juce::Rectangle<int> logArea()const{return expanded&&section==diagnostics?logBounds+getPosition():juce::Rectangle<int>();}

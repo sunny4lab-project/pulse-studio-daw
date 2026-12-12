@@ -11,7 +11,12 @@
 
 class MainStereoMaster final : public juce::Component {
 public:
- std::function<void()> onRack,onMastering;
+ std::function<void()> onRack,onMastering,onExpand;
+ // PH12 unified mixer: Option A console column. Compact (170 px, default): LUFS, peak / true peak, fader, meters,
+ // limiter activity, mute, output status and More. Expanded (about 300 px): limiter settings, rack, mastering,
+ // output routing, processing and AI details (the spectrum sits above it). Layout only; no audio state changes.
+ bool isExpanded()const{return expanded;}
+ void setExpanded(bool x){expanded=x;more.setButtonText(x?"Less":"More");more.setTooltip(x?"Hide the advanced master controls":"Show limiter settings, master rack, mastering, output routing, spectrum and processing details");resized();update();repaint();}
  std::function<juce::String()> aiSummary;   // FOH AI Mix effective gain; empty when off
  bool captureSample=false;   // approval screenshots only: show the sample values without a device, labelled SAMPLE
 
@@ -42,6 +47,8 @@ public:
   mastering.setTooltip("Open the Mastering workspace");mastering.onClick=[this]{if(onMastering)onMastering();};
   output.setTooltip("Main output pair, or No output (Main is still mixed, metered and recorded internally). Change with audio stopped; a pair used by an AUX, Broadcast destination or the monitor is refused.");
   output.onChange=[this]{if(pulse::ioui::intercept(output,e,0,e.masterPair.load()))return;const int id=output.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(0,pair);if(!e.setOutputPair(0,pair))note=why.isNotEmpty()?why:juce::String("That output cannot be used");else note.clear();update();};
+  addAndMakeVisible(more);more.onClick=[this]{if(onExpand)onExpand();else setExpanded(!expanded);};setExpanded(false);
+  addAndMakeVisible(outStatus);PulseTheme::style(outStatus,10,false,PulseTheme::muted);outStatus.setMinimumHorizontalScale(.7f);
   update();
  }
  void update(){
@@ -52,7 +59,9 @@ public:
   const float m=e.momentaryLufs.load(),s=e.shortLufs.load(),i=e.integratedLufs.load(),tp=juce::Decibels::gainToDecibels(e.estimatedTruePeak.load(),-100.f);
   auto v=[active](float x){return active&&x>-99.f?juce::String(x,1):juce::String("--");};
   shortTerm.setText(v(s),juce::dontSendNotification);shortTerm.setColour(juce::Label::textColourId,active&&s>-99.f?PulseTheme::accent:PulseTheme::muted);
-  details.setText("S LUFS\nM "+v(m)+"   I "+v(i)+"\nPeak "+v(tp)+" dBTP (est.)",juce::dontSendNotification);
+  const float pk=juce::Decibels::gainToDecibels(std::max(e.masterLeft.load(),e.masterRight.load()),-100.f);
+  if(expanded)details.setText("S LUFS\nM "+v(m)+"   I "+v(i)+"\nPeak "+v(pk)+" dBFS   TP "+v(tp)+" dBTP (est.)",juce::dontSendNotification);
+  else details.setText("S LUFS   M "+v(m)+"\nI "+v(i)+"   Pk "+v(pk)+" dBFS\nTP "+v(tp)+" dBTP (est.)",juce::dontSendNotification);
   syncRange();
   if(!fader.isMouseButtonDown()&&std::abs(fader.getValue()-strip.getValue())>1e-6)fader.setValue(strip.getValue(),juce::dontSendNotification);
   mute.setToggleState(e.masterMute.load(),juce::dontSendNotification);limiter.setToggleState(e.limiterEnabled.load(),juce::dontSendNotification);limiter.setButtonText(e.limiterEnabled.load()?"Limiter on":"Limiter off");
@@ -71,6 +80,8 @@ public:
    +"\nLimiter "+(e.limiterEnabled.load()?(grHold<.05f?juce::String("0.0"):"-"+juce::String(grHold,1))+" dB":juce::String("off"))+"   "+(ai.isEmpty()?juce::String("AI Mix off"):ai)
    +"\nProcessing "+juce::String(1000.0*(pdc+rackLat)/fs,2)+" ms (plug-in delay "+juce::String(pdc+rackLat)+" smp), device out "+juce::String(1000.0*deviceOut/fs,1)+" ms"
    +(note.isNotEmpty()?"\n"+note:juce::String()),juce::dontSendNotification);
+  {const juce::String o=output.getSelectedId()<=0?juce::String("No output selected"):output.getText();const juce::String t="Out: "+o+"   Lim "+(e.limiterEnabled.load()?(grHold<.05f?juce::String("0.0"):"-"+juce::String(grHold,1))+" dB":juce::String("off"));
+   if(outStatus.getText()!=t){outStatus.setText(t,juce::dontSendNotification);outStatus.setTooltip(t+(note.isNotEmpty()?"\n"+note:juce::String()));}}
   const float pl=e.masterLeft.load(),pr=e.masterRight.load();hold.update(pl,pr);
   pulse::DisplaySignature sig;PulseMeter::sign(sig,meter,pl,pr,hold);sig.integer((int)std::lround(grHold*4)).flag(active);gate.repaintIfChanged(*this,sig);
  }
@@ -86,7 +97,18 @@ public:
   g.setColour(PulseTheme::muted);g.drawText("LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
  }
  void resized()override{
+  for(auto* c:std::array<juce::Component*,10>{&reset,&limiter,&ceiling,&release,&rack,&mastering,&inserts,&info,&output,&outputCaption})c->setVisible(expanded);outStatus.setVisible(!expanded);
+  if(!expanded){// Option A console column, compact
+   title.setText("MAIN MASTER",juce::dontSendNotification);
+   auto r=getLocalBounds().reduced(6,6);auto head=r.removeFromTop(16);state.setBounds(head.removeFromRight(62));title.setBounds(head);
+   shortTerm.setFont(PulseTheme::font(20,true));shortTerm.setBounds(r.removeFromTop(24));details.setFont(PulseTheme::font(9.5f));details.setBounds(r.removeFromTop(38));
+   auto buttons=r.removeFromBottom(22);mute.setBounds(buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));more.setBounds(buttons.reduced(1));
+   outStatus.setBounds(r.removeFromBottom(15));r.removeFromBottom(3);
+   auto col=r.removeFromLeft(44);fader.setBounds(col);fader.setTextBoxStyle(juce::Slider::TextBoxBelow,false,col.getWidth(),pulse::strip::readoutHeight);
+   scale=r.removeFromLeft(20);grBar=r.removeFromRight(7);r.removeFromRight(2);meter=r.withTrimmedBottom(pulse::strip::readoutHeight+2);grBar=grBar.withY(meter.getY()).withHeight(meter.getHeight());return;}
+  title.setText("MAIN STEREO MASTER",juce::dontSendNotification);shortTerm.setFont(PulseTheme::font(24,true));details.setFont(PulseTheme::font(11));
   auto r=getLocalBounds().reduced(8,6);const bool compact=getWidth()<214||getHeight()<560;
+  more.setBounds(r.removeFromBottom(24).reduced(1));r.removeFromBottom(2);
   auto head=r.removeFromTop(18);state.setBounds(head.removeFromRight(64));title.setBounds(head);
   auto loud=r.removeFromTop(compact?50:56);reset.setBounds(loud.removeFromRight(52).removeFromTop(22).reduced(1));shortTerm.setBounds(loud.removeFromTop(compact?24:28));details.setBounds(loud);
   details.setBounds(r.removeFromTop(compact?34:40).withX(details.getX()));
@@ -112,6 +134,7 @@ public:
  double faderForTest()const{return fader.getValue();}
 private:
  Engine& e;juce::Slider& strip;
+ bool expanded=false;juce::TextButton more{"More"};juce::Label outStatus;
  juce::Label title,state,shortTerm,details,info,inserts,outputCaption;juce::TextButton reset{"Reset"},mute{"Mute"},limiter{"Limiter off"},rack{"Master rack"},mastering{"Mastering"};
  juce::ComboBox ceiling,release,output;juce::Slider fader;juce::StringArray lastOutputs;juce::String note;
  juce::Rectangle<int> meter,scale,grBar;PulseMeter::Hold hold;pulse::RepaintGate gate;float grHold=0.f;int grTicks=0;

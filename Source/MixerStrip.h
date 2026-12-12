@@ -28,6 +28,9 @@ public:
  int style=0,headerBottom=0;pulse::strip::InsertList inserts;std::function<void(Strip&,int)> onInsertBypass,onInsertEditor,onInsertOpen;
  bool isInstrument()const{const int l=c.source.load();return l>=pulse::LiveInstrument::inputIndex&&l<pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs;}
  String typeText()const{return isInstrument()?"INST":"AUDIO";}
+ pulse::strip::SourceKind sourceKind()const{const int l=c.source.load();return isInstrument()?pulse::strip::SourceKind::Instrument:l>=0?pulse::strip::SourceKind::Physical:pulse::strip::SourceKind::None;}
+ bool isStereo()const{return c.rightSource.load()>=0;}
+ String fullTooltip()const{return name.getText()+" | "+String(isStereo()?"stereo":"mono")+" "+String(isInstrument()?"instrument":"audio")+" channel, "+pulse::strip::sourceKindText(sourceKind())+" | "+routeText()+"\nClick the name to select, double-click to rename, right-click for channel options.";}
  Colour typeColour()const{return isInstrument()?Colour(0xffb59cf0):Colour(0xff8fb3cf);}   // restrained: audio steel blue, instrument lavender
  void paintTypeChip(Graphics& g,juce::Rectangle<float> r){g.setColour(Colour(0xff15181c));g.fillRoundedRectangle(r,2.f);g.setColour(typeColour().withAlpha(.85f));g.drawRoundedRectangle(r.reduced(.5f),2.f,.8f);g.setFont(Font(FontOptions(8.f,Font::bold)));g.drawText(isInstrument()?"I":"A",r,Justification::centred,false);}
  void setStyle(int st){style=juce::jlimit(0,3,st);inserts.style=style;inserts.open=style==2;inserts.setVisible(style>0);fx.setVisible(style==0);if(style>0)fx2.setVisible(false);
@@ -101,7 +104,7 @@ public:
  }
  // Lean UI: called by the periodic refresh instead of repaint(). Selection, arm and colour
  // changes repaint the strip; otherwise only the meter repaints, and only when a segment changes.
- juce::Rectangle<int> meterArea()const{return {getWidth()-19,gain.getY()+10,15,std::max(1,gain.getHeight()-37)};}
+ juce::Rectangle<int> meterArea()const{return pulse::strip::meterFor(gain.getBounds(),getWidth());}
  void refreshDisplay(){
   if(arm.getToggleState()!=c.recordArm.load())arm.setToggleState(c.recordArm.load(),dontSendNotification);
   updateRoute();
@@ -165,17 +168,19 @@ public:
  void paintStyledHeader(Graphics& g){
   const auto colour=getChannelColour(c);auto header=getLocalBounds().reduced(3).withHeight(std::max(4,headerBottom-3)).toFloat();
   if(selected){g.setColour(Colour(0x26c4f58a));g.fillRoundedRectangle(header,4.f);g.setColour(Colour(0xffc4f58a));g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.5f),5.f,1.6f);}
-  if(style!=2&&route.getWidth()>0)paintTypeChip(g,juce::Rectangle<float>((float)route.getX()-13.f,(float)route.getBounds().getCentreY()-5.5f,11.f,11.f));
+  if(style==1&&route.getWidth()>0){const auto k=sourceKind();pulse::strip::paintChip(g,juce::Rectangle<float>((float)route.getX()-21.f,(float)route.getBounds().getCentreY()-5.5f,19.f,11.f),pulse::strip::sourceKindTag(k),pulse::strip::sourceKindColour(k));
+   pulse::strip::paintChip(g,juce::Rectangle<float>((float)name.getRight()+1.f,(float)name.getBounds().getCentreY()-5.5f,15.f,11.f),pulse::strip::channelModeTag(isStereo()),isStereo()?Colour(0xffc4f58a):Colour(0xff8a96a2));}
+  else if(style!=2&&route.getWidth()>0)paintTypeChip(g,juce::Rectangle<float>((float)route.getX()-13.f,(float)route.getBounds().getCentreY()-5.5f,11.f,11.f));
   if(style==1){g.setColour(colour);g.fillRoundedRectangle(header.withHeight(3.f),1.f);}
   else if(style==2){auto plate=name.getBounds().toFloat().expanded(0,1).withTrimmedLeft(-14.f);g.setColour(colour.withAlpha(.28f));g.fillRoundedRectangle(plate,3.f);g.setColour(colour.withAlpha(.7f));g.drawRoundedRectangle(plate,3.f,.8f);
    paintTypeChip(g,juce::Rectangle<float>(plate.getX()+3.f,plate.getCentreY()-5.5f,11.f,11.f));}
   else{g.setColour(colour);g.fillRoundedRectangle(juce::Rectangle<float>(header.getX(),header.getY()+2.f,3.f,(float)name.getBottom()-header.getY()-2.f),1.5f);}
  }
  void resized() override {
-  if(style>0){updateRoute();name.setTooltip(name.getText()+" (double-click to rename, right-click for channel options)");
+  if(style>0){updateRoute();name.setTooltip(fullTooltip());route.setTooltip(routeText()+" ("+pulse::strip::sourceKindText(sourceKind())+"). Click to change input, mono / stereo and bus.");
    const bool narrow=getWidth()<70;auto r=getLocalBounds().reduced(4);r.removeFromTop(style==1?4:1);
-   auto nameRow=r.removeFromTop(style==2?20:19);name.setBounds(style==2?nameRow.withTrimmedLeft(14).withTrimmedRight(2):style==3?nameRow.withTrimmedLeft(7).withTrimmedRight(narrow?2:8):nameRow.reduced(narrow?2:6,0));
-   r.removeFromTop(1);route.setBounds(style==2?r.removeFromTop(13):r.removeFromTop(13).withTrimmedLeft(15));r.removeFromTop(2);inserts.setBounds(r.removeFromTop(inserts.preferredHeight()));headerBottom=inserts.getY();r.removeFromTop(2);
+   auto nameRow=r.removeFromTop(style==2?20:pulse::strip::nameHeight);name.setBounds(style==2?nameRow.withTrimmedLeft(14).withTrimmedRight(2):style==3?nameRow.withTrimmedLeft(7).withTrimmedRight(narrow?2:8):nameRow.withTrimmedLeft(2).withTrimmedRight(17));
+   r.removeFromTop(1);route.setBounds(style==2?r.removeFromTop(13):r.removeFromTop(pulse::strip::sourceHeight).withTrimmedLeft(style==1?21:15));r.removeFromTop(2);inserts.setBounds(r.removeFromTop(inserts.preferredHeight()));headerBottom=inserts.getY();r.removeFromTop(2);
    if(detailed){input.setBounds(r.removeFromTop(22));rightInput.setBounds(r.removeFromTop(22));role.setBounds(r.removeFromTop(22));group.setBounds(r.removeFromTop(22));}
    fx.setBounds(0,0,0,0);fx2.setBounds(0,0,0,0);
    pan.setBounds(r.removeFromTop(detailed?30:32));panText.setBounds(r.removeFromTop(13));
