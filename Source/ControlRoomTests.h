@@ -243,10 +243,10 @@ inline bool testControlRoom(){
  e.audioDeviceStopped();
  if(e.enabled.load()||e.auxArmed[0].load()||e.broadcastCopyArmed[0].load()||e.monitorAvailable.load()||e.headphoneAvailable.load())return fail(__LINE__);
  {pulse::bench::SyntheticDevice dev(fs,samples,inputs,outs);e.audioDeviceAboutToStart(&dev);}
- if(e.enabled.load()||e.auxArmed[0].load())return fail(__LINE__);
- e.monitorSource=Engine::monitorReturn;e.returnLeft=2;e.returnRight=3;run(1);   // the return is monitored with LIVE off
+ if(!e.enabled.load()||e.auxArmed[0].load())return fail(__LINE__);   // Phase 12: restart = Audio Engine Connected, outputs still disarmed
+ e.monitorSource=Engine::monitorReturn;e.returnLeft=2;e.returnRight=3;run(1);   // the return is monitored with Broadcast disarmed
  if(std::abs(out.getSample(2*spkA,0))>.01f||peak(spkA)<.05f)return fail(__LINE__);   // first sample ramps from silence
- if(e.enabled.load()||e.auxArmed[0].load()||peak(e.auxPair[0].load())!=0.f)return fail(__LINE__);   // monitoring never puts anything on air
+ if(e.auxArmed[0].load()||peak(e.auxPair[0].load())!=0.f)return fail(__LINE__);   // monitoring never puts anything on air (Phase 12: engine connected, Broadcast disarmed)
  e.audioDeviceStopped();
 
  // ---- 5. Project recall: values, clamping, colliding pairs dropped, safe startup. ----

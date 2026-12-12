@@ -18,7 +18,8 @@ inline bool testDynamicMixer(){
  const float* input[]={in.getReadPointer(0),in.getReadPointer(1)};
  float* output[]={out.getWritePointer(0),out.getWritePointer(1)};
  e.enabled=true;e.master=.5f;
- if(e.addChannel()||e.removeChannel(0))return pulse::testFailure(__FILE__,__LINE__);
+ // Phase 12: no LIVE mode; channels are added and removed while the engine runs, and the processed channel is untouched.
+ if(!e.addChannel()||e.channelCount()!=128||!e.removeChannel(127)||e.channelCount()!=127||&e.ch[126]!=&c)return pulse::testFailure(__FILE__,__LINE__);
  e.audioDeviceIOCallbackWithContext(input,2,output,2,n,{});
  if(std::abs(out.getSample(0,n-1)-.1f)>.001f||std::abs(out.getSample(1,n-1)-.2f)>.001f||e.busPeak[9].load()<.39f)return pulse::testFailure(__FILE__,__LINE__);
  e.enabled=false;

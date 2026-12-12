@@ -12,7 +12,7 @@ inline bool testDevicePolicy(){
  for(int i=0;i<64;++i)inputs.push_back(i);
  if(!e.addChannels(inputs)||e.channelCount()!=65||&e.ch[0]!=first||e.rackCount()!=75)return pulse::testFailure(__FILE__,__LINE__);
  for(int i=0;i<64;++i)if(e.ch[i+1].source.load()!=i||!e.ch[i+1].mute.load()||e.ch[i+1].rightSource.load()!=-1)return pulse::testFailure(__FILE__,__LINE__);
- e.enabled=true;if(e.addChannels(inputs))return pulse::testFailure(__FILE__,__LINE__);
+ e.enabled=true;{const int before=e.channelCount();if(!e.addChannels({0})||e.channelCount()!=before+1||!e.removeChannel(before)||e.channelCount()!=before)return pulse::testFailure(__FILE__,__LINE__);}   // Phase 12: live channel edits
  e.audioDeviceError("Simulated driver fault");if(e.enabled.load()||!e.deviceFault.load()||!e.deviceFaultNotice.load())return pulse::testFailure(__FILE__,__LINE__);
  constexpr int n=16;juce::AudioBuffer<float> out(2,n);for(int k=0;k<2;++k)for(int i=0;i<n;++i)out.setSample(k,i,1.f);
  float* outputs[]={out.getWritePointer(0),out.getWritePointer(1)};

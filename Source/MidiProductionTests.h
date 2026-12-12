@@ -670,10 +670,10 @@ inline bool testMidiUndo() {
   auto same = [](const TimelineTrack& x, const TimelineTrack& y) { if (x.notes.size() != y.notes.size() || !(x.midi == y.midi)) return false; for (std::size_t i = 0; i < x.notes.size(); ++i) if (!midi::sameNote(x.notes[i], y.notes[i])) return false; return true; };
   for (int k = (int)steps.size(); k > 0; --k) { if (e->undoRedo(true).isNotEmpty() || !same(e->timelineSession().tracks[0], states[(std::size_t)k - 1])) return fail(__LINE__); }
   for (int k = 1; k <= (int)steps.size(); ++k) { if (e->undoRedo(false).isNotEmpty() || !same(e->timelineSession().tracks[0], states[(std::size_t)k])) return fail(__LINE__); }
-  // refused while LIVE; nothing recorded in the history
-  const auto count = e->editHistory.undoCount(); e->enabled = true;
+  // refused during arrangement playback (Phase 12: not by LIVE); nothing recorded in the history
+  const auto count = e->editHistory.undoCount(); e->transport.start(); if (!e->transport.isPlaying()) return fail(__LINE__);
   if (midi::quantizeApply(*e, 0, q).isEmpty() || e->editHistory.undoCount() != count) return fail(__LINE__);
-  e->enabled = false;
+  e->transport.stop();
   // piano-roll history
   { std::vector<MidiNote> n{{0, 100, 60, .5f}}; std::vector<MidiControl> c; midi::NoteHistory h; h.push("a", n, c); n.push_back({200, 100, 62, .5f}); h.push("b", n, c); n.clear();
     if (!h.step(true, n, c) || n.size() != 2 || !h.step(true, n, c) || n.size() != 1 || h.step(true, n, c) || !h.step(false, n, c) || n.size() != 2) return fail(__LINE__); }
@@ -804,9 +804,10 @@ inline bool testMidiIsolation() {
     for (int o : {0, 1, 2, 3, 14, 15}) same = same && routetest::same(tB->out, uB->out, o);
   }
   u.setCycle(false, 0, 0);
-  testLogLine("MIDI isolation: 400 LIVE blocks with live effects, audition, panic, refused edits (" + String(refused) + "): Main, Broadcast, Control Room " + (same ? "bit-identical" : "DIFFERENT") + "; synth heard " + String((int)synth->notes(true).size()) + " notes");
-  if (!same || refused != 3 || synth->notes(true).empty()) return fail(__LINE__);
-  if (u.editHistory.undoCount() != 0 || !u.enabled.load() || u.transport.isPlaying()) return fail(__LINE__);
+  testLogLine("MIDI isolation: 400 running-engine blocks with live effects, audition, panic, edits refused (" + String(refused) + "): Main, Broadcast, Control Room " + (same ? "bit-identical" : "DIFFERENT") + "; synth heard " + String((int)synth->notes(true).size()) + " notes");
+  // Phase 12: no LIVE mode, so MIDI edits are accepted while audio runs (transport stopped) and live outputs stay bit-identical.
+  if (!same || refused != 0 || synth->notes(true).empty()) return fail(__LINE__);
+  if (u.editHistory.undoCount() == 0 || !u.enabled.load() || u.transport.isPlaying()) return fail(__LINE__);
   return true;
 }
 

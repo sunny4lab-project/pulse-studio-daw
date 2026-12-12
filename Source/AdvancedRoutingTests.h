@@ -151,9 +151,9 @@ inline bool testBusRouting(){
   if(e.setBusDirect(1,10,true).isNotEmpty())return fail(__LINE__);                  // mono, output 11
   if(e.setOutputPair(2,4)||e.setBroadcastCopyPair(0,4)||e.setControlRoomPair(cr::speakerA,5)||e.setControlRoomPair(cr::headphones,4))return fail(__LINE__);
   if(!e.transmittedUses(4)||!e.transmittedUses(5)||e.transmittedUses(6))return fail(__LINE__);
-  // Never active until armed; arming refused while LIVE; LIVE + armed carries the bus.
+  // Never active until armed; Phase 12: arming is the individual control (no LIVE mode); armed carries the bus.
   e.enabled=true;b->run(20);if(!b->silent(8)||!b->silent(9)||!b->silent(10)||e.busDirect[0].active.load())return fail(__LINE__);
-  if(e.armBusDirect(0,true)||e.busDirect[0].armed.load())return fail(__LINE__);
+  e.routingLock=true;if(!e.armBusDirect(0,true)||!e.busDirect[0].armed.load())return fail(__LINE__);e.routingLock=false;e.disarmAux();
   e.enabled=false;if(!e.armBusDirect(0,true)||!e.armBusDirect(1,true)||e.enabled.load())return fail(__LINE__);
   e.enabled=true;b->run(3);
   // Stereo direct = bus 0 post-fader (channel 1, panned centre); mono direct = (L+R)/2 of bus 1.
@@ -202,7 +202,7 @@ inline bool testRoutingSends(){
  e.auxArmed[1]=true;e.auxGain[1]=1.f;e.auxSend[0*auxMixCount+1]=1.f;b->amp[0]=.2f;e.enabled=true;b->run(30);
  const float unity=b->peak(4);if(unity<=0.f)return fail(__LINE__);
  e.busGain[0]=.5f;b->run(2);if(!near(b->peak(4),.5f*unity,1e-4f))return fail(__LINE__);         // post-fader follows the fader
- if(e.setAuxSendPre(0,1,true))return fail(__LINE__);                                             // refused while LIVE
+ e.routingLock=true;if(e.setAuxSendPre(0,1,true))return fail(__LINE__);e.routingLock=false;      // refused while the routing lock is on (Phase 12: not by LIVE)
  e.enabled=false;if(!e.setAuxSendPre(0,1,true))return fail(__LINE__);e.auxArmed[1]=true;e.enabled=true;b->run(2);
  if(!near(b->peak(4),unity,1e-4f))return fail(__LINE__);                                         // pre-fader ignores the fader
  e.busGain[0]=0.f;b->run(2);if(!near(b->peak(4),unity,1e-4f)||!b->silent(0))return fail(__LINE__);   // fader down: Main silent, monitor mix intact
@@ -227,7 +227,7 @@ inline bool testRoutingSidechain(){
   if(!(internal<dry*.6f))return fail(__LINE__);                        // -20 dBFS over a -30 dB threshold compresses on its own signal
   if(!near(silentKey,dry,dry*.02f)||!near(quietKey,dry,dry*.02f))return fail(__LINE__);   // key below threshold: untouched
   if(!(loudKey<internal))return fail(__LINE__);}                      // loud key: deeper reduction than the channel itself causes
- {auto b=std::make_unique<Bench>(1);if(!b->ready)return fail(__LINE__);b->e.enabled=true;if(b->e.setChannelKey(0,1))return fail(__LINE__);b->e.enabled=false;   // refused while LIVE
+ {auto b=std::make_unique<Bench>(1);if(!b->ready)return fail(__LINE__);b->e.routingLock=true;if(b->e.setChannelKey(0,1))return fail(__LINE__);b->e.routingLock=false;   // refused while locked (Phase 12: not by LIVE)
   if(b->e.setChannelKey(0,-2)||b->e.setChannelKey(5,1))return fail(__LINE__);}
  // ---- Sidechain plug-in layouts ----
  {KeyedEffect plain;if(configureInsertLayout(plain,false)!=0||plain.getTotalNumInputChannels()!=2)return fail(__LINE__);
@@ -275,11 +275,11 @@ inline bool testRoutingLatency(){
   for(auto& l:r.channels){if(!l.reachesMain||l.total!=L)return fail(__LINE__);if(l.channel==1&&l.compensation!=L)return fail(__LINE__);if(l.channel==0&&(l.compensation!=0||l.buses!=L))return fail(__LINE__);}}
  // Instruments to nowhere: no Main path, nothing to align.
  e.enabled=false;e.setBusOutput(1,routing::toNone);e.enabled=true;b->run(2);if(e.alignmentSamples.load()!=0||!b->silent(0))return fail(__LINE__);
- // Over the 8192-sample limit: LIVE turns off, and the fault is reported.
+ // Over the 8192-sample limit: Main is muted, outputs disarmed and the fault is reported (Phase 12: no LIVE switch to turn off).
  e.enabled=false;if(e.setBusOutput(1,2).isNotEmpty())return fail(__LINE__);
  for(int x:{1,2}){e.busInserts[x].slots[0].plugin=std::make_unique<DelayEffect>(4096);e.busInserts[x].prepare(fs,block);}   // 64 + 4096 + 4096 > 8192
  e.enabled=true;b->run();
- if(e.enabled.load()||!e.alignmentFault.load()||!contains(e.routingWarnings(),"Latency compensation exceeded"))return fail(__LINE__);
+ if(!b->silent(0)||!e.alignmentFault.load()||!contains(e.routingWarnings(),"Latency compensation exceeded"))return fail(__LINE__);
  return true;
 }
 
@@ -334,17 +334,16 @@ inline bool testRoutingIsolation(){
  if(!u.enabled.load()||!u.auxArmed[0].load()||u.auxArmed[1].load()||u.auxArmed[2].load())return fail(__LINE__);
  // Refused during LIVE, recording and while locked; nothing changes.
  {const auto before=u.captureRouting();
+  // Phase 12: no LIVE mode. While audio runs, the routing lock refuses every route change; nothing changes.
+  u.routingLock=true;
   if(u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty()||u.patchChannel(0,3,-1).isEmpty()||u.setChannelBus(0,5).isEmpty()||u.setInsertKey(0,0,1).isEmpty())return fail(__LINE__);
   if(u.setAuxSendPre(0,0,true)||u.setFxSendPre(0,true)||u.setChannelKey(0,1)||u.declareLoopback(1,1).isEmpty())return fail(__LINE__);
-  if(u.allowLiveRoutingEdits.load()||u.stripRouteGuard().isEmpty())return fail(__LINE__);   // strip input/bus refused while LIVE by default
-  // Override: channel input and bus may change while LIVE, nothing else does; loops are still refused.
-  u.allowLiveRoutingEdits=true;
-  if(u.stripRouteGuard().isNotEmpty()||!u.canEditChannelRoutes()||u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty())return fail(__LINE__);
-  if(!u.routingWarnings().joinIntoString("|").contains("Allow live routing edits is ON"))return fail(__LINE__);
-  {const int ob=u.ch[0].bus.load();if(u.setChannelBus(0,5).isNotEmpty()||u.ch[0].bus.load()!=5)return fail(__LINE__);u.ch[0].bus=ob;}
-  u.routingLock=true;if(u.stripRouteGuard().isEmpty()||u.canEditChannelRoutes()||u.setChannelBus(0,5).isEmpty())return fail(__LINE__);u.routingLock=false;
-  u.allowLiveRoutingEdits=false;
+  if(u.stripRouteGuard().isEmpty()||u.canEditChannelRoutes())return fail(__LINE__);
   juce::String error;u.storeRoutingPreset(0,"Show");u.recallRoutingPreset(0,error);if(error.isEmpty())return fail(__LINE__);
+  u.routingLock=false;
+  // Unlocked while audio runs: strip input/bus edits are allowed; loops are still refused.
+  if(u.stripRouteGuard().isNotEmpty()||!u.canEditChannelRoutes())return fail(__LINE__);
+  {const int ob=u.ch[0].bus.load();if(u.setChannelBus(0,5).isNotEmpty()||u.ch[0].bus.load()!=5)return fail(__LINE__);u.ch[0].bus=ob;}
   u.enabled=false;u.disarmAux();const auto file=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("pulse-routing-rec",".wav");
   if(u.stripRouteGuard().isNotEmpty())return fail(__LINE__);
   if(!u.recordInputs(file))return fail(__LINE__);if(u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty()||u.stripRouteGuard().isEmpty())return fail(__LINE__);
@@ -372,9 +371,9 @@ inline bool testRoutingPresets(){
   if(e.enabled.load()||e.auxArmed[1].load())return fail(__LINE__);for(auto& d:e.busDirect)if(d.armed.load())return fail(__LINE__);}
  {juce::String error;e.recallRoutingPreset(1,error);if(error.isNotEmpty()||!(e.captureRouting()==bRoutes))return fail(__LINE__);
   e.recallRoutingPreset(5,error);if(error.isEmpty())return fail(__LINE__);}
- // Refused while LIVE or locked.
- {juce::String error;e.enabled=true;e.recallRoutingPreset(0,error);if(error.isEmpty()||!(e.captureRouting()==bRoutes))return fail(__LINE__);e.enabled=false;
-  e.routingLock=true;e.recallRoutingPreset(0,error);if(error.isEmpty())return fail(__LINE__);e.routingLock=false;}
+ // Refused while locked (Phase 12: not by LIVE).
+ {juce::String error;
+  e.routingLock=true;e.recallRoutingPreset(0,error);if(error.isEmpty()||!(e.captureRouting()==bRoutes))return fail(__LINE__);e.recallRoutingPreset(0,error);if(error.isEmpty())return fail(__LINE__);e.routingLock=false;}
  // A preset whose direct output now collides with the Control Room keeps the rest and reports it; one that would loop is refused.
  {if(!e.setControlRoomPair(cr::headphones,6))return fail(__LINE__);juce::String error;const auto notes=e.recallRoutingPreset(0,error);
   if(error.isNotEmpty()||!contains(notes,"direct out collided")||e.busDirect[2].first.load()!=-1||e.busDirect[1].first.load()!=8||e.busOutput[0].load()!=1)return fail(__LINE__);

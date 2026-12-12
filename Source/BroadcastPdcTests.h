@@ -225,7 +225,7 @@ inline bool testHardwareInsert(){
  {Loop l;l.noise=.02f;const auto r=measure(b,l);if(!r.ok||r.samples!=gear)return fail(__LINE__);}                // -40 dBFS-ish noise on the return
  {Loop l;l.connected=false;const auto r=measure(b,l);if(r.ok||!r.error.contains("No return signal"))return fail(__LINE__);}
  // ---- Refusals: LIVE, ports that carry something else, return that feeds the mix ----
- {e.enabled=true;if(!e.startInsertMeasurement(send,ret).contains("LIVE"))return fail(__LINE__);e.enabled=false;}
+ {const bool was=e.auxArmed[0].load();e.auxArmed[0]=true;e.enabled=true;if(!e.startInsertMeasurement(send,ret).contains("Disarm the Broadcast output"))return fail(__LINE__);e.enabled=false;e.auxArmed[0]=was;}   // Phase 12: refused on air (no LIVE mode)
  if(e.startInsertMeasurement(2,ret).isEmpty())return fail(__LINE__);            // outputs 3/4 = AUX 1
  if(e.startInsertMeasurement(send,0).isEmpty())return fail(__LINE__);           // input 1 feeds channel 1
  if(e.startInsertMeasurement(send+1,ret).isEmpty())return fail(__LINE__);       // not a pair start
@@ -266,7 +266,7 @@ inline bool testBroadcastAvSync(){
  // Refused while LIVE; a change of the video path while LIVE is held (no gap on air) until the operator re-syncs.
  if(e.setBroadcastAvSync(true,120))return fail(__LINE__);
  e.broadcastVideoDelayMs=120;b.run(4);
- if(e.broadcastAvAppliedSamples.load()!=expected||!e.broadcastLatencyReport().avHeld||!contains(e.broadcastLatencyReport().notes,"held while LIVE"))return fail(__LINE__);
+ if(e.broadcastAvAppliedSamples.load()!=expected||!e.broadcastLatencyReport().avHeld||!contains(e.broadcastLatencyReport().notes,"held while the Broadcast output is armed"))return fail(__LINE__);
  e.requestAvResync();b.run(2);if(e.broadcastAvAppliedSamples.load()!=expected+960||e.broadcastAvResidualSamples.load()!=0)return fail(__LINE__);
  // Video path shorter than the audio path: no negative delay; the report asks for video delay.
  e.enabled=false;if(!e.setBroadcastAvSync(true,1))return fail(__LINE__);e.enabled=true;b.run(4);

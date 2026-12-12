@@ -4,7 +4,7 @@
 
 // Per-channel enable/disable for the running device (DEV-02). Each physical input and
 // output can be switched independently; either side may be empty. Apply reopens the same
-// device with the new selection (LIVE stays off, routes keep their physical channels).
+// device with the new selection (outputs stay disarmed, routes keep their physical channels).
 // Keyboard: arrow keys move, Return or Space toggles the focused channel.
 class ChannelSelectionPanel final : public juce::Component {
   struct Side final : juce::ListBoxModel {
@@ -57,14 +57,14 @@ class ChannelSelectionPanel final : public juce::Component {
     outList.repaint();
     const int ni = ins.mask.countNumberOfSetBits(), no = outs.mask.countNumberOfSetBits();
     const bool changed = ins.mask != loadedIn || outs.mask != loadedOut;
-    const bool idle = e.canEditInserts();
+    const bool idle = e.canChangeLatencyMode();
     inTitle.setText("Inputs: " + juce::String(ni) + " of " + juce::String(ins.names.size()) + " enabled", juce::dontSendNotification);
     outTitle.setText("Outputs: " + juce::String(no) + " of " + juce::String(outs.names.size()) + " enabled", juce::dontSendNotification);
     juce::String text = pulse::devcfg::operationMode(ni, no) + "  |  inputs " + pulse::devcfg::channelList(ins.mask) + "  |  outputs " + pulse::devcfg::channelList(outs.mask);
     summary.setText(text, juce::dontSendNotification);
     juce::StringArray notes;
     if (!idle)
-      notes.add("Turn LIVE off and stop playback or recording to change channels.");
+      notes.add("Disarm the Broadcast output and stop playback or recording to change channels (Apply restarts the audio engine).");
     if (ni == 0 && no == 0)
       notes.add("Enable at least one channel: a driver cannot run with no channels. To stop the device use Disconnect.");
     if (!hasInputDevice)
@@ -74,7 +74,7 @@ class ChannelSelectionPanel final : public juce::Component {
     if (auto stereo = pulse::devcfg::stereoNote(outs.mask); stereo.isNotEmpty())
       notes.add(stereo);
     if (notes.isEmpty())
-      notes.add("Routes stay on their physical channels; a route on a channel you switch off stays assigned and silent. LIVE stays off after Apply.");
+      notes.add("Routes stay on their physical channels; a route on a channel you switch off stays assigned and silent. Outputs stay disarmed after Apply.");
     note.setText(notes.joinIntoString("\n"), juce::dontSendNotification);
     apply.setEnabled(idle && changed && (ni > 0 || no > 0));
     revert.setEnabled(changed);
@@ -161,8 +161,8 @@ public:
   juce::String noteText() const { return note.getText(); }
   juce::String summaryText() const { return summary.getText(); }
   juce::String applySelection() {
-    if (!e.canEditInserts())
-      return "Stop live monitoring, playback and recording first.";
+    if (!e.canChangeLatencyMode())
+      return "Disarm the Broadcast output and stop playback or recording first.";
     if (beforeApply)
       beforeApply();
     auto error = e.applyChannelSelection(ins.mask, outs.mask);

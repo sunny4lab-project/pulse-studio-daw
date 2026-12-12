@@ -80,7 +80,7 @@ public:
    if(rack!=masterRack){if(latency<0||latency>maxRackLatency-rackLatency[rack])return desc.name+" exceeds the per-rack latency budget.";rackLatency[rack]+=latency;}visible[rack]=std::max(visible[rack],slot+1);
    pending[i].plugin=std::move(p);pending[i].keyChannels=keyChannels;pending[i].bypass=x->getBoolAttribute("bypass",false)||pluginsafety::bypassOnNextLoad().load();
   }
-  pulse::StableList<Channel> newChannels;pulse::StableList<InsertRack> newRacks;newChannels.reserve(targetCount);newRacks.reserve(targetCount);for(int i=0;i<targetCount;++i){newChannels.append().source=-1;newRacks.append();}
+  pulse::StableList<Channel> newChannels;pulse::StableList<InsertRack> newRacks;newChannels.reserve(std::max(targetCount,pulse::mixerChannelCapacity));newRacks.reserve(std::max(targetCount,pulse::mixerChannelCapacity));for(int i=0;i<targetCount;++i){newChannels.append().source=-1;newRacks.append();}
   if(!e.canEditInserts())return "Audio state changed; project was not restored.";
   {
    Detached detached(e);

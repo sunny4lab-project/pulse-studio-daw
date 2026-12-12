@@ -230,12 +230,12 @@ inline bool testEditClipOps(){
   now=e->timelineSession();if(now.tracks[0].clips.size()!=2||now.tracks[0].clips[1].start!=now.tracks[0].clips[0].start+now.tracks[0].clips[0].length)return fail(__LINE__);
   if(sha(qf).isEmpty())return fail(__LINE__);
  }
- // Reverse through the command path, then refusal while LIVE (nothing changes).
+ // Reverse through the command path, then refusal during arrangement playback (nothing changes). Phase 12: not by LIVE.
  {if(e->setTimeline(one(clipOf(f,n)),0).isNotEmpty())return fail(__LINE__);edit::Request r;r.track=0;r.clip=0;
   if(cmd.run(edit::cmdReverse,r).isNotEmpty()||!e->timelineSession().tracks[0].clips[0].reverse)return fail(__LINE__);
-  const auto before=describe(e->timelineSession());const auto undoCount=e->editHistory.undoCount();e->enabled=true;
+  const auto before=describe(e->timelineSession());const auto undoCount=e->editHistory.undoCount();e->transport.start();if(!e->transport.isPlaying())return fail(__LINE__);
   if(cmd.run(edit::cmdReverse,r).isEmpty()||cmd.run(edit::cmdNormalise,r).isEmpty()||e->undoRedo(true).isEmpty())return fail(__LINE__);
-  e->enabled=false;if(describe(e->timelineSession())!=before||e->editHistory.undoCount()!=undoCount)return fail(__LINE__);}
+  e->transport.stop();if(describe(e->timelineSession())!=before||e->editHistory.undoCount()!=undoCount)return fail(__LINE__);}
  if(sha(f)!=original)return fail(__LINE__);   // the original file was never written
  return true;
 }
@@ -476,8 +476,8 @@ inline bool testEditUndo(){
  if(cmd.run(edit::cmdReverse,r).isNotEmpty()||e->editHistory.canRedo())return fail(__LINE__);
  // The Timeline editor and the Arrangement page share it: the editor's Undo undoes the command edit.
  {TimelineEditor ed(*e);const auto before=e->editHistory.undoCount();ed.runEdit(edit::cmdReverse,r);if(e->editHistory.undoCount()!=before+1)return fail(__LINE__);}
- // Refused while LIVE (no state change); limits on entries and memory.
- e->enabled=true;const auto live=describe(e->timelineSession());if(e->undoRedo(true).isEmpty()||describe(e->timelineSession())!=live)return fail(__LINE__);e->enabled=false;
+ // Refused during arrangement playback (no state change; Phase 12: not by LIVE); limits on entries and memory.
+ e->transport.start();const auto live=describe(e->timelineSession());if(!e->transport.isPlaying()||e->undoRedo(true).isEmpty()||describe(e->timelineSession())!=live)return fail(__LINE__);e->transport.stop();
  EditHistory h;TimelineSession big;for(int k=0;k<32;++k){TimelineTrack t;for(int c=0;c<200;++c){AudioClip x=clipOf(f,100,c*200);x.gainEnvelope.assign(50,{});for(int p=0;p<50;++p)x.gainEnvelope[(size_t)p]={p,1.f};t.clips.push_back(x);}big.tracks.push_back(t);}
  for(int k=0;k<150;++k)h.push("Edit "+String(k),big);
  testLogLine("history limits: "+String((int)h.undoCount())+" entries, "+String((int)(h.bytes()/1024))+" KB (limit 100 entries / 32 MB)");
@@ -538,14 +538,14 @@ inline bool testEditIsolation(){
  for(auto* b:{tB.get(),uB.get()})b->e.enabled=true;
  int blocks=0;bool same=true;
  while(cmd.busy()&&blocks<20000){tB->run();uB->run();++blocks;for(int o:{0,1,2,3,14,15})same=same&&routetest::same(tB->out,uB->out,o);
-  // Edits requested during LIVE are refused at once.
-  if(blocks==10&&cmd.run(edit::cmdReverse,r).isEmpty())return fail(__LINE__);
+  // Phase 12: no LIVE mode. The refusal of edits during arrangement playback is covered by testEditClipOps / testEditUndo;
+  // starting the transport here would play the arrangement into this engine's outputs.
   cmd.poll();}
  for(int k=0;k<50;++k){tB->run();uB->run();for(int o:{0,1,2,3,14,15})same=same&&routetest::same(tB->out,uB->out,o);}
- testLogLine("isolation: "+String(blocks)+" LIVE blocks while rendering, outputs (Main, Broadcast, Control Room) "+(same?"bit-identical":"DIFFERENT")+"; result: "+cmd.lastResult);
+ testLogLine("isolation: "+String(blocks)+" running-engine blocks while rendering, outputs (Main, Broadcast, Control Room) "+(same?"bit-identical":"DIFFERENT")+"; result: "+cmd.lastResult);
  if(!same||blocks>=20000)return fail(__LINE__);
- // The finished render was not applied while LIVE: the arrangement and the history are unchanged.
- if(describe(u.timelineSession())!=before||u.editHistory.undoCount()!=history||!cmd.lastResult.contains("nothing was applied"))return fail(__LINE__);
+ // Phase 12: with no LIVE mode the finished render is applied while audio runs; live outputs stayed bit-identical above.
+ if(describe(u.timelineSession())==before||u.editHistory.undoCount()!=history+1||cmd.lastResult.contains("nothing was applied"))return fail(__LINE__);
  // Nothing armed or switched by editing.
  if(!u.enabled.load()||u.transport.isPlaying()||u.auxArmed[1].load()||u.busDirect[0].armed.load())return fail(__LINE__);
  // Job throttling while live: a job does at most ~2 ms of work between 2 ms pauses.

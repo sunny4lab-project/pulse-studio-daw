@@ -106,7 +106,8 @@ inline bool testOutputMixes(){
     ||!close(separated.getSample(3,samples-1),expectedBroadcast))
   return pulse::testFailure(__FILE__,__LINE__);
  dual.disarmAux();settle();
- if(!close(separated.getSample(2,samples-1),0.f)||dual.addIndependentBroadcast())
+ // Phase 12: no LIVE mode; a Broadcast-only channel can be added and removed while the engine runs.
+ if(!close(separated.getSample(2,samples-1),0.f)||!dual.addIndependentBroadcast()||!dual.removeIndependentBroadcast(dual.broadcastChannelCount()-1))
   return pulse::testFailure(__FILE__,__LINE__);
 
  dual.enabled=false;

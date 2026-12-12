@@ -64,20 +64,28 @@ struct InsertRack {
  std::atomic<bool> renderFailed{false};
  StereoAlignDelay alignment;
  int lastDelay=-1;
+ // Phase 12 live insert edits: while `editing` is set the callback leaves this rack alone (audio passes dry) and reads
+ // the latency the rack had when the edit began, so other channels' compensation does not move.
+ std::atomic<bool> editing{false};std::atomic<int> editLatency{0};
  int latency(bool compensated) const noexcept {
   if(!compensated)return 0;
+  if(editing.load(std::memory_order_acquire))return editLatency.load(std::memory_order_relaxed);
   int sum=0;
   for(const auto& s:slots)if(s.plugin&&!s.bypass.load()){
    int l=s.plugin->getLatencySamples();if(l<0||l>maxRackLatency-sum)return -1;sum+=l;
   }return sum;
  }
  bool active(bool compensated=false) const noexcept {
+  if(editing.load(std::memory_order_acquire))return false;
   for(const auto& s:slots)if(s.plugin&&!s.bypass.load()&&(compensated||s.plugin->getLatencySamples()==0))return true;
   return false;
  }
  void prepare(double rate,int size){
   for(auto& s:slots)if(s.plugin)s.plugin->prepareToPlay(rate,size);
-  // Message thread, audio stopped: size the dry-copy buffer so the callback never allocates.
+  prepareBuffers(rate,size);
+ }
+ // Buffers and counters only; the effects keep their state (live insert edits, racks created while audio runs).
+ void prepareBuffers(double rate,int size){  // Message thread, audio stopped: size the dry-copy buffer so the callback never allocates.
   dry.setSize(2,std::max(size,1)*2,false,false,true);sidechain.setSize(4,std::max(size,1)*2,false,false,true);sampleRate=rate>0?rate:48000.0;
   ticksPerSecond=(double)juce::Time::getHighResolutionTicksPerSecond();
   for(auto& s:slots){s.overBlocks=0;s.load=0.f;}

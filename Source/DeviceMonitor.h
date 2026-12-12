@@ -38,7 +38,7 @@ class DeviceMonitor final : private juce::AudioIODeviceType::Listener {
   preferred.useDefaultInputChannels=false;preferred.useDefaultOutputChannels=false;havePreferred=true;
  }
  void disarm(){
-  e.enabled=false;e.disarmAux();e.transport.stop();e.stopRecord();e.multitrack.stop();e.trackRecorder.stop();
+  e.disarmAux();e.transport.stop();e.stopRecord();e.multitrack.stop();e.trackRecorder.stop();
  }
  void reconnect(){
   lastAttempt=juce::Time::getMillisecondCounter();
@@ -51,7 +51,7 @@ class DeviceMonitor final : private juce::AudioIODeviceType::Listener {
   auto error=e.devices.initialise(0,2,&xml,false);
   e.deviceError=error;
   if(error.isEmpty()&&active()&&sameRouting()){
-   pending=false;review=false;remember();notice="Previous interface reconnected. Verify routing and manually enable LIVE.";
+   pending=false;review=false;remember();notice="Previous interface reconnected. Audio Engine Connected; Broadcast and AUX outputs stay disarmed until you arm them.";
   }else{
    review=true;notice=error.isEmpty()?juce::String("Interface reopened with different channels. Configure and verify routing."):juce::String("Reconnect failed: ")+error;
    if(active())pending=false;
@@ -77,19 +77,19 @@ public:
   const auto now=juce::Time::getMillisecondCounter();
   const bool ready=active();auto stopped=e.deviceStopSerial.load();
   bool lostEvent=e.deviceFaultNotice.exchange(false);
-  if(observed&&stopped!=lastStop){disarm();if(!configOpen)notice="Audio engine stopped or restarted. Live monitoring remains off.";}
+  if(observed&&stopped!=lastStop){disarm();if(!configOpen)notice="Audio engine restarted. Broadcast and AUX outputs were disarmed.";}
   observed=true;lastStop=stopped;
   if(configOpen){
    configured=true;pending=false;review=true;
   }else if(configured){
    configured=false;pending=false;review=!ready;havePreferred=false;
-   if(ready){remember();notice="Device configured. Verify routing before enabling LIVE.";}else notice="No active device. Configure an interface.";
+   if(ready){remember();notice="Device configured. Audio Engine Connected; verify routing before arming Broadcast or AUX outputs.";}else notice="No active device. Configure an interface.";
    dirty=true;
-  }else if(pending&&ready&&sameRouting()&&!lostEvent){pending=false;review=false;remember();notice="Previous interface available again. LIVE remains off.";
+  }else if(pending&&ready&&sameRouting()&&!lostEvent){pending=false;review=false;remember();notice="Previous interface available again. Audio Engine Connected; outputs stay disarmed.";
   }else if(havePreferred&&(lostEvent||!ready||!sameRouting())){
-   if(!pending){disarm();pending=true;review=true;dirty=true;notice="Previous interface lost or routing changed. Live monitoring disabled.";}
-   if(ready&&sameRouting()&&!lostEvent){pending=false;review=false;remember();notice="Previous interface available again. LIVE remains off.";}
-  }else if(ready&&!havePreferred){remember();review=false;notice="Audio device active. Verify routing before enabling LIVE.";}
+   if(!pending){disarm();pending=true;review=true;dirty=true;notice="Audio Engine Disconnected: previous interface lost or routing changed. Outputs disarmed.";}
+   if(ready&&sameRouting()&&!lostEvent){pending=false;review=false;remember();notice="Previous interface available again. Audio Engine Connected; outputs stay disarmed.";}
+  }else if(ready&&!havePreferred){remember();review=false;notice="Audio Engine Connected. Verify routing before arming Broadcast or AUX outputs.";}
   if(lostEvent){disarm();review=true;if(havePreferred)pending=true;}
   // Never probe vendor drivers while processing a live mix or recording.
   if(!configOpen&&e.canEditInserts()&&(watched.empty()||(dirty.load()&&now-lastScan>=1000)||now-lastScan>=10000)){

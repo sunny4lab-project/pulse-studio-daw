@@ -527,11 +527,13 @@ inline bool testAudioDeviceChannels() {
     picker.setSelection({}, bits({10}));
     if (!picker.noteText().contains("no enabled stereo partner"))
       return fail(__LINE__);
-    // LIVE on: the picker refuses and says why.
+    // On air (Broadcast armed, engine running): the picker refuses and says why. Phase 12: there is no LIVE mode.
     e.enabled = true;
+    e.auxArmed[0] = true;
     picker.reload();
-    if (picker.canApply() || !picker.noteText().contains("Turn LIVE off") || e.applyChannelSelection(bits({0}), bits({0, 1})).isEmpty())
+    if (picker.canApply() || !picker.noteText().contains("Disarm the Broadcast output") || e.applyChannelSelection(bits({0}), bits({0, 1})).isEmpty())
       return fail(__LINE__);
+    e.auxArmed[0] = false;
     e.enabled = false;
     // Separate-endpoint backend: <none> on the output side is input-only; the input selector stays usable.
     if (!panel.selectForTest(separateType, "Mic Box", "") || !panel.inputSelectorEnabled() || !panel.reportText().contains("<none> on either side"))

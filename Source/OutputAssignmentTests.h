@@ -91,10 +91,10 @@ inline bool testOutputAssignment() {
       return fail(__LINE__);
     if (e.outputRouteRefusal(0, 0).isNotEmpty() || e.outputRouteRefusal(0, -1).isNotEmpty())
       return fail(__LINE__); // its own pair and No output are always acceptable
-    e.enabled = true;
-    if (!e.outputRouteRefusal(0, -1).contains("LIVE off") || e.setOutputPair(0, -1))
+    e.routingLock = true; // Phase 12: no LIVE mode; the routing lock refuses output changes
+    if (!e.outputRouteRefusal(0, -1).contains("Routing is locked") || e.setOutputPair(0, -1))
       return fail(__LINE__);
-    e.enabled = false;
+    e.routingLock = false;
     log("refusals name the holder (AUX 2, Broadcast 1, Main, Control Room speaker A), the device limit and the LIVE guard");
   }
 

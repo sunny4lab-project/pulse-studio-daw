@@ -5,6 +5,7 @@
 namespace pulse {
 inline constexpr int busCount=10;
 inline constexpr int legacyChannelCount=32,legacyBusCount=32;
+inline constexpr int mixerChannelCapacity=1024;   // reserved once, so live channel edits never reallocate
 // Heap-owned objects keep stable addresses when the vector grows or shrinks.
 // Structural edits are performed only while the audio callback is detached.
 template<class T> class StableList {
@@ -31,5 +32,11 @@ public:
  T& append(){data.push_back(std::make_unique<T>());return *data.back();}
  void erase(int i){data.erase(data.begin()+i);}
  void swap(StableList& other)noexcept{data.swap(other.data);}
+ std::vector<std::unique_ptr<T>>& raw()noexcept{return data;}
+ // Phase 12 block-boundary edits: no allocation or free when the capacity is reserved.
+ int capacity()const noexcept{return (int)data.capacity();}
+ bool hasRoomFor(int n)const noexcept{return data.capacity()>=data.size()+(size_t)n;}
+ void adopt(std::unique_ptr<T> item){data.push_back(std::move(item));}
+ std::unique_ptr<T> take(int i){auto item=std::move(data[(size_t)i]);data.erase(data.begin()+i);return item;}
 };
 }

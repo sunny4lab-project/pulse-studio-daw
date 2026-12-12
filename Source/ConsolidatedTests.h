@@ -102,6 +102,7 @@ inline bool testConsolidated(){
  // Runtime excessive latency must fail closed rather than emit misaligned audio.
  e.channelInserts[0].slots[0].plugin->setLatencySamples(maxRackLatency+1);
  e.audioDeviceIOCallbackWithContext(ins,3,outs,2,block,{});
- return e.alignmentFault.load()&&!e.enabled.load()&&output.getMagnitude(0,block)==0.f;
+ // Phase 12: no LIVE switch to turn off; the fault is reported, Main is silent and every output is disarmed.
+ return e.alignmentFault.load()&&!e.auxArmed[0].load()&&output.getMagnitude(0,block)==0.f;
 }
 }
