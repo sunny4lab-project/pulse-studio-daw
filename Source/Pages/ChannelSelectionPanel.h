@@ -11,6 +11,7 @@ class ChannelSelectionPanel final : public juce::Component {
     juce::StringArray names;
     juce::BigInteger mask;
     std::function<void()> changed;
+    std::function<void(int)> rename; // right-click: operator name (alias) for the channel
     int getNumRows() override { return names.size(); }
     void paintListBoxItem(int row, juce::Graphics &g, int w, int h, bool selected) override {
       if (!juce::isPositiveAndBelow(row, names.size()))
@@ -32,7 +33,14 @@ class ChannelSelectionPanel final : public juce::Component {
       if (changed)
         changed();
     }
-    void listBoxItemClicked(int row, const juce::MouseEvent &) override { toggle(row); }
+    void listBoxItemClicked(int row, const juce::MouseEvent &m) override {
+      if (m.mods.isPopupMenu()) {
+        if (rename && juce::isPositiveAndBelow(row, names.size()))
+          rename(row);
+        return;
+      }
+      toggle(row);
+    }
     void returnKeyPressed(int row) override { toggle(row); }
     void setAll(bool on) {
       mask.clear();
@@ -48,6 +56,51 @@ class ChannelSelectionPanel final : public juce::Component {
   juce::Label inTitle, outTitle, summary, note;
   juce::TextButton inAll{"All"}, inNone{"None"}, outAll{"All"}, outNone{"None"}, apply{"Apply channels"}, revert{"Revert"};
   juce::BigInteger loadedIn, loadedOut;
+  // Device type (physical / virtual / network) per open endpoint: a display hint, Auto = from generic transport words.
+  juce::ComboBox inKind, outKind;
+  juce::String inType, inDevice, outDevice;
+  void fillKind(juce::ComboBox &box, const juce::String &dev) {
+    box.clear(juce::dontSendNotification);
+    const auto autoKind = pulse::io::classify(inType, dev);
+    box.addItem("Auto (" + pulse::io::kindName(autoKind) + ")", 1);
+    for (int k = 0; k <= 2; ++k)
+      box.addItem(pulse::io::kindName((pulse::io::Kind)k), k + 2);
+    box.setSelectedId(e.channelAliases.kindOverride(inType, dev) + 2, juce::dontSendNotification);
+    box.setEnabled(dev.isNotEmpty());
+    box.setTooltip(dev.isEmpty() ? juce::String("No device open on this side.") : pulse::io::kindExplanation(e.channelAliases.kindOf(inType, dev)) + " Change it if the automatic choice is wrong; routing is not affected.");
+  }
+  // Names with aliases: "3 | Lead vox  (Mic 3)".
+  void loadNames() {
+    auto *d = e.devices.getCurrentAudioDevice();
+    ins.names.clear();
+    outs.names.clear();
+    if (!d)
+      return;
+    const auto inNames = d->getInputChannelNames(), outNames = d->getOutputChannelNames();
+    const auto inAlias = e.channelDisplayNames(true), outAlias = e.channelDisplayNames(false);
+    auto entry = [](int i, const juce::String &driver, const juce::String &shown) {
+      return juce::String(i + 1) + " | " + (shown != driver ? shown + "  (" + driver + ")" : driver);
+    };
+    if (hasInputDevice)
+      for (int i = 0; i < inNames.size() && i < pulse::devcfg::maxChannels; ++i)
+        ins.names.add(entry(i, inNames[i], i < inAlias.size() ? inAlias[i] : inNames[i]));
+    if (hasOutputDevice)
+      for (int i = 0; i < outNames.size() && i < pulse::devcfg::maxChannels; ++i)
+        outs.names.add(entry(i, outNames[i], i < outAlias.size() ? outAlias[i] : outNames[i]));
+  }
+  void renameChannel(bool input, int row) {
+    auto *w = new juce::AlertWindow("Channel name", (input ? "Input " : "Output ") + juce::String(row + 1) + ": name shown in every channel list (empty restores the driver name).",
+                                    juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor("name", e.channelAlias(input, row));
+    w->addButton("Set name", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<ChannelSelectionPanel> safe(this);
+    w->enterModalState(true, juce::ModalCallbackFunction::create([safe, w, input, row](int result) {
+                         if (safe && result == 1)
+                           safe->setAlias(input, row, w->getTextEditorContents("name"));
+                       }),
+                       true);
+  }
   bool hasInputDevice = false, hasOutputDevice = false;
 
   void update() {
@@ -58,8 +111,8 @@ class ChannelSelectionPanel final : public juce::Component {
     const int ni = ins.mask.countNumberOfSetBits(), no = outs.mask.countNumberOfSetBits();
     const bool changed = ins.mask != loadedIn || outs.mask != loadedOut;
     const bool idle = e.canChangeLatencyMode();
-    inTitle.setText("Inputs: " + juce::String(ni) + " of " + juce::String(ins.names.size()) + " enabled", juce::dontSendNotification);
-    outTitle.setText("Outputs: " + juce::String(no) + " of " + juce::String(outs.names.size()) + " enabled", juce::dontSendNotification);
+    inTitle.setText("Inputs " + juce::String(ni) + "/" + juce::String(ins.names.size()), juce::dontSendNotification);
+    outTitle.setText("Outputs " + juce::String(no) + "/" + juce::String(outs.names.size()), juce::dontSendNotification);
     juce::String text = pulse::devcfg::operationMode(ni, no) + "  |  inputs " + pulse::devcfg::channelList(ins.mask) + "  |  outputs " + pulse::devcfg::channelList(outs.mask);
     summary.setText(text, juce::dontSendNotification);
     juce::StringArray notes;
@@ -102,8 +155,20 @@ public:
       l->setColour(juce::ListBox::outlineColourId, PulseTheme::border);
       l->setWantsKeyboardFocus(true);
     }
-    inList.setTitle("Input channels: Return toggles");
-    outList.setTitle("Output channels: Return toggles");
+    inList.setTitle("Input channels: Return toggles, right-click names");
+    outList.setTitle("Output channels: Return toggles, right-click names");
+    inList.setTooltip("Click to enable or disable. Right-click to name the channel.");
+    outList.setTooltip("Click to enable or disable. Right-click to name the channel.");
+    ins.rename = [this](int row) { renameChannel(true, row); };
+    outs.rename = [this](int row) { renameChannel(false, row); };
+    for (auto [box, input] : {std::pair{&inKind, true}, std::pair{&outKind, false}}) {
+      addAndMakeVisible(*box);
+      box->setTitle(input ? "Input device type" : "Output device type");
+      box->onChange = [this, box = box, input = input] {
+        e.channelAliases.setKindOverride(inType, input ? inDevice : outDevice, box->getSelectedId() - 2);
+        reload();
+      };
+    }
     ins.changed = outs.changed = [this] { update(); };
     inAll.onClick = [this] { ins.setAll(true); };
     inNone.onClick = [this] { ins.setAll(false); };
@@ -117,7 +182,7 @@ public:
         afterApply(error);
     };
     reload();
-    setSize(560, 400);
+    setSize(640, 420);
   }
   ~ChannelSelectionPanel() override {
     inList.setModel(nullptr);
@@ -133,14 +198,13 @@ public:
     loadedOut.clear();
     hasInputDevice = d && setup.inputDeviceName.isNotEmpty();
     hasOutputDevice = d && setup.outputDeviceName.isNotEmpty();
+    inType = e.devices.getCurrentAudioDeviceType();
+    inDevice = hasInputDevice ? setup.inputDeviceName : juce::String();
+    outDevice = hasOutputDevice ? setup.outputDeviceName : juce::String();
+    fillKind(inKind, inDevice);
+    fillKind(outKind, outDevice);
     if (d) {
-      auto inNames = d->getInputChannelNames(), outNames = d->getOutputChannelNames();
-      if (hasInputDevice)
-        for (int i = 0; i < inNames.size() && i < pulse::devcfg::maxChannels; ++i)
-          ins.names.add(juce::String(i + 1) + " | " + inNames[i]);
-      if (hasOutputDevice)
-        for (int i = 0; i < outNames.size() && i < pulse::devcfg::maxChannels; ++i)
-          outs.names.add(juce::String(i + 1) + " | " + outNames[i]);
+      loadNames();
       loadedIn = d->getActiveInputChannels();
       loadedOut = d->getActiveOutputChannels();
     }
@@ -153,6 +217,16 @@ public:
     outs.mask = out;
     update();
   }
+  // Alias edits never reopen the device and keep pending channel changes.
+  bool setAlias(bool input, int row, const juce::String &alias) {
+    if (!e.setChannelAlias(input, row, alias))
+      return false;
+    loadNames();
+    update();
+    return true;
+  }
+  juce::String rowTextForTest(bool input, int row) const { return (input ? ins : outs).names[row]; }
+  void setKindForTest(bool input, int kind) { (input ? inKind : outKind).setSelectedId(kind + 2, juce::sendNotificationSync); }
   void toggleInput(int row) { ins.toggle(row); }
   void toggleOutput(int row) { outs.toggle(row); }
   juce::BigInteger inputSelection() const { return ins.mask; }
@@ -185,15 +259,16 @@ public:
     summary.setBounds(r.removeFromBottom(20));
     auto left = r.removeFromLeft((r.getWidth() - 10) / 2);
     r.removeFromLeft(10);
-    auto place = [](juce::Rectangle<int> a, juce::Label &title, juce::TextButton &all, juce::TextButton &none, juce::ListBox &list) {
+    auto place = [](juce::Rectangle<int> a, juce::Label &title, juce::TextButton &all, juce::TextButton &none, juce::ListBox &list, juce::ComboBox &kind) {
       auto head = a.removeFromTop(24);
       none.setBounds(head.removeFromRight(52).reduced(1));
       all.setBounds(head.removeFromRight(44).reduced(1));
+      kind.setBounds(head.removeFromRight(std::min(118, head.getWidth() / 2)).reduced(1));
       title.setBounds(head);
       a.removeFromTop(4);
       list.setBounds(a);
     };
-    place(left, inTitle, inAll, inNone, inList);
-    place(r, outTitle, outAll, outNone, outList);
+    place(left, inTitle, inAll, inNone, inList, inKind);
+    place(r, outTitle, outAll, outNone, outList, outKind);
   }
 };

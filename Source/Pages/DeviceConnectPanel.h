@@ -15,7 +15,7 @@
 class DeviceConnectPanel final : public juce::Component {
   Engine &e;
   juce::ComboBox backend, input, output, sampleRate, bufferSize, inputCount, outputCount;
-  juce::Label header, note;
+  juce::Label header, note, sharedNote; // sharedNote replaces the input selector on single-driver backends (no disabled control)
   std::array<juce::Label, 7> labels;
   juce::TextEditor report;
   juce::TextButton refresh{"Refresh"}, connect{"Connect"}, advanced{"Advanced settings"}, back{"Back to connection"}, channels{"Channels..."};
@@ -65,13 +65,25 @@ class DeviceConnectPanel final : public juce::Component {
       int idx = inputNames.indexOf(name);
       input.setSelectedId(idx >= 0 ? idx + 2 : 1, juce::dontSendNotification);
     }
-    input.setEnabled(!shared);
-    input.setTooltip(shared ? backend.getText() + " uses one driver for inputs and outputs: the input device follows the selected driver. Set input channels to 0 for output-only."
-                            : juce::String("Input device, or <none> for output-only operation"));
+    // Single-driver backends (ASIO style): one Device selector for both directions. The input row explains instead of
+    // showing a disabled box; input and output channels stay independent below.
+    const auto sharedText = backend.getText() + " uses one driver for inputs and outputs: the input device follows the selected driver. Set input channels to 0 for output-only.";
+    input.setTooltip(shared ? sharedText : juce::String("Input device, or <none> for output-only operation"));
+    sharedNote.setText(juce::String::fromUTF8("Same driver as Device Â· inputs and outputs set independently"), juce::dontSendNotification);
+    sharedNote.setTooltip(sharedText);
+    labels[1].setText(shared ? "Inputs" : "Input", juce::dontSendNotification);
+    labels[2].setText(shared ? "Device" : "Output", juce::dontSendNotification);
+    output.setTitle(shared ? "Device (inputs and outputs)" : "Output device");
+    applySharedPresentation();
     output.setTooltip(shared ? juce::String("Driver (inputs and outputs)") : juce::String("Output device, or <none> for input-only operation"));
     connect.setEnabled(!outputNames.isEmpty() || !inputNames.isEmpty());
     loadPreference();
     updateStatus();
+  }
+  void applySharedPresentation() {
+    const bool setupVisible = selector == nullptr;
+    input.setVisible(setupVisible && !shared);
+    sharedNote.setVisible(setupVisible && shared);
   }
   juce::String selectedInput() const { return shared ? selectedName(output, outputNames) : selectedName(input, inputNames); }
   juce::String selectedOutput() const { return selectedName(output, outputNames); }
@@ -234,6 +246,7 @@ class DeviceConnectPanel final : public juce::Component {
     if (embedded)
       advanced.setVisible(false);
     back.setVisible(enabled);
+    applySharedPresentation();
     resized();
     repaint();
     if (!enabled)
@@ -257,6 +270,9 @@ public:
     addChildComponent(header);
     note.setText("Select the interface and startup parameters before opening the driver.", juce::dontSendNotification);
     addChildComponent(note);
+    PulseTheme::style(sharedNote, 11, false, PulseTheme::muted);
+    sharedNote.setMinimumHorizontalScale(.7f);
+    addChildComponent(sharedNote);
     const char *names[] = {"Backend", "Input", "Output", "Rate", "Buffer", "Input channels", "Output channels"};
     juce::ComboBox *boxes[] = {&backend, &input, &output, &sampleRate, &bufferSize, &inputCount, &outputCount};
     const char *titles[] = {"Audio backend", "Input device", "Output / shared device", "Sample rate (Hz)", "Buffer (samples)", "Input channels", "Output channels"};
@@ -405,7 +421,9 @@ public:
   }
   void clickConnectForTest() { connect.onClick(); }
   void rescanForTest() { inventory(); }
-  bool inputSelectorEnabled() const { return input.isEnabled(); }
+  bool inputSelectorEnabled() const { return input.isVisible() && input.isEnabled(); }
+  bool sharedDeviceNoteShown() const { return sharedNote.isVisible(); }
+  juce::String deviceLabelForTest() const { return labels[2].getText(); }
   bool channelsAvailable() const { return channels.isEnabled(); }
   juce::String channelsTooltip() { return channels.getTooltip(); }
   juce::String reportText() const { return report.getText(); }
@@ -430,7 +448,7 @@ public:
     static const juce::String dot = juce::String::fromUTF8("  \xc2\xb7  ");
     juce::String device, format, state;
     if (online) {
-      device = e.devices.getCurrentAudioDeviceType() + dot + d->getName();
+      device = e.devices.getCurrentAudioDeviceType() + dot + d->getName() + kindSuffix(e.devices.getCurrentAudioDeviceType(), e.devices.getAudioDeviceSetup().outputDeviceName.isNotEmpty() ? e.devices.getAudioDeviceSetup().outputDeviceName : e.devices.getAudioDeviceSetup().inputDeviceName);
       format = juce::String(d->getCurrentSampleRate() / 1000.0, 1) + " kHz   " + juce::String(d->getCurrentBufferSizeSamples()) + " samples   " +
                juce::String(d->getActiveInputChannels().countNumberOfSetBits()) + " in / " +
                juce::String(d->getActiveOutputChannels().countNumberOfSetBits()) + " out";
@@ -438,7 +456,7 @@ public:
     } else {
       const auto out = selectedName(output, outputNames);
       device = (backend.getText().isNotEmpty() ? backend.getText() : juce::String("No backend")) + dot +
-               (out.isNotEmpty() ? out : juce::String("no device selected"));
+               (out.isNotEmpty() ? out + kindSuffix(backend.getText(), out) : juce::String("no device selected"));
       const auto rate = sampleRate.getText().getDoubleValue(), buffer = (double)bufferSize.getText().getIntValue();
       format = (rate > 0 ? juce::String(rate / 1000.0, 1) + " kHz" : juce::String("default rate")) + "   " +
                (buffer > 0 ? juce::String((int)buffer) + " samples" : juce::String("default buffer")) + "   " +
@@ -452,6 +470,11 @@ public:
     statusState = state;
     statusOnline = online;
     repaint(display);
+  }
+  // "  [NETWORK]" / "  [VIRTUAL]" for non-physical devices (generic transport words or the operator's choice in Channels...).
+  juce::String kindSuffix(const juce::String &type, const juce::String &dev) {
+    const auto k = e.channelAliases.kindOf(type, dev);
+    return k == pulse::io::Kind::physical || dev.isEmpty() ? juce::String() : "  [" + pulse::io::kindName(k).toUpperCase() + "]";
   }
   juce::String statusText() const { return statusDevice + " | " + statusFormat + " | " + statusState; }
   void paint(juce::Graphics &g) override {
@@ -511,6 +534,7 @@ public:
         a.setBounds(row);
     };
     place(left, labels[0], backend, nullptr, 64);
+    sharedNote.setBounds(left.getX() + std::min(64, left.getWidth() / 3), left.getY(), left.getWidth() - std::min(64, left.getWidth() / 3), rowH);
     place(left, labels[1], input, nullptr, 64);
     place(left, labels[2], output, nullptr, 64);
     place(right, labels[3], sampleRate, nullptr, 96);
