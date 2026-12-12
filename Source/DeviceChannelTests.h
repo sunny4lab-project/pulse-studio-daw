@@ -125,6 +125,15 @@ public:
     juce::AudioIODeviceCallbackContext ctx{};
     callback->audioDeviceIOCallbackWithContext(ni ? ip.data() : nullptr, ni, no ? op.data() : nullptr, no, block, ctx);
   }
+  // Samples of a physical output in the last block (empty when that output is not enabled).
+  std::vector<float> outputSamples(int physical) const {
+    if (!out[physical])
+      return {};
+    int k = 0;
+    for (int p = out.findNextSetBit(0); p >= 0 && p < physical; p = out.findNextSetBit(p + 1))
+      ++k;
+    return std::vector<float>(outBuf.getReadPointer(k), outBuf.getReadPointer(k) + outBuf.getNumSamples());
+  }
   // Peak of a physical output in the last block; -1 when that output is not enabled.
   float outputPeak(int physical) const {
     if (!out[physical])
@@ -181,9 +190,19 @@ constexpr const char *sharedType = "Test ASIO-style Driver";
 struct Rig {
   std::unique_ptr<Engine> e = std::make_unique<Engine>();
   juce::File dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("pulse-device-channels", "");
+  // Extra virtual devices for the universal routing matrix (UNI-IO-01): added to both backends.
+  explicit Rig(std::vector<Spec> extraSeparate, std::vector<Spec> extraShared = {}) {
+    dir.createDirectory();
+    e->devicePreferences.setFile(dir.getChildFile("audio-device-preferences.xml"));
+    e->channelAliases.setFile(dir.getChildFile("audio-channel-aliases.xml"));
+    e->devices.addAudioDeviceType(std::make_unique<VirtualType>(separateType, true, std::move(extraSeparate)));
+    e->devices.addAudioDeviceType(std::make_unique<VirtualType>(sharedType, false, std::move(extraShared)));
+    e->devices.addAudioCallback(e.get());
+  }
   Rig() {
     dir.createDirectory();
     e->devicePreferences.setFile(dir.getChildFile("audio-device-preferences.xml"));
+    e->channelAliases.setFile(dir.getChildFile("audio-channel-aliases.xml"));
     e->devices.addAudioDeviceType(std::make_unique<VirtualType>(
         separateType, true,
         std::vector<Spec>{{"Stage Box", 8, 8, {}}, {"Mic Box", 4, 0, {}}, {"Speaker Box", 0, 6, {}}, {"Two Out", 2, 4, Limits{2, false}}, {"Duplex Only", 4, 4, Limits{-1, true}}, {"All Outs", 2, 8, Limits{-1, false, true}}, {"Mono Out", 2, 1, {}}}));
@@ -195,6 +214,17 @@ struct Rig {
     dir.deleteRecursively();
   }
   VirtualDevice *device() { return dynamic_cast<VirtualDevice *>(e->devices.getCurrentAudioDevice()); }
+  juce::String openMasks(const juce::String &type, const juce::String &in, const juce::String &out, const juce::BigInteger &ins, const juce::BigInteger &outs) {
+    devcfg::Request r;
+    r.type = type;
+    r.inputDevice = in;
+    r.outputDevice = out;
+    r.sampleRate = 48000;
+    r.bufferSize = 256;
+    r.inputs = ins;
+    r.outputs = outs;
+    return e->openDevice(r);
+  }
   juce::String open(const juce::String &type, const juce::String &in, const juce::String &out, std::initializer_list<int> ins, std::initializer_list<int> outs) {
     devcfg::Request r;
     r.type = type;

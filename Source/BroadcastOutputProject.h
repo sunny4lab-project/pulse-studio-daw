@@ -43,14 +43,14 @@ struct BroadcastOutputProject {
    x.trim=(float)number(("bcDestTrim"+k).toRawUTF8(),1,0,1);x.mute=root.getBoolAttribute("bcDestMute"+k,false);x.mono=root.getBoolAttribute("bcDestMono"+k,false);x.clip=false;}
   // Monitor pair: kept only when it does not collide with any transmitted or FOH pair.
   int pair=juce::jlimit(-1,maxOutputChannels/2-1,root.getIntAttribute("bcMonitorPair",-1));
-  if(pair>=0){if(pair==e.masterPair.load())pair=-1;for(auto& a:e.auxPair)if(pair==a.load())pair=-1;for(auto& c:e.broadcastCopyPair)if(pair==c.load())pair=-1;}
+  if(pair>=0){if(e.pairsOverlap(pair,e.masterPair.load()))pair=-1;for(auto& a:e.auxPair)if(e.pairsOverlap(pair,a.load()))pair=-1;for(auto& c:e.broadcastCopyPair)if(e.pairsOverlap(pair,c.load()))pair=-1;}
   e.monitorPair=pair;
   e.monitorSource=juce::jlimit(0,(int)Engine::monitorSourceCount-1,root.getIntAttribute("bcMonitorSource",Engine::monitorProgram));
   e.monitorDestinationIndex=juce::jlimit(0,Engine::destinationCount-1,root.getIntAttribute("bcMonitorDestination",0));
   e.monitorLevel=(float)number("bcMonitorLevel",.5,0,1);e.monitorMono=root.getBoolAttribute("bcMonitorMono",false);e.monitorDim=root.getBoolAttribute("bcMonitorDim",false);
   e.monitorMute=false;e.cueTarget=-1;
   // Phase 3 Control Room. Pairs that collide with a transmitted / FOH pair or an earlier Control Room pair are dropped.
-  auto freePair=[&](int p,int slot){p=juce::jlimit(-1,maxOutputChannels/2-1,p);if(p>=0&&(e.transmittedUses(p)))return -1;for(int o=0;o<slot;++o)if(p>=0&&e.controlRoomPair(o)==p)return -1;return p;};
+  auto freePair=[&](int p,int slot){p=juce::jlimit(-1,maxOutputChannels/2-1,p);if(p>=0&&(e.transmittedUses(p)))return -1;for(int o=0;o<slot;++o)if(p>=0&&e.pairsOverlap(e.controlRoomPair(o),p))return -1;return p;};
   for(int s=1;s<cr::speakerCount;++s)e.extraSpeakerPair[(size_t)s-1]=freePair(root.getIntAttribute("bcSpeakerPair"+juce::String(s),-1),s);
   e.headphonePair=freePair(root.getIntAttribute("bcHeadphonePair",-1),cr::headphones);
   e.activeSpeaker=juce::jlimit(-1,cr::speakerCount-1,root.getIntAttribute("bcActiveSpeaker",0));
