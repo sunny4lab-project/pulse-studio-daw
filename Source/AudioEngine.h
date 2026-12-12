@@ -678,7 +678,7 @@ public:
  // allows it, any individual channels on each side, zero inputs or zero outputs.
  // Never enables LIVE, never arms an output, never changes a route.
  String openDevice(pulse::devcfg::Request r){
-  if(!canEditInserts())return "Stop live monitoring, playback and recording first.";
+  if(!canChangeLatencyMode())return "Disarm the Broadcast output and stop playback and recording first.";
   AudioIODeviceType* type=nullptr;for(auto* t:devices.getAvailableDeviceTypes())if(t->getTypeName()==r.type)type=t;
   if(r.type.isNotEmpty()&&!type)return "Selected audio backend is unavailable.";
   const bool shared=type&&!type->hasSeparateInputsAndOutputs();
@@ -698,7 +698,7 @@ public:
   auto* d=devices.getCurrentAudioDevice();
   if(error.isEmpty()&&(!d||!d->isOpen()||!d->isPlaying()))error="The driver did not enter a running state.";
   if(error.isNotEmpty()){devices.closeAudioDevice();deviceError=r.type+" | in: "+(r.inputDevice.isEmpty()?String("<none>"):r.inputDevice)+" | out: "+(r.outputDevice.isEmpty()?String("<none>"):r.outputDevice)+" | "+String(r.sampleRate,0)+" Hz | "+String(r.bufferSize)+" samples | requested inputs "+pulse::devcfg::channelList(r.inputs)+", outputs "+pulse::devcfg::channelList(r.outputs)+": "+error;return deviceError;}
-  enabled=false;disarmAux(); // opening a device never activates an output
+  disarmAux();enabled=d->isPlaying()&&!deviceFault.load(); // Phase 12: a running device is Audio Engine Connected; opening never arms an output
   const auto actualIn=d->getActiveInputChannels(),actualOut=d->getActiveOutputChannels();
   deviceNotice=pulse::devcfg::compareWithRequest(r,actualIn,actualOut);
   {BigInteger extra;for(int i=actualOut.findNextSetBit(0);i>=0;i=actualOut.findNextSetBit(i+1))if(!r.outputs[i])extra.setBit(i);if(!extra.isZero())deviceNotice<<(deviceNotice.isEmpty()?"":"\n")<<"The driver keeps outputs "<<pulse::devcfg::channelList(extra)<<" open although they were not requested. They are cleared every block and stay silent; nothing is routed to them unless you assign it.";}
@@ -709,7 +709,7 @@ public:
   deviceError.clear();return {};
  }
  // Reopens the running device with a new channel selection (same backend, endpoints, rate and buffer).
- // If the driver refuses, the previous selection is reopened with LIVE off and the refusal is reported.
+ // If the driver refuses, the previous selection is reopened with every output disarmed and the refusal is reported.
  String applyChannelSelection(const BigInteger& inputs,const BigInteger& outputs){
   if(!canChangeLatencyMode())return "Disarm the Broadcast output and stop recording or playback first: changing channels restarts the audio engine.";
   auto* d=devices.getCurrentAudioDevice();if(!d||!d->isPlaying())return "Connect an audio device first.";

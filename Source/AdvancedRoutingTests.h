@@ -79,7 +79,8 @@ struct Bench {
   if(rig.open(devtest::sharedType,"Driver A","Driver A",{0,1,2,3,4,5,6,7},{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15}).isNotEmpty())return;
   e.master=1.f;for(int k=0;k<ins;++k){freq[(size_t)k]=110.0*(k+1);}
   for(int k=0;k<ins;++k)ip.push_back(in.getReadPointer(k));for(int k=0;k<outs;++k)op.push_back(out.getWritePointer(k));
-  ready=e.devices.getCurrentAudioDevice()&&e.pluginBuffer.getNumSamples()>=block;}
+  ready=e.devices.getCurrentAudioDevice()&&e.pluginBuffer.getNumSamples()>=block;
+  e.enabled=false;}   // Phase 12: the device starts the engine (Audio Engine Connected); benches start idle and each test sets enabled itself
  void run(int blocks=1){juce::AudioIODeviceCallbackContext ctx{};
   for(int b=0;b<blocks;++b){in.clear();
    for(int k=0;k<ins;++k)if(amp[(size_t)k]>0.f)for(int i=0;i<block;++i)in.setSample(k,i,amp[(size_t)k]*(float)std::sin(2*pi*freq[(size_t)k]*(phase+i)/fs));
@@ -365,10 +366,10 @@ inline bool testRoutingPresets(){
  e.setBusOutput(0,routing::toMain);e.setBusDirect(1,-1,false);e.setBusDirect(2,-1,false);e.setAuxSendPre(1,2,false);e.setFxSendPre(2,false);e.setChannelKey(1,-1);e.patchChannel(2,2,-1);e.setChannelBus(0,4);
  if(!e.setOutputPair(2,4))return fail(__LINE__);e.storeRoutingPreset(1,"");if(e.routingPresets[1].name!="Routing 2")return fail(__LINE__);
  const auto bRoutes=e.captureRouting();if(a==bRoutes)return fail(__LINE__);
- // Recall A: identical routes, everything disarmed, LIVE off.
+ // Recall A: identical routes, everything disarmed.
  e.armBusDirect(1,true);e.auxArmed[1]=true;
  {juce::String error;const auto notes=e.recallRoutingPreset(0,error);if(error.isNotEmpty()||!(e.captureRouting()==a))return fail(__LINE__);
-  if(e.enabled.load()||e.auxArmed[1].load())return fail(__LINE__);for(auto& d:e.busDirect)if(d.armed.load())return fail(__LINE__);}
+  if(e.auxArmed[1].load())return fail(__LINE__);for(auto& d:e.busDirect)if(d.armed.load())return fail(__LINE__);}
  {juce::String error;e.recallRoutingPreset(1,error);if(error.isNotEmpty()||!(e.captureRouting()==bRoutes))return fail(__LINE__);
   e.recallRoutingPreset(5,error);if(error.isEmpty())return fail(__LINE__);}
  // Refused while locked (Phase 12: not by LIVE).

@@ -215,10 +215,9 @@ inline juce::BigInteger bits(std::initializer_list<int> list) {
     b.setBit(i);
   return b;
 }
-// Nothing is live or armed: opening or reconfiguring a device must leave it that way.
+// Nothing is armed: opening or reconfiguring a device must leave it that way. (Phase 12: the engine itself runs as
+// soon as the device does; there is no global LIVE state to check.)
 inline bool nothingActive(Engine &e) {
-  if (e.enabled.load())
-    return false;
   for (auto &a : e.auxArmed)
     if (a.load())
       return false;
