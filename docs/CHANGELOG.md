@@ -1,5 +1,8 @@
 # Changelog
 
+## Universal audio device and channel routing (branch `universal-audio-routing`, not merged)
+
+- UNI-IO-01: Main, AUX, Broadcast destinations and Control Room outputs can use any two physical outputs as a stereo pair (nonconsecutive, either order) or any single output as a true mono output (**Custom pair or mono...** in every output selector, with conflict and disabled-channel notes before applying). Conflicts and feedback are checked on physical channels. Channel aliases (right-click in Channels...) replace driver names in every channel list and are kept per device. Devices are tagged physical / virtual / network from generic words, overridable per device. Single-driver backends show one Device selector instead of a disabled input box. New native group `testUniversalRouting` and `--test-io`; `--capture-io` writes the new views. See docs/UNIVERSAL_ROUTING.md. Physical show-PC checks pending.
 ## Phase 12 Broadcast channel management and LIVE removal (branch `phase12-broadcast-channel-sync`, not merged)
 
 - PH12-BC (owner request): independent Broadcast channel management. Sync modes Independent, Auto Sync, Copy from Mixer and Selective Sync, saved per project; Add Channel, Import from Mixer, Channel Sync, Sync Settings, Unlink, Remove; stable ids, so repeated sync or import never duplicates; sync copies only existence, names, colours, order and initial input. Channels are added, removed and imported while audio runs (published at block boundaries, new channels muted, removals fade). Rename by double-click or menu, own Broadcast colours, status chips (SYNC / LINKED / BC ONLY / UNLINKED / NO SOURCE). Legacy projects keep the pre-Phase-12 behaviour. Report: `BROADCAST_CHANNEL_SYNC.md`.
