@@ -10,7 +10,7 @@
 
 class BroadcastProgramMaster final : public juce::Component {
 public:
- std::function<void()> onRack,onProcessing,onOutputs,onRecord,onAiMenu;
+ std::function<void()> onRack,onProcessing,onOutputs,onRecord,onAiMenu,onExpand;
  std::function<juce::String()> aiSummary;   // e.g. "AI +1.2 dB · 6 ch"; empty when AI Mix is off for Broadcast
 
  explicit BroadcastProgramMaster(Engine& engine):e(engine){
@@ -57,9 +57,19 @@ public:
    b.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff17665b));
    b.setTooltip("Arm or disarm Broadcast "+juce::String(d+1)+". Arming puts it on air when the audio engine is connected and the output pair is available.");
    b.onClick=[this,d]{auto& a=armedFlag(d);if(a.load())a=false;else if(e.enabled.load()&&!e.deviceFault.load()&&destinationAvailable(d)&&destinationPair(d)>=0)a=true;update();};}
+  // PH12 layout proposals (owner approval pending; 0 = approved layout stays the default).
+  for(auto* b:{&more,&railIn,&railEq,&railFx,&railAi,&railOut})addChildComponent(b);
+  more.setTooltip("Show or hide input gain, loudness target, limiter ceiling, processing, AI and A/V details");more.onClick=[this]{if(onExpand)onExpand();};
+  railIn.setTooltip("Input gain, loudness target and limiter ceiling (expands the Program Master)");railIn.onClick=[this]{if(onExpand)onExpand();};
+  railEq.setTooltip("EQ, dynamics and limiter");railEq.onClick=[this]{if(onProcessing)onProcessing();};
+  railFx.setTooltip("Program Master plug-in rack");railFx.onClick=[this]{if(onRack)onRack();};
+  railAi.setTooltip("AI Mix for Broadcast");railAi.onClick=[this]{if(onAiMenu)onAiMenu();};
+  railOut.setTooltip("Broadcast destinations and output routing");railOut.onClick=[this]{if(onOutputs)onOutputs();};
   setInterceptsMouseClicks(false,true);
   update();
  }
+ void setLayoutStyle(int style,bool expanded){layoutStyle=style;layoutExpanded=expanded;more.setButtonText(expanded?"Less":"More");resized();update();repaint();}
+ bool collapsedLayout()const{return layoutStyle!=0&&!layoutExpanded;}
  std::atomic<bool>& armedFlag(int d){return d==0?e.auxArmed[0]:e.broadcastCopyArmed[(size_t)d-1];}
  bool destinationAvailable(int d)const{return d==0?e.auxAvailable[0].load():e.broadcastCopyAvailable[(size_t)d-1].load();}
  int destinationPair(int d)const{return d==0?e.auxPair[0].load():e.broadcastCopyPair[(size_t)d-1].load();}
@@ -79,7 +89,8 @@ public:
   shortTerm.setText(v(s),juce::dontSendNotification);
   const float off=active&&s>-99.f?s-tgt:0.f;
   shortTerm.setColour(juce::Label::textColourId,!active||s<=-99.f?PulseTheme::muted:std::abs(off)<=2.f?PulseTheme::accent:off>2.f?juce::Colour(0xfff59e0b):juce::Colour(0xff7cc4ff));
-  details.setText("S LUFS   target "+juce::String((int)tgt)+(active&&s>-99.f?"   "+juce::String(off>=0?"+":"")+juce::String(off,1)+" LU":juce::String())
+  if(collapsedLayout())details.setText(juce::String(layoutStyle==2?"S LUFS":"S LUFS   ")+(layoutStyle==2?"":"tgt "+juce::String((int)tgt))+"\nTP "+(active&&tp>-99.f?juce::String(tp,1):juce::String("--"))+" dBTP   I "+v(i),juce::dontSendNotification);
+  else details.setText("S LUFS   target "+juce::String((int)tgt)+(active&&s>-99.f?"   "+juce::String(off>=0?"+":"")+juce::String(off,1)+" LU":juce::String())
    +"\nM "+v(m)+"   I "+v(i)+"   LRA "+(active&&lra>=0?juce::String(lra,1):juce::String("--"))+"\nTP "+(active&&tp>-99.f?juce::String(tp,1):juce::String("--"))+" dBTP",juce::dontSendNotification);
   if(target.getSelectedId()!=(int)tgt+100)target.setSelectedId((int)std::lround(tgt)+100,juce::dontSendNotification);
   {const int id=(int)std::lround(-e.broadcastCeilingDb.load()*10)+1;if(ceiling.getSelectedId()!=id)ceiling.setSelectedId(id,juce::dontSendNotification);}
@@ -119,7 +130,7 @@ public:
   // Limiter gain reduction, drawn down from the top (0 to 12 dB).
   auto gr=grBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(juce::Colour(0xff070b0f));g.fillRect(gr);
   const int h=(int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*gr.getHeight());g.setColour(juce::Colour(0xfff59e0b));g.fillRect(gr.withHeight(h));
-  g.setColour(PulseTheme::muted);g.drawText("LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
+  g.setColour(PulseTheme::muted);g.drawText(collapsedLayout()?"L":"LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
   // Bus compressor gain reduction beside it (0 to 12 dB).
   auto dr=dynBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(juce::Colour(0xff070b0f));g.fillRect(dr);
   g.setColour(juce::Colour(0xff7cc4ff));g.fillRect(dr.withHeight((int)std::lround(juce::jlimit(0.f,1.f,dynHold/12.f)*dr.getHeight())));
@@ -127,7 +138,14 @@ public:
   // Target line on the meter scale (short-term LUFS shares the dB axis only as a visual reference).
  }
  void resized()override{
+  const bool collapsed=collapsedLayout();
+  more.setVisible(layoutStyle!=0&&layoutStyle!=3);for(auto* b:{&railIn,&railEq,&railFx,&railAi,&railOut})b->setVisible(collapsed&&layoutStyle==3);
+  for(auto* c:std::array<juce::Component*,10>{&target,&reset,&input,&inputCaption,&rack,&processing,&ceiling,&info,&record,&outputs})c->setVisible(!collapsed);
+  if(collapsed){resizedProposal();return;}
+  if(layoutStyle==3)railIn.setVisible(true);
+  title.setText("PROGRAM MASTER",juce::dontSendNotification);state.setJustificationType(juce::Justification::centredRight);
   auto r=getLocalBounds().reduced(8,6);
+  if(layoutStyle!=0){auto top=r.removeFromBottom(24);(layoutStyle==3?(juce::Component&)railIn:(juce::Component&)more).setBounds(top.reduced(1));if(layoutStyle==3)railIn.setButtonText("Less");}
   const bool compact=getWidth()<214||getHeight()<470;
   auto head=r.removeFromTop(18);state.setBounds(head.removeFromRight(70));title.setBounds(head);
   shortTerm.setBounds(r.removeFromTop(compact?26:32));
@@ -149,6 +167,31 @@ public:
   meter=r.withTrimmedBottom(pulse::strip::readoutHeight+2);
   grBar=grBar.withY(meter.getY()).withHeight(meter.getHeight());dynBar=dynBar.withY(meter.getY()).withHeight(meter.getHeight());
  }
+ // Collapsed proposals: fader, stereo meters, short-term LUFS, true peak, mute and output status always visible.
+ //  A (1) console column 170 px: status, LUFS, TP / I, fader + meters, Mute + More, destination arms.
+ //  B (2) meter-first 160 px: status band, LUFS and TP readouts, wide meters with a slim fader, Mute + More.
+ //  C (3) rail 180 px: as A, with a slim section rail (IN, EQ, FX, AI, OUT) instead of a More button.
+ void resizedProposal(){
+  railIn.setButtonText("IN");
+  auto r=getLocalBounds().reduced(6,6);
+  auto head=r.removeFromTop(18);
+  if(layoutStyle==2){state.setBounds(head);title.setBounds({});state.setJustificationType(juce::Justification::centred);}
+  else{state.setJustificationType(juce::Justification::centredRight);state.setBounds(head.removeFromRight(64));title.setBounds(head);}
+  title.setText(layoutStyle==2?"PROGRAM MASTER":"PROGRAM",juce::dontSendNotification);
+  shortTerm.setBounds(r.removeFromTop(30));details.setBounds(r.removeFromTop(30));
+  r.removeFromTop(4);
+  auto last=r.removeFromBottom(24);{const int w=last.getWidth()/Engine::destinationCount;for(auto& b:arm)b.setBounds(last.removeFromLeft(w).reduced(1));}
+  auto actions=r.removeFromBottom(26);
+  if(layoutStyle==3){mute.setBounds(actions.reduced(1));}else{more.setBounds(actions.removeFromRight(actions.getWidth()/2).reduced(1));mute.setBounds(actions.reduced(1));}
+  r.removeFromBottom(4);
+  if(layoutStyle==3){auto rail=r.removeFromRight(30);for(auto* b:{&railIn,&railEq,&railFx,&railAi,&railOut})b->setBounds(rail.removeFromTop(28).reduced(1));r.removeFromRight(4);}
+  const int faderW=layoutStyle==2?38:40;
+  auto faderColumn=layoutStyle==2?r.removeFromRight(faderW):r.removeFromLeft(faderW);output.setBounds(faderColumn);output.setTextBoxStyle(juce::Slider::TextBoxBelow,false,faderColumn.getWidth(),pulse::strip::readoutHeight);
+  scale=r.removeFromLeft(20);
+  grBar=r.removeFromRight(7);r.removeFromRight(2);dynBar=r.removeFromRight(5);r.removeFromRight(2);
+  meter=r.withTrimmedBottom(pulse::strip::readoutHeight+2);
+  grBar=grBar.withY(meter.getY()).withHeight(meter.getHeight());dynBar=dynBar.withY(meter.getY()).withHeight(meter.getHeight());
+ }
  // Test hooks: the same handlers a click or drag would run.
  void setOutputForTest(float db){output.setValue(db,juce::sendNotificationSync);}
  void setInputForTest(float db){input.setValue(db,juce::sendNotificationSync);}
@@ -165,6 +208,7 @@ private:
  juce::Label title,state,shortTerm,details,info,inputCaption;
  juce::ComboBox target,ceiling;
  juce::TextButton reset{"Reset"},mute{"Mute"},rack{"Rack"},processing{"EQ / Dyn"},record{"Rec"},outputs;
+ juce::TextButton more{"More"},railIn{"IN"},railEq{"EQ"},railFx{"FX"},railAi{"AI"},railOut{"OUT"};int layoutStyle=0;bool layoutExpanded=false;
  juce::Slider output,input;
  juce::Rectangle<int> meter,scale,grBar,aiArea;
  PulseMeter::Hold hold;pulse::RepaintGate gate;float grHold=0.f,dynHold=0.f,restore=1.f;int grTicks=0,dynTicks=0;std::array<juce::TextButton,Engine::destinationCount> arm;juce::Rectangle<int> dynBar;

@@ -1912,6 +1912,21 @@ bool testMainStereoMaster(){
   root->setProperty("screenEngineMismatches",mismatches);root->setProperty("worstInputWaitMs",worstWait);root->setProperty("worstClickMs",worstClick);
   root->setProperty("clicksWithoutEffect",noEffect);R.out.replaceWithText(JSON::toString(var(root.get())));text<<"TOTAL screen/engine mismatches: "<<mismatches<<", clicks without effect "<<noEffect<<", worst input wait "<<String(worstWait,1)<<" ms, worst click "<<String(worstClick,1)<<" ms\n";
   std::cout<<text<<std::flush;R.out.withFileExtension(".txt").replaceWithText(text);auto done=R.done;Timer::callAfterDelay(50,[this,done]{uiProbe.reset();done(true);});}
+ // PH12 Broadcast proposals: a Broadcast mixer showing every channel state (synced, linked, Broadcast-only, unlinked,
+ // source missing) with plausible meters, for owner review of the strip and Program Master layouts.
+ bool prepareBroadcastSampleForCapture(){
+  if(!prepareMixerSampleForCapture())return false;
+  for(int i=0;i<e.channelCount();++i)e.ch[i].source=i;
+  e.setBroadcastSyncMode(pulse::bcinv::Mode::AutoSync);
+  e.setCounterpartSynced(3,false);e.renameBroadcastChannel(3,"Bass DI (BC)");
+  e.removeBroadcastChannel(2);
+  if(e.unlinkBroadcastChannel(10)<0)return false;
+  const int host=e.addBroadcastChannel("Stream host"),guest=e.addBroadcastChannel("Remote guest");if(host<0||guest<0)return false;
+  e.broadcastChannel(host).broadcastSource=12;e.broadcastChannel(guest).broadcastOrphan=true;
+  for(int i=0;i<e.broadcastChannelCount();++i){auto& c=e.broadcastChannel(i);c.broadcastMute=i==guest;c.broadcastGain=.5f;c.broadcastPostL=.06f+.02f*(i%6);c.broadcastPostR=.05f+.02f*(i%5);c.broadcastPeak=.1f+.03f*(i%5);}
+  e.auxAvailable[0]=true;e.broadcastDirectEnabled=true;e.auxArmed[0]=true;e.enabled=true;
+  e.broadcastShortLufs=-16.4f;e.broadcastMomentaryLufs=-15.8f;e.broadcastIntegratedLufs=-16.9f;e.broadcastTruePeakEstimate=juce::Decibels::decibelsToGain(-1.6f);e.broadcastLeftPeak=.42f;e.broadcastRightPeak=.38f;
+  broadcastPage.refresh();return true;}
  bool prepareMixerSampleForCapture(){
   if(watchDevices)return false;
   const char* labels[]={"Kick","Snare","Toms","Bass","Keys 1","Keys 2","Guitar","Lead","BGV 1","BGV 2","Pastor"};
@@ -1998,6 +2013,7 @@ bool testMainStereoMaster(){
   s->onInsertEditor=[this](Strip& t,int k){if(!rackPanel.openChannelEditor(strips.indexOf(&t),k))if(t.onFX)t.onFX(t);};
   s->updateRoute();s->setDetailed(details.getToggleState());s->setStyle(stripStyle);}
  int stripStyle=0;   // PH12 channel-strip alternatives; 0 = approved strip until the owner picks one
+ void setBroadcastProposalForCapture(int strip,int width,int master,bool expanded){broadcastPage.setProposalStyles(strip,width,master,expanded);timerCallback();}
  void setStripStyleForCapture(int st){stripStyle=st;for(auto* s:strips)s->setStyle(st);for(auto* o:outputStrips)o->setStyle(st);resized();timerCallback();}
  void rebuildStrips(){strips.clear();for(int i=0;i<e.channelCount();++i)appendStrip(i);}
  void topologyChanged(){scenes.invalidate();inspector.refresh();rackPanel.refresh();resized();repaint();}
@@ -2182,7 +2198,19 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
     Timer::callAfterDelay(1000,[this,m,out]{m->startUiProbe(out,[this](bool ok){setApplicationReturnValue(ok?0:1);quit();});});});return;}
   if(args.contains("--benchmark")){MessageManager::callAsync([this,args]{const auto r=pulse::bench::run(pulse::bench::parse(StringArray::fromTokens(args,true)));
    std::cout<<pulse::bench::summary(r)<<std::flush;File::getCurrentWorkingDirectory().getChildFile("PulseStudio-benchmark.json").replaceWithText(pulse::bench::toJson(r));
-   setApplicationReturnValue(r.failures.isEmpty()&&r.callbacks>0?0:1);quit();});return;}if(args.contains("--capture-strip-styles")){MessageManager::callAsync([this]{
+   setApplicationReturnValue(r.failures.isEmpty()&&r.callbacks>0?0:1);quit();});return;}if(args.contains("--capture-broadcast-proposals")){MessageManager::callAsync([this]{
+   // PH12 Broadcast Mixer proposals for owner approval: approved design, refined strip at three widths, and the three
+   // Program Master layouts (collapsed and expanded) at several window sizes. Nothing here changes the default.
+   Main preview(false);PNGImageFormat png;bool ok=preview.prepareBroadcastSampleForCapture();
+   struct Shot{const char* name;int strip,width,master;bool expanded;};
+   const Shot shots[]={{"0-Approved",0,1,0,false},{"Strip-Refined-Compact",1,0,1,false},{"Strip-Refined-Standard",1,1,1,false},{"Strip-Refined-Expanded",1,2,1,false},
+    {"Master-A-ConsoleColumn",1,1,1,false},{"Master-A-Expanded",1,1,1,true},{"Master-B-MeterFirst",1,1,2,false},{"Master-B-Expanded",1,1,2,true},{"Master-C-SectionRail",1,1,3,false},{"Master-C-Expanded",1,1,3,true}};
+   const std::pair<int,int> sizes[]={{1360,800},{1920,1009},{1280,649}};
+   for(auto [w,h]:sizes)for(const auto& shot:shots){if(!ok)break;preview.setSize(w,h);preview.selectSidebarForCapture(w>=1360?0:1);preview.selectWorkspaceForCapture(6);
+    preview.setBroadcastProposalForCapture(shot.strip,shot.width,shot.master,shot.expanded);
+    auto img=preview.createComponentSnapshot(preview.getLocalBounds());
+    auto f=File::getCurrentWorkingDirectory().getChildFile("PulseStudio-Broadcast-"+String(shot.name)+"-"+String(w)+"x"+String(h)+".png");f.deleteFile();auto stream=f.createOutputStream();ok=stream!=nullptr&&png.writeImageToStream(img,*stream)&&ok;}
+   setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--capture-strip-styles")){MessageManager::callAsync([this]{
    // PH12: the three channel-strip alternatives (and the approved strip) on the same sample mixer for owner approval.
    Main preview(false);PNGImageFormat png;bool ok=preview.prepareMixerSampleForCapture()&&preview.prepareStripStyleSample();
    for(int width=0;width<3&&ok;++width)for(int st=0;st<=3;++st){preview.setSize(1360,800);preview.selectSidebarForCapture(0);preview.selectWorkspaceForCapture(2);preview.selectMonitorForCapture(1);

@@ -1,5 +1,12 @@
 # Changelog
 
+## Phase 12 Broadcast channel management and LIVE removal (branch `phase12-broadcast-channel-sync`, not merged)
+
+- PH12-BC (owner request): independent Broadcast channel management. Sync modes Independent, Auto Sync, Copy from Mixer and Selective Sync, saved per project; Add Channel, Import from Mixer, Channel Sync, Sync Settings, Unlink, Remove; stable ids, so repeated sync or import never duplicates; sync copies only existence, names, colours, order and initial input. Channels are added, removed and imported while audio runs (published at block boundaries, new channels muted, removals fade). Rename by double-click or menu, own Broadcast colours, status chips (SYNC / LINKED / BC ONLY / UNLINKED / NO SOURCE). Legacy projects keep the pre-Phase-12 behaviour. Report: `BROADCAST_CHANNEL_SYNC.md`.
+- PH12-LIVE (owner request): the global LIVE button and mode are removed. The engine runs as soon as the device is connected; the header shows Audio Engine Connected / Disconnected, Recording, Playing, Broadcast Armed, Broadcast Output Active, Routing Locked or Device Fault. Safety now comes from individual controls: output arming, routing lock, recording protection, and refusal of disruptive device or latency changes while the Broadcast output is armed (controlled engine restart for latency modes). "Allow live routing edits" is gone. Test assertions that encoded LIVE gating were converted (list in the report).
+- PH12-BM (owner request, pending approval): refined Broadcast strip (compact / standard / expanded) and three Program Master layouts (A console column 170 px, B meter-first 160 px, C section rail 180 px, each expandable), behind switches; the approved design stays the default. Captures: `--capture-broadcast-proposals`.
+- New native group `testBroadcastInventory` (110 in total).
+
 ## Phase 12 operator experience audit (branch `phase12-operator-audit`, not merged)
 
 - PH12-01: with the 10-minute per-bundle scan limit (PH11-01) a genuinely hung plugin could still be stopped, but Stop scan did not skip it, so the next scan waited on it again for up to 10 minutes, and the status line gave no sign of progress. The status now shows elapsed time against the limit (`2:13 of 10:00`) and, after 10 s, that Stop scan skips the plugin. Stop scan while a bundle is scanning adds it to the skipped list (`Stopped by operator after m:ss`); **Retry skipped** scans it again. Closing the window or losing insert access mid-scan stops without skipping. Covered by `testPluginScanning`.

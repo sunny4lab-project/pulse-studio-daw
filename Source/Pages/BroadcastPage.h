@@ -117,6 +117,7 @@ class BroadcastPage : public juce::Component {
   juce::Label title,peak,inputLabel,toLabel,panLabel;juce::ComboBox input,rightInput,destination;juce::TextButton edit{"Select"},solo{"Solo"},effects{"Inserts"};bool selected=false;std::function<void(int)> onSelect,onRemove,onEffects;std::function<void(int,juce::Rectangle<int>)> onSends;juce::StringArray inputNames;juce::Slider level,pan;juce::TextButton mute{"Mute"},lock{"Lock"};
   std::function<void(const juce::String&)> onChange;
   std::function<void(int,int)> onCommand;   // Phase 12 channel management: (index, command id)
+  int style=0;   // PH12 Broadcast strip proposal: 0 = approved strip, 1 = refined (pending owner approval)
   // Counterparts may carry their own Broadcast colour; Main's colour is never written from here.
   juce::Colour rowColour()const{const auto own=engine.broadcastOwnColour(index);return own?juce::Colour(own):getChannelColour(engine.broadcastChannel(index));}
   bool renameAllowed()const{return !(engine.broadcastSyncedRow(index)&&engine.broadcastSync.names);}
@@ -236,6 +237,8 @@ class BroadcastPage : public juce::Component {
    lock.setTooltip(c.broadcastLock.load()?"Automatic gain locked; click to release":"Lock this channel against automatic gain riding");
   }
   void resized()override{
+   if(style==1){resizedRefined();return;}
+   edit.setVisible(true);effects.setButtonText("Inserts");title.setFont(PulseTheme::font(12,true));inputLabel.setText("SOURCE",juce::dontSendNotification);
    auto r=getLocalBounds().reduced(8);r.removeFromTop(5);title.setBounds(r.removeFromTop(25));r.removeFromTop(3);
    inputLabel.setBounds(r.removeFromTop(14));input.setBounds(r.removeFromTop(25).reduced(0,1));rightInput.setBounds(r.removeFromTop(25).reduced(0,1));
    r.removeFromTop(3);toLabel.setBounds(r.removeFromTop(14));destination.setBounds(r.removeFromTop(25).reduced(0,1));
@@ -243,6 +246,23 @@ class BroadcastPage : public juce::Component {
    panLabel.setBounds(r.removeFromTop(12));pan.setBounds(r.removeFromTop(35).withSizeKeepingCentre(35,35));
    auto buttons=r.removeFromBottom(25);const int cell=buttons.getWidth()/3;mute.setBounds(buttons.removeFromLeft(cell).reduced(1,0));solo.setBounds(buttons.removeFromLeft(cell).reduced(1,0));lock.setBounds(buttons.reduced(1,0));
    peak.setBounds(r.removeFromBottom(18));r.removeFromTop(4);r.removeFromBottom(4);r.removeFromRight(26);level.setBounds(r);
+   shownAiState=-1;updateAiBadge();
+  }
+  // PH12 refined Broadcast strip (proposal, not the default): no Select button (the header selects), larger name,
+  // L/R source selectors side by side, bus and FX on one row, tighter spacing. Fader and meter are unchanged.
+  void resizedRefined(){
+   edit.setVisible(false);title.setFont(PulseTheme::font(13.5f,true));inputLabel.setText("SRC",juce::dontSendNotification);
+   const bool narrow=getWidth()<118;
+   auto r=getLocalBounds().reduced(6);r.removeFromTop(6);title.setBounds(r.removeFromTop(24));r.removeFromTop(1);
+   inputLabel.setBounds(r.removeFromTop(13));
+   {auto src=r.removeFromTop(23);if(narrow){input.setBounds(src.reduced(0,1));auto right=r.removeFromTop(23);rightInput.setBounds(right.reduced(0,1));}
+    else{input.setBounds(src.removeFromLeft(src.getWidth()*55/100).reduced(0,1));src.removeFromLeft(2);rightInput.setBounds(src.reduced(0,1));}}
+   r.removeFromTop(2);
+   {auto row=r.removeFromTop(23);toLabel.setBounds(row.removeFromLeft(26));if(effects.isVisible())effects.setBounds(row.removeFromRight(narrow?30:40).reduced(1,1));destination.setBounds(row.reduced(0,1));}
+   effects.setButtonText(narrow?"FX":"Inserts");
+   panLabel.setBounds(r.removeFromTop(11));pan.setBounds(r.removeFromTop(32).withSizeKeepingCentre(32,32));
+   auto buttons=r.removeFromBottom(24);const int cell=buttons.getWidth()/3;mute.setBounds(buttons.removeFromLeft(cell).reduced(1,0));solo.setBounds(buttons.removeFromLeft(cell).reduced(1,0));lock.setBounds(buttons.reduced(1,0));
+   peak.setBounds(r.removeFromBottom(16));r.removeFromTop(2);r.removeFromBottom(2);r.removeFromRight(26);level.setBounds(r);
    shownAiState=-1;updateAiBadge();
   }
 
@@ -436,6 +456,14 @@ private:
   if(loaded)log("Loaded "+juce::String(loaded)+" saved broadcast scene(s); recall is manual");
  }
  std::vector<int> shownOrder;
+ // PH12 proposals for owner approval (request "Broadcast Mixer Professional Interface Correction"). 0 = approved
+ // design, which stays the default until the owner picks: strip 1 = refined strip; width 0/1/2 = compact/standard/
+ // expanded; master 1/2/3 = Program Master layouts A/B/C, expanded = full controls.
+ int stripStyle=0,stripWidthMode=1,masterStyle=0;bool masterExpanded=false;
+public:
+ void setProposalStyles(int strip,int width,int master,bool expanded){stripStyle=strip;stripWidthMode=juce::jlimit(0,2,width);masterStyle=master;masterExpanded=expanded;
+  for(auto* row:rows){row->style=strip;row->resized();}programMaster.setLayoutStyle(master,expanded);resized();refresh();}
+private:
  // Phase 12 channel management (row menu and Channels menu). Every action is live-safe: nothing here detaches the
  // callback, and nothing writes a Main Mixer parameter.
  void channelCommand(int i,int id){
@@ -575,7 +603,7 @@ private:
   if(unchanged)for(int i=0;i<rows.size();++i)if(rows[i]->identity!=&e.broadcastChannel(i)){unchanged=false;break;}
   if(unchanged){if(e.broadcastAutomation.size()!=rows.size())syncAutomationLanes();return;}
   rows.clear(true);
-  for(int i=0;i<e.broadcastChannelCount();++i){auto* row=rows.add(new ChannelRow(e,mode,i,[this](const juce::String& text){log(text);}));row->onAiMenu=[this](int k){if(onAiMenu)onAiMenu(k);};bank.addAndMakeVisible(row);row->title.setText(nameAt(i),juce::dontSendNotification);row->onSelect=[this](int i){selectedIndex=i;refresh();};row->onEffects=[this](int i){if(e.isIndependentBroadcast(i)&&onTrackEffects)onTrackEffects(i-e.channelCount());};row->onSends=[this](int i,juce::Rectangle<int> anchor){openTrackSendLevels(i,anchor);};row->onRemove=[this](int i){channelCommand(i,25);};row->onCommand=[this](int i,int id){channelCommand(i,id);};row->onClearAutomation=[this](int i){e.broadcastAutomation.clear(i);log("Cleared broadcast automation on "+nameAt(i));};row->onEditAutomation=[this](int i){openLaneEditor(i+1);};}syncAutomationLanes();selectedIndex=juce::jlimit(0,std::max(0,rows.size()-1),selectedIndex);resized();}
+  for(int i=0;i<e.broadcastChannelCount();++i){auto* row=rows.add(new ChannelRow(e,mode,i,[this](const juce::String& text){log(text);}));row->onAiMenu=[this](int k){if(onAiMenu)onAiMenu(k);};bank.addAndMakeVisible(row);row->style=stripStyle;row->title.setText(nameAt(i),juce::dontSendNotification);row->onSelect=[this](int i){selectedIndex=i;refresh();};row->onEffects=[this](int i){if(e.isIndependentBroadcast(i)&&onTrackEffects)onTrackEffects(i-e.channelCount());};row->onSends=[this](int i,juce::Rectangle<int> anchor){openTrackSendLevels(i,anchor);};row->onRemove=[this](int i){channelCommand(i,25);};row->onCommand=[this](int i,int id){channelCommand(i,id);};row->onClearAutomation=[this](int i){e.broadcastAutomation.clear(i);log("Cleared broadcast automation on "+nameAt(i));};row->onEditAutomation=[this](int i){openLaneEditor(i+1);};}syncAutomationLanes();selectedIndex=juce::jlimit(0,std::max(0,rows.size()-1),selectedIndex);resized();}
  Snapshot captureSnapshot()const{
   Snapshot s;s.mode=mode.getSelectedId();s.profile=profile.getSelectedId();
   s.dedicatedOnly=e.independentBroadcast.size()>0;
@@ -711,7 +739,7 @@ public:
  }
  explicit BroadcastPage(Engine& engine):e(engine){setOpaque(true);
   addAndMakeVisible(programMaster);addAndMakeVisible(dock);dock.toBack();   // the page's EQ / compressor controls sit on top of the Processing section
-  programMaster.onRack=[this]{if(onEffects)onEffects();};
+  programMaster.onExpand=[this]{setProposalStyles(stripStyle,stripWidthMode,masterStyle,!masterExpanded);};programMaster.onRack=[this]{if(onEffects)onEffects();};
   programMaster.onProcessing=[this]{dock.show(BroadcastDock::processing);};
   programMaster.onOutputs=[this]{dock.show(BroadcastDock::outputs);};
   programMaster.onRecord=[this]{if(onRecordProgram)onRecordProgram();};
@@ -979,7 +1007,7 @@ public:
   {const auto logs=dock.logArea();for(auto* c:std::array<juce::Component*,2>{&showLog,&exportLog})c->setVisible(!logs.isEmpty());
    if(!logs.isEmpty()){auto a=logs;auto b=a.removeFromTop(26);showLog.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));exportLog.setBounds(b.reduced(1));}}
   auto console=r;
-  programMaster.setBounds(console.removeFromRight(std::min(compact?206:236,console.getWidth()/2)).reduced(1));masterPanel={};masterMeter={};
+  programMaster.setBounds(console.removeFromRight(std::min(masterStyle==0||masterExpanded?(compact?206:236):masterStyle==1?170:masterStyle==2?160:180,console.getWidth()/2)).reduced(1));masterPanel={};masterMeter={};
   for(auto* c:std::array<juce::Component*,9>{&masterTitle,&loudness,&peakInfo,&outputLabel,&outputPair,&masterGain,&masterMute,&note,&history})c->setVisible(false);
   if(logVisible&&!dock.logArea().isEmpty()){history.setVisible(true);history.setBounds(dock.logArea().withTrimmedTop(28));}
   route.setVisible(false);output.setVisible(false);
@@ -995,7 +1023,7 @@ public:
   if(automationMode.isVisible())automationMode.setBounds(bankHeader.removeFromRight(108).reduced(1));
   consoleHeading.setBounds(bankHeader.reduced(3));
   viewport.setVisible(!checks);viewport.setBounds(console);meterHelp.setVisible(checks);historyGraph=checks?console.withTrimmedBottom(38):juce::Rectangle<int>();if(checks)meterHelp.setBounds(console.removeFromBottom(34).reduced(4));
-  const int w=busView?106:136,h=rows.isEmpty()&&!busView?std::max(1,console.getHeight()):std::max(busView?280:420,console.getHeight()-12);const auto order=e.broadcastRows();const int count=busView?busRows.size():(int)order.size();bank.setSize(std::max(console.getWidth()-12,count*w+4),h);
+  const int w=busView?106:stripStyle==0?136:stripWidthMode==0?104:stripWidthMode==2?156:126,h=rows.isEmpty()&&!busView?std::max(1,console.getHeight()):std::max(busView?280:420,console.getHeight()-12);const auto order=e.broadcastRows();const int count=busView?busRows.size():(int)order.size();bank.setSize(std::max(console.getWidth()-12,count*w+4),h);
   for(auto* row:rows)row->setVisible(false);
   for(size_t k=0;k<order.size();++k)if(juce::isPositiveAndBelow(order[k],rows.size())){auto* row=rows[order[k]];row->setVisible(!busView);row->setBounds((int)k*w,0,w-3,h);}
   for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(busView);busRows[i]->setBounds(i*w,0,w-3,h);}
