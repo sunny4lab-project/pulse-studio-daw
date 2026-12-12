@@ -170,6 +170,21 @@ public:
  bool mixerShowsTimeline=false,arrangementShowsTimeline=true;
  TextButton arrangementToggle{"Stem playback"},arrangementMixerToggle{"Hide mixer"};bool arrangementUiConnected=false,showAlignedStems=false,arrangementMixerHidden=false;
  ~Main()override{stopTimer();musicInstrumentLookup()=nullptr;musicAudition()=nullptr;musicTempo()=nullptr;if(watchDevices)pulse::pluginsafety::endSession();if(timelineDialog!=nullptr){if(auto* p=dynamic_cast<TimelineEditor*>(timelineDialog->getContentComponent()))p->shutdown();timelineDialog->exitModalState(0);}if(trackDialog!=nullptr){if(auto* p=dynamic_cast<TrackControlPanel*>(trackDialog->getContentComponent()))p->shutdown();trackDialog->exitModalState(0);}e.trackRecorder.stop();}
+ // Sample inserts and two instrument channels for the strip-style captures (display only; nothing is processed).
+ struct SampleInsert final:AudioPluginInstance{String n;explicit SampleInsert(String name):AudioPluginInstance(BusesProperties().withInput("In",AudioChannelSet::stereo()).withOutput("Out",AudioChannelSet::stereo())),n(std::move(name)){}
+  const String getName()const override{return n;}void prepareToPlay(double,int)override{}void releaseResources()override{}void processBlock(AudioBuffer<float>&,MidiBuffer&)override{}double getTailLengthSeconds()const override{return 0;}
+  bool acceptsMidi()const override{return false;}bool producesMidi()const override{return false;}bool hasEditor()const override{return false;}AudioProcessorEditor* createEditor()override{return nullptr;}
+  int getNumPrograms()override{return 1;}int getCurrentProgram()override{return 0;}void setCurrentProgram(int)override{}const String getProgramName(int)override{return {};}void changeProgramName(int,const String&)override{}
+  void getStateInformation(MemoryBlock&)override{}void setStateInformation(const void*,int)override{}void fillInPluginDescription(PluginDescription& d)const override{d.name=n;d.pluginFormatName="Sample";}};
+ bool prepareStripStyleSample(){
+  if(watchDevices||strips.size()<11)return false;
+  auto put=[this](int ch,int slot,const char* n,bool bypassed){auto& x=e.channelInserts[(size_t)ch].slots[(size_t)slot];x.plugin=std::make_unique<SampleInsert>(n);x.bypass=bypassed;};
+  put(0,0,"Gate",false);put(0,1,"EQ 4-band",false);put(1,0,"EQ 4-band",false);put(1,1,"Compressor",true);put(3,0,"Bass Amp",false);put(7,0,"De-esser",false);e.masterInserts.slots[0].plugin=std::make_unique<SampleInsert>("Bus Glue");e.masterInserts.slots[0].bypass=false;put(7,1,"Compressor",false);put(7,2,"Vocal Reverb Send",false);
+  strips[4]->name.setText("Grand Piano",dontSendNotification);strips[4]->c.source=pulse::LiveInstrument::inputFor(0);strips[4]->c.rightSource=pulse::LiveInstrument::inputFor(0)+1;
+  strips[5]->name.setText("Warm Pad",dontSendNotification);strips[5]->c.source=pulse::LiveInstrument::inputFor(1);strips[5]->c.rightSource=pulse::LiveInstrument::inputFor(1)+1;
+  strips[10]->name.setText("Pastor Handheld Mic",dontSendNotification);for(int k:{4,5})strips[k]->instrumentName=[](int slot){return String(slot==0?"Grand Piano":"Warm Pad");};
+  for(auto* s:strips)s->refreshInserts();return true;}
+ void stripWidthForCapture(int w){narrowStrips.setToggleState(w==1,dontSendNotification);details.setToggleState(w==2,dontSendNotification);for(auto* s:strips)s->setDetailed(w==2);resized();}
  void narrowMixerForCapture(bool on){narrowStrips.setToggleState(on,dontSendNotification);if(on&&!strips.isEmpty())selectStrip(*strips[0]);resized();timerCallback();}
  void selectWorkspaceForCapture(int i){rackButton.setToggleState(false,dontSendNotification);masteringButton.setToggleState(false,dontSendNotification);workspaces.select(i==WorkspaceManager::count?13:i==WorkspaceManager::count+1?15:i);resized();timerCallback();}
  void reportLaunchSafety(const pulse::pluginsafety::LaunchReport& r){
@@ -1038,6 +1053,14 @@ bool testMainStereoMaster(){
    if(!near((float)r0->gain.getValue(),-3.f,.05f)||!near(r0->c.pan.load(),.4f,.01f)||r0->c.bus.load()!=5||!r1->c.mute.load()||!r1->mute.getToggleState())return (void)done(__LINE__);
    if(!near((float)busSliders[5].getValue(),-9.f,.05f)||!near((float)master.getValue(),-4.f,.05f)||!e.rackAt(0).slots[0].plugin||e.rackAt(0).slots[0].bypass.load())return (void)done(__LINE__);
   }();
+  // PH12 strip alternatives: every style shows the loaded insert by name with its bypass state, and a click on the
+  // light bypasses it through the rack panel; style 0 (approved) keeps the insert buttons.
+  if(ok&&!strips.isEmpty()){auto& rack=e.channelInserts[0];auto& x=rack.slots[2];x.plugin=std::make_unique<SampleInsert>("Strip Test EQ");x.bypass=false;
+   for(int st=1;st<=3;++st){setStripStyleForCapture(st);auto* s=strips[0];s->refreshInserts();s->inserts.open=true;s->inserts.refresh();
+    if(!s->inserts.isVisible()||s->fx.isVisible()||s->inserts.rows.size()<3||s->inserts.rows[2].name!="Strip Test EQ"||s->inserts.rows[2].state!=1){ok=fail(__LINE__);break;}}
+   if(ok){strips[0]->inserts.onBypass(2);if(!x.bypass.load()||(strips[0]->inserts.refresh(),strips[0]->inserts.rows[2].state!=2))ok=fail(__LINE__);}
+   setStripStyleForCapture(0);if(ok&&(strips[0]->inserts.isVisible()||!strips[0]->fx.isVisible()))ok=fail(__LINE__);
+   rackPanel.closeEditor();x.plugin.reset();x.bypass=false;}
   e.enabled=false;e.audioDeviceStopped();project.deleteFile();project.getSiblingFile(project.getFileName()+".bak").deleteFile();
   return ok;
  }
@@ -1969,7 +1992,13 @@ bool testMainStereoMaster(){
    if(target)target->repaint();
   });
  }
- void appendStrip(int i){auto* s=strips.add(new Strip(e.ch[i],i));s->displayRack=&e.channelInserts[i];s->refreshInserts();bank.addAndMakeVisible(s);s->onSelect=[this](Strip& t){selectStrip(t);};s->onAiMenu=[this](Strip& t){showAiChannelMenu(pulse::aimix::Target::FOH,strips.indexOf(&t));};s->onContext=[this](Strip& t){openTrackMenu(&t);};s->onFX=[this](Strip& t){selectStrip(t);workspaces.select(2);rackButton.setToggleState(true,dontSendNotification);rackPanel.selectChannel(strips.indexOf(&t));resized();};s->refreshInputs(activeInputs());for(int b=0;b<B;++b)s->group.changeItemText(b+1,customNames[b]);s->canArm=[this]{return e.canEditInserts();};s->routeGuard=[this]{return e.stripRouteGuard();};s->busLabel=[this](int b){return b>=0&&b<B&&customNames[b].isNotEmpty()?customNames[b]:busName(b);};s->instrumentName=[this](int k){auto& slot=e.instrumentSlot(k);return slot.loaded()?slot.name():String();};s->updateRoute();s->setDetailed(details.getToggleState());}
+ void appendStrip(int i){auto* s=strips.add(new Strip(e.ch[i],i));s->displayRack=&e.channelInserts[i];s->refreshInserts();bank.addAndMakeVisible(s);s->onSelect=[this](Strip& t){selectStrip(t);};s->onAiMenu=[this](Strip& t){showAiChannelMenu(pulse::aimix::Target::FOH,strips.indexOf(&t));};s->onContext=[this](Strip& t){openTrackMenu(&t);};s->onFX=[this](Strip& t){selectStrip(t);workspaces.select(2);rackButton.setToggleState(true,dontSendNotification);rackPanel.selectChannel(strips.indexOf(&t));resized();};s->refreshInputs(activeInputs());for(int b=0;b<B;++b)s->group.changeItemText(b+1,customNames[b]);s->canArm=[this]{return e.canEditInserts();};s->routeGuard=[this]{return e.stripRouteGuard();};s->busLabel=[this](int b){return b>=0&&b<B&&customNames[b].isNotEmpty()?customNames[b]:busName(b);};s->instrumentName=[this](int k){auto& slot=e.instrumentSlot(k);return slot.loaded()?slot.name():String();};
+  s->onInsertOpen=[this](Strip& t,int){if(t.onFX)t.onFX(t);};
+  s->onInsertBypass=[this](Strip& t,int k){rackPanel.toggleChannelBypass(strips.indexOf(&t),k);t.refreshInserts();};
+  s->onInsertEditor=[this](Strip& t,int k){if(!rackPanel.openChannelEditor(strips.indexOf(&t),k))if(t.onFX)t.onFX(t);};
+  s->updateRoute();s->setDetailed(details.getToggleState());s->setStyle(stripStyle);}
+ int stripStyle=0;   // PH12 channel-strip alternatives; 0 = approved strip until the owner picks one
+ void setStripStyleForCapture(int st){stripStyle=st;for(auto* s:strips)s->setStyle(st);for(auto* o:outputStrips)o->setStyle(st);resized();timerCallback();}
  void rebuildStrips(){strips.clear();for(int i=0;i<e.channelCount();++i)appendStrip(i);}
  void topologyChanged(){scenes.invalidate();inspector.refresh();rackPanel.refresh();resized();repaint();}
  void refreshBusNames(){for(int b=0;b<B;++b){busChoice.changeItemText(b+1,customNames[b]);for(auto* s:strips)s->group.changeItemText(b+1,customNames[b]);}}
@@ -2153,7 +2182,15 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
     Timer::callAfterDelay(1000,[this,m,out]{m->startUiProbe(out,[this](bool ok){setApplicationReturnValue(ok?0:1);quit();});});});return;}
   if(args.contains("--benchmark")){MessageManager::callAsync([this,args]{const auto r=pulse::bench::run(pulse::bench::parse(StringArray::fromTokens(args,true)));
    std::cout<<pulse::bench::summary(r)<<std::flush;File::getCurrentWorkingDirectory().getChildFile("PulseStudio-benchmark.json").replaceWithText(pulse::bench::toJson(r));
-   setApplicationReturnValue(r.failures.isEmpty()&&r.callbacks>0?0:1);quit();});return;}if(args.contains("--capture-ui-sizes")){MessageManager::callAsync([this,args]{
+   setApplicationReturnValue(r.failures.isEmpty()&&r.callbacks>0?0:1);quit();});return;}if(args.contains("--capture-strip-styles")){MessageManager::callAsync([this]{
+   // PH12: the three channel-strip alternatives (and the approved strip) on the same sample mixer for owner approval.
+   Main preview(false);PNGImageFormat png;bool ok=preview.prepareMixerSampleForCapture()&&preview.prepareStripStyleSample();
+   for(int width=0;width<3&&ok;++width)for(int st=0;st<=3;++st){preview.setSize(1360,800);preview.selectSidebarForCapture(0);preview.selectWorkspaceForCapture(2);preview.selectMonitorForCapture(1);
+    preview.stripWidthForCapture(width);preview.setStripStyleForCapture(st);
+    auto img=preview.createComponentSnapshot(preview.getLocalBounds());const char* w[]={"standard","compact","expanded"};
+    auto f=File::getCurrentWorkingDirectory().getChildFile("PulseStudio-Strip-"+String(st==0?"Approved":st==1?"A-Console":st==2?"B-StudioPlate":"C-Rail")+"-"+w[width]+".png");f.deleteFile();auto stream=f.createOutputStream();ok=stream!=nullptr&&png.writeImageToStream(img,*stream)&&ok;}
+   setApplicationReturnValue(ok?0:1);quit();});return;}
+ if(args.contains("--capture-ui-sizes")){MessageManager::callAsync([this,args]{
    // PH12 GUI acceptance: capture every workspace at operator screen sizes. The content area is the screen less a
    // 40 px taskbar and a 31 px native title bar (maximized window), e.g. --capture-ui-sizes 800x600,1366x768
    Main preview(false);PNGImageFormat png;bool ok=true;const auto list=StringArray::fromTokens(args.fromFirstOccurrenceOf("--capture-ui-sizes",false,false).trim().upToFirstOccurrenceOf(" ",false,false),",","");

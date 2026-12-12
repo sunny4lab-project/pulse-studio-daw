@@ -3,6 +3,7 @@
 #include "EnterpriseTheme.h"
 #include "VerticalStereoMeter.h"
 #include "InsertButton.h"
+#include "StripInserts.h"
 #include "RepaintGate.h"
 #include "ChromeCache.h"
 #include "StripParts.h"
@@ -12,12 +13,16 @@ class ConsoleOutputStrip : public juce::Component {
  bool isMaster()const{return bus<0;}pulse::RepaintGate meterGate;PulseMeter::Hold hold;
 public:
  std::function<void()> onFX,onRename;
+ // PH12 channel-strip alternatives (0 = approved strip): compact insert list instead of the insert buttons.
+ int style=0;pulse::strip::InsertList inserts;std::function<void(int)> onInsertBypass,onInsertEditor;
+ void setStyle(int st){style=juce::jlimit(0,3,st);inserts.style=style;inserts.open=style==1;inserts.rack=isMaster()?&e.masterInserts:&e.busInserts[(size_t)bus];inserts.setVisible(style>0);inserts.refresh();resized();repaint();}
  // Test hooks: run the same handlers a click or drag would.
  void setMuteForTest(bool v){mute.setToggleState(v,juce::dontSendNotification);mute.onClick();}
  void setSoloForTest(bool v){solo.setToggleState(v,juce::dontSendNotification);solo.onClick();}
  void setPanForTest(float v){pan.setValue(v,juce::sendNotificationSync);}
  void clickInsertForTest(){fx.onClick();}
  ConsoleOutputStrip(Engine& engine,int b,juce::Slider& slider):e(engine),bus(b),gain(slider){
+  addChildComponent(inserts);inserts.onOpenRack=[this](int){if(onFX)onFX();};inserts.onBypass=[this](int k){if(onInsertBypass)onInsertBypass(k);else if(onFX)onFX();inserts.refresh();};inserts.onEditor=[this](int k){if(onInsertEditor)onInsertEditor(k);else if(onFX)onFX();};inserts.onLayout=[this]{resized();repaint();};
   for(auto* c:std::array<juce::Component*,10>{&name,&panText,&pan,&mute,&solo,&fx,&gain,&peakReadout,&fx2,&fx3})addAndMakeVisible(c);
   name.setJustificationType(juce::Justification::centred);PulseTheme::style(name,11,true,juce::Colour(0xffd9e0e7));PulseTheme::style(peakReadout,12,true,juce::Colour(0xffc4f58a));peakReadout.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(),12.f,juce::Font::bold));peakReadout.setTooltip("Master output peak");peakReadout.setJustificationType(juce::Justification::centred);name.addMouseListener(this,false);panText.setJustificationType(juce::Justification::centred);PulseTheme::style(panText,10,false,PulseTheme::muted);
   gain.setSliderStyle(juce::Slider::LinearVertical);pulse::strip::styleFader(gain);gain.setTextBoxStyle(juce::Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);gain.setSkewFactorFromMidPoint(-12);gain.getProperties().set("pulseCompactFader",true);
@@ -25,7 +30,7 @@ public:
   mute.setClickingTogglesState(true);solo.setClickingTogglesState(true);solo.setEnabled(!isMaster());solo.setTooltip(isMaster()?"Master solo is not applicable":"Solo this bus in main and auxiliary bus mixes");mute.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xffa83240));mute.onClick=[this]{if(isMaster())e.masterMute=mute.getToggleState();else e.busMute[bus]=mute.getToggleState();};solo.onClick=[this]{if(!isMaster())e.busSolo[bus]=solo.getToggleState();};for(auto* button:{&fx,&fx2,&fx3})button->onClick=[this]{if(onFX)onFX();};
  }
  ~ConsoleOutputStrip()override{name.removeMouseListener(this);removeChildComponent(&gain);}
- void update(const juce::String& text){if(isMaster()){pulseRefreshInsertButton(fx,e.masterInserts,0);pulseRefreshInsertButton(fx2,e.masterInserts,1);pulseRefreshInsertButton(fx3,e.masterInserts,2);{const float db=juce::Decibels::gainToDecibels(std::max(e.masterLeft.load(),e.masterRight.load()),-100.f);const auto t=db<=-99.f?juce::String("-inf dBFS"):juce::String(db,1)+" dBFS";if(peakReadout.getText()!=t)peakReadout.setText(t,juce::dontSendNotification);}}else pulseRefreshInsertButton(fx,e.busInserts[(size_t)bus],0);if(name.getText()!=text)name.setText(text,juce::dontSendNotification);float p=isMaster()?0.f:e.busPan[bus].load();if(!pan.isMouseButtonDown())pan.setValue(p,juce::dontSendNotification);panText.setText(std::abs(p)<.01f?"C":juce::String(p<0?"L":"R")+juce::String((int)std::round(std::abs(p)*100)),juce::dontSendNotification);mute.setToggleState(isMaster()?e.masterMute.load():e.busMute[bus].load(),juce::dontSendNotification);solo.setToggleState(!isMaster()&&e.busSolo[bus].load(),juce::dontSendNotification);
+ void update(const juce::String& text){if(style>0){const int h=inserts.preferredHeight();if(inserts.refresh()&&h!=inserts.preferredHeight())resized();}if(isMaster()){pulseRefreshInsertButton(fx,e.masterInserts,0);pulseRefreshInsertButton(fx2,e.masterInserts,1);pulseRefreshInsertButton(fx3,e.masterInserts,2);{const float db=juce::Decibels::gainToDecibels(std::max(e.masterLeft.load(),e.masterRight.load()),-100.f);const auto t=db<=-99.f?juce::String("-inf dBFS"):juce::String(db,1)+" dBFS";if(peakReadout.getText()!=t)peakReadout.setText(t,juce::dontSendNotification);}}else pulseRefreshInsertButton(fx,e.busInserts[(size_t)bus],0);if(name.getText()!=text)name.setText(text,juce::dontSendNotification);float p=isMaster()?0.f:e.busPan[bus].load();if(!pan.isMouseButtonDown())pan.setValue(p,juce::dontSendNotification);panText.setText(std::abs(p)<.01f?"C":juce::String(p<0?"L":"R")+juce::String((int)std::round(std::abs(p)*100)),juce::dontSendNotification);mute.setToggleState(isMaster()?e.masterMute.load():e.busMute[bus].load(),juce::dontSendNotification);solo.setToggleState(!isMaster()&&e.busSolo[bus].load(),juce::dontSendNotification);
   // Lean UI: only the meter area repaints, and only when a meter segment changes.
   const float ml=isMaster()?e.masterLeft.load():e.busLeft[bus].load(),mr=isMaster()?e.masterRight.load():e.busRight[bus].load();hold.update(ml,mr);
   if(isShowing()){const auto area=meterArea();pulse::DisplaySignature s;PulseMeter::sign(s,area,ml,mr,hold);meterGate.repaintIfChanged(*this,s,area);}}
@@ -39,5 +44,10 @@ public:
   if(isMaster()&&peakReadout.isVisible()){auto rb=peakReadout.getBounds().reduced(3,3).toFloat();g.setColour(juce::Colour(0xff0b0e11));g.fillRoundedRectangle(rb,3.f);g.setColour(juce::Colour(0xff2b3138));g.drawRoundedRectangle(rb,3.f,1.f);}
   PulseMeter::drawStereoHold(g,meterArea(),isMaster()?e.masterLeft.load():e.busLeft[bus].load(),isMaster()?e.masterRight.load():e.busRight[bus].load(),hold);
  }
- void resized()override{auto r=getLocalBounds().reduced(4);r.removeFromTop(1);name.setBounds(r.removeFromTop(22));r.removeFromTop(4);const bool masterView=isMaster();pan.setVisible(!masterView);panText.setVisible(!masterView);solo.setVisible(!masterView);peakReadout.setVisible(masterView);fx2.setVisible(masterView&&getHeight()>=235);fx3.setVisible(masterView&&getHeight()>=285);if(masterView){peakReadout.setBounds(r.removeFromTop(27));fx.setBounds(r.removeFromTop(20).reduced(1));if(fx2.isVisible())fx2.setBounds(r.removeFromTop(20).reduced(1));if(fx3.isVisible())fx3.setBounds(r.removeFromTop(20).reduced(1));}else{fx.setBounds(r.removeFromTop(20).reduced(1));pan.setBounds(r.removeFromTop(24));panText.setBounds(r.removeFromTop(13));}auto buttons=r.removeFromBottom(21);mute.setBounds(masterView?buttons.reduced(1):buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));if(!masterView)solo.setBounds(buttons.reduced(1));r.removeFromRight(18);gain.setBounds(r);}
+ void resized()override{auto r=getLocalBounds().reduced(4);r.removeFromTop(1);name.setBounds(r.removeFromTop(22));r.removeFromTop(4);const bool masterView=isMaster();
+  if(style>0){for(auto* b:{&fx,&fx2,&fx3}){b->setVisible(false);b->setBounds(0,0,0,0);}pan.setVisible(!masterView);panText.setVisible(!masterView);solo.setVisible(!masterView);peakReadout.setVisible(masterView);
+   if(masterView)peakReadout.setBounds(r.removeFromTop(27));inserts.setBounds(r.removeFromTop(inserts.preferredHeight()));r.removeFromTop(2);
+   if(!masterView){pan.setBounds(r.removeFromTop(24));panText.setBounds(r.removeFromTop(13));}
+   auto buttons=r.removeFromBottom(21);mute.setBounds(masterView?buttons.reduced(1):buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));if(!masterView)solo.setBounds(buttons.reduced(1));r.removeFromRight(18);gain.setBounds(r);return;}
+  fx.setVisible(true);pan.setVisible(!masterView);panText.setVisible(!masterView);solo.setVisible(!masterView);peakReadout.setVisible(masterView);fx2.setVisible(masterView&&getHeight()>=235);fx3.setVisible(masterView&&getHeight()>=285);if(masterView){peakReadout.setBounds(r.removeFromTop(27));fx.setBounds(r.removeFromTop(20).reduced(1));if(fx2.isVisible())fx2.setBounds(r.removeFromTop(20).reduced(1));if(fx3.isVisible())fx3.setBounds(r.removeFromTop(20).reduced(1));}else{fx.setBounds(r.removeFromTop(20).reduced(1));pan.setBounds(r.removeFromTop(24));panText.setBounds(r.removeFromTop(13));}auto buttons=r.removeFromBottom(21);mute.setBounds(masterView?buttons.reduced(1):buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));if(!masterView)solo.setBounds(buttons.reduced(1));r.removeFromRight(18);gain.setBounds(r);}
 };
