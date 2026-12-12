@@ -1,4 +1,5 @@
 #pragma once
+#include "OutputTargetPicker.h"
 // Broadcast Control lower dock: Output Manager, Control Room, Processing, Signal flow and Diagnostics.
 // Collapsible; the header always shows destination and monitoring status. Message thread only; update() at 15 Hz.
 // Nothing here processes audio: every control writes an existing Engine atomic or calls an Engine setter.
@@ -25,7 +26,7 @@ public:
   name.setTooltip("Destination name (double-click to rename)");name.onTextChange=[this]{auto t=name.getText().trim().substring(0,40);if(t.isEmpty())t="Broadcast "+juce::String(d+1);e.destinations[(size_t)d].name=t;name.setText(t,juce::dontSendNotification);};
   PulseTheme::style(device,10,false,PulseTheme::muted);PulseTheme::style(status,10,false,PulseTheme::muted);
   route.setTooltip(d==0?"Broadcast 1 output pair (AUX 1). Change with audio stopped.":"Output pair for this copy of the finished programme. Change with audio stopped.");
-  route.onChange=[this]{const int id=route.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(d==0?1:1+pulse::auxMixCount+d-1,pair);const bool ok=d==0?e.setOutputPair(1,pair):e.setBroadcastCopyPair(d-1,pair);
+  route.onChange=[this]{if(pulse::ioui::intercept(route,e,d==0?1:1+pulse::auxMixCount+d-1,pair()))return;const int id=route.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(d==0?1:1+pulse::auxMixCount+d-1,pair);const bool ok=d==0?e.setOutputPair(1,pair):e.setBroadcastCopyPair(d-1,pair);
    refresh();if(!ok)status.setText(why.isNotEmpty()?why:juce::String("That output cannot be used"),juce::dontSendNotification);};
   mono.setClickingTogglesState(true);mono.setTooltip("Fold the programme to mono on both channels of this destination");mono.onClick=[this]{e.destinations[(size_t)d].mono=mono.getToggleState();refresh();};
   trim.setSliderStyle(juce::Slider::LinearHorizontal);trim.setRange(-60,0,.1);trim.setTextBoxStyle(juce::Slider::TextBoxRight,false,50,18);trim.setTextValueSuffix(" dB");trim.setDoubleClickReturnValue(true,0);
@@ -59,12 +60,10 @@ public:
   if(!name.isBeingEdited()&&name.getText()!=x.name)name.setText(x.name,juce::dontSendNotification);
   auto* dev=e.devices.getCurrentAudioDevice();const auto outs=e.activeChannelNames(false);const int p=pair();
   juce::String where=dev?dev->getTypeName()+" | "+dev->getName():juce::String("No audio device");
-  if(p>=0)where<<" | "<<(2*p+1<outs.size()?outs[2*p]+" / "+outs[2*p+1]:"Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+" (not on device)");
+  if(p>=0)where<<" | "<<(pulse::io::isCustom(p)?pulse::ioui::label(e,p,outs):2*p+1<outs.size()?outs[2*p]+" / "+outs[2*p+1]:"Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+" (not on device)");
   device.setText(where,juce::dontSendNotification);
-  if(outs!=lastOutputs||route.getNumItems()==0){lastOutputs=outs;route.clear(juce::dontSendNotification);route.addItem("Not routed",1);
-   const auto labels=Engine::pairLabels(outs);for(int i=0;i<labels.size();++i)route.addItem(labels[i],i+2);}
-  const int id=p+2;if(p>=0&&route.indexOfItemId(id)<0)route.addItem("Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+" (unavailable)",id);
-  route.setSelectedId(p<0?1:id,juce::dontSendNotification);route.setEnabled(e.canEditInserts());
+  if(const auto k=pulse::ioui::key(outs,e);k!=lastOutputs||route.getNumItems()==0){lastOutputs=k;pulse::ioui::fill(route,e,outs,"Not routed");}
+  if(!route.isPopupActive())pulse::ioui::select(route,e,p,outs);route.setEnabled(e.canEditInserts());
   mono.setToggleState(x.mono.load(),juce::dontSendNotification);mono.setButtonText(x.mono.load()?"Mono":"Stereo");
   mute.setToggleState(x.mute.load(),juce::dontSendNotification);
   const float g=d==0?x.trim.load():e.broadcastCopyGain[(size_t)d-1].load();if(!trim.isMouseButtonDown())trim.setValue(juce::Decibels::gainToDecibels(g,-60.f),juce::dontSendNotification);
@@ -106,7 +105,7 @@ public:
   for(int s=0;s<pulse::cr::slotCount;++s){addAndMakeVisible(outCaption[s]);addAndMakeVisible(outBox[s]);addAndMakeVisible(routeLabel[s]);PulseTheme::style(routeLabel[s],9,false,PulseTheme::muted);
    outCaption[s].setText(s==pulse::cr::headphones?"Phones":juce::String("Speaker ")+juce::String::charToString((juce::juce_wchar)('A'+s)),juce::dontSendNotification);PulseTheme::style(outCaption[s],10,false,PulseTheme::muted);
    outBox[s].setTooltip(s==pulse::cr::headphones?"Dedicated headphone pair: own level and mute; always carries the cue.":"Control-room speaker pair. Any pair not used by FOH, an AUX, a Broadcast destination or another Control Room output.");
-   outBox[s].onChange=[this,s]{const int pair=outBox[s].getSelectedId()-2;if(!e.setControlRoomPair(s,pair))note="That pair is in use or not on this device";else note.clear();refresh();};}
+   outBox[s].onChange=[this,s]{if(pulse::ioui::intercept(outBox[s],e,-1-s,e.controlRoomPair(s)))return;const int pair=outBox[s].getSelectedId()-2;if(!e.setControlRoomPair(s,pair))note="That pair is in use or not on this device";else note.clear();refresh();};}
   for(int s=0;s<=pulse::cr::speakerCount;++s){auto* b=speakerButtons.add(new juce::TextButton(s<pulse::cr::speakerCount?juce::String::charToString((juce::juce_wchar)('A'+s)):juce::String("Off")));addAndMakeVisible(b);
    b->setClickingTogglesState(true);b->setRadioGroupId(7303);b->setTooltip(s<pulse::cr::speakerCount?"Play speaker set "+b->getButtonText():"Speakers off (headphones stay on)");
    b->onClick=[this,s]{e.selectSpeaker(s<pulse::cr::speakerCount?s:-1);refresh();};}
@@ -148,9 +147,9 @@ public:
  bool returnPresent()const{return bcdock::present(std::max(e.returnPeakL.load(),e.returnPeakR.load()));}
  void refresh(){
   const auto outs=e.activeChannelNames(false),ins=e.activeChannelNames(true);
-  if(outs!=lastOutputs||outBox[0].getNumItems()==0){lastOutputs=outs;for(auto& b:outBox){b.clear(juce::dontSendNotification);b.addItem("Off",1);for(int i=0;i+1<outs.size();i+=2)b.addItem(outs[i]+" / "+outs[i+1],i/2+2);}}
+  if(const auto k=pulse::ioui::key(outs,e);k!=lastOutputs||outBox[0].getNumItems()==0){lastOutputs=k;for(auto& b:outBox)pulse::ioui::fill(b,e,outs,"Off",true);}
   for(int s=0;s<pulse::cr::slotCount;++s){const int p=e.controlRoomPair(s);auto& b=outBox[s];
-   if(p>=0&&b.indexOfItemId(p+2)<0)b.addItem("Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+" (unavailable)",p+2);b.setSelectedId(p+2,juce::dontSendNotification);
+   if(!b.isPopupActive())pulse::ioui::select(b,e,p,outs);
    const auto rt=e.controlRoomRoute(s);routeLabel[s].setText(rt==pulse::cr::Route::ready?"Ready":rt==pulse::cr::Route::off?"-":rt==pulse::cr::Route::conflict?"In use":rt==pulse::cr::Route::noDevice?"No device":"Missing",juce::dontSendNotification);
    routeLabel[s].setTooltip(pulse::cr::routeText(rt));
    routeLabel[s].setColour(juce::Label::textColourId,rt==pulse::cr::Route::ready?juce::Colour(0xff4ade80):rt==pulse::cr::Route::off?PulseTheme::muted:juce::Colour(0xfff59e0b));}

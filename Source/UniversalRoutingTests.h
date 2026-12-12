@@ -3,6 +3,8 @@
 // Every device here is a virtual driver (DeviceChannelTests.h) pumped through the real AudioDeviceManager -> Engine
 // callback path with packed buffers, as drivers deliver them. Nothing here is a physical hardware result.
 #include "DeviceCountTests.h"
+#include "Pages/OutputTargetPicker.h"
+#include "Pages/ChannelSelectionPanel.h"
 #include <chrono>
 
 namespace pulse {
@@ -293,7 +295,62 @@ inline bool testUniversalRouting() {
     log("loopbacks from Out 10 (custom target) back to a channel feeding Main are refused");
   }
 
-  // 9. CPU: 256-in / 256-out callback cost with 32 strips, versus 2/2 (simulated device, this machine).
+  // 9. Operator interface: one Device selector on single-driver backends, aliases and device type in Channels..., the
+  //    custom output picker and the shared output list.
+  {
+    Rig rig({{"Console 16", 16, 16, {}}}, {{"Network Bridge 64", 64, 64, {}}});
+    auto &e = *rig.e;
+    {
+      DeviceConnectPanel panel(e);
+      if (!panel.selectForTest(sharedType, "", "Network Bridge 64") || panel.inputSelectorEnabled() || !panel.sharedDeviceNoteShown() || panel.deviceLabelForTest() != "Device")
+        return fail(__LINE__);
+      if (!panel.statusText().contains("[NETWORK]"))
+        return fail(__LINE__);
+      if (!panel.selectForTest(separateType, "Console 16", "Console 16") || !panel.inputSelectorEnabled() || panel.sharedDeviceNoteShown() || panel.deviceLabelForTest() != "Output")
+        return fail(__LINE__);
+    }
+    if (!oneStrip(e, 0) || rig.openMasks(separateType, "Console 16", "Console 16", first(16), first(8)).isNotEmpty() || !clearAux(e))
+      return fail(__LINE__);
+    {
+      ChannelSelectionPanel channels(e);
+      channels.toggleOutput(12); // pending change survives a rename
+      if (!channels.setAlias(false, 3, "Wedge L") || !channels.rowTextForTest(false, 3).contains("Wedge L") || !channels.rowTextForTest(false, 3).contains("Line Out 4") ||
+          !channels.outputSelection()[12] || !channels.canApply())
+        return fail(__LINE__);
+      channels.setKindForTest(false, (int)io::Kind::virtualDevice);
+      if (e.deviceKind(false) != io::Kind::virtualDevice)
+        return fail(__LINE__);
+      channels.setKindForTest(false, -1);
+      if (e.deviceKind(false) != io::Kind::physical)
+        return fail(__LINE__);
+    }
+    {
+      if (!e.setOutputPair(1, 1))
+        return fail(__LINE__); // AUX 1 on Out 3/4
+      ioui::Picker picker(e, 0, e.masterPair.load());
+      picker.chooseForTest(3, 6);
+      if (picker.canUseForTest() || !picker.hintForTest().contains("Output 4"))
+        return fail(__LINE__);
+      picker.chooseForTest(4, 12);
+      if (!picker.canUseForTest() || !picker.hintForTest().contains("not enabled"))
+        return fail(__LINE__); // Out 13 exists but is disabled: allowed, and said so
+      int chosen = -1;
+      picker.onChosen = [&chosen](int p) { chosen = p; };
+      picker.chooseForTest(6, -1);
+      picker.confirmForTest();
+      if (!io::isCustom(chosen) || e.pairTarget(chosen) != io::Target{6, -1} || !e.setOutputPair(0, chosen))
+        return fail(__LINE__);
+      juce::ComboBox box;
+      const auto outs = e.activeChannelNames(false);
+      ioui::fill(box, e, outs, "No output (internal only)");
+      ioui::select(box, e, e.masterPair.load(), outs);
+      if (box.indexOfItemId(ioui::pickerId) < 0 || !box.getText().startsWith("Out 7 (mono)") || box.indexOfItemId(ioui::idFor(1)) < 0 || !box.getItemText(2).contains("Wedge L"))
+        return fail(__LINE__);
+    }
+    log("one Device selector (no disabled input box) on single-driver backends with a [NETWORK] tag; aliases and device type in Channels...; custom output picker refuses Out 4 (AUX 1), accepts disabled Out 13 with a note, and sets Main to mono Out 7");
+  }
+
+  // 10. CPU: 256-in / 256-out callback cost with 32 strips, versus 2/2 (simulated device, this machine).
   {
     auto cost = [](int n) {
       Rig rig({{"Bench", n, n, {}}});

@@ -1,4 +1,5 @@
 #pragma once
+#include "OutputTargetPicker.h"
 // Main Stereo Master: the FOH master section beside the Mixer's pinned master strip.
 // It adds no DSP and owns no audio state: the fader drives the same master slider as the strip, mute is the same
 // engine mute, and processing controls write the existing master limiter settings. Message thread only.
@@ -40,7 +41,7 @@ public:
   rack.setTooltip("Open the Main master insert rack");rack.onClick=[this]{if(onRack)onRack();};
   mastering.setTooltip("Open the Mastering workspace");mastering.onClick=[this]{if(onMastering)onMastering();};
   output.setTooltip("Main output pair, or No output (Main is still mixed, metered and recorded internally). Change with audio stopped; a pair used by an AUX, Broadcast destination or the monitor is refused.");
-  output.onChange=[this]{const int id=output.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(0,pair);if(!e.setOutputPair(0,pair))note=why.isNotEmpty()?why:juce::String("That output cannot be used");else note.clear();update();};
+  output.onChange=[this]{if(pulse::ioui::intercept(output,e,0,e.masterPair.load()))return;const int id=output.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(0,pair);if(!e.setOutputPair(0,pair))note=why.isNotEmpty()?why:juce::String("That output cannot be used");else note.clear();update();};
   update();
  }
  void update(){
@@ -60,8 +61,8 @@ public:
   {juce::String t="Inserts: ";int n=0;for(size_t k=0;k<e.masterInserts.slots.size();++k){const auto& slot=e.masterInserts.slots[k];if(!slot.plugin)continue;t<<(n++?", ":"")<<slot.plugin->getName()<<(slot.bypass.load()?" (bypassed)":"");}
    inserts.setText(n?t:"Inserts: none",juce::dontSendNotification);}
   const auto outs=e.activeChannelNames(false);
-  if(outs!=lastOutputs||output.getNumItems()==0){lastOutputs=outs;output.clear(juce::dontSendNotification);output.addItem("No output (internal only)",1);const auto labels=Engine::pairLabels(outs);for(int k=0;k<labels.size();++k)output.addItem(labels[k],k+2);}
-  const int p=e.masterPair.load(),pid=p<0?1:p+2;if(output.indexOfItemId(pid)<0)output.addItem("Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+(dev?" (not on device)":""),pid);output.setSelectedId(pid,juce::dontSendNotification);output.setEnabled(e.canEditInserts());
+  if(const auto k=pulse::ioui::key(outs,e);k!=lastOutputs||output.getNumItems()==0){lastOutputs=k;pulse::ioui::fill(output,e,outs,"No output (internal only)");}
+  if(!output.isPopupActive())pulse::ioui::select(output,e,e.masterPair.load(),outs);output.setEnabled(e.canEditInserts());
   {const float now=e.limiterReduction.load();if(now>=grHold){grHold=now;grTicks=15;}else if(grTicks>0)--grTicks;else grHold=std::max(now,grHold-1.f);}
   const double fs=std::max(8000.0,e.rate.load());const int pdc=e.compensated.load()?e.alignmentSamples.load():0,rackLat=std::max(0,e.masterInserts.latency(true));
   const int deviceOut=dev?dev->getOutputLatencyInSamples():0;

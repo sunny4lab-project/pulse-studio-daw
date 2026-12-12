@@ -1,4 +1,5 @@
 #pragma once
+#include "OutputTargetPicker.h"
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
 class OutputMixPage : public Component {
@@ -10,8 +11,8 @@ class OutputMixPage : public Component {
  // Additional broadcast destinations: copies of the AUX 1 broadcast output on further pairs.
  std::array<ComboBox,Engine::broadcastCopyCount> copyRoute;std::array<Slider,Engine::broadcastCopyCount> copyLevel;std::array<TextButton,Engine::broadcastCopyCount> copyArm;std::array<Label,Engine::broadcastCopyCount> copyHeading,copyStatus;
  int selectedBus() const {return jlimit(0,B-1,bus.getSelectedId()-1);}
- void updateRoute(ComboBox& box,int mix,int pair,const StringArray& outputs,bool rebuild){const auto labels=Engine::pairLabels(outputs);if(rebuild){box.clear(dontSendNotification);box.addItem(mix==0?"No output (internal only)":"Disabled",1);for(int i=0;i<labels.size();++i)box.addItem(labels[i],i+2);}if(pair>=labels.size()&&pair>=0&&box.indexOfItemId(pair+2)<0)box.addItem("Pair "+String(pair+1)+" (unavailable)",pair+2);box.setSelectedId(pair+2,dontSendNotification);}
- void routeChanged(int mix,ComboBox& box){const int id=box.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(mix,pair);if(!e.setOutputPair(mix,pair)){lastRefusal=why.isNotEmpty()?why:String("Select an available, unused pair while audio is stopped.");if(!quietRefusals)AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Output route",lastRefusal);}else lastRefusal.clear();refresh();}
+ void updateRoute(ComboBox& box,int mix,int pair,const StringArray& outputs,bool rebuild){if(rebuild)pulse::ioui::fill(box,e,outputs,mix==0?"No output (internal only)":"Disabled");if(!box.isPopupActive())pulse::ioui::select(box,e,pair,outputs);}
+ void routeChanged(int mix,ComboBox& box){if(pulse::ioui::intercept(box,e,mix,mix==0?e.masterPair.load():e.auxPair[(size_t)mix-1].load()))return;const int id=box.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(mix,pair);if(!e.setOutputPair(mix,pair)){lastRefusal=why.isNotEmpty()?why:String("Select an available, unused pair while audio is stopped.");if(!quietRefusals)AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Output route",lastRefusal);}else lastRefusal.clear();refresh();}
  String lastRefusal;bool quietRefusals=false;
  void syncSends(){for(int a=0;a<pulse::auxMixCount;++a)send[a].setValue(Decibels::gainToDecibels(e.getAuxSend(selectedBus(),a),-60.f),dontSendNotification);}
 public:
@@ -35,7 +36,7 @@ public:
    for(auto* x:std::array<Component*,5>{&copyHeading[c],&copyStatus[c],&copyRoute[c],&copyLevel[c],&copyArm[c]})addAndMakeVisible(x);
    copyHeading[c].setText("BROADCAST "+String(c+2),dontSendNotification);PulseTheme::style(copyHeading[c],12,true);PulseTheme::style(copyStatus[c],11,false,PulseTheme::muted);
    copyHeading[c].setTooltip("Copy of the broadcast output (AUX 1, after A/V delay and limiter) on another pair, e.g. a stream encoder or recorder. Never carries FOH.");
-   copyRoute[c].onChange=[this,c]{if(!e.setBroadcastCopyPair(c,copyRoute[c].getSelectedId()-2))AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Output route","Select an available, unused pair while audio is stopped.");refresh();};
+   copyRoute[c].onChange=[this,c]{if(pulse::ioui::intercept(copyRoute[c],e,1+pulse::auxMixCount+c,e.broadcastCopyPair[(size_t)c].load()))return;if(!e.setBroadcastCopyPair(c,copyRoute[c].getSelectedId()-2))AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Output route","Select an available, unused pair while audio is stopped.");refresh();};
    copyLevel[c].setSliderStyle(Slider::LinearHorizontal);copyLevel[c].setRange(-60,0,.1);copyLevel[c].setTextBoxStyle(Slider::TextBoxRight,false,57,20);copyLevel[c].setTextValueSuffix(" dB");copyLevel[c].setTooltip("Destination level");
    copyLevel[c].onValueChange=[this,c]{e.broadcastCopyGain[(size_t)c]=Decibels::decibelsToGain((float)copyLevel[c].getValue(),-60.f);};
    copyArm[c].setColour(TextButton::buttonOnColourId,Colour(0xff17665b));
@@ -43,7 +44,7 @@ public:
   syncSends();refresh();
  }
  void refresh(){for(int b=0;b<B;++b){auto n=names[b].isEmpty()?busName(b):names[b];if(bus.getItemText(b)!=n)bus.changeItemText(b+1,n);}
-  bool live=e.enabled.load()&&!e.deviceFault.load(),locked=!e.canEditRouting();bus.setEnabled(!locked);auto outputs=e.activeChannelNames(false);bool rebuild=outputs!=lastOutputs||masterRoute.getNumItems()==0;lastOutputs=outputs;updateRoute(masterRoute,0,e.masterPair.load(),outputs,rebuild);masterRoute.setEnabled(!locked);
+  bool live=e.enabled.load()&&!e.deviceFault.load(),locked=!e.canEditRouting();bus.setEnabled(!locked);auto outputs=e.activeChannelNames(false);const auto outputKey=pulse::ioui::key(outputs,e);bool rebuild=outputKey!=lastOutputs||masterRoute.getNumItems()==0;lastOutputs=outputKey;updateRoute(masterRoute,0,e.masterPair.load(),outputs,rebuild);masterRoute.setEnabled(!locked);
   for(int a=0;a<pulse::auxMixCount;++a){bool armed=e.auxArmed[a].load(),available=e.auxAvailable[a].load();updateRoute(routes[a],a+1,e.auxPair[a].load(),outputs,rebuild);routes[a].setEnabled(!locked);
    arm[a].setButtonText(armed?"Disarm":available?"Arm":"Unavailable");arm[a].setToggleState(armed,dontSendNotification);arm[a].setEnabled(armed||(live&&available));
    send[a].setEnabled(!armed);level[a].setEnabled(!armed);
