@@ -49,6 +49,15 @@ inline bool testPluginScanning(Engine& e){
   const auto request=browser.requestDirForTest();if(!request.isDirectory()||!PluginBrowser::pendingMarkerForTest().exists())return fail(__LINE__);
   browser.cancelForTest();
   if(browser.scanningForTest()||browser.childRunningForTest()||request.exists()||PluginBrowser::pendingMarkerForTest().exists())return fail(__LINE__);
+  // PH12: Stop scan skips the bundle it interrupted, so the next scan does not wait on a hung plugin again.
+  {bool stopped=false;for(auto& f:browser.failuresForTest())stopped|=f.startsWith(hang)&&f.contains("Stopped by operator");
+   if(!stopped||!browser.libraryForTest().getBlacklistedFiles().contains(hang))return fail(__LINE__);}
+  // Closing the window or losing insert access mid-scan stops without skipping the plugin.
+  if(!browser.scanFilesForTest({hang},30000))return fail(__LINE__);
+  for(int k=0;k<100&&!browser.childRunningForTest();++k){browser.pumpForTest();Thread::sleep(10);}
+  if(!browser.childRunningForTest())return fail(__LINE__);
+  browser.shutdownForTest();
+  if(browser.scanningForTest()||browser.childRunningForTest()||browser.libraryForTest().getBlacklistedFiles().contains(hang))return fail(__LINE__);
   // A scan could start again at once (no stale owner).
   if(!browser.scanFilesForTest({good},5000)||!run(browser,30))return fail(__LINE__);
  }

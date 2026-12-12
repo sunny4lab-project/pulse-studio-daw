@@ -1,5 +1,10 @@
 # Changelog
 
+## Phase 12 operator experience audit (branch `phase12-operator-audit`, not merged)
+
+- PH12-01: with the 10-minute per-bundle scan limit (PH11-01) a genuinely hung plugin could still be stopped, but Stop scan did not skip it, so the next scan waited on it again for up to 10 minutes, and the status line gave no sign of progress. The status now shows elapsed time against the limit (`2:13 of 10:00`) and, after 10 s, that Stop scan skips the plugin. Stop scan while a bundle is scanning adds it to the skipped list (`Stopped by operator after m:ss`); **Retry skipped** scans it again. Closing the window or losing insert access mid-scan stops without skipping. Covered by `testPluginScanning`.
+- PH12-02: on an 800x600 screen (maximized work area about 800x529) pages were laid out into about 390 px and clipped or overlapped their own controls (Audio Devices output channels and connection status, Routing Matrix empty state over the crosspoint banner, Broadcast Program Master fader over its labels, AI Control Room hint under its text box, Live, Snapshots and Mastering footers). Below a 500 px work area the page now keeps 500 px and scrolls vertically (scroll bar and mouse wheel) under the fixed header, rail and status bar. 864x648 and larger are laid out exactly as before. Covered by `testWorkspaceNavigation`; `--capture-ui-sizes 800x600,1366x768,...` captures every workspace at screen sizes (and the scrolled end where a page scrolls).
+
 ## Phase 11 hardware qualification (branch `claude/project-thread-bh6e9d`, not merged)
 
 - PH11-01: the plugin scan gave each bundle 90 s, but a large shell bundle needs longer. On the show PC WaveShell1-VST3 16.7 lists 716 Waves plugins and its helper takes about 253 s, so every scan marked it Timed out and none of its plugins could be used. The per-bundle limit is now 10 minutes; Stop scan still ends a helper at once.

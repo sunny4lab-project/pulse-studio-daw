@@ -29,7 +29,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  struct Candidate{juce::String format,path;};
  std::vector<Candidate> queue;size_t nextCandidate=0;
  std::unique_ptr<juce::ChildProcess> child;juce::File requestDir;
- juce::String currentPath;double startedAt=0;bool discovering=false,scanning=false,instruments=false;
+ juce::String currentPath,progressText;double startedAt=0;int shownSeconds=-1;bool discovering=false,scanning=false,instruments=false;
  inline static PluginBrowser* scanOwner=nullptr;
  // A shell bundle can hold hundreds of plugins: on the show PC WaveShell1-VST3 16.7 lists 716 and its helper takes
  // about 253 s (PH11-01), so 90 s timed it out and skipped every plugin in it. A hung helper is still ended at the
@@ -106,10 +106,17 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
   if(currentPath.isNotEmpty()){known.addToBlacklist(currentPath);failures.add(currentPath+" | "+reason);persist();pedal().deleteFile();}
   else failures.add("Discovery | "+reason);
  }
- void finish(bool cancelled=false){
+ static juce::String clock(int secs){return juce::String(secs/60)+":"+juce::String(secs%60).paddedLeft('0',2);}
+ void finish(bool cancelled=false,bool byOperator=false){
+  // PH12: Stop scan while a bundle helper is running skips that bundle, so a genuinely hung plugin is not scanned
+  // (and waited on for up to 10 minutes) again by the next scan. Retry skipped brings it back.
+  juce::String stoppedPath;
+  if(byOperator&&!discovering&&child!=nullptr&&child->isRunning()&&currentPath.isNotEmpty()){
+   stoppedPath=currentPath;markFailed("Stopped by operator after "+clock((int)((juce::Time::getMillisecondCounterHiRes()-startedAt)/1000.0))+"; use Retry skipped to scan it again");
+  }
   stopTimer();cleanupChild();if(scanOwner==this){pedal().deleteFile();scanOwner=nullptr;}currentPath.clear();scanning=false;discovering=false;known.scanFinished();persist();updateList(true);
   if(!failures.isEmpty())directory().getChildFile("plugin-scan-failures.txt").appendText(failures.joinIntoString("\n")+"\n");
-  status.setText((cancelled?juce::String("Stopped. "):juce::String("Finished. "))+juce::String(known.getNumTypes())+" discovered | "+juce::String(known.getBlacklistedFiles().size())+" skipped | "+juce::String(failures.size())+" failures. See plugin-scan-failures.txt.",juce::dontSendNotification);
+  status.setText((cancelled?juce::String("Stopped")+(stoppedPath.isNotEmpty()?" and skipped "+juce::File::createFileWithoutCheckingPath(stoppedPath).getFileName()+" (Retry skipped scans it again)":juce::String())+". ":juce::String("Finished. "))+juce::String(known.getNumTypes())+" discovered | "+juce::String(known.getBlacklistedFiles().size())+" skipped | "+juce::String(failures.size())+" failures. See plugin-scan-failures.txt.",juce::dontSendNotification);
  }
  void beginNext(){
   int budget=16;while(nextCandidate<queue.size()&&budget-->0){
@@ -120,7 +127,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
     juce::File f(item.path);if(f.exists())for(auto& d:known.getTypes())if(d.fileOrIdentifier==item.path&&d.pluginFormatName==item.format){cached=true;if(d.lastFileModTime!=f.getLastModificationTime())changed=true;}
    }
    if(cached&&!changed)continue;
-   currentPath=item.path;status.setText("Scanning "+juce::String((int)nextCandidate)+"/"+juce::String((int)queue.size())+" | "+item.path,juce::dontSendNotification);
+   currentPath=item.path;progressText="Scanning "+juce::String((int)nextCandidate)+"/"+juce::String((int)queue.size())+" | "+item.path;shownSeconds=-1;status.setText(progressText,juce::dontSendNotification);
    if(!pedal().replaceWithText(currentPath+"\n")){failures.add("Cannot write scan recovery marker.");finish();return;}
    if(launch("scan",item))return;
    failures.add("Could not launch scan helper: "+currentPath);finish();return;
@@ -131,6 +138,10 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
   if(!scanning){stopTimer();return;}if(!e.canEditInserts()){finish(true);return;}
   if(!child){beginNext();return;}
   if(child->isRunning()){
+   // PH12: with the 10-minute bundle limit (PH11-01) the operator must see that the helper is still working and how
+   // to get past a hung plugin, so the status shows elapsed time, the limit and what Stop scan does.
+   if(!discovering){const int secs=(int)((Time::getMillisecondCounterHiRes()-startedAt)/1000.0);
+    if(secs!=shownSeconds){shownSeconds=secs;status.setText(progressText+" | "+clock(secs)+" of "+clock((int)(scanTimeout/1000.0))+(secs>=10?" | Stop scan skips this plugin":""),dontSendNotification);}}
    if(Time::getMillisecondCounterHiRes()-startedAt>(discovering?discoveryTimeoutMs:scanTimeout)){
     cleanupChild();markFailed("Timed out");if(discovering){finish();return;}currentPath.clear();updateList(true);
    }return;
@@ -180,7 +191,7 @@ public:
   search.setTextToShowWhenEmpty("Search plugin, manufacturer, category...",PulseTheme::muted);search.onTextChange=[this]{updateList();};
   manufacturer.onChange=[this]{updateList();};category.onChange=[this]{updateList();};
   list.setRowHeight(29);scan.setColour(juce::TextButton::buttonColourId,PulseTheme::active);list.setMultipleSelectionEnabled(false);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::panel);
-  scan.onClick=[this]{startDefaultScan();};file.onClick=[this]{chooseFile();};cancel.onClick=[this]{finish(true);};load.onClick=[this]{loadSelected();};
+  scan.onClick=[this]{startDefaultScan();};file.onClick=[this]{chooseFile();};cancel.onClick=[this]{finish(true,true);};load.onClick=[this]{loadSelected();};
   favorite.onClick=[this]{int row=list.getSelectedRow();if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto id=filtered[row].createIdentifierString();if(favorites.contains(id))favorites.removeString(id);else favorites.add(id);persist();updateList();};
   onlyFavorites.setClickingTogglesState(true);onlyFavorites.onClick=[this]{updateList();};
   clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pulse::pluginsafety::clearQuarantine();pedal().deleteFile();persist();startDefaultScan();};clearBlacklist.setTooltip("Allow plugins that were skipped after a failed scan or a crash while loading, and scan again");
@@ -197,7 +208,8 @@ public:
  juce::File requestDirForTest()const{return requestDir;}
  const juce::KnownPluginList& libraryForTest()const{return known;}
  const juce::StringArray& failuresForTest()const{return failures;}
- void cancelForTest(){finish(true);}
+ void cancelForTest(){finish(true,true);}
+ void shutdownForTest(){shutdown();}
  static juce::File pendingMarkerForTest(){return pedal();}
  void focusLibrary(){search.grabKeyboardFocus();}
  void reloadLibrary(){if(!scanning&&scanOwner==nullptr){favorites.clear();restore();updateList(true);}}
