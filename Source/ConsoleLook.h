@@ -53,6 +53,9 @@ public:
    if(state==1){g.setColour(Colour(0xff2c3a22).brighter(over?.08f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(PulseTheme::cyan.withAlpha(.8f));g.drawRoundedRectangle(r,4.f,1.f);g.fillRoundedRectangle(r.getX()+2.f,r.getCentreY()-3.f,2.f,6.f,1.f);return;}
    g.setColour(Colour(0xff1a1d21).brighter(over?.06f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(state==3?Colour(0xfffb7185):Colour(0xffb7791f));g.drawRoundedRectangle(r,4.f,state==3?1.4f:1.f);return;
   }
+  // PH12 Mixer layout alternatives: flat toolbar buttons (no raised chrome).
+  if(b.getProperties().contains("pulseFlat")){auto r=b.getLocalBounds().toFloat().reduced(.5f);const bool on=b.getToggleState();
+   g.setColour((on?PulseTheme::active:Colour(0xff1c2025)).brighter(down?.12f:over?.06f:0.f));g.fillRoundedRectangle(r,3.f);g.setColour(on?PulseTheme::cyan.withAlpha(.55f):PulseTheme::border.withAlpha(.8f));g.drawRoundedRectangle(r,3.f,1.f);return;}
   const float radius=b.getProperties().contains("timelineHeaderAction")?3.f:5.f;
   // 3D console: raised button from cached chrome (pressed state inverts the shading).
   if(!PulseTheme::lowGraphics){pulse::chrome::button(g,b.getLocalBounds(),base.brighter(over?.06f:0.f),down,over||b.hasKeyboardFocus(false),PulseTheme::border,radius);return;}
