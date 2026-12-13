@@ -54,8 +54,8 @@ No UI redesign, no Phase 2 work, no WING- or Focusrite-specific code.
 | Independent rerun of the audited revision | 89f7475, SHA-256 `03797bd3…d225f` | `--test-stems` **113/113 PASS**; CTest **1/1** |
 | Audit groups against the **unmodified 89f7475 engine** | 89f7475 engine + audit tests | `testPhase1Isolation` FAIL (P1-AUD-03, line 135), `testPhase1BroadcastPath` FAIL (P1-AUD-01, Broadcast silent, line 229), `testPhase1Transients` FAIL (P1-AUD-02, 100 % step), `testPhase1RealtimeSafety` PASS, `testPhase1Latency` PASS |
 | Full regression on the fix | 269e3bb and the docs commit after it (binary SHA-256 `415b64d9…553013`) | `--test-stems` **118/118 PASS** (113 existing + 5 audit); CTest 1/1 |
-| AddressSanitizer + UBSan | 269e3bb, RelWithDebInfo | see §8 |
-| CI (Windows / macOS / Ubuntu) | 269e3bb | run 49168229497: Ubuntu passed; Windows / macOS superseded by the run on the docs commit (same engine code) |
+| AddressSanitizer + UBSan | phase1-audit, RelWithDebInfo | no sanitizer report; see §8 |
+| CI (Windows / macOS / Ubuntu) | 158875a | run 49169118830: **all three succeeded** (269e3bb run 49168229497: Ubuntu success, then cancelled by the newer push) |
 
 Tests modified in 89f7475 were read line by line (`OutputTests`, `ControlRoomTests`, `AdvancedRoutingTests`,
 `BroadcastPdcTests`, `BroadcastProgramTests`, `BroadcastInventoryTests`, `DeviceChannelTests`, `DeviceCountTests`,
@@ -153,8 +153,16 @@ not the full UI.
 
 ## 8. Sanitizers
 
-AddressSanitizer + UndefinedBehaviorSanitizer build of 269e3bb (RelWithDebInfo), running the Phase 1 related groups
-(`--test-phase1-audit`, `--test-io`, `--test-phase6`). Result: recorded in the thread report and below once complete.
+AddressSanitizer + UndefinedBehaviorSanitizer build of the audit branch (RelWithDebInfo, `-fsanitize=address,undefined`,
+leak detection off because JUCE singletons outlive `main`), running `--test-phase1-audit`, `--test-io`, `--test-phase6`
+and `--test-broadcast-inventory` (28 groups): **no AddressSanitizer or UBSan report.** 26/28 groups pass; the two that
+fail are wall-clock budget assertions that the sanitizer's 2-3x slowdown exceeds (`testUniversalRouting` 2239 µs vs a
+2000 µs budget; `testBroadcastInventory` p99 5466 µs vs 5333 µs). Both pass in the Release build and in CI. ThreadSanitizer
+was not run (JUCE's own threads produce known reports; the realtime group above covers the edit paths instead).
+
+| Check | Result |
+| --- | --- |
+| CI run 49169118830 on `158875a` | **Windows, macOS, Ubuntu: success** |
 
 ## 9. Universal hardware (Audit 7) and migration (Audit 9)
 
@@ -178,5 +186,5 @@ input/output latency and round trip, CPU / RAM with the show session.
 - **89f7475: NO-GO.** P1-AUD-01 reproduces the reported failure (Broadcast silent while Main has the microphone) in the
   normal add-then-patch workflow.
 - **`phase1-audit`: GO for physical acceptance**, not for completion. Phase 1 can be marked complete only after §13
-  passes on the show PC with the WING and CI is green for the exact SHA. Phase 2 stays closed until the owner approves.
+  passes on the show PC with the WING (CI is green for 158875a). Phase 2 stays closed until the owner approves.
 - Owner decision pending: P1-AUD-04 (legacy AUX 1 migration).
