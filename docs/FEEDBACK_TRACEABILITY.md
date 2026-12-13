@@ -29,3 +29,20 @@ Source of the requirements: owner request "Professional Corrective Development, 
 | P1-18 | Accurate status indicators | Program Master: OFFLINE / OUT N/A / MUTED / ON AIR / INTERNAL; header "Broadcast Output Active" only when the assigned pair reaches a physical channel, else "Broadcast Output Unavailable" | `testIndependentMixers` §1, §3; `testMainStereoMaster` | Simulated | Implemented and verified (simulated) |
 | P1-19 | Performance: no unnecessary CPU, memory or latency increase; no Broadcast delay added to Main | Broadcast now always processes (it was idle at the baseline because the feed was off) | Benchmarks 16/32/48/64 in [PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md) §5; `testPdcIsolation` | Simulated (Linux VM) | Measured; show-PC numbers pending |
 | P1-20 | Keep the approved compact Mixer and collapsed navigation; change only what the architecture needs | Only the output/arming controls and status texts changed | Captures in `/mnt/project-files/phase1-corrective/` (project files) | Simulated | Implemented |
+
+## Independent audit (P1-AUDIT, branch `phase1-audit`)
+
+No requirement row above was removed or re-scoped. The audit ([PHASE1_AUDIT.md](PHASE1_AUDIT.md)) adds evidence and
+three corrections against them:
+
+| Row | Audit result |
+| --- | --- |
+| P1-01, P1-14 | P1-AUD-01: a counterpart did not follow a Main input chosen after the channel existed, so Broadcast could still be silent with the microphone on Main. Fixed; `testPhase1BroadcastPath` (fails on 89f7475). |
+| P1-02 | `testPhase1Isolation`: 26 kinds of Main change and 26 kinds of Broadcast change, distinct frequency per input, sample-exact both ways. |
+| P1-06, P1-16 | P1-AUD-03 (copies count as on air), `testPhase1RealtimeSafety` (0 audio-thread allocations during live channel edits). P1-AUD-06 open. |
+| P1-10 | P1-AUD-04: AUX 1 with sends handed to the Broadcast Master on migration; owner decision. |
+| P1-13 | P1-AUD-02: Broadcast Master assignment clicked; fixed, `testPhase1Transients`. |
+| P1-19 | Callback time, CPU and RSS for 16-128 channels and 32-256 sample buffers; Broadcast fixed latency 516 samples, Main 0 (`testPhase1Latency`). |
+
+The "153 recorded feedback requirements" named in the audit request are not in the repository; this register holds
+P1-01 to P1-20. The audit changed no behaviour outside the three fixes.

@@ -6,7 +6,7 @@ What is still open is listed once, in [OUTSTANDING.md](OUTSTANDING.md). This pag
 
 **Corrective programme (owner, 2026-12-13).** Phases run in order; each waits for independent review and approval.
 
-- **Phase 1 · Core Audio Architecture** — implemented on `phase1-corrective-independent-mixers`, in review ([PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md)). Physical checks: [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13.
+- **Phase 1 · Core Audio Architecture** — implemented on `phase1-corrective-independent-mixers`, in review ([PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md)). Physical checks: [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13. Independent audit: [PHASE1_AUDIT.md](PHASE1_AUDIT.md) (89f7475 NO-GO; `phase1-audit` ready for physical acceptance).
 - **Phase 2 and later** — open, not started; scope set by the owner (the architecture is kept ready for the ultra-low-latency FOH/IEM work).
 
 1. **P0 · Qualify the release candidate.** Build the consolidated `release-candidate` branch on hosted Windows, macOS and Ubuntu from one SHA; record CTest, native groups, captures and the installer, package and payload hashes in [development status](DEVELOPMENT_STATUS.md).

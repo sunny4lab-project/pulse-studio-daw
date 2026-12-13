@@ -143,7 +143,14 @@ inline bool testPhase1Isolation() {
       b->e.broadcastCopyPair[0] = 5, b->e.broadcastPair = 1;
     tB->run(8);
     uB->run(8);
-    testLogLine("audit isolation: 208 blocks of Main changes (26 kinds incl. Main plug-ins, bus / master racks, FX and AUX sends, DCA, AI gain, Main output) + a Main channel added live: Broadcast Master and copy samples bit-identical; Main PDC change refused while a Broadcast copy is on air");
+    // An impossible Main latency plan (a Main plug-in beyond the alignment limit) silences Main only; Broadcast plays on.
+    put(u.channelInserts[2], 1, std::make_unique<DelayEffect>(4000));
+    put(u.channelInserts[2], 2, std::make_unique<DelayEffect>(4000));
+    put(u.busInserts[u.ch[2].bus.load()], 1, std::make_unique<DelayEffect>(4000));
+    uB->run(8);
+    if (!u.alignmentFault.load() || uB->peak(0) != 0.f || uB->peak(2) < 1e-3f || uB->peak(10) < 1e-3f)
+      return fail(__LINE__);
+    testLogLine("audit isolation: 208 blocks of Main changes (26 kinds incl. Main plug-ins, bus / master racks, FX and AUX sends, DCA, AI gain, Main output) + a Main channel added live: Broadcast Master and copy samples bit-identical; Main PDC change refused while a Broadcast copy is on air; a Main alignment fault silences Main only");
   }
   // 2. Broadcast changes; Main (Out 1/2) and AUX 2 (Out 5/6) must stay bit-identical.
   {

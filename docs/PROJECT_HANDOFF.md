@@ -8,6 +8,8 @@ Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the co
 
 **Phase 1 corrective (2026-12-13).** Owner programme "Professional Corrective Development". Phase 1 (Core Audio Architecture: independent Main and Broadcast mixers, Broadcast Master with its own output, no LIVE / feed switch / arming, unmuted defaults) is on branch `phase1-corrective-independent-mixers`, based on `phase12-unified-strips` `2ad75fb`. See [PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md) and [FEEDBACK_TRACEABILITY.md](FEEDBACK_TRACEABILITY.md). Waiting for independent review; **do not start Phase 2 until it is approved.** Not merged, not released.
 
+**Phase 1 independent audit (2026-12-13).** Branch `phase1-audit` from `89f7475`. Decision: 89f7475 NO-GO (P1-AUD-01 reproduced the WING symptom: Broadcast silent after a channel is added and then patched); `phase1-audit` fixes P1-AUD-01..03 and is ready for physical acceptance (HARDWARE_ACCEPTANCE.md §13 including items 10-12). Owner decision pending on legacy AUX 1 migration (P1-AUD-04). See [PHASE1_AUDIT.md](PHASE1_AUDIT.md).
+
 ## Current priorities
 
 The authoritative list of open work is [OUTSTANDING.md](OUTSTANDING.md).

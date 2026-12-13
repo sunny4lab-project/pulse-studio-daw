@@ -495,6 +495,16 @@ Simulated evidence: `testIndependentMixers` ([PHASE1_CORRECTIVE.md](PHASE1_CORRE
    still metered.
 9. **CPU / RAM** on the show PC with both mixers loaded (`--benchmark --broadcast-mix --channels=48`) and with the show
    session: record in the table of section 3.
+10. **Patch after adding (audit P1-AUD-01).** New project, Auto Sync. Add a channel with no input, then choose the WING
+    microphone input on the Main strip. Without touching Broadcast: the Broadcast counterpart shows the same input and
+    the microphone is heard on the Broadcast Master output. Change the Main input again: Broadcast follows. Choose a
+    different input on the Broadcast strip, then change Main: Broadcast keeps its own input.
+11. **No click on assignment (audit P1-AUD-02).** With programme running and the Broadcast Master on No output, assign it
+    to a pair, then move it to another pair: no click or pop on either pair (listen and record the output).
+12. **Copies count as on air (audit P1-AUD-03).** Broadcast Master on No output, a Broadcast copy on a physical pair:
+    a Broadcast latency-mode change or a channel-selection change is refused with a message that names the copies.
+13. **Buffers 16 / 32 / 64 / 128 / 256 (Phase 2 baseline).** Callback time, deadline misses and the driver's reported
+    input / output latency at each size; one physical round trip (loopback cable) at 64 and 256.
 
 | Check | Result | Status |
 | --- | --- | --- |
@@ -507,6 +517,10 @@ Simulated evidence: `testIndependentMixers` ([PHASE1_CORRECTIVE.md](PHASE1_CORRE
 | Legacy project (7) | | Pending physical test |
 | Stereo-only interface (8) | | Pending physical test |
 | CPU / RAM (9) | | Pending physical test |
+| Patch after adding, Broadcast follows (10) | | Pending physical test |
+| No click on Broadcast Master assignment (11) | | Pending physical test |
+| Copy on air blocks restarts (12) | | Pending physical test |
+| Buffer sizes and round trip (13) | | Pending physical test |
 
 ## Evidence to attach to the acceptance result
 

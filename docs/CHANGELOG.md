@@ -1,5 +1,13 @@
 # Changelog
 
+## Phase 1 independent audit (branch `phase1-audit` from 89f7475, not merged)
+
+- Audit report: [PHASE1_AUDIT.md](PHASE1_AUDIT.md). Decision: 89f7475 NO-GO; `phase1-audit` ready for physical acceptance.
+- P1-AUD-01 (High): Auto Sync / Selective Sync Broadcast counterparts now follow a Main input chosen after the channel was created (add a channel, then patch it). Before, Broadcast stayed silent while Main had the microphone. An operator-chosen Broadcast input is kept.
+- P1-AUD-02 (Medium): assigning or moving the Broadcast Master output while the programme runs ramps in instead of stepping to full level; also after a device start.
+- P1-AUD-03 (Low): a Broadcast copy on a physical output counts as on air, so latency-mode and channel-selection restarts no longer interrupt it.
+- New native groups `testPhase1Isolation`, `testPhase1BroadcastPath`, `testPhase1Transients`, `testPhase1RealtimeSafety`, `testPhase1Latency` (118 in total); `--test-phase1-audit`.
+
 ## Phase 1 corrective: Core Audio Architecture (branch `phase1-corrective-independent-mixers`, not merged; waiting for review)
 
 - P1-BC-01 (owner report, WING ASIO 48 x 48): Broadcast audio could not be obtained. The Broadcast mix rendered only into AUX 1 and only with the hidden, unsaved "Enable broadcast feed" switch on and AUX 1 armed, while the header said "Broadcast Output Active" without checking the switch. Fixed in the signal path, not the labels.
