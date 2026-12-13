@@ -52,7 +52,7 @@ inline int arrival(Bench& b,int input,int output,int blocks=48){
  return best>1e-3f?at:-1;}
 inline void put(pulse::InsertRack& rack,int slot,std::unique_ptr<juce::AudioPluginInstance> p){rack.slots[(size_t)slot].plugin=std::move(p);rack.slots[(size_t)slot].bypass=false;rack.prepare(fs,block);}
 // Broadcast on AUX 1 (outputs 3/4) with FOH channels following into Broadcast bus `bus`.
-inline void broadcastOn(Engine& e,int bus=0){for(auto& c:e.ch){c.broadcastGain=1.f;c.broadcastBus=bus;c.broadcastMute=false;}e.broadcastDirectEnabled=true;e.auxGain[0]=1.f;e.broadcastLimiter.prepare();e.auxArmed[0]=true;}
+inline void broadcastOn(Engine& e,int bus=0){for(auto& c:e.ch){c.broadcastGain=1.f;c.broadcastBus=bus;c.broadcastMute=false;}e.broadcastPair=1;e.broadcastMasterGain=1.f;e.broadcastLimiter.prepare();}   // Broadcast Master on outputs 3/4
 inline int addTrack(Engine& e,int input,int bus){if(!e.addIndependentBroadcast())return -1;const int i=e.broadcastChannelCount()-1;auto& t=e.broadcastChannel(i);
  t.broadcastSource=input;t.broadcastRightSource=-1;t.broadcastBus=bus;t.broadcastMute=false;t.broadcastGain=1.f;return i;}
 inline pulse::InsertRack& trackRack(Engine& e,int index){return *e.broadcastChannel(index).inserts;}
@@ -136,7 +136,7 @@ inline bool testPdcIsolation(){
   const double plain=time(*tB),comp=time(*uB);
   testLogLine("pdc cpu: callback "+String(plain,1)+" us/block without Broadcast PDC, "+String(comp,1)+" us/block with Broadcast Compensated (3 delay effects, 310 smp alignment); block budget "+String(1e6*block/fs,0)+" us");}
  // 3) Nothing armed or went LIVE by itself; the A/V delay and Main stayed on their own paths.
- if(u.auxArmed[1].load()||u.auxArmed[2].load()||u.broadcastCopyArmed[0].load()||u.busDirect[0].armed.load()||u.alignmentSamples.load()!=0)return fail(__LINE__);
+ if(u.auxPair[0].load()!=-1||u.auxPair[1].load()!=2||u.auxPair[2].load()!=3||u.broadcastCopyPair[0].load()!=-1||u.busDirect[0].first.load()!=-1||u.alignmentSamples.load()!=0)return fail(__LINE__);
  // 4) Mode switches are refused while LIVE (no unexpected latency mid-show).
  if(u.setBroadcastCompensated(false)||u.setCompensated(true)||!u.broadcastQualityMode.load()||u.compensated.load())return fail(__LINE__);
  return true;
@@ -148,7 +148,7 @@ inline bool testPdcSendsSidechain(){
  for(const bool pre:{false,true}){
   auto bench=std::make_unique<Bench>(2);if(!bench->ready)return fail(__LINE__);Engine& e=bench->e;Bench& b=*bench;
   e.ch[1].bus=1;if(e.setBusOutput(0,1).isNotEmpty())return fail(__LINE__);put(e.busInserts[1],0,std::make_unique<DelayEffect>(64));
-  for(int bus:{0,1}){e.auxSend[(size_t)(bus*auxMixCount+1)]=1.f;if(!e.setAuxSendPre(bus,1,pre))return fail(__LINE__);}e.auxGain[1]=1.f;e.auxArmed[1]=true;
+  for(int bus:{0,1}){e.auxSend[(size_t)(bus*auxMixCount+1)]=1.f;if(!e.setAuxSendPre(bus,1,pre))return fail(__LINE__);}e.auxGain[1]=1.f;
   if(!e.setCompensated(true))return fail(__LINE__);e.enabled=true;
   const int main0=arrival(b,0,0),main1=arrival(b,1,0),aux0=arrival(b,0,4),aux1=arrival(b,1,4);
   if(main0<0||main0!=main1||aux1!=main1||aux0!=aux1)return fail(__LINE__);
@@ -225,8 +225,9 @@ inline bool testHardwareInsert(){
  {Loop l;l.noise=.02f;const auto r=measure(b,l);if(!r.ok||r.samples!=gear)return fail(__LINE__);}                // -40 dBFS-ish noise on the return
  {Loop l;l.connected=false;const auto r=measure(b,l);if(r.ok||!r.error.contains("No return signal"))return fail(__LINE__);}
  // ---- Refusals: LIVE, ports that carry something else, return that feeds the mix ----
- {const bool was=e.auxArmed[0].load();e.auxArmed[0]=true;e.enabled=true;if(!e.startInsertMeasurement(send,ret).contains("Disarm the Broadcast output"))return fail(__LINE__);e.enabled=false;e.auxArmed[0]=was;}   // Phase 12: refused on air (no LIVE mode)
- if(e.startInsertMeasurement(2,ret).isEmpty())return fail(__LINE__);            // outputs 3/4 = AUX 1
+ {const int was=e.broadcastPair.load();e.broadcastPair=1;e.enabled=true;b.run(1);if(!e.startInsertMeasurement(send,ret).contains("Set the Broadcast Master to No output"))return fail(__LINE__);e.enabled=false;   // refused while the Broadcast Master is on a physical output (on air)
+  if(e.startInsertMeasurement(2,ret).isEmpty())return fail(__LINE__);           // outputs 3/4 = Broadcast Master
+  e.broadcastPair=was;}
  if(e.startInsertMeasurement(send,0).isEmpty())return fail(__LINE__);           // input 1 feeds channel 1
  if(e.startInsertMeasurement(send+1,ret).isEmpty())return fail(__LINE__);       // not a pair start
  // ---- Hardware insert on the Drums bus, compensated like a plug-in: ch1 (Drums) and ch2 (Instruments) arrive together ----
@@ -266,7 +267,7 @@ inline bool testBroadcastAvSync(){
  // Refused while LIVE; a change of the video path while LIVE is held (no gap on air) until the operator re-syncs.
  if(e.setBroadcastAvSync(true,120))return fail(__LINE__);
  e.broadcastVideoDelayMs=120;b.run(4);
- if(e.broadcastAvAppliedSamples.load()!=expected||!e.broadcastLatencyReport().avHeld||!contains(e.broadcastLatencyReport().notes,"held while the Broadcast output is armed"))return fail(__LINE__);
+ if(e.broadcastAvAppliedSamples.load()!=expected||!e.broadcastLatencyReport().avHeld||!contains(e.broadcastLatencyReport().notes,"held while the Broadcast output is on air"))return fail(__LINE__);
  e.requestAvResync();b.run(2);if(e.broadcastAvAppliedSamples.load()!=expected+960||e.broadcastAvResidualSamples.load()!=0)return fail(__LINE__);
  // Video path shorter than the audio path: no negative delay; the report asks for video delay.
  e.enabled=false;if(!e.setBroadcastAvSync(true,1))return fail(__LINE__);e.enabled=true;b.run(4);

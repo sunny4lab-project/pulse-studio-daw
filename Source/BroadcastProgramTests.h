@@ -13,8 +13,8 @@ inline bool testBroadcastProgramEngine(){
  Engine e;if(!e.addChannel())return fail(__LINE__);
  e.playback.setSize(2,samples);for(auto& b:e.buses)b.setSize(2,samples);
  auto& c=e.ch[0];c.source=0;c.rightSource=1;c.gain=1;c.mute=false;c.bus=3;c.broadcastGain=1.f;   // stereo channel, followed by broadcast
- e.enabled=true;e.master=.5f;e.broadcastDirectEnabled=true;e.auxArmed[0]=true;e.auxGain[0]=1.f;e.broadcastLimiter.prepare();
- e.broadcastCopyPair[0]=5;e.broadcastCopyPair[1]=6;e.broadcastCopyArmed[0]=true;e.broadcastCopyArmed[1]=true;
+ e.enabled=true;e.master=.5f;e.broadcastMasterGain=1.f;e.broadcastLimiter.prepare();
+ e.broadcastPair=1;e.broadcastCopyPair[0]=5;e.broadcastCopyPair[1]=6;   // Broadcast Master on Out 3/4
  // Asymmetric stereo: 100 Hz at 0.2 on the left, 300 Hz at 0.1 on the right.
  std::vector<float> inL(samples),inR(samples);const float* ins[2]={inL.data(),inR.data()};
  juce::AudioBuffer<float> out(outs,samples);float* o[outs];for(int k=0;k<outs;++k)o[k]=out.getWritePointer(k);
@@ -23,7 +23,7 @@ inline bool testBroadcastProgramEngine(){
  auto run=[&](int n){for(int k=0;k<n;++k)block();};
  auto peak=[&](int ch){float p=0.f;for(int i=0;i<samples;++i)p=std::max(p,std::abs(out.getSample(ch,i)));return p;};
  auto corr=[&](int a,int b){double ab=0,aa=0,bb=0;for(int i=0;i<samples;++i){const double x=out.getSample(a,i),y=out.getSample(b,i);ab+=x*y;aa+=x*x;bb+=y*y;}return aa>0&&bb>0?ab/std::sqrt(aa*bb):0.0;};
- const int b1=2*e.auxPair[0].load(),b2=2*5,b3=2*6,mon=2*7;
+ const int b1=2*e.broadcastPair.load(),b2=2*5,b3=2*6,mon=2*7;
  run(40);
  // Routing and stereo integrity: every destination carries the programme with left and right kept apart.
  if(peak(b1)<.01f||peak(b1+1)<.01f||peak(b2)<.01f||peak(b3)<.01f)return fail(__LINE__);
@@ -43,8 +43,8 @@ inline bool testBroadcastProgramEngine(){
  e.destinations[2].mono=false;run(3);
  // Monitoring isolation: a twin engine in lockstep with every Control Room setting exercised; all other outputs stay bit-identical.
  {Engine t;if(!t.addChannel())return fail(__LINE__);t.playback.setSize(2,samples);for(auto& b:t.buses)b.setSize(2,samples);
-  auto setup=[&](Engine& x){auto& y=x.ch[0];y.source=0;y.rightSource=1;y.gain=1;y.mute=false;y.bus=3;y.broadcastGain=1.f;x.enabled=true;x.master=.5f;x.broadcastDirectEnabled=true;x.auxArmed[0]=true;x.auxGain[0]=1.f;x.broadcastLimiter.prepare();
-   x.broadcastCopyPair[0]=5;x.broadcastCopyPair[1]=6;x.broadcastCopyArmed[0]=true;x.broadcastCopyArmed[1]=true;};
+  auto setup=[&](Engine& x){auto& y=x.ch[0];y.source=0;y.rightSource=1;y.gain=1;y.mute=false;y.bus=3;y.broadcastGain=1.f;x.enabled=true;x.master=.5f;x.broadcastMasterGain=1.f;x.broadcastLimiter.prepare();
+   x.broadcastPair=1;x.broadcastCopyPair[0]=5;x.broadcastCopyPair[1]=6;};
   Engine u;if(!u.addChannel())return fail(__LINE__);u.playback.setSize(2,samples);for(auto& b:u.buses)b.setSize(2,samples);setup(t);setup(u);
   juce::AudioBuffer<float> ot(outs,samples),ou(outs,samples);float* pt[outs];float* pu[outs];for(int k=0;k<outs;++k){pt[k]=ot.getWritePointer(k);pu[k]=ou.getWritePointer(k);}
   u.monitorPair=7;u.monitorLevel=1.f;
@@ -67,7 +67,7 @@ inline bool testBroadcastProgramEngine(){
  pulse::testLogLine("broadcast control room: PFL "+juce::String(pfl,3)+", AFL "+juce::String(afl,3)+", programme "+juce::String(afterFader,3));
  e.cueTarget=-1;c.broadcastGain=1.f;
  // A monitor pair that collides with a transmitted pair is never written.
- run(30);e.monitorDim=true;e.monitorPair=e.auxPair[0].load();run(3);if(e.monitorAvailable.load()||std::abs(peak(b1)-ref1)>.01f)return fail(__LINE__);e.monitorPair=7;e.monitorDim=false;
+ run(30);e.monitorDim=true;e.monitorPair=e.broadcastPair.load();run(3);if(e.monitorAvailable.load()||std::abs(peak(b1)-ref1)>.01f)return fail(__LINE__);e.monitorPair=7;e.monitorDim=false;
  // Limiter protection: +12 dB input gain and a hot feed stay under the ceiling; a lower ceiling is honoured.
  for(float ceiling:{-1.f,-3.f}){e.broadcastCeilingDb=ceiling;e.broadcastInputGainDb=12.f;amp=4.f;run(60);
   float p=0.f;for(int k=0;k<10;++k){block();for(int ch:{b1,b1+1,b2,b2+1,b3,b3+1})p=std::max(p,peak(ch));}
@@ -94,9 +94,10 @@ inline bool testBroadcastProgramEngine(){
   double off=0,on=0;for(int k=0;k<3;++k){off+=time(false);on+=time(true);}
   pulse::testLogLine("broadcast callback, 256 samples, 1 channel, 3 destinations: monitoring off "+juce::String(off/3,1)+" us, monitor + AFL cue "+juce::String(on/3,1)+" us per block (5333 us deadline)");
   e.monitorPair=-1;e.cueTarget=-1;}
- // Device restart (disconnect / reconnect): every destination is disarmed; nothing comes back on air by itself.
+ // Device restart (disconnect / reconnect): the explicit assignments are kept for the reconnect (nothing is re-armed
+ // or auto-assigned); the outputs report unavailable until the device runs again.
  e.audioDeviceStopped();
- if(e.auxArmed[0].load()||e.broadcastCopyArmed[0].load()||e.broadcastCopyArmed[1].load())return fail(__LINE__);
+ if(e.broadcastPair.load()!=1||e.broadcastCopyPair[0].load()!=5||e.broadcastCopyPair[1].load()!=6||e.enabled.load())return fail(__LINE__);
  return true;
 }
 }

@@ -36,7 +36,6 @@ class InputPatchPage : public juce::Component, private juce::ListBoxModel {
    s->refreshInputs(inputs,true);
    s->input.setSelectedId(freeInput+2,juce::sendNotificationSync);
    s->rightInput.setSelectedId(1,juce::sendNotificationSync);
-   s->c.mute=true;s->mute.setToggleState(true,juce::dontSendNotification);
    ++assigned;
   }
   refresh();

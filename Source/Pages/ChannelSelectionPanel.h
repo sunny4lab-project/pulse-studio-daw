@@ -4,7 +4,7 @@
 
 // Per-channel enable/disable for the running device (DEV-02). Each physical input and
 // output can be switched independently; either side may be empty. Apply reopens the same
-// device with the new selection (outputs stay disarmed, routes keep their physical channels).
+// device with the new selection (no output is assigned automatically, routes keep their physical channels).
 // Keyboard: arrow keys move, Return or Space toggles the focused channel.
 class ChannelSelectionPanel final : public juce::Component {
   struct Side final : juce::ListBoxModel {
@@ -117,7 +117,7 @@ class ChannelSelectionPanel final : public juce::Component {
     summary.setText(text, juce::dontSendNotification);
     juce::StringArray notes;
     if (!idle)
-      notes.add("Disarm the Broadcast output and stop playback or recording to change channels (Apply restarts the audio engine).");
+      notes.add("Set the Broadcast Master to No output and stop playback or recording to change channels (Apply restarts the audio engine).");
     if (ni == 0 && no == 0)
       notes.add("Enable at least one channel: a driver cannot run with no channels. To stop the device use Disconnect.");
     if (!hasInputDevice)
@@ -127,7 +127,7 @@ class ChannelSelectionPanel final : public juce::Component {
     if (auto stereo = pulse::devcfg::stereoNote(outs.mask); stereo.isNotEmpty())
       notes.add(stereo);
     if (notes.isEmpty())
-      notes.add("Routes stay on their physical channels; a route on a channel you switch off stays assigned and silent. Outputs stay disarmed after Apply.");
+      notes.add("Routes stay on their physical channels; a route on a channel you switch off stays assigned and silent. No output is assigned automatically by Apply.");
     note.setText(notes.joinIntoString("\n"), juce::dontSendNotification);
     apply.setEnabled(idle && changed && (ni > 0 || no > 0));
     revert.setEnabled(changed);
@@ -236,7 +236,7 @@ public:
   juce::String summaryText() const { return summary.getText(); }
   juce::String applySelection() {
     if (!e.canChangeLatencyMode())
-      return "Disarm the Broadcast output and stop playback or recording first.";
+      return "Set the Broadcast Master to No output and stop playback or recording first.";
     if (beforeApply)
       beforeApply();
     auto error = e.applyChannelSelection(ins.mask, outs.mask);

@@ -6,6 +6,8 @@ Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the co
 
 **Phase 10 (2026-12-11).** All nine development phases, the audio channel-count correction and the Phase 10 output-assignment fixes are consolidated on `phase10-integration`, qualified at `fa2dbcb` (CI run 48815778224, 109/109 native on Windows, macOS and Ubuntu). See [PHASE10_INTEGRATION.md](PHASE10_INTEGRATION.md). It is a development candidate: not merged into `development`, `release-candidate` or `main`, not signed, not published. Feature freeze: only reproducible defects are corrected. Next gate is the physical acceptance in [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) (§12 for the audio device checks).
 
+**Phase 1 corrective (2026-12-13).** Owner programme "Professional Corrective Development". Phase 1 (Core Audio Architecture: independent Main and Broadcast mixers, Broadcast Master with its own output, no LIVE / feed switch / arming, unmuted defaults) is on branch `phase1-corrective-independent-mixers`, based on `phase12-unified-strips` `2ad75fb`. See [PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md) and [FEEDBACK_TRACEABILITY.md](FEEDBACK_TRACEABILITY.md). Waiting for independent review; **do not start Phase 2 until it is approved.** Not merged, not released.
+
 ## Current priorities
 
 The authoritative list of open work is [OUTSTANDING.md](OUTSTANDING.md).

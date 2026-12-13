@@ -1,17 +1,18 @@
 #pragma once
 // Broadcast Program Master: the permanently visible stereo master strip of Broadcast Control.
-// Binds to the existing Broadcast engine (AUX 1 output gain, limiter, loudness meter); it adds no DSP of its
+// Binds to the Broadcast engine (Broadcast Master gain, mute and output, limiter, loudness meter); it adds no DSP of its
 // own and owns no audio state. Message thread only; update() is called from the page refresh (15 Hz).
 #include "../AudioEngine.h"
 #include "../UI/EnterpriseTheme.h"
 #include "../UI/VerticalStereoMeter.h"
 #include "../UI/RepaintGate.h"
 #include "../UI/StripParts.h"
+#include "OutputTargetPicker.h"
 
 class BroadcastProgramMaster final : public juce::Component {
 public:
  std::function<void()> onRack,onProcessing,onOutputs,onRecord,onAiMenu,onExpand;
- std::function<juce::String()> aiSummary;   // e.g. "AI +1.2 dB · 6 ch"; empty when AI Mix is off for Broadcast
+ std::function<juce::String()> aiSummary;std::function<void(const juce::String&)> onRefused;   // e.g. "AI +1.2 dB · 6 ch"; empty when AI Mix is off for Broadcast
 
  explicit BroadcastProgramMaster(Engine& engine):e(engine){
   for(auto* c:std::array<juce::Component*,15>{&title,&state,&shortTerm,&details,&target,&reset,&output,&input,&inputCaption,&mute,&rack,&processing,&ceiling,&record,&outputs})addAndMakeVisible(c);
@@ -35,15 +36,15 @@ public:
   output.setTextBoxStyle(juce::Slider::TextBoxBelow,false,56,pulse::strip::readoutHeight);output.setTextValueSuffix(" dB");output.setDoubleClickReturnValue(true,0);
   output.setTooltip("Program output gain, after the limiter. It only attenuates, so the true-peak ceiling always holds. "
                     "Feeds every Broadcast destination.");
-  output.onValueChange=[this]{e.auxGain[0]=juce::Decibels::decibelsToGain((float)output.getValue(),-60.f);};
+  output.onValueChange=[this]{e.broadcastMasterGain=juce::Decibels::decibelsToGain((float)output.getValue(),-60.f);};
   input.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);input.setRange(Engine::minBroadcastInputDb,Engine::maxBroadcastInputDb,.5);
   input.setTextBoxStyle(juce::Slider::TextBoxBelow,false,52,16);input.setTextValueSuffix(" dB");input.setDoubleClickReturnValue(true,0);
   input.setTooltip("Program input gain, before EQ, dynamics and the limiter");
   input.onValueChange=[this]{e.broadcastInputGainDb=(float)input.getValue();};
   PulseTheme::style(inputCaption,10,false,PulseTheme::muted);inputCaption.setText("INPUT",juce::dontSendNotification);inputCaption.setJustificationType(juce::Justification::centred);
   mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff8a2430));
-  mute.setTooltip("Mute the programme on every Broadcast destination (monitoring is unaffected)");
-  mute.onClick=[this]{if(mute.getToggleState()){if(e.auxGain[0].load()>.00001f)restore=e.auxGain[0].load();e.auxGain[0]=0.f;}else e.auxGain[0]=restore>.00001f?restore:juce::Decibels::decibelsToGain((float)output.getValue(),-60.f);};
+  mute.setTooltip("Mute the Broadcast Master (every Broadcast destination). Main is never affected. Ramped, so it does not click.");
+  mute.onClick=[this]{e.broadcastMasterMute=mute.getToggleState();update();};
   rack.setTooltip("Open the Program Master plug-in rack");rack.onClick=[this]{if(onRack)onRack();};
   processing.setTooltip("Show EQ, dynamics, limiter and processing mode");processing.onClick=[this]{if(onProcessing)onProcessing();};
   for(float c:{-0.1f,-0.5f,-1.f,-1.5f,-2.f,-3.f,-6.f,-9.f})ceiling.addItem("Ceiling "+juce::String(c,1)+" dBTP",(int)std::lround(-c*10)+1);
@@ -52,11 +53,13 @@ public:
   record.setClickingTogglesState(false);record.setTooltip("Record the processed programme (after the limiter) to a stereo WAV");
   record.onClick=[this]{if(onRecord)onRecord();};
   outputs.setTooltip("Show the Broadcast destinations");outputs.onClick=[this]{if(onOutputs)onOutputs();};
-  // Arming stays visible here for B1-B3: the same rules as the Outputs tab (arming needs a connected engine and an available pair; disarm any time).
-  for(int d=0;d<Engine::destinationCount;++d){auto& b=arm[(size_t)d];addAndMakeVisible(b);b.setButtonText("B"+juce::String(d+1));b.setClickingTogglesState(false);
-   b.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff17665b));
-   b.setTooltip("Arm or disarm Broadcast "+juce::String(d+1)+". Arming puts it on air when the audio engine is connected and the output pair is available.");
-   b.onClick=[this,d]{auto& a=armedFlag(d);if(a.load())a=false;else if(e.enabled.load()&&!e.deviceFault.load()&&destinationAvailable(d)&&destinationPair(d)>=0)a=true;update();};}
+  // Phase 1 corrective: the Broadcast Master's own output (no arming, no feed switch). No output keeps the Broadcast
+  // mixer processing, metered and recordable internally. Pairs used by Main or another destination are refused.
+  addAndMakeVisible(route);
+  route.setTooltip("Broadcast Master output, or No output (Broadcast is still mixed, metered and recorded internally). "
+                   "Independent of Main. A pair already used by Main, an AUX or the Control Room is refused.");
+  route.onChange=[this]{if(pulse::ioui::intercept(route,e,Engine::broadcastLogical,e.broadcastPair.load()))return;const int id=route.getSelectedId();if(id<=0)return;const int pair=id-2;
+   const auto why=e.outputRouteRefusal(Engine::broadcastLogical,pair);if(!e.setBroadcastPair(pair)){routeNote=why.isNotEmpty()?why:juce::String("That output cannot be used.");if(onRefused)onRefused(routeNote);}else routeNote.clear();update();};
   // PH12 layout proposals (owner approval pending; 0 = approved layout stays the default).
   for(auto* b:{&more,&railIn,&railEq,&railFx,&railAi,&railOut})addChildComponent(b);
   more.setTooltip("Show or hide input gain, loudness target, limiter ceiling, processing, AI and A/V details");more.onClick=[this]{if(onExpand)onExpand();};
@@ -70,19 +73,19 @@ public:
  }
  void setLayoutStyle(int style,bool expanded){layoutStyle=style;layoutExpanded=expanded;more.setButtonText(expanded?"Less":"More");resized();update();repaint();}
  bool collapsedLayout()const{return layoutStyle!=0&&!layoutExpanded;}
- std::atomic<bool>& armedFlag(int d){return d==0?e.auxArmed[0]:e.broadcastCopyArmed[(size_t)d-1];}
- bool destinationAvailable(int d)const{return d==0?e.auxAvailable[0].load():e.broadcastCopyAvailable[(size_t)d-1].load();}
- int destinationPair(int d)const{return d==0?e.auxPair[0].load():e.broadcastCopyPair[(size_t)d-1].load();}
  void setAiClickable(){addMouseListener(this,false);}
  void mouseDown(const juce::MouseEvent& m)override{if(aiArea.contains(m.getEventRelativeTo(this).getPosition())&&onAiMenu)onAiMenu();}
 
  // Values drawn by paint() and the labels; called at the page refresh rate.
  void update(){
-  const bool online=e.auxAvailable[0].load()&&!e.deviceFault.load();
-  const bool feed=e.broadcastDirectEnabled.load(),armed=e.auxArmed[0].load(),live=e.enabled.load();
-  const juce::String st=!online?"OFFLINE":!feed?"FEED OFF":!armed?"DISARMED":!live?"ARMED":"ON AIR";
-  state.setText(st,juce::dontSendNotification);state.setColour(juce::Label::textColourId,st=="ON AIR"?juce::Colour(0xffff6b6b):st=="ARMED"?juce::Colour(0xfff59e0b):PulseTheme::muted);
-  const bool active=st=="ON AIR";
+  // Status says what the Broadcast mixer is actually doing. It processes whenever the engine runs (Phase 1: no feed
+  // switch, no arming); the output part says where the programme goes.
+  const bool running=e.enabled.load()&&!e.deviceFault.load(),assigned=e.broadcastPair.load()>=0,muted=e.broadcastMasterMute.load();
+  const juce::String st=!running?"OFFLINE":assigned&&!e.broadcastAvailable.load()?"OUT N/A":muted?"MUTED":assigned?"ON AIR":"INTERNAL";
+  state.setText(st,juce::dontSendNotification);state.setColour(juce::Label::textColourId,st=="ON AIR"?juce::Colour(0xffff6b6b):st=="OUT N/A"||st=="MUTED"?juce::Colour(0xfff59e0b):PulseTheme::muted);
+  state.setTooltip(!running?"Audio engine disconnected: connect an audio device.":st=="OUT N/A"?"The Broadcast Master output is not on the device or is used by another destination. Broadcast is still processed internally.":
+                   muted?"Broadcast Master muted. Main is not affected.":assigned?"Broadcast is processed and playing on its output.":"No output selected: Broadcast is processed, metered and recordable internally.");
+  const bool active=running;   // meters and loudness show whenever Broadcast processes, with or without a physical output
   const float m=e.broadcastMomentaryLufs.load(),s=e.broadcastShortLufs.load(),i=e.broadcastIntegratedLufs.load(),lra=e.broadcastLoudness.loudnessRange();
   const float tp=juce::Decibels::gainToDecibels(e.broadcastTruePeakEstimate.load(),-100.f),tgt=e.broadcastLoudnessTargetLufs.load();
   auto v=[active](float x,int places=1){return active&&x>-99.f?juce::String(x,places):juce::String("--");};
@@ -94,16 +97,16 @@ public:
    +"\nM "+v(m)+"   I "+v(i)+"   LRA "+(active&&lra>=0?juce::String(lra,1):juce::String("--"))+"\nTP "+(active&&tp>-99.f?juce::String(tp,1):juce::String("--"))+" dBTP",juce::dontSendNotification);
   if(target.getSelectedId()!=(int)tgt+100)target.setSelectedId((int)std::lround(tgt)+100,juce::dontSendNotification);
   {const int id=(int)std::lround(-e.broadcastCeilingDb.load()*10)+1;if(ceiling.getSelectedId()!=id)ceiling.setSelectedId(id,juce::dontSendNotification);}
-  const float gain=e.auxGain[0].load();
+  const float gain=e.broadcastMasterGain.load();
   if(!output.isMouseButtonDown()&&gain>.00001f)output.setValue(juce::Decibels::gainToDecibels(gain,-60.f),juce::dontSendNotification);
-  mute.setToggleState(gain<=.00001f,juce::dontSendNotification);
+  mute.setToggleState(muted,juce::dontSendNotification);
+  {const auto outs=e.activeChannelNames(false);if(const auto k=pulse::ioui::key(outs,e);k!=routeOutputs||route.getNumItems()==0){routeOutputs=k;pulse::ioui::fill(route,e,outs,"No output (internal)");}
+   if(!route.isPopupActive())pulse::ioui::select(route,e,e.broadcastPair.load(),outs);route.setEnabled(e.canEditRouting());}
   if(!input.isMouseButtonDown())input.setValue(e.broadcastInputGainDb.load(),juce::dontSendNotification);
   // Limiter gain reduction: the largest since the last refresh, held about 1 s for readability.
   {const float now=e.broadcastLimiterReductionDb.exchange(0.f);if(now>=grHold){grHold=now;grTicks=15;}else if(grTicks>0)--grTicks;else grHold=std::max(now,grHold-1.f);}
   // Bus compressor (glue band) gain reduction, current block, held like the limiter's. Read-only: the Processing tab owns the peak exchange.
   {const float now=e.broadcastDynamicsEnabled.load()?std::max(0.f,e.broadcastGlueCurrentDb.load()):0.f;if(now>=dynHold){dynHold=now;dynTicks=15;}else if(dynTicks>0)--dynTicks;else dynHold=std::max(now,dynHold-1.f);}
-  for(int d=0;d<Engine::destinationCount;++d){auto& b=arm[(size_t)d];const bool on=armedFlag(d).load();b.setToggleState(on,juce::dontSendNotification);
-   b.setEnabled(on||(e.enabled.load()&&!e.deviceFault.load()&&destinationAvailable(d)&&destinationPair(d)>=0));}
   const auto lat=e.broadcastLatency();const double fs=std::max(8000.0,e.rate.load());
   const juce::String ai=aiSummary?aiSummary():juce::String();
   auto grText=[active](float x){return active?(x<.05f?juce::String("0.0"):"-"+juce::String(x,1))+" dB":juce::String("--");};
@@ -154,7 +157,7 @@ public:
   r.removeFromTop(4);
   // Bottom: limiter / AI / latency lines, then one row with recording and destination status.
   auto last=r.removeFromBottom(24);record.setBounds(last.removeFromLeft(compact?56:72).reduced(1));
-  {const int w=std::min(40,last.getWidth()/6);for(auto& b:arm)b.setBounds(last.removeFromLeft(w).reduced(1));}outputs.setBounds(last.reduced(1));
+  outputs.setBounds(last.removeFromRight(std::min(96,last.getWidth()/3)).reduced(1));route.setBounds(last.reduced(1));
   info.setBounds(r.removeFromBottom(compact?44:58).reduced(0,2));
   ceiling.setBounds(r.removeFromBottom(24).reduced(1));r.removeFromBottom(2);
   // Body: fader | scale | meters | GR, and a control column on the right.
@@ -168,7 +171,7 @@ public:
   grBar=grBar.withY(meter.getY()).withHeight(meter.getHeight());dynBar=dynBar.withY(meter.getY()).withHeight(meter.getHeight());
  }
  // Collapsed proposals: fader, stereo meters, short-term LUFS, true peak, mute and output status always visible.
- //  A (1) console column 170 px: status, LUFS, TP / I, fader + meters, Mute + More, destination arms.
+ //  A (1) console column 170 px: status, LUFS, TP / I, fader + meters, Mute + More, Broadcast Master output.
  //  B (2) meter-first 160 px: status band, LUFS and TP readouts, wide meters with a slim fader, Mute + More.
  //  C (3) rail 180 px: as A, with a slim section rail (IN, EQ, FX, AI, OUT) instead of a More button.
  void resizedProposal(){
@@ -180,7 +183,7 @@ public:
   title.setText(layoutStyle==2?"PROGRAM MASTER":"PROGRAM",juce::dontSendNotification);
   shortTerm.setBounds(r.removeFromTop(30));details.setBounds(r.removeFromTop(30));
   r.removeFromTop(4);
-  auto last=r.removeFromBottom(24);{const int w=last.getWidth()/Engine::destinationCount;for(auto& b:arm)b.setBounds(last.removeFromLeft(w).reduced(1));}
+  auto last=r.removeFromBottom(24);route.setBounds(last.reduced(1));
   auto actions=r.removeFromBottom(26);
   if(layoutStyle==3){mute.setBounds(actions.reduced(1));}else{more.setBounds(actions.removeFromRight(actions.getWidth()/2).reduced(1));mute.setBounds(actions.reduced(1));}
   r.removeFromBottom(4);
@@ -201,8 +204,8 @@ public:
  void resetForTest(){reset.onClick();}
  juce::String stateForTest()const{return state.getText();}
  juce::String infoForTest()const{return info.getText();}
- void armForTest(int d){arm[(size_t)d].onClick();}
- bool armEnabledForTest(int d)const{return arm[(size_t)d].isEnabled();}
+ void setRouteForTest(int pair){route.setSelectedId(pulse::ioui::idFor(pair),juce::sendNotificationSync);}
+ juce::String statusForTest()const{return state.getText();}
 private:
  Engine& e;
  juce::Label title,state,shortTerm,details,info,inputCaption;
@@ -211,5 +214,5 @@ private:
  juce::TextButton more{"More"},railIn{"IN"},railEq{"EQ"},railFx{"FX"},railAi{"AI"},railOut{"OUT"};int layoutStyle=0;bool layoutExpanded=false;
  juce::Slider output,input;
  juce::Rectangle<int> meter,scale,grBar,aiArea;
- PulseMeter::Hold hold;pulse::RepaintGate gate;float grHold=0.f,dynHold=0.f,restore=1.f;int grTicks=0,dynTicks=0;std::array<juce::TextButton,Engine::destinationCount> arm;juce::Rectangle<int> dynBar;
+ PulseMeter::Hold hold;pulse::RepaintGate gate;float grHold=0.f,dynHold=0.f,restore=1.f;int grTicks=0,dynTicks=0;juce::ComboBox route;juce::StringArray routeOutputs;juce::String routeNote;juce::Rectangle<int> dynBar;
 };

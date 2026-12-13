@@ -4,6 +4,11 @@ What is still open is listed once, in [OUTSTANDING.md](OUTSTANDING.md). This pag
 
 **Current priorities.** The software requirements for the show are implemented and verified with synthetic signals and plugins on Windows, macOS and Ubuntu CI. The remaining gates are physical: the show's own audio hardware, licensed plugins, real instruments and an operator trial. Keep real-plugin and physical-device evidence separate from CI evidence.
 
+**Corrective programme (owner, 2026-12-13).** Phases run in order; each waits for independent review and approval.
+
+- **Phase 1 · Core Audio Architecture** — implemented on `phase1-corrective-independent-mixers`, in review ([PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md)). Physical checks: [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13.
+- **Phase 2 and later** — open, not started; scope set by the owner (the architecture is kept ready for the ultra-low-latency FOH/IEM work).
+
 1. **P0 · Qualify the release candidate.** Build the consolidated `release-candidate` branch on hosted Windows, macOS and Ubuntu from one SHA; record CTest, native groups, captures and the installer, package and payload hashes in [development status](DEVELOPMENT_STATUS.md).
 2. **P0 · Hardware acceptance on the show PC.** Follow [SHOW_PC_RUNBOOK.md](SHOW_PC_RUNBOOK.md) (supervised; `tools/showpc-check.ps1` on Windows), then [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) on whatever interface(s) the show uses (any manufacturer and driver; WING, Dante and Focusrite are optional references): isolation of FOH and Broadcast outputs including Broadcast 2/3, recording from physical inputs, A/V delay, limiter and true peak, sustained CPU/RAM with `--benchmark --gate`.
 3. **P0 · Real plugins and instruments.** Load the licensed plugin chains in process and in a separate process; check state recall, parameter automation, a forced crash, and the live instrument with a keyboard (notes, sustain, pitch bend).

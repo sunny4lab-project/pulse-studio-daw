@@ -1,6 +1,6 @@
 #pragma once
 // Phase 4 Routing > "Buses & flow": bus outputs (Main / bus / none), bus direct hardware outputs (stereo or mono) with
-// arming, pre/post-fader sends, signal-flow inspection with activity, sidechain keys, latency report, warnings,
+// no arming (Phase 1), pre/post-fader sends, signal-flow inspection with activity, sidechain keys, latency report, warnings,
 // routing presets, loopback inputs and the routing lock. Every edit goes through the engine's guarded setters.
 #include "../MixerStrip.h"
 #include "../UI/EnterpriseTheme.h"
@@ -8,7 +8,7 @@
 #include "../UI/RepaintGate.h"
 class SignalFlowPage : public juce::Component {
  Engine& e;juce::OwnedArray<Strip>& strips;std::array<juce::String,B>& names;
- struct BusRow{juce::ComboBox output,direct;juce::TextButton arm{"Arm"},fx{"FX pre"};std::array<juce::TextButton,pulse::auxMixCount> aux;};
+ struct BusRow{juce::ComboBox output,direct;juce::TextButton fx{"FX pre"};std::array<juce::TextButton,pulse::auxMixCount> aux;};
  std::array<BusRow,B> rows;
  juce::ComboBox channel,key,insertSlot,insertKey,preset,loopIn,loopOut;juce::TextButton store{"Store"},recall{"Recall"},lock{"Routing lock"},declare{"Declare loopback"};
  juce::Label channelLabel,keyLabel,insertLabel,presetLabel,loopLabel;
@@ -33,7 +33,6 @@ class SignalFlowPage : public juce::Component {
   for(int b=0;b<B;++b){auto& r=rows[(size_t)b];const int t=e.busOutput[(size_t)b].load();r.output.setSelectedId(t==pulse::routing::toMain?1:t==pulse::routing::toNone?2:t+3,juce::dontSendNotification);
    const int f=e.busDirect[(size_t)b].first.load();const bool mono=e.busDirect[(size_t)b].mono.load();const int id=f<0?1:mono?3+2*f:2+2*f;
    if(id>1&&r.direct.indexOfItemId(id)<0)r.direct.addItem((mono?"Mono "+juce::String(f+1):"Stereo "+juce::String(f+1)+"/"+juce::String(f+2))+" (unavailable)",id);r.direct.setSelectedId(id,juce::dontSendNotification);
-   r.arm.setToggleState(e.busDirect[(size_t)b].armed.load(),juce::dontSendNotification);r.arm.setEnabled(f>=0);
    r.fx.setToggleState(e.fxSendPre[(size_t)b].load(),juce::dontSendNotification);
    for(int a=0;a<pulse::auxMixCount;++a)r.aux[(size_t)a].setToggleState(e.auxSendPre[(size_t)(b*pulse::auxMixCount+a)].load(),juce::dontSendNotification);
    for(auto* c:std::array<juce::Component*,3>{&r.output,&r.direct,&r.fx})c->setEnabled(editable);for(auto& x:r.aux)x.setEnabled(editable);}
@@ -53,16 +52,15 @@ public:
  SignalFlowPage(Engine& eng,juce::OwnedArray<Strip>& s,std::array<juce::String,B>& n):e(eng),strips(s),names(n){
   setOpaque(true);
   for(int b=0;b<B;++b){auto& r=rows[(size_t)b];
-   for(auto* c:std::array<juce::Component*,4>{&r.output,&r.direct,&r.arm,&r.fx})addAndMakeVisible(c);
+   for(auto* c:std::array<juce::Component*,3>{&r.output,&r.direct,&r.fx})addAndMakeVisible(c);
    r.output.setTooltip("Where "+bus(b)+" goes: the Main mix, another bus (subgroup) or nowhere except its direct output.");
-   r.direct.setTooltip("Post-fader copy of the bus on its own hardware output. It never carries anything until armed.");
-   r.arm.setClickingTogglesState(false);r.arm.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff17665b));
+   r.direct.setTooltip("Post-fader copy of the bus on its own hardware output. It plays as soon as an output is assigned.");
+
    r.fx.setClickingTogglesState(false);r.fx.setTooltip("Reverb and delay sends pre-fader (on) or post-fader (off).");
    for(int a=0;a<pulse::auxMixCount;++a){auto& x=r.aux[(size_t)a];x.setButtonText("A"+juce::String(a+1)+" pre");x.setClickingTogglesState(false);x.setTooltip("AUX "+juce::String(a+1)+" send pre-fader (on) or post-fader (off).");addAndMakeVisible(x);
     x.onClick=[this,b,a]{if(!e.setAuxSendPre(b,a,!e.auxSendPre[(size_t)(b*pulse::auxMixCount+a)].load()))refuse("Sends",Engine::routingLockedMessage());syncControls();};}
    r.output.onChange=[this,b]{if(updating)return;const int id=rows[(size_t)b].output.getSelectedId();refuse("Bus output",e.setBusOutput(b,id==1?pulse::routing::toMain:id==2?pulse::routing::toNone:id-3));refresh();};
    r.direct.onChange=[this,b]{if(updating)return;const int id=rows[(size_t)b].direct.getSelectedId();const int f=id<=1?-1:(id-2)/2;const bool mono=id>1&&(id%2)==1;refuse("Direct output",e.setBusDirect(b,f,mono));refresh();};
-   r.arm.onClick=[this,b]{const bool on=!e.busDirect[(size_t)b].armed.load();if(!e.armBusDirect(b,on))refuse("Direct output","Assign an output before arming.");refresh();};
    r.fx.onClick=[this,b]{if(!e.setFxSendPre(b,!e.fxSendPre[(size_t)b].load()))refuse("Sends",Engine::routingLockedMessage());syncControls();};}
   for(auto* c:std::array<juce::Component*,16>{&channel,&key,&insertSlot,&insertKey,&preset,&loopIn,&loopOut,&store,&recall,&lock,&declare,&channelLabel,&keyLabel,&insertLabel,&presetLabel,&loopLabel})addAndMakeVisible(c);
   channelLabel.setText("Channel",juce::dontSendNotification);keyLabel.setText("Compressor key",juce::dontSendNotification);insertLabel.setText("Insert sidechain",juce::dontSendNotification);
@@ -76,7 +74,7 @@ public:
    auto* w=new juce::AlertWindow("Store routing preset","Name for preset "+juce::String(i+1),juce::AlertWindow::NoIcon);w->addTextEditor("name",e.routingPresets[(size_t)i].used?e.routingPresets[(size_t)i].name:"Routing "+juce::String(i+1));
    w->addButton("Store",1);w->addButton("Cancel",0);w->enterModalState(true,juce::ModalCallbackFunction::create([this,w,i](int r){if(r==1)e.storeRoutingPreset(i,w->getTextEditorContents("name"));refresh();}),true);};
   recall.onClick=[this]{juce::String error;const auto notes=e.recallRoutingPreset(preset.getSelectedId()-1,error);
-   if(error.isNotEmpty())refuse("Routing preset",error);else juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,"Routing preset","Recalled. Every output is disarmed."+(notes.isEmpty()?juce::String():"\n\n"+notes.joinIntoString("\n")));
+   if(error.isNotEmpty())refuse("Routing preset",error);else juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,"Routing preset","Recalled."+(notes.isEmpty()?juce::String():"\n\n"+notes.joinIntoString("\n")));
    for(auto* s:strips){s->input.setSelectedId(s->c.source.load()+2,juce::dontSendNotification);s->rightInput.setSelectedId(s->c.rightSource.load()+2,juce::dontSendNotification);s->group.setSelectedId(s->c.bus.load()+1,juce::dontSendNotification);}refresh();};
   lock.setClickingTogglesState(false);lock.setTooltip("Refuses every routing change until released, even with audio stopped. Recording always locks routing; playback locks bus outputs, inserts and presets (channel input and bus changes stay available).");
   
@@ -120,7 +118,7 @@ public:
   auto a=getLocalBounds().reduced(4);busCard=a.removeFromLeft(a.getWidth()*56/100);a.removeFromLeft(8);flowCard=a.removeFromTop(a.getHeight()*45/100);a.removeFromTop(8);detailCard=a;
   auto r=busCard.reduced(8).withTrimmedTop(50);const int h=std::max(20,std::min(30,r.getHeight()/B));const int w=busCard.getWidth();
   for(int b=0;b<B;++b){auto row=r.removeFromTop(h);auto& x=rows[(size_t)b];row.removeFromLeft(w*14/100);x.output.setBounds(row.removeFromLeft(w*22/100).reduced(2,2));
-   auto direct=row.removeFromLeft(w*24/100);x.arm.setBounds(direct.removeFromRight(42).reduced(1,2));x.direct.setBounds(direct.reduced(2,2));
+   auto direct=row.removeFromLeft(w*24/100);x.direct.setBounds(direct.reduced(2,2));
    auto sends=row.removeFromLeft(w*30/100);const int cell=sends.getWidth()/(pulse::auxMixCount+1);for(auto& s:x.aux)s.setBounds(sends.removeFromLeft(cell).reduced(1,2));x.fx.setBounds(sends.reduced(1,2));}
   auto f=flowCard.reduced(8).withTrimmedTop(32);auto line=f.removeFromTop(26);channelLabel.setBounds(line.removeFromLeft(58));channel.setBounds(line.removeFromLeft(line.getWidth()/2).reduced(2,1));keyLabel.setBounds(line.removeFromLeft(96));key.setBounds(line.reduced(2,1));
   line=f.removeFromTop(26);insertLabel.setBounds(line.removeFromLeft(96));insertSlot.setBounds(line.removeFromLeft(line.getWidth()/2).reduced(2,1));insertKey.setBounds(line.reduced(2,1));

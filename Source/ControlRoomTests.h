@@ -41,8 +41,8 @@ inline bool testControlRoom(){
  auto setup=[&](Engine& x){
   if(!x.addChannel())return false;x.playback.setSize(2,samples);for(auto& b:x.buses)b.setSize(2,samples);
   auto& y=x.ch[0];y.source=0;y.rightSource=1;y.gain=1;y.mute=false;y.bus=3;y.broadcastGain=1.f;
-  x.enabled=true;x.master=.5f;x.broadcastDirectEnabled=true;x.auxArmed[0]=true;x.auxGain[0]=1.f;x.broadcastLimiter.prepare();
-  x.broadcastCopyPair[0]=5;x.broadcastCopyPair[1]=6;x.broadcastCopyArmed[0]=true;x.broadcastCopyArmed[1]=true;return true;};
+  x.enabled=true;x.master=.5f;x.broadcastMasterGain=1.f;x.broadcastLimiter.prepare();
+  x.broadcastPair=1;x.broadcastCopyPair[0]=5;x.broadcastCopyPair[1]=6;return true;};   // Broadcast Master on Out 3/4
  // Inputs 1/2: asymmetric programme (100 Hz 0.2 left, 300 Hz 0.1 right). Inputs 3/4: an external return.
  std::vector<std::vector<float>> in((size_t)inputs,std::vector<float>(samples));const float* ins[inputs];for(int k=0;k<inputs;++k)ins[k]=in[(size_t)k].data();
  double phase=0;float returnSign=1.f;
@@ -75,9 +75,9 @@ inline bool testControlRoom(){
    const int len=(int)rt->lengthInSamples;juce::AudioBuffer<float> a(2,len),b(2,len);rt->read(&a,0,len,0,true,true);ru->read(&b,0,len,0,true,true);
    for(int c=0;c<2;++c)for(int i=0;i<len;++i)if(a.getSample(c,i)!=b.getSample(c,i))return fail(__LINE__);}
   dir.deleteRecursively();
-  // Arming, LIVE, transmitted levels and mix state are untouched by the sweep.
-  if(!u.enabled.load()||!u.auxArmed[0].load()||!u.broadcastCopyArmed[0].load()||!u.broadcastCopyArmed[1].load())return fail(__LINE__);
-  if(u.auxGain[0].load()!=t.auxGain[0].load()||u.master.load()!=t.master.load()||u.ch[0].gain.load()!=t.ch[0].gain.load()||u.ch[0].broadcastGain.load()!=t.ch[0].broadcastGain.load()||u.ch[0].solo.load()||u.ch[0].broadcastSolo.load())return fail(__LINE__);
+  // Output assignments, the engine state, transmitted levels and mix state are untouched by the sweep.
+  if(!u.enabled.load()||u.broadcastPair.load()!=1||u.broadcastCopyPair[0].load()!=5||u.broadcastCopyPair[1].load()!=6||u.broadcastMasterMute.load())return fail(__LINE__);
+  if(u.broadcastMasterGain.load()!=t.broadcastMasterGain.load()||u.master.load()!=t.master.load()||u.ch[0].gain.load()!=t.ch[0].gain.load()||u.ch[0].broadcastGain.load()!=t.ch[0].broadcastGain.load()||u.ch[0].solo.load()||u.ch[0].broadcastSolo.load())return fail(__LINE__);
   for(int d=0;d<Engine::destinationCount;++d)if(u.destinations[(size_t)d].trim.load()!=1.f||u.destinations[(size_t)d].mute.load())return fail(__LINE__);
   if(u.broadcastAutomation.size()!=t.broadcastAutomation.size()||u.broadcastAutomation.pointCount()!=t.broadcastAutomation.pointCount()||u.broadcastMixAutomation.size()!=t.broadcastMixAutomation.size()||u.broadcastMixAutomation.pointCount()!=t.broadcastMixAutomation.pointCount())return fail(__LINE__);
   pulse::testLogLine("control room: 384 settings (6 sources, speakers A/B/C/off, headphones, 5 cue targets PFL/AFL, dim depth, mono, mute, presets, reference, solo clear): Main, Broadcast 1-3 and the recorded programme bit-identical; arming and LIVE unchanged");}
@@ -111,16 +111,16 @@ inline bool testControlRoom(){
   // 3. Not feeding Broadcast (no broadcast patch) and silent on Main.
   both([](Engine& x){x.ch[0].broadcastSource=-1;});step(60);got[2]=cuePeak(spkA);if(!near(got[2]))return fail(__LINE__);
   // 4. Unrouted: Main pair not on the device and Broadcast disarmed; the mix does not process the channel at all.
-  both([](Engine& x){x.ch[0].gain=1.f;x.ch[0].broadcastGain=1.f;x.ch[0].broadcastSource=-2;x.masterPair=20;x.auxArmed[0]=false;});step(60);got[3]=cuePeak(spkA);if(!near(got[3]))return fail(__LINE__);
+  both([](Engine& x){x.ch[0].gain=1.f;x.ch[0].broadcastGain=1.f;x.ch[0].broadcastSource=-2;x.masterPair=20;x.broadcastPair=20;});step(60);got[3]=cuePeak(spkA);if(!near(got[3]))return fail(__LINE__);
   //    Broadcast-channel PFL of the same channel while Broadcast is off.
   u.cueTarget=0;step(10);got[4]=cuePeak(spkA);if(!near(got[4]))return fail(__LINE__);
-  both([](Engine& x){x.masterPair=0;x.auxArmed[0]=true;x.ch[0].mute=true;x.ch[0].broadcastMute=true;});u.cueTarget=Engine::cueMainChannelBase;step(20);
+  both([](Engine& x){x.masterPair=0;x.broadcastPair=1;x.ch[0].mute=true;x.ch[0].broadcastMute=true;});u.cueTarget=Engine::cueMainChannelBase;step(20);
   // 7. PFL -> AFL -> PFL on the muted channel: AFL is after the mute (silent), PFL comes back.
   u.cueAfl=true;step(3);if(cuePeak(spkA)!=0.f)return fail(__LINE__);u.cueAfl=false;step(20);if(!near(cuePeak(spkA)))return fail(__LINE__);
   // 5. Inserts are post-fader: never run for the cue, never run twice; both engines processed them the same number of times.
   if(inserts(t)!=inserts(u)||inserts(u)==0)return fail(__LINE__);
   // 8. Solo Clear: cue ends, the mix is unchanged (mute, faders, routing identical in both engines).
-  u.clearCue();step(3);if(u.cueTarget.load()!=-1||!u.ch[0].mute.load()||!u.ch[0].broadcastMute.load()||u.ch[0].gain.load()!=t.ch[0].gain.load()||u.masterPair.load()!=t.masterPair.load()||!u.auxArmed[0].load()||!u.enabled.load())return fail(__LINE__);
+  u.clearCue();step(3);if(u.cueTarget.load()!=-1||!u.ch[0].mute.load()||!u.ch[0].broadcastMute.load()||u.ch[0].gain.load()!=t.ch[0].gain.load()||u.masterPair.load()!=t.masterPair.load()||u.broadcastPair.load()!=t.broadcastPair.load()||!u.enabled.load())return fail(__LINE__);
   // 6. Buses: muted Main bus and muted Broadcast bus still PFL.
   both([](Engine& x){x.ch[0].mute=false;x.ch[0].broadcastMute=false;x.busMute[3]=true;x.broadcastBusMute[(size_t)std::clamp(x.ch[0].broadcastBus.load(),0,B-1)]=true;});step(20);
   u.cueTarget=Engine::cueMainBusBase+3;step(5);const float mainBus=cuePeak(spkA);
@@ -167,7 +167,7 @@ inline bool testControlRoom(){
  pulse::testLogLine("control room: Main post "+juce::String(mainPost,3)+", Main pre "+juce::String(peak(spkA),3));
  // Broadcast destinations 1-3 independently, each after its own trim.
  e.monitorSource=Engine::monitorDestination;e.destinations[2].trim=.5f;
- for(int d=0;d<Engine::destinationCount;++d){e.monitorDestinationIndex=d;run(4);const int dp=d==0?e.auxPair[0].load():e.broadcastCopyPair[(size_t)d-1].load();
+ for(int d=0;d<Engine::destinationCount;++d){e.monitorDestinationIndex=d;run(4);const int dp=d==0?e.broadcastPair.load():e.broadcastCopyPair[(size_t)d-1].load();
   if(peak(dp)<.01f||std::abs(peak(spkA)-peak(dp))>1e-6f)return fail(__LINE__);}
  e.destinations[2].trim=1.f;
  // Speaker selection: only the chosen set plays; the headphones keep playing; speakers off leaves the headphones alone.
@@ -194,7 +194,7 @@ inline bool testControlRoom(){
  e.busGain[3]=1.f;
  // Cue to headphones only: speakers keep the programme.
  e.cueTarget=0;e.cueAfl=false;e.ch[0].broadcastGain=.25f;run(20);e.cueToSpeakers=false;run(3);
- {const float prog=peak(e.auxPair[0].load()),cueHp=peak(phones),spk=peak(spkA);if(std::abs(spk-prog)>.01f||cueHp<prog*2.5f)return fail(__LINE__);}
+ {const float prog=peak(e.broadcastPair.load()),cueHp=peak(phones),spk=peak(spkA);if(std::abs(spk-prog)>.01f||cueHp<prog*2.5f)return fail(__LINE__);}
  // Solo Clear ends the cue everywhere.
  e.clearCue();run(3);if(e.cueTarget.load()!=-1||std::abs(peak(phones)-peak(spkA))>.01f)return fail(__LINE__);
  e.cueToSpeakers=true;e.ch[0].broadcastGain=1.f;run(20);
@@ -216,14 +216,14 @@ inline bool testControlRoom(){
  e.selectSpeaker(0);e.monitorSource=Engine::monitorProgram;e.headphoneLevel=1.f;e.monitorDimDb=-20.f;e.monitorMono=false;e.cueToSpeakers=true;e.monitorMute=true;
  if(e.recallMonitorPreset(4)||!e.recallMonitorPreset(2))return fail(__LINE__);
  if(e.activeSpeaker.load()!=1||e.monitorSource.load()!=Engine::monitorMain||e.headphoneLevel.load()!=.25f||e.monitorDimDb.load()!=-15.f||!e.monitorMono.load()||e.cueToSpeakers.load())return fail(__LINE__);
- if(!e.monitorMute.load()||e.monitorPair.load()!=spkA||e.headphonePair.load()!=phones||!e.auxArmed[0].load()||!e.enabled.load())return fail(__LINE__);   // mute, pairs, arming, LIVE kept
+ if(!e.monitorMute.load()||e.monitorPair.load()!=spkA||e.headphonePair.load()!=phones||e.broadcastPair.load()!=1||!e.enabled.load())return fail(__LINE__);   // mute, pairs, output assignments, engine state kept
  e.monitorMute=false;e.monitorMono=false;e.cueToSpeakers=true;e.selectSpeaker(0);e.monitorSource=Engine::monitorProgram;e.headphoneLevel=1.f;e.monitorLevel=1.f;e.monitorDim=false;run(5);
 
  // ---- 3. Output conflict protection and unavailable routes. ----
- const float b1Ref=peak(e.auxPair[0].load()),mainRef=peak(mainPair);
+ const float b1Ref=peak(e.broadcastPair.load()),mainRef=peak(mainPair);
  // Control Room pairs placed on transmitted pairs (set directly, bypassing the setters) are never written.
- e.headphonePair=mainPair;e.extraSpeakerPair[0]=e.auxPair[0].load();e.selectSpeaker(1);e.monitorDim=true;run(3);
- if(e.headphoneAvailable.load()||e.monitorAvailable.load()||std::abs(peak(mainPair)-mainRef)>.01f||std::abs(peak(e.auxPair[0].load())-b1Ref)>.01f)return fail(__LINE__);
+ e.headphonePair=mainPair;e.extraSpeakerPair[0]=e.broadcastPair.load();e.selectSpeaker(1);e.monitorDim=true;run(3);
+ if(e.headphoneAvailable.load()||e.monitorAvailable.load()||std::abs(peak(mainPair)-mainRef)>.01f||std::abs(peak(e.broadcastPair.load())-b1Ref)>.01f)return fail(__LINE__);
  // Two Control Room outputs on one pair: the first keeps it, the second is not written.
  e.headphonePair=spkA;e.selectSpeaker(0);e.monitorDim=false;run(3);if(!e.monitorAvailable.load()||e.headphoneAvailable.load()||std::abs(peak(spkA)-spkRef)>.01f)return fail(__LINE__);
  if(!e.transmittedUses(mainPair)||!e.transmittedUses(5)||e.transmittedUses(spkC)||!e.controlRoomUses(spkA)||!e.controlRoomUses(spkA,pulse::cr::speakerA)/* headphones are also on A here */||e.controlRoomUses(spkC,pulse::cr::speakerC))return fail(__LINE__);
@@ -236,17 +236,19 @@ inline bool testControlRoom(){
  {juce::AudioBuffer<float> small(14,samples);std::vector<float*> ps;ptrs(small,ps);fill();small.clear();e.audioDeviceIOCallbackWithContext(ins,inputs,ps.data(),14,samples,ctx);
   if(e.monitorAvailable.load()||e.headphoneAvailable.load()||e.speakerAvailable[1].load())return fail(__LINE__);
   auto mag=[&](int c){float p=0.f;for(int i=0;i<samples;++i)p=std::max(p,std::abs(small.getSample(c,i)));return p;};   // getMagnitude trusts the buffer's cleared flag
-  if(mag(2*mainPair)<.01f||mag(2*e.auxPair[0].load())<.01f)return fail(__LINE__);}
+  if(mag(2*mainPair)<.01f||mag(2*e.broadcastPair.load())<.01f)return fail(__LINE__);}
  run(3);if(!e.monitorAvailable.load()||!e.headphoneAvailable.load())return fail(__LINE__);
 
- // ---- 4. Device disconnection and restart: outputs disarmed, LIVE off, Control Room fades in from silence. ----
+ // ---- 4. Device disconnection and restart: assignments kept (never re-assigned automatically), engine stopped, Control Room fades in from silence. ----
  e.audioDeviceStopped();
- if(e.enabled.load()||e.auxArmed[0].load()||e.broadcastCopyArmed[0].load()||e.monitorAvailable.load()||e.headphoneAvailable.load())return fail(__LINE__);
+ if(e.enabled.load()||e.broadcastPair.load()!=1||e.broadcastCopyPair[0].load()!=5||e.monitorAvailable.load()||e.headphoneAvailable.load())return fail(__LINE__);
  {pulse::bench::SyntheticDevice dev(fs,samples,inputs,outs);e.audioDeviceAboutToStart(&dev);}
- if(!e.enabled.load()||e.auxArmed[0].load())return fail(__LINE__);   // Phase 12: restart = Audio Engine Connected, outputs still disarmed
- e.monitorSource=Engine::monitorReturn;e.returnLeft=2;e.returnRight=3;run(1);   // the return is monitored with Broadcast disarmed
+ if(!e.enabled.load()||e.broadcastPair.load()!=1)return fail(__LINE__);   // restart = Audio Engine Connected, saved assignments respected
+ const int bcHeld=e.broadcastPair.load();e.broadcastPair=-1;   // Broadcast Master on No output: Out 3/4 must stay silent
+ e.monitorSource=Engine::monitorReturn;e.returnLeft=2;e.returnRight=3;run(1);   // the return is monitored with Broadcast on No output
  if(std::abs(out.getSample(2*spkA,0))>.01f||peak(spkA)<.05f)return fail(__LINE__);   // first sample ramps from silence
- if(e.auxArmed[0].load()||peak(e.auxPair[0].load())!=0.f)return fail(__LINE__);   // monitoring never puts anything on air (Phase 12: engine connected, Broadcast disarmed)
+ if(peak(bcHeld)!=0.f)return fail(__LINE__);   // monitoring never puts anything on air (engine connected, Broadcast Master internal)
+ e.broadcastPair=bcHeld;
  e.audioDeviceStopped();
 
  // ---- 5. Project recall: values, clamping, colliding pairs dropped, safe startup. ----
@@ -260,7 +262,7 @@ inline bool testControlRoom(){
   if(l.monitorDimDb.load()!=-15.f||l.monitorReferenceDb.load()!=-12.f||l.monitorReferenceSpl.load()!=83||l.monitorSource.load()!=Engine::monitorMainPre)return fail(__LINE__);
   if(!l.monitorPresets[1].used||l.monitorPresets[1].name!="Phones check"||l.monitorPresets[1].speaker!=-1||l.monitorPresets[0].used)return fail(__LINE__);
   // Safe startup: no cue, no mutes carried over, speakers opened no louder than the reference, headphones kept below it, nothing armed.
-  if(l.cueTarget.load()!=-1||l.monitorMute.load()||l.headphoneMute.load()||std::abs(l.monitorLevelDb()+12.f)>.05f||std::abs(juce::Decibels::gainToDecibels(l.headphoneLevel.load())+20.f)>.05f||l.enabled.load()||l.auxArmed[0].load())return fail(__LINE__);
+  if(l.cueTarget.load()!=-1||l.monitorMute.load()||l.headphoneMute.load()||std::abs(l.monitorLevelDb()+12.f)>.05f||std::abs(juce::Decibels::gainToDecibels(l.headphoneLevel.load())+20.f)>.05f||l.enabled.load()||l.broadcastPair.load()!=-1)return fail(__LINE__);
   // Hostile values: pairs on FOH / AUX / Broadcast copies or duplicated are dropped; NaN and out-of-range clamp; bad presets ignored.
   root.setAttribute("bcHeadphonePair",l.masterPair.load());root.setAttribute("bcSpeakerPair1",spkA);root.setAttribute("bcSpeakerPair2",l.auxPair[1].load());
   root.setAttribute("bcActiveSpeaker",9);root.setAttribute("bcDimDb","nan");root.setAttribute("bcReferenceDb",50.0);root.setAttribute("bcHeadphoneLevel",7.0);root.setAttribute("bcPreset1","1,2");root.setAttribute("bcPreset3","99,9,9,nan,4,-99,1,1,1");root.setAttribute("bcMonitorSource",42);
@@ -275,7 +277,7 @@ inline bool testControlRoom(){
  // ---- 6. Cost (log only): Main + Broadcast with Control Room off vs speakers + headphones + Main AFL cue. ----
  {auto time=[&](bool on){e.monitorPair=on?spkA:-1;e.headphonePair=on?phones:-1;e.cueTarget=on?Engine::cueMainChannelBase:-1;e.cueAfl=true;run(50);const auto t0=juce::Time::getHighResolutionTicks();run(1000);
    return 1.0e6*(double)(juce::Time::getHighResolutionTicks()-t0)/(double)juce::Time::getHighResolutionTicksPerSecond()/1000.0;};
-  e.enabled=true;e.auxArmed[0]=true;double off=0,on=0;for(int k=0;k<3;++k){off+=time(false);on+=time(true);}
+  e.enabled=true;double off=0,on=0;for(int k=0;k<3;++k){off+=time(false);on+=time(true);}
   pulse::testLogLine("control room cost, 256 samples: off "+juce::String(off/3,1)+" us, speakers + headphones + AFL cue + correlation "+juce::String(on/3,1)+" us per block (5333 us deadline)");}
  return true;
 }

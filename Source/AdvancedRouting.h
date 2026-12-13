@@ -123,20 +123,22 @@ struct ChannelRoute{int source=-1,rightSource=-1,bus=3,broadcastSource=-2,broadc
 struct BusRoute{int output=toMain,directFirst=-1;bool directMono=false,fxPre=false;std::array<bool,8> auxPre{};};
 struct Snapshot {
  std::vector<ChannelRoute> channels;std::array<BusRoute,busCount> buses{};
- int masterPair=0;std::array<int,8> auxPair{{1,2,3,-1,-1,-1,-1,-1}};std::array<int,8> copyPair{{-1,-1,-1,-1,-1,-1,-1,-1}};
+ int masterPair=0,broadcastPair=-1;std::array<int,8> auxPair{{-1,-1,-1,-1,-1,-1,-1,-1}};   /* Phase 1: Broadcast Master has its own pair; AUX unassigned by default */std::array<int,8> copyPair{{-1,-1,-1,-1,-1,-1,-1,-1}};
  bool operator==(const Snapshot& o)const{
-  if(channels.size()!=o.channels.size()||masterPair!=o.masterPair||auxPair!=o.auxPair||copyPair!=o.copyPair)return false;
+  if(channels.size()!=o.channels.size()||masterPair!=o.masterPair||broadcastPair!=o.broadcastPair||auxPair!=o.auxPair||copyPair!=o.copyPair)return false;
   for(std::size_t i=0;i<channels.size();++i){const auto& a=channels[i];const auto& b=o.channels[i];
    if(a.source!=b.source||a.rightSource!=b.rightSource||a.bus!=b.bus||a.broadcastSource!=b.broadcastSource||a.broadcastRightSource!=b.broadcastRightSource||a.broadcastBus!=b.broadcastBus||a.key!=b.key)return false;}
   for(std::size_t b=0;b<buses.size();++b){const auto& x=buses[b];const auto& y=o.buses[b];
    if(x.output!=y.output||x.directFirst!=y.directFirst||x.directMono!=y.directMono||x.fxPre!=y.fxPre||x.auxPre!=y.auxPre)return false;}
   return true;}
 };
-// Compact text form: "v1|m,a0,a1,a2,c0,c1|bus;bus;...|ch;ch;..." with comma-separated integers per item.
+// Compact text form: "v2|m,a0,a1,a2,c0,c1,b|bus;bus;...|ch;ch;..." with comma-separated integers per item (b = Broadcast
+// Master pair). "v1" (no b) is the pre-Phase-1 form, where AUX 1 carried the Broadcast output: decode migrates it.
 inline std::string encode(const Snapshot& s,int auxCount,int copyCount){
- std::string t="v1|"+std::to_string(s.masterPair);
+ std::string t="v2|"+std::to_string(s.masterPair);
  for(int a=0;a<auxCount;++a)t+=","+std::to_string(s.auxPair[(std::size_t)a]);
  for(int c=0;c<copyCount;++c)t+=","+std::to_string(s.copyPair[(std::size_t)c]);
+ t+=","+std::to_string(s.broadcastPair);
  t+="|";
  for(std::size_t b=0;b<s.buses.size();++b){const auto& x=s.buses[b];if(b)t+=";";
   int pre=0;for(int a=0;a<auxCount;++a)if(x.auxPre[(std::size_t)a])pre|=1<<a;
@@ -157,12 +159,14 @@ inline std::vector<long long> numbers(const std::string& text,char sep=','){
 inline std::vector<std::string> split(const std::string& text,char sep){std::vector<std::string> v;std::size_t i=0;while(true){const auto j=text.find(sep,i);v.push_back(text.substr(i,j==std::string::npos?std::string::npos:j-i));if(j==std::string::npos)break;i=j+1;}return v;}
 // Strict decode: any malformed or out-of-range value rejects the whole snapshot (false).
 inline bool decode(const std::string& text,int auxCount,int copyCount,int maxChannels,Snapshot& out){
- if(text.size()>1<<20)return false;const auto part=split(text,'|');if(part.size()!=4||part[0]!="v1")return false;
+ if(text.size()>1<<20)return false;const auto part=split(text,'|');if(part.size()!=4||(part[0]!="v1"&&part[0]!="v2"))return false;const bool v1=part[0]=="v1";
  Snapshot s;const int pairLimit=4096/2;
  auto inRange=[](long long v,long long lo,long long hi){return v>=lo&&v<=hi;};
- {const auto p=numbers(part[1]);if((int)p.size()!=1+auxCount+copyCount||!inRange(p[0],-1,pairLimit-1))return false;s.masterPair=(int)p[0];
+ {const auto p=numbers(part[1]);if((int)p.size()!=1+auxCount+copyCount+(v1?0:1)||!inRange(p[0],-1,pairLimit-1))return false;s.masterPair=(int)p[0];
   for(int a=0;a<auxCount;++a){if(!inRange(p[(std::size_t)(1+a)],-1,pairLimit-1))return false;s.auxPair[(std::size_t)a]=(int)p[(std::size_t)(1+a)];}
-  for(int c=0;c<copyCount;++c){const auto v=p[(std::size_t)(1+auxCount+c)];if(!inRange(v,-1,pairLimit-1))return false;s.copyPair[(std::size_t)c]=(int)v;}}
+  for(int c=0;c<copyCount;++c){const auto v=p[(std::size_t)(1+auxCount+c)];if(!inRange(v,-1,pairLimit-1))return false;s.copyPair[(std::size_t)c]=(int)v;}
+  if(v1){if(auxCount>0){s.broadcastPair=s.auxPair[0];s.auxPair[0]=-1;}}   // pre-Phase-1: AUX 1 was the Broadcast output
+  else{const auto v=p[(std::size_t)(1+auxCount+copyCount)];if(!inRange(v,-1,pairLimit-1))return false;s.broadcastPair=(int)v;}}
  {const auto b=split(part[2],';');if(b.size()!=s.buses.size())return false;
   for(std::size_t i=0;i<b.size();++i){const auto v=numbers(b[i]);if(v.size()!=5||!inRange(v[0],toNone,busCount-1)||v[0]==(long long)i||!inRange(v[1],-1,4095)||!inRange(v[2],0,1)||!inRange(v[3],0,1)||!inRange(v[4],0,(1<<auxCount)-1))return false;
    auto& x=s.buses[i];x.output=(int)v[0];x.directFirst=(int)v[1];x.directMono=v[2]!=0;x.fxPre=v[3]!=0;for(int a=0;a<auxCount;++a)x.auxPre[(std::size_t)a]=(v[4]>>a)&1;}}

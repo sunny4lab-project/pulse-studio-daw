@@ -19,7 +19,7 @@
 // would; the callback is then driven back-to-back (not paced) and every call is timed against
 // its buffer deadline. Process memory is sampled after warm-up and at the end to expose growth.
 // Run:  "Pulse Studio" --benchmark [--seconds=60] [--channels=32] [--block=256] [--rate=48000]
-//                       [--plugins=1] [--gate] [--ai] [--paced]   (report: PulseStudio-benchmark.json)
+//                       [--plugins=1] [--gate] [--ai] [--paced] [--broadcast-mix]   (report: PulseStudio-benchmark.json)
 // --ai runs the AI Auto Mix engines for FOH, Broadcast and both bus sets on a 15 Hz side thread with
 //      live, non-unity offsets, exactly as the host does (same workload otherwise).
 //      Since Phase 5 it also runs the ProMix analysis and quality assessment for Main and Broadcast
@@ -39,7 +39,7 @@
 // acceptance protocol (driver behaviour, real plugins, physical dropouts).
 namespace pulse::bench {
 
-struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
+struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false,broadcastMix=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
@@ -121,6 +121,9 @@ inline Result run(const Config& requested){
    else e.channelInserts[i].slots[(size_t)k].plugin=std::make_unique<TestDelayEffect>(0,1.f);}}
  for(int b=0;b<B;++b){e.sends.reverbSend[b]=.2f;e.sends.delaySend[b]=.1f;}
  e.sends.enabled=true;e.limiterEnabled=true;e.analyzeMix=true;e.master=.8f;
+ // --broadcast-mix (Phase 1 corrective): the Broadcast mixer carries every channel from its own dry input to the Broadcast
+ // Master on outputs 3/4, so both mixers are fully loaded (by default the counterparts follow Main at zero level).
+ if(c.broadcastMix){for(int i=0;i<c.channels;++i){auto& ch=e.ch[i];ch.broadcastSource=i;ch.broadcastGain=.25f;ch.broadcastMute=false;ch.broadcastBus=i%B;}e.broadcastPair=1;}
  SyntheticDevice device(c.rate,c.block,ins,outs);e.audioDeviceAboutToStart(&device);e.enabled=true;
  // --ai: the host's work on a side thread (meters -> engines -> gain atomics), never on the audio thread.
  std::atomic<bool> aiRun{c.ai};std::thread aiThread;std::atomic<long long> aiTicks{0};std::atomic<double> aiSumUs{0},aiMaxUs{0};
@@ -220,7 +223,7 @@ inline Result run(const Config& requested){
 inline juce::String toJson(const Result& r){
  auto* o=new juce::DynamicObject();juce::var root(o);
  auto* cfg=new juce::DynamicObject();cfg->setProperty("channels",r.config.channels);cfg->setProperty("block",r.config.block);cfg->setProperty("rate",r.config.rate);
- cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("paced",r.config.paced);cfg->setProperty("realtimeRequested",r.config.realtime);cfg->setProperty("probe",r.config.probe);o->setProperty("config",juce::var(cfg));
+ cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("broadcastMix",r.config.broadcastMix);cfg->setProperty("paced",r.config.paced);cfg->setProperty("realtimeRequested",r.config.realtime);cfg->setProperty("probe",r.config.probe);o->setProperty("config",juce::var(cfg));
  o->setProperty("callbackThread",r.thread);o->setProperty("sandboxLateBlocks",(juce::int64)r.sandboxLateBlocks);
  if(r.config.probe){auto* p=new juce::DynamicObject();p->setProperty("wakes",(juce::int64)r.probeWakes);p->setProperty("late1ms",(juce::int64)r.probeLate1ms);p->setProperty("late5ms",(juce::int64)r.probeLate5ms);
   p->setProperty("maxLateUs",r.probeMaxLateUs);p->setProperty("overDeadlineDuringStall",(juce::int64)r.overDeadlineWithStall);o->setProperty("schedulingProbe",juce::var(p));}
@@ -265,6 +268,7 @@ inline Config parse(const juce::StringArray& args){
   else if(a=="--gate")c.gate=true;
   else if(a=="--sandbox")c.sandbox=true;
   else if(a=="--ai")c.ai=true;
+  else if(a=="--broadcast-mix")c.broadcastMix=true;
   else if(a=="--paced")c.paced=true;
   else if(a=="--realtime")c.realtime=c.paced=true;
   else if(a=="--probe")c.probe=true;

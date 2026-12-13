@@ -28,7 +28,7 @@ public:
   juce::String chain="In "+juce::String(e.broadcastInputGainDb.load(),1)+" dB";
   if(e.broadcastEqEnabled.load())chain<<" > EQ";if(e.broadcastInserts.active(e.broadcastQualityMode.load()))chain<<" > rack";if(e.broadcastDynamicsEnabled.load())chain<<" > comp";
   chain<<" > limiter "<<juce::String(e.broadcastCeilingDb.load(),1)<<" dBTP";
-  s[3]={"Program Master",chain,"Out "+bcdock::db(e.auxGain[0].load())+" dB | A/V "+juce::String(e.broadcastDelayMs.load())+" ms",bcdock::present(std::max(e.broadcastProgramPeakL.load(),e.broadcastProgramPeakR.load())),e.auxGain[0].load()<=.00001f};
+  s[3]={"Program Master",chain,"Out "+bcdock::db(e.broadcastMasterGain.load())+" dB | A/V "+juce::String(e.broadcastDelayMs.load())+" ms",bcdock::present(std::max(e.broadcastProgramPeakL.load(),e.broadcastProgramPeakR.load())),e.broadcastMasterGain.load()<=.00001f};
   juce::String d1,d2;int sending=0;
   for(int d=0;d<Engine::destinationCount;++d){const auto& x=e.destinations[(size_t)d];const bool on=x.active.load()&&!x.mute.load();sending+=on;(d<2?d1:d2)<<(d%2&&d<2?"  ":d==2?"":"")<<x.name<<(on?": on":": off");if(d==0)d1<<"  ";}
   s[4]={"Destinations",d1.trim(),d2,sending>0&&bcdock::present(std::max(e.destinations[0].peakL.load(),e.destinations[0].peakR.load())),sending==0};
@@ -64,20 +64,20 @@ struct BroadcastDiagnostics {
   const bool inputSignal=bcdock::present(inputs);
   // Phase 6: uncompensated or unavailable Broadcast paths, A/V sync offset, crash-safe fallbacks, hardware inserts.
   {const auto r=e.broadcastLatencyReport();for(const auto& n:r.notes)items.push_back({r.fault||n.contains("later than the video")?fault:warning,n});}
-  if(held(tDisarmed,inputSignal&&!e.auxArmed[0].load(),2.0))items.push_back({warning,"Signal on the inputs, but "+e.destinations[0].name+" is disarmed"});
-  for(int d=0;d<Engine::destinationCount;++d){const int p=d==0?e.auxPair[0].load():e.broadcastCopyPair[(size_t)d-1].load();const bool avail=d==0?e.auxAvailable[0].load():e.broadcastCopyAvailable[(size_t)d-1].load();
-   if(dev&&p>=0&&!avail&&(d==0||e.broadcastCopyArmed[(size_t)d-1].load()||e.enabled.load()))items.push_back({fault,e.destinations[(size_t)d].name+": output pair "+juce::String(2*p+1)+"/"+juce::String(2*p+2)+" missing on "+dev->getName()});
+  if(held(tDisarmed,inputSignal&&e.broadcastPair.load()<0,2.0))items.push_back({info,"Signal on the inputs; the Broadcast Master has No output (processing internally)"});
+  for(int d=0;d<Engine::destinationCount;++d){const int p=d==0?e.broadcastPair.load():e.broadcastCopyPair[(size_t)d-1].load();const bool avail=d==0?e.broadcastAvailable.load():e.broadcastCopyAvailable[(size_t)d-1].load();
+   if(dev&&p>=0&&!avail&&e.enabled.load())items.push_back({fault,e.destinations[(size_t)d].name+": "+e.targetName(p)+" unavailable on "+dev->getName()+" or used by another destination"});
    if(e.destinations[(size_t)d].clip.load())items.push_back({fault,e.destinations[(size_t)d].name+": clipping at the output"});}
   for(int i=0;i<e.broadcastChannelCount();++i){const auto& b=e.broadcastChannel(i);const int src=b.broadcastSource.load();if(src>=0&&b.broadcastRightSource.load()==src)items.push_back({warning,"Broadcast channel "+juce::String(i+1)+": same input on left and right (stereo assignment)"});}
-  const bool onAir=e.enabled.load()&&e.auxArmed[0].load()&&e.broadcastDirectEnabled.load();
+  const bool onAir=e.enabled.load()&&!e.deviceFault.load();   // Phase 1: Broadcast processes whenever the engine runs
   const float pl=e.broadcastProgramPeakL.load(),pr=e.broadcastProgramPeakR.load(),quiet=juce::Decibels::decibelsToGain(-70.f),loud=juce::Decibels::decibelsToGain(-40.f);
   if(held(tOneSide,onAir&&((pl>loud&&pr<quiet)||(pr>loud&&pl<quiet)),2.0))items.push_back({warning,pl>pr?"Programme is left-only":"Programme is right-only"});
   if(held(tLimitHard,onAir&&e.broadcastLimiterCurrentDb.load()>6.f,3.0)||held(tLimitLong,onAir&&e.broadcastLimiterCurrentDb.load()>3.f,10.0))
    items.push_back({warning,"Limiter reducing "+juce::String(e.broadcastLimiterCurrentDb.load(),1)+" dB: lower the input gain or channel levels"});
   if(held(tSilent,onAir&&std::max(pl,pr)<quiet&&inputSignal,10.0))items.push_back({fault,"Programme silent while inputs have signal: check broadcast faders, bus mutes and the program mute"});
-  if(onAir&&e.auxGain[0].load()<=.00001f)items.push_back({warning,"Program master muted while on air"});
+  if(onAir&&(e.broadcastMasterMute.load()||e.broadcastMasterGain.load()<=.00001f))items.push_back({warning,"Broadcast Master muted (Main is not affected)"});
   if(e.returnLeft.load()>=0&&e.enabled.load()&&held(tReturn,!bcdock::present(std::max(e.returnPeakL.load(),e.returnPeakR.load())),10.0))items.push_back({warning,"Return input silent: reception of "+e.destinations[(size_t)juce::jlimit(0,Engine::destinationCount-1,e.monitorDestinationIndex.load())].name+" is not confirmed"});
-  if(items.empty())items.push_back({info,onAir?"No problems detected":"Broadcast not on air"});
+  if(items.empty())items.push_back({info,onAir?"No problems detected":"Audio engine disconnected"});
  }
  int count(Level l)const{int n=0;for(const auto& i:items)n+=i.level==l;return n;}
 private:
@@ -110,7 +110,7 @@ public:
   videoMs.setSliderStyle(juce::Slider::IncDecButtons);videoMs.setTextBoxStyle(juce::Slider::TextBoxLeft,false,64,22);videoMs.setRange(0,Engine::maxVideoDelayMs,1);videoMs.setTextValueSuffix(" ms video");
   videoMs.setTooltip("Video path delay (camera to programme output), used by A/V Auto");videoMs.setValue(e.broadcastVideoDelayMs.load(),juce::dontSendNotification);
   videoMs.onValueChange=[this]{if(!e.setBroadcastAvSync(e.broadcastAvAuto.load(),(int)videoMs.getValue()))videoMs.setValue(e.broadcastVideoDelayMs.load(),juce::dontSendNotification);};
-  resync.setTooltip("Apply the computed A/V delay now. While the Broadcast output is armed it is silent for the new delay length.");resync.onClick=[this]{e.requestAvResync();refresh();};
+  resync.setTooltip("Apply the computed A/V delay now. While the Broadcast Master is on a physical output it is silent for the new delay length.");resync.onClick=[this]{e.requestAvResync();refresh();};
   layout();
  }
  int preferredHeight(bool compact)const{return expanded?(compact?186:214):32;}

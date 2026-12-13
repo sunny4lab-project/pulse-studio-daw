@@ -288,7 +288,7 @@ class Host final : private juce::Timer {
       else {
         // Broadcast loudness is metered after the Program Master output gain. Remove that gain so turning the output
         // down is not answered by the AI pushing the channels up; muted output (gain 0) reads as no measurement.
-        const float out = e.auxGain[0].load(), outDb = out > 1.0e-4f ? db(out) : -200.f;
+        const float out = e.broadcastMasterGain.load(), outDb = out > 1.0e-4f ? db(out) : -200.f;
         const auto fromOutput = [&](float v) { return v > -99.f && outDb > -100.f ? v - outDb : -100.f; };
         mix.shortLufs = fromOutput(e.broadcastShortLufs.load()); mix.integratedLufs = fromOutput(e.broadcastIntegratedLufs.load());
         mix.truePeakDb = db(e.broadcastTruePeakEstimate.load()) - (outDb > -100.f ? outDb : 0.f);

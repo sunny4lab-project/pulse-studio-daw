@@ -117,7 +117,7 @@ public:
    s.channels.push_back(std::move(x));}
   s.master.active=e.enabled.load();s.master.shortLufs=e.shortLufs.load();s.master.truePeakDb=gainDb(e.estimatedTruePeak.load());s.master.targetLufs=targetLufs?targetLufs():-18.f;s.master.limiterOn=e.limiterEnabled.load();
   s.masterDb=gainDb(e.master.load());s.limiterCeilingDb=e.limiterCeiling.load();
-  s.broadcastActive=e.broadcastShortLufs.load()>-99.f;s.broadcastShortLufs=e.broadcastShortLufs.load();s.broadcastTruePeakDb=gainDb(e.broadcastTruePeakEstimate.load());s.broadcastMasterDb=gainDb(e.auxGain[0].load());
+  s.broadcastActive=e.broadcastShortLufs.load()>-99.f;s.broadcastShortLufs=e.broadcastShortLufs.load();s.broadcastTruePeakDb=gainDb(e.broadcastTruePeakEstimate.load());s.broadcastMasterDb=gainDb(e.broadcastMasterGain.load());
   for(int b=0;b<3;++b)s.broadcastEq[(size_t)b]=e.broadcastEqEnabled.load()?e.broadcastEqGain[(size_t)b].load():0.f;
   if(processors)s.plugins=processors();
   if(addAutoMixState)addAutoMixState(s);
@@ -157,7 +157,7 @@ public:
  float read(const Change& c)const{
   if(c.scope==Scope::autoMix)return readAutoMix?readAutoMix(c):c.previous;
   if(c.scope==Scope::master){if(c.param==Param::limiterOn)return e.limiterEnabled.load()?1.f:0.f;if(c.param==Param::limiterCeilingDb)return e.limiterCeiling.load();return gainDb(e.master.load());}
-  if(c.scope==Scope::broadcastMaster){if(c.param==Param::broadcastEqDb)return e.broadcastEqGain[(size_t)juce::jlimit(0,2,c.band)].load();return gainDb(e.auxGain[0].load());}
+  if(c.scope==Scope::broadcastMaster){if(c.param==Param::broadcastEqDb)return e.broadcastEqGain[(size_t)juce::jlimit(0,2,c.band)].load();return gainDb(e.broadcastMasterGain.load());}
   auto* s=stripFor(c);if(!s)return c.previous;auto& ch=s->c;
   switch(c.param){case Param::faderDb:return (float)s->gain.getValue();case Param::trimDb:return ch.trimDb.load();case Param::highPassHz:return ch.hp.load();
    case Param::eqGainDb:return ch.eqGain[(size_t)juce::jlimit(0,7,c.band)].load();case Param::deEssDb:return ch.deessThreshold.load();case Param::compThresholdDb:return ch.threshold.load();
@@ -173,7 +173,7 @@ public:
    return false;}
   if(c.scope==Scope::broadcastMaster){
    if(c.param==Param::broadcastEqDb){e.broadcastEqGain[(size_t)jlimit(0,2,c.band)]=jlimit(-12.f,12.f,v);e.broadcastEqEnabled=true;return true;}
-   if(c.param==Param::broadcastMasterDb){e.auxGain[0]=juce::Decibels::decibelsToGain(jlimit(-60.f,6.f,v),-60.f);return true;}
+   if(c.param==Param::broadcastMasterDb){e.broadcastMasterGain=juce::Decibels::decibelsToGain(jlimit(-60.f,6.f,v),-60.f);return true;}
    return false;}
   auto* s=stripFor(c);if(!s||s->lock.getToggleState())return false;auto& ch=s->c;
   switch(c.param){

@@ -2,7 +2,7 @@
 // Phase 4 advanced routing in the project file. Plain attributes on <PulseProject> (the project's child-element count is
 // validated on load); the project version is unchanged, so older builds ignore them, and a project without them loads with
 // the pre-Phase-4 routing (every bus to Main, no direct outputs, post-fader sends, no sidechain keys, no loopbacks, no
-// presets, routing unlocked). Arming is never saved: bus direct outputs always load disarmed, and LIVE stays off.
+// presets, routing unlocked). Phase 1: there is no arming; an assigned bus direct output plays once the device runs.
 #include "AudioEngine.h"
 
 namespace pulse {
@@ -31,7 +31,7 @@ struct RoutingProject {
   for(int b=0;b<B;++b){e.busOutput[(size_t)b]=target[(size_t)b];const juce::String k(b);
    int pre=juce::jlimit(0,(1<<auxMixCount)-1,root.getIntAttribute("rtAuxPre"+k,0));for(int a=0;a<auxMixCount;++a)e.auxSendPre[(size_t)(b*auxMixCount+a)]=((pre>>a)&1)!=0;
    e.fxSendPre[(size_t)b]=root.getBoolAttribute("rtFxPre"+k,false);
-   auto& d=e.busDirect[(size_t)b];d.armed=false;d.first=-1;d.mono=root.getBoolAttribute("rtDirectMono"+k,false);}
+   auto& d=e.busDirect[(size_t)b];d.first=-1;d.mono=root.getBoolAttribute("rtDirectMono"+k,false);}
   for(int b=0;b<B;++b){auto& d=e.busDirect[(size_t)b];const int f=root.getIntAttribute("rtDirect"+juce::String(b),-1);
    if(f<0||f+(d.mono.load()?0:1)>=maxOutputChannels)continue;bool clash=false;for(int k=0;k<(d.mono.load()?1:2);++k)clash|=e.outputChannelTaken(f+k,b);
    if(clash){notes.add(busName(b)+" direct output collided with another destination and was cleared.");continue;}d.first=f;}
@@ -45,7 +45,6 @@ struct RoutingProject {
   for(int i=0;i<routing::presetCount;++i){auto& p=e.routingPresets[(size_t)i];p={};const auto encoded=root.getStringAttribute("rtPreset"+juce::String(i));if(encoded.isEmpty())continue;
    routing::Snapshot s;if(!routing::decode(encoded.toStdString(),auxMixCount,Engine::broadcastCopyCount,4096,s)){notes.add("Routing preset "+juce::String(i+1)+" was invalid and was skipped.");continue;}
    p.used=true;p.routes=std::move(s);p.name=root.getStringAttribute("rtPresetName"+juce::String(i),"Routing "+juce::String(i+1)).trim().substring(0,32);if(p.name.isEmpty())p.name="Routing "+juce::String(i+1);}
-  e.disarmAux();e.enabled=false;
   e.routingLock=root.getBoolAttribute("rtLock",false);   // last, so the keys above could be restored
   return notes;
  }

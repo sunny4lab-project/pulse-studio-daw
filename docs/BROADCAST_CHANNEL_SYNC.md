@@ -1,5 +1,7 @@
 # Phase 12: Broadcast channel management, global LIVE removal, Broadcast mixer proposals
 
+> **Superseded in part by Phase 1 corrective (2026-12-13, [PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md)):** new Broadcast channels and counterparts start **unmuted** at −12 dB (the 2026-12-12 muted default is replaced by the owner's later decision), the Broadcast Master has its own output instead of AUX 1, and there is no output arming.
+
 Branch `phase12-broadcast-channel-sync` (from `phase12-operator-audit` `0b34eb6`). Not merged anywhere.
 Owner requests of 2026-12-12: "Independent Broadcast Channel Management", "Remove Global LIVE Mode",
 "Broadcast Mixer Professional Interface Correction".
@@ -25,7 +27,7 @@ Owner requests of 2026-12-12: "Independent Broadcast Channel Management", "Remov
 | Mode | New Main channel | Names / colours / order / initial input | Notes |
 |---|---|---|---|
 | Independent | not added | not followed | Import from Mixer adds a channel on request |
-| Auto Sync | counterpart created, muted, gain −12 dB | followed for synced channels (each switchable in Sync Settings) | an operator-removed channel is not recreated |
+| Auto Sync | counterpart created, unmuted, gain −12 dB (Phase 1 corrective) | followed for synced channels (each switchable in Sync Settings) | an operator-removed channel is not recreated |
 | Copy from Mixer | not added | copied once, then independent | switching to it imports the missing Main channels once |
 | Selective Sync | not added | followed only for the channels ticked in **Selective sync** | turning one off keeps it as an independent copy |
 
@@ -75,19 +77,19 @@ The `testBroadcastInventory` test (§5) checks this on every Main and Broadcast 
   - **LINKED**: a Main counterpart that no longer follows Main.
   - **BC ONLY**: created in Broadcast.
   - **UNLINKED**: came from Main and is now independent.
-  - **NO SOURCE**: its source is missing. The channel is muted.
+  - **NO SOURCE**: its source is missing. The channel is reported (it is silent because nothing feeds it; it is not muted).
 
 ### Processing and sources
 
 - **Default source:** new and imported channels start as an *independent dry tap* of Main's input. That is the same hardware input, with Broadcast's own gain stage and processing.
 - **Shared processing (optional):** this source is labelled **Shared: Main processed**. Its tooltip warns that it taps the Main channel after its tone and dynamics.
-- **Unlinking a shared channel:** the unlinked copy switches to Main's dry input. If Main has no input, the copy becomes NO SOURCE and is muted.
+- **Unlinking a shared channel:** the unlinked copy switches to Main's dry input. If Main has no input, the copy becomes NO SOURCE (silent, not muted).
 
 ### Deletion
 
 - Removing a Broadcast channel never deletes or changes its Main channel. Auto Sync does not bring the channel back; an explicit import does.
 - When **Keep Broadcast channel when its Main channel is deleted** is on and the Main channel is deleted, its Broadcast counterpart is kept as an UNLINKED channel on Main's input.
-  - If nothing can feed it, it shows NO SOURCE and is muted.
+  - If nothing can feed it, it shows NO SOURCE (silent, not muted).
   - The warning clears once the operator patches an input.
 
 ### Live operation
@@ -100,7 +102,7 @@ The `testBroadcastInventory` test (§5) checks this on every Main and Broadcast 
   - A removed Main channel fades for 60 ms first.
   - Capacity for 1024 channels is reserved up front, so no edit reallocates while the callback reads.
 - The callback is never removed or restarted for any of these.
-- New channels always start muted at a conservative level, so nothing goes on air by itself.
+- New channels start unmuted at −12 dB (Phase 1 corrective, owner decision 2026-12-13). Clicks are prevented by gain ramps, not mutes. A Broadcast-only channel starts with no input, so it is silent until patched.
 
 ## 2. Global LIVE mode removed
 

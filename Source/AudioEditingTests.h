@@ -547,7 +547,7 @@ inline bool testEditIsolation(){
  // Phase 12: with no LIVE mode the finished render is applied while audio runs; live outputs stayed bit-identical above.
  if(describe(u.timelineSession())==before||u.editHistory.undoCount()!=history+1||cmd.lastResult.contains("nothing was applied"))return fail(__LINE__);
  // Nothing armed or switched by editing.
- if(!u.enabled.load()||u.transport.isPlaying()||u.auxArmed[1].load()||u.busDirect[0].armed.load())return fail(__LINE__);
+ if(!u.enabled.load()||u.transport.isPlaying()||u.auxPair[1].load()!=2||u.busDirect[0].first.load()!=-1)return fail(__LINE__);
  // Job throttling while live: a job does at most ~2 ms of work between 2 ms pauses.
  {edit::JobContext ctx;ctx.live=[]{return true;};const double t0=juce::Time::getMillisecondCounterHiRes();int pauses=0;
   for(int k=0;k<200;++k){const double a=juce::Time::getMillisecondCounterHiRes();while(juce::Time::getMillisecondCounterHiRes()-a<.1){}const double b=juce::Time::getMillisecondCounterHiRes();ctx.step(0.f);if(juce::Time::getMillisecondCounterHiRes()-b>1.0)++pauses;}

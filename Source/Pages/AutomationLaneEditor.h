@@ -197,7 +197,7 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
   float currentDb() const {
     const int id = target.getSelectedId();
     const float g = id >= 1 && id < busTarget && lane() < e.broadcastChannelCount() ? e.broadcastChannel(lane()).broadcastGain.load()
-                  : id == masterTarget ? e.auxGain[0].load() : id >= busTarget ? e.broadcastBusGain[(size_t)juce::jlimit(0, B - 1, lane())].load() : 1.f;
+                  : id == masterTarget ? e.broadcastMasterGain.load() : id >= busTarget ? e.broadcastBusGain[(size_t)juce::jlimit(0, B - 1, lane())].load() : 1.f;
     return juce::Decibels::gainToDecibels(g, -60.f);
   }
   float currentPan() const { const int id = target.getSelectedId(); return id >= 1 && id < busTarget && lane() < e.broadcastChannelCount() ? e.broadcastChannel(lane()).broadcastPan.load() : 0.f; }

@@ -53,28 +53,25 @@ inline bool testOutputAssignment() {
     log("Main on No output: mixed and metered internally, all 8 physical outputs silent; back on 1/2 it plays");
   }
 
-  // 2. Stereo-only ASIO-style interface (2 in / 2 out): Main on No output frees Out 1/2 for Broadcast 1.
+  // 2. Stereo-only ASIO-style interface (2 in / 2 out): Main on No output frees Out 1/2 for the Broadcast Master.
   {
     Rig rig;
     auto &e = *rig.e;
     if (!oneMonoStrip(e) || rig.open(sharedType, "Focusrite-like", "Focusrite-like", {0, 1}, {0, 1}).isNotEmpty())
       return fail(__LINE__);
-    if (e.setOutputPair(1, 0))
+    if (e.setBroadcastPair(0))
       return fail(__LINE__); // occupied by Main
-    if (!e.outputRouteRefusal(1, 0).contains("already carry Main"))
+    if (!e.outputRouteRefusal(Engine::broadcastLogical, 0).contains("already carry Main"))
       return fail(__LINE__);
-    if (!e.setOutputPair(0, -1) || !e.setOutputPair(1, 0))
+    if (!e.setOutputPair(0, -1) || !e.setBroadcastPair(0))
       return fail(__LINE__);
-    e.broadcastDirectEnabled = true;
-    e.auxGain[0] = 1.f;
-    e.auxArmed[0] = true;
+    e.broadcastMasterGain = 1.f;
     playLive(rig, 8);
-    if (!e.auxAvailable[0].load() || rig.device()->outputPeak(0) < .001f || e.masterLeft.load() < .01f)
+    if (!e.broadcastAvailable.load() || rig.device()->outputPeak(0) < .001f || e.masterLeft.load() < .01f)
       return fail(__LINE__);
-    if (e.setOutputPair(0, 0) || !e.outputRouteRefusal(0, 0).contains("Broadcast 1"))
-      return fail(__LINE__); // Main cannot take the pair back while Broadcast 1 holds it
-    log("2x2 driver: Main on No output, Broadcast 1 plays on Out 1/2, Main still metered; Main refused on 1/2 naming Broadcast 1");
-    e.disarmAux();
+    if (e.setOutputPair(0, 0) || !e.outputRouteRefusal(0, 0).contains("Broadcast Master"))
+      return fail(__LINE__); // Main cannot take the pair back while the Broadcast Master holds it
+    log("2x2 driver: Main on No output, Broadcast Master plays on Out 1/2, Main still metered; Main refused on 1/2 naming Broadcast Master");
   }
 
   // 3. Conflict messages name the destination that holds the pair, the device limit, and the routing lock.
@@ -83,9 +80,11 @@ inline bool testOutputAssignment() {
     auto &e = *rig.e;
     if (!oneMonoStrip(e) || rig.open(separateType, "Stage Box", "Stage Box", {0, 1}, {0, 1, 2, 3, 4, 5, 6, 7}).isNotEmpty())
       return fail(__LINE__);
-    // Defaults: Main 1/2, AUX 1 (Broadcast 1) 3/4, AUX 2 5/6, AUX 3 7/8.
+    // Main 1/2 (default); Broadcast Master 3/4, AUX 2 5/6 and AUX 3 7/8 assigned explicitly (no default AUX or Broadcast outputs).
+    if (!e.setBroadcastPair(1) || !e.setOutputPair(2, 2) || !e.setOutputPair(3, 3))
+      return fail(__LINE__);
     const juce::String toAux2 = e.outputRouteRefusal(0, 2), toBc1 = e.outputRouteRefusal(4, 1), toMain = e.outputRouteRefusal(3, 0), beyond = e.outputRouteRefusal(0, 9);
-    if (!toAux2.contains("Outputs 5/6") || !toAux2.contains("AUX 2") || !toBc1.contains("Broadcast 1") || !toMain.contains("Main") || !beyond.contains("not on Stage Box"))
+    if (!toAux2.contains("Outputs 5/6") || !toAux2.contains("AUX 2") || !toBc1.contains("Broadcast Master") || !toMain.contains("Main") || !beyond.contains("not on Stage Box"))
       return fail(__LINE__);
     if (!e.setOutputPair(3, -1) || !e.setControlRoomPair(pulse::cr::speakerA, 3) || !e.outputRouteRefusal(2, 3).contains("Control Room speaker A"))
       return fail(__LINE__);
@@ -95,7 +94,7 @@ inline bool testOutputAssignment() {
     if (!e.outputRouteRefusal(0, -1).contains("Routing is locked") || e.setOutputPair(0, -1))
       return fail(__LINE__);
     e.routingLock = false;
-    log("refusals name the holder (AUX 2, Broadcast 1, Main, Control Room speaker A), the device limit and the routing lock");
+    log("refusals name the holder (AUX 2, Broadcast Master, Main, Control Room speaker A), the device limit and the routing lock");
   }
 
   // 4. Pair labels include an odd last channel as a mono destination; No output survives a routing snapshot.

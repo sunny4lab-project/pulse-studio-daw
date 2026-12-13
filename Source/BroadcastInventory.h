@@ -13,7 +13,8 @@
 // Live safety: Broadcast-only channels live in a PublishedList. The message thread edits its own vector and publishes
 // an immutable view; the audio callback reads one view per block (enter/leave). Removed entries and old views are
 // freed on the message thread only after the callback has moved past them, so the callback is never removed,
-// restarted or blocked. Channels are added muted and removed after a gain fade, so neither clicks.
+// restarted or blocked. Channels are added unmuted at -12 dB and fade in through the gain smoothing, and are removed
+// after a gain fade, so neither clicks.
 #include "MixerTopology.h"
 #include <array>
 #include <atomic>
@@ -38,7 +39,7 @@ inline const char* statusText(Status s){
   case Status::Linked:return "Created from a Main Mixer channel; not synchronized. Settings are independent.";
   case Status::BroadcastOnly:return "Created in Broadcast. Not part of the Main Mixer.";
   case Status::Unlinked:return "Disconnected from its Main Mixer channel; kept as an independent Broadcast channel.";
-  case Status::SourceMissing:return "Source missing: the input is not available. The channel is muted for safety.";
+  case Status::SourceMissing:return "Source missing: the input is not available, so the channel is silent until it is re-patched.";
  }
  return "";
 }
@@ -50,7 +51,7 @@ struct Settings {
  bool names=true,colours=true,order=true,inputs=true;
  bool keepOnMainDelete=false;   // retain the Broadcast counterpart when its Main channel is deleted
  bool managed=false;            // false: legacy project, counterparts keep pre-Phase-12 defaults
- float newGain=.25f;            // -12 dB, conservative; new channels also start muted
+ float newGain=0.2511886f;      // -12 dB, the approved initial gain; new channels start unmuted (Phase 1 corrective)
  bool operator==(const Settings& o)const{return mode==o.mode&&names==o.names&&colours==o.colours&&order==o.order&&inputs==o.inputs&&keepOnMainDelete==o.keepOnMainDelete&&managed==o.managed&&newGain==o.newGain;}
 };
 

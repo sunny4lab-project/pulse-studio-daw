@@ -80,6 +80,7 @@ struct Bench {
   e.master=1.f;for(int k=0;k<ins;++k){freq[(size_t)k]=110.0*(k+1);}
   for(int k=0;k<ins;++k)ip.push_back(in.getReadPointer(k));for(int k=0;k<outs;++k)op.push_back(out.getWritePointer(k));
   ready=e.devices.getCurrentAudioDevice()&&e.pluginBuffer.getNumSamples()>=block;
+  e.auxPair[1]=2;e.auxPair[2]=3;   // bench layout: AUX 2/3 explicitly on Out 5/6 and 7/8 (the engine has no default AUX outputs since Phase 1 corrective)
   e.enabled=false;}   // Phase 12: the device starts the engine (Audio Engine Connected); benches start idle and each test sets enabled itself
  void run(int blocks=1){juce::AudioIODeviceCallbackContext ctx{};
   for(int b=0;b<blocks;++b){in.clear();
@@ -120,7 +121,7 @@ inline bool testRoutingGraph(){
  // Snapshot codec: round trip, strict rejection.
  {Snapshot s;s.channels.push_back({0,1,2,-2,-1,9,4});s.channels.push_back({-1,-1,0,3,4,8,-1});s.buses[1].output=2;s.buses[2].output=toNone;s.buses[2].directFirst=8;s.buses[2].directMono=true;s.buses[3].fxPre=true;s.buses[3].auxPre[1]=true;s.masterPair=0;s.auxPair={{1,2,-1,-1,-1,-1,-1,-1}};s.copyPair={{5,-1,-1,-1,-1,-1,-1,-1}};
   const auto text=encode(s,3,2);Snapshot d;if(!decode(text,3,2,4096,d)||!(d==s))return fail(__LINE__);
-  for(const std::string& bad:std::vector<std::string>{std::string("v2")+text.substr(2),text.substr(0,text.size()-1)+"x",std::string("v1|0|"),std::string("v1|0,1,2,3,-1,-1|;;;;;;;;;|")})if(decode(bad,3,2,4096,d))return fail(__LINE__);
+  for(const std::string& bad:std::vector<std::string>{std::string("v3")+text.substr(2),text.substr(0,text.size()-1)+"x",std::string("v1|0|"),std::string("v1|0,1,2,3,-1,-1|;;;;;;;;;|")})if(decode(bad,3,2,4096,d))return fail(__LINE__);
   Snapshot loop=s;loop.buses[2].output=1;if(decode(encode(loop,3,2),3,2,4096,d))return fail(__LINE__);
   Snapshot empty;if(!decode(encode(empty,3,2),3,2,4096,d)||!d.channels.empty())return fail(__LINE__);}
  return true;
@@ -143,19 +144,18 @@ inline bool testBusRouting(){
   if(!contains(u->e.routingWarnings(),"has no output"))return fail(__LINE__);}
  // ---- Bus-to-output: direct outs, stereo and mono, arming, conflicts. ----
  {auto b=std::make_unique<Bench>(2);if(!b->ready)return fail(__LINE__);Engine& e=b->e;
-  e.ch[1].bus=1;b->amp[0]=.2f;b->amp[1]=.3f;
+  e.ch[1].bus=1;b->amp[0]=.2f;b->amp[1]=.3f;e.auxPair[1]=2;e.auxPair[2]=3;   // AUX 2/3 explicitly on Out 5/6 and 7/8 (no default AUX outputs)
   if(e.setBusDirect(0,8,false).isNotEmpty())return fail(__LINE__);                 // outputs 9/10
   if(e.setBusDirect(1,8,true).isEmpty()||e.setBusDirect(1,9,true).isEmpty())return fail(__LINE__);   // taken by bus 0
-  if(e.setBusDirect(1,2,true).isEmpty())return fail(__LINE__);                      // AUX 1 pair (outputs 3/4)
+  e.broadcastPair=1;if(e.setBusDirect(1,2,true).isEmpty())return fail(__LINE__);   // Broadcast Master pair (outputs 3/4)
   if(e.setBusDirect(1,0,true).isEmpty())return fail(__LINE__);                      // Main pair
   if(e.setBusDirect(1,16,true).isEmpty()||e.setBusDirect(1,15,false).isEmpty())return fail(__LINE__);   // not on the device
   if(e.setBusDirect(1,10,true).isNotEmpty())return fail(__LINE__);                  // mono, output 11
   if(e.setOutputPair(2,4)||e.setBroadcastCopyPair(0,4)||e.setControlRoomPair(cr::speakerA,5)||e.setControlRoomPair(cr::headphones,4))return fail(__LINE__);
   if(!e.transmittedUses(4)||!e.transmittedUses(5)||e.transmittedUses(6))return fail(__LINE__);
-  // Never active until armed; Phase 12: arming is the individual control (no LIVE mode); armed carries the bus.
-  e.enabled=true;b->run(20);if(!b->silent(8)||!b->silent(9)||!b->silent(10)||e.busDirect[0].active.load())return fail(__LINE__);
-  e.routingLock=true;if(!e.armBusDirect(0,true)||!e.busDirect[0].armed.load())return fail(__LINE__);e.routingLock=false;e.disarmAux();
-  e.enabled=false;if(!e.armBusDirect(0,true)||!e.armBusDirect(1,true)||e.enabled.load())return fail(__LINE__);
+  // Phase 1 corrective: no arming. Nothing is written while the engine is stopped; once it runs, an assigned direct
+  // output carries its bus at once.
+  e.enabled=false;b->run(20);if(!b->silent(8)||!b->silent(9)||!b->silent(10)||e.busDirect[0].active.load())return fail(__LINE__);
   e.enabled=true;b->run(3);
   // Stereo direct = bus 0 post-fader (channel 1, panned centre); mono direct = (L+R)/2 of bus 1.
   if(b->peak(8)<=0.f||!near(b->peak(8),b->peak(9),1e-4f)||!e.busDirect[0].active.load()||e.busDirect[0].peakL.load()<=0.f)return fail(__LINE__);
@@ -164,11 +164,11 @@ inline bool testBusRouting(){
    if(maxDiff>1e-5f||b->peak(10)<=0.f||!b->silent(8))return fail(__LINE__);   // only bus 1 (channel 2) left: Main L/R and the mono direct carry the same mono signal
    e.ch[0].mute=false;b->run(30);}
   e.busGain[0]=.5f;b->run(2);const float half=b->peak(8);e.busGain[0]=1.f;b->run(2);if(!near(half,.5f*b->peak(8),1e-4f))return fail(__LINE__);
-  // Disarm with the auxiliaries; a device reopen disarms too.
-  e.disarmAux();if(e.busDirect[0].armed.load()||e.busDirect[1].armed.load())return fail(__LINE__);b->run();if(!b->silent(8)||!b->silent(10))return fail(__LINE__);
+  // Unassigning (No output) silences the direct output on the next block.
+  e.busDirect[0].first=-1;e.busDirect[1].first=-1;b->run();if(!b->silent(8)||!b->silent(10)||e.busDirect[0].active.load())return fail(__LINE__);
   // A conflicting assignment loaded from elsewhere yields to Main and is reported.
-  e.enabled=false;e.armBusDirect(0,true);e.enabled=true;e.masterPair=4;b->run(2);if(e.busDirect[0].active.load()||e.busDirect[0].available.load())return fail(__LINE__);
-  if(!contains(e.routingWarnings(),"conflicts with another destination"))return fail(__LINE__);e.masterPair=0;e.enabled=false;e.disarmAux();
+  e.enabled=false;e.busDirect[0].first=8;e.busDirect[0].mono=false;e.enabled=true;e.masterPair=4;b->run(2);if(e.busDirect[0].active.load()||e.busDirect[0].available.load())return fail(__LINE__);
+  if(!contains(e.routingWarnings(),"conflicts with another destination"))return fail(__LINE__);e.masterPair=0;e.enabled=false;
   // Activity indicators: input 1 and 2 active, input 8 silent.
   b->run();if(e.inputActivity[0].load()<=0.f||e.inputActivity[1].load()<=0.f||e.inputActivity[7].load()!=0.f)return fail(__LINE__);
   // Signal flow: input to final output.
@@ -186,7 +186,7 @@ inline bool testBusRouting(){
  {auto b=std::make_unique<Bench>(2);if(!b->ready)return fail(__LINE__);Engine& e=b->e;
   if(e.patchChannel(0,0,-1).isNotEmpty()||e.patchChannel(1,1,2).isNotEmpty()||e.setChannelBus(1,1).isNotEmpty())return fail(__LINE__);
   if(e.setBusDirect(0,10,true).isNotEmpty()||e.setBusDirect(1,8,false).isNotEmpty()||e.setBusOutput(0,routing::toNone).isNotEmpty()||e.setBusOutput(1,routing::toNone).isNotEmpty())return fail(__LINE__);
-  e.armBusDirect(0,true);e.armBusDirect(1,true);b->amp[0]=.1f;b->amp[1]=.2f;b->amp[2]=.4f;e.enabled=true;b->run(40);
+  b->amp[0]=.1f;b->amp[1]=.2f;b->amp[2]=.4f;e.enabled=true;b->run(40);
   if(!b->silent(0)||!b->silent(1))return fail(__LINE__);                                    // neither bus reaches Main
   if(!near(b->peak(8),.2f,.02f)||!near(b->peak(9),.4f,.04f))return fail(__LINE__);         // stereo: left input on L, right input on R
   if(!near(b->peak(10),.1f*std::sqrt(.5f),.01f))return fail(__LINE__);                      // mono channel, equal-power centre, mono fold
@@ -200,11 +200,11 @@ inline bool testRoutingSends(){
  auto fail=[](int line){return testFailure(__FILE__,line);};using namespace routetest;
  auto b=std::make_unique<Bench>(1);if(!b->ready)return fail(__LINE__);Engine& e=b->e;
  // AUX 2 on outputs 5/6, armed; Drums sends at unity.
- e.auxArmed[1]=true;e.auxGain[1]=1.f;e.auxSend[0*auxMixCount+1]=1.f;b->amp[0]=.2f;e.enabled=true;b->run(30);
+ e.auxPair[1]=2;e.auxGain[1]=1.f;e.auxSend[0*auxMixCount+1]=1.f;b->amp[0]=.2f;e.enabled=true;b->run(30);   // AUX 2 assigned to Out 5/6 (no default AUX outputs)
  const float unity=b->peak(4);if(unity<=0.f)return fail(__LINE__);
  e.busGain[0]=.5f;b->run(2);if(!near(b->peak(4),.5f*unity,1e-4f))return fail(__LINE__);         // post-fader follows the fader
  e.routingLock=true;if(e.setAuxSendPre(0,1,true))return fail(__LINE__);e.routingLock=false;      // refused while the routing lock is on (Phase 12: not by LIVE)
- e.enabled=false;if(!e.setAuxSendPre(0,1,true))return fail(__LINE__);e.auxArmed[1]=true;e.enabled=true;b->run(2);
+ e.enabled=false;if(!e.setAuxSendPre(0,1,true))return fail(__LINE__);e.enabled=true;b->run(2);
  if(!near(b->peak(4),unity,1e-4f))return fail(__LINE__);                                         // pre-fader ignores the fader
  e.busGain[0]=0.f;b->run(2);if(!near(b->peak(4),unity,1e-4f)||!b->silent(0))return fail(__LINE__);   // fader down: Main silent, monitor mix intact
  e.busMute[0]=true;b->run();if(!b->silent(4))return fail(__LINE__);e.busMute[0]=false;            // pre-fader follows the mute
@@ -286,7 +286,7 @@ inline bool testRoutingLatency(){
 
 inline bool testRoutingFeedback(){
  auto fail=[](int line){return testFailure(__FILE__,line);};using namespace routetest;
- auto b=std::make_unique<Bench>(4);if(!b->ready)return fail(__LINE__);Engine& e=b->e;
+ auto b=std::make_unique<Bench>(4);if(!b->ready)return fail(__LINE__);Engine& e=b->e;e.auxPair[1]=2;e.auxPair[2]=3;   // AUX 2/3 explicitly assigned
  // Bus loops: Drums > Instruments > Vocals > Main; Vocals back to Drums or to itself is refused.
  if(e.setBusOutput(0,1).isNotEmpty()||e.setBusOutput(1,2).isNotEmpty())return fail(__LINE__);
  if(e.setBusOutput(2,0).isEmpty()||e.setBusOutput(2,2).isEmpty()||e.busOutput[2].load()!=routing::toMain)return fail(__LINE__);
@@ -318,21 +318,21 @@ inline bool testRoutingFeedback(){
 inline bool testRoutingIsolation(){
  auto fail=[](int line){return testFailure(__FILE__,line);};using namespace routetest;
  auto tB=std::make_unique<Bench>(3),uB=std::make_unique<Bench>(3);if(!tB->ready||!uB->ready)return fail(__LINE__);
- // Broadcast on AUX 1 (outputs 3/4) with copies on 11/12 and 13/14; Control Room speakers on 15/16.
- for(auto* b:{tB.get(),uB.get()}){Engine& x=b->e;x.ch[1].bus=1;x.ch[2].bus=2;for(auto& c:x.ch)c.broadcastGain=1.f;x.broadcastDirectEnabled=true;x.auxGain[0]=1.f;x.broadcastLimiter.prepare();
+ // Broadcast Master on outputs 3/4 with copies on 11/12 and 13/14; Control Room speakers on 15/16.
+ for(auto* b:{tB.get(),uB.get()}){Engine& x=b->e;x.ch[1].bus=1;x.ch[2].bus=2;for(auto& c:x.ch)c.broadcastGain=1.f;x.broadcastPair=1;x.broadcastMasterGain=1.f;x.broadcastLimiter.prepare();
   if(!x.setBroadcastCopyPair(0,5)||!x.setBroadcastCopyPair(1,6)||!x.setControlRoomPair(cr::speakerA,7))return fail(__LINE__);
-  x.auxArmed[0]=true;x.broadcastCopyArmed[0]=true;x.broadcastCopyArmed[1]=true;x.enabled=true;b->amp[0]=.2f;b->amp[1]=.15f;b->amp[2]=.1f;}
+  x.enabled=true;b->amp[0]=.2f;b->amp[1]=.15f;b->amp[2]=.1f;}
  Engine& u=uB->e;
  for(int k=0;k<240;++k){
   // Main-side Phase 4 routing exercised every block (written directly: the setters refuse while LIVE).
   const int pattern=k%6;u.busOutput[0]=pattern==1?1:pattern==2?routing::toNone:routing::toMain;u.busOutput[1]=pattern==3?2:routing::toMain;u.busOutput[2]=pattern==4?routing::toNone:routing::toMain;
-  u.busDirect[0].first=(k/7)%2?8:-1;u.busDirect[0].mono=(k/11)%2;u.busDirect[0].armed=(k/5)%2;u.busDirect[1].first=(k/13)%2?10:-1;u.busDirect[1].armed=true;
+  u.busDirect[0].first=((k/7)%2&&(k/5)%2)?8:-1;u.busDirect[0].mono=(k/11)%2;u.busDirect[1].first=(k/13)%2?10:-1;
   for(int a=0;a<auxMixCount;++a)u.auxSendPre[(size_t)a]=(k/(3+a))%2;u.fxSendPre[0]=(k/9)%2;
   tB->run();uB->run();
   for(int c:{2,3,10,11,12,13,14,15})if(!same(tB->out,uB->out,c))return fail(__LINE__);}   // Broadcast 1-3 and the Control Room (Program) bit-identical
  if(uB->peak(2)<=0.f||uB->peak(10)<=0.f)return fail(__LINE__);
- // Nothing armed or switched on by the routing; LIVE untouched.
- if(!u.enabled.load()||!u.auxArmed[0].load()||u.auxArmed[1].load()||u.auxArmed[2].load())return fail(__LINE__);
+ // Nothing assigned or switched on by the routing; the engine state untouched.
+ if(!u.enabled.load()||u.broadcastPair.load()!=1||u.auxPair[0].load()!=-1||u.auxPair[1].load()!=2||u.auxPair[2].load()!=3)return fail(__LINE__);
  // Refused during LIVE, recording and while locked; nothing changes.
  {const auto before=u.captureRouting();
   // Phase 12: no LIVE mode. While audio runs, the routing lock refuses every route change; nothing changes.
@@ -345,7 +345,7 @@ inline bool testRoutingIsolation(){
   // Unlocked while audio runs: strip input/bus edits are allowed; loops are still refused.
   if(u.stripRouteGuard().isNotEmpty()||!u.canEditChannelRoutes())return fail(__LINE__);
   {const int ob=u.ch[0].bus.load();if(u.setChannelBus(0,5).isNotEmpty()||u.ch[0].bus.load()!=5)return fail(__LINE__);u.ch[0].bus=ob;}
-  u.enabled=false;u.disarmAux();const auto file=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("pulse-routing-rec",".wav");
+  u.enabled=false;const auto file=juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("pulse-routing-rec",".wav");
   if(u.stripRouteGuard().isNotEmpty())return fail(__LINE__);
   if(!u.recordInputs(file))return fail(__LINE__);if(u.setBusOutput(3,4).isEmpty()||u.setBusDirect(3,8,false).isEmpty()||u.stripRouteGuard().isEmpty())return fail(__LINE__);
   if(u.stripRouteGuard().isEmpty()||u.canEditChannelRoutes()||u.patchChannel(0,3,-1).isEmpty())return fail(__LINE__);u.multitrack.stop();file.deleteFile();   // recording protection is mandatory
@@ -366,10 +366,8 @@ inline bool testRoutingPresets(){
  e.setBusOutput(0,routing::toMain);e.setBusDirect(1,-1,false);e.setBusDirect(2,-1,false);e.setAuxSendPre(1,2,false);e.setFxSendPre(2,false);e.setChannelKey(1,-1);e.patchChannel(2,2,-1);e.setChannelBus(0,4);
  if(!e.setOutputPair(2,4))return fail(__LINE__);e.storeRoutingPreset(1,"");if(e.routingPresets[1].name!="Routing 2")return fail(__LINE__);
  const auto bRoutes=e.captureRouting();if(a==bRoutes)return fail(__LINE__);
- // Recall A: identical routes, everything disarmed.
- e.armBusDirect(1,true);e.auxArmed[1]=true;
- {juce::String error;const auto notes=e.recallRoutingPreset(0,error);if(error.isNotEmpty()||!(e.captureRouting()==a))return fail(__LINE__);
-  if(e.auxArmed[1].load())return fail(__LINE__);for(auto& d:e.busDirect)if(d.armed.load())return fail(__LINE__);}
+ // Recall A: identical routes (output assignments included).
+ {juce::String error;const auto notes=e.recallRoutingPreset(0,error);if(error.isNotEmpty()||!(e.captureRouting()==a))return fail(__LINE__);}
  {juce::String error;e.recallRoutingPreset(1,error);if(error.isNotEmpty()||!(e.captureRouting()==bRoutes))return fail(__LINE__);
   e.recallRoutingPreset(5,error);if(error.isEmpty())return fail(__LINE__);}
  // Refused while locked (Phase 12: not by LIVE).
@@ -386,7 +384,7 @@ inline bool testRoutingPresets(){
  {pulse::routing::Snapshot small=a;small.channels.resize(1);juce::String error;const auto notes=e.applyRouting(small,error);if(error.isNotEmpty()||!contains(notes,"the first 1 were recalled"))return fail(__LINE__);}
  // ---- Project save and load ----
  {juce::String error;e.recallRoutingPreset(0,error);}
- e.ch[0].keySource=3;e.declareLoopback(7,15);e.routingLock=true;e.armBusDirect(1,true);
+ e.ch[0].keySource=3;e.declareLoopback(7,15);e.routingLock=true;
  juce::XmlElement root("PulseProject");root.setAttribute("version",16);RoutingProject::save(e,root);
  if(root.getNumChildElements()!=0)return fail(__LINE__);   // attributes only
  auto f=std::make_unique<Bench>(3);if(!f->ready)return fail(__LINE__);Engine& g=f->e;
@@ -395,7 +393,6 @@ inline bool testRoutingPresets(){
   for(auto& c:got.channels){c.source=-99;c.rightSource=-99;c.broadcastSource=-99;c.broadcastRightSource=-99;c.bus=0;c.broadcastBus=0;}   // channel patches belong to the main project section
   if(!(expected==got))return fail(__LINE__);}
  if(!g.routingLock.load()||g.loopbacks.size()!=1||g.loopbacks[0]!=std::make_pair(7,15)||g.enabled.load())return fail(__LINE__);
- for(auto& d:g.busDirect)if(d.armed.load())return fail(__LINE__);
  for(int i=0;i<2;++i)if(!g.routingPresets[(size_t)i].used||g.routingPresets[(size_t)i].name!=e.routingPresets[(size_t)i].name||!(g.routingPresets[(size_t)i].routes==e.routingPresets[(size_t)i].routes))return fail(__LINE__);
  if(g.routingPresets[2].used)return fail(__LINE__);
  // A project without Phase 4 attributes loads the pre-Phase-4 routing.

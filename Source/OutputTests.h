@@ -13,7 +13,7 @@ inline bool testOutputMixes(){
  for(auto& c:engine.ch)c.source=-1;
  auto& ch=engine.ch[0];ch.source=0;ch.rightSource=1;ch.gain=1;ch.mute=false;ch.bus=3;
  engine.enabled=true;engine.master=.5f;
- engine.auxSend[3*auxMixCount]=.5f;engine.auxGain[0]=.25f;engine.auxArmed[0]=true;
+ engine.auxSend[3*auxMixCount]=.5f;engine.auxGain[0]=.25f;engine.auxPair[0]=1;   // Phase 1: AUX 1 is an ordinary AUX mix on an explicit pair
  juce::AudioBuffer<float> input(2,samples),output(defaultOutputChannels,samples);
  for(int i=0;i<samples;++i){input.setSample(0,i,.2f);input.setSample(1,i,.4f);}
  const float* inputs[]={input.getReadPointer(0),input.getReadPointer(1)};
@@ -30,9 +30,9 @@ inline bool testOutputMixes(){
  if(!engine.auxAvailable[0].load()||!close(output.getSample(0,samples-1),.1f)||!close(output.getSample(1,samples-1),.2f)||!close(output.getSample(2,samples-1),.025f)||!close(output.getSample(3,samples-1),.05f)||!close(output.getSample(4,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);
  if(!close(ch.postL.load(),.2f)||!close(ch.postR.load(),.4f)||!close(engine.busLeft[3].load(),.2f)||!close(engine.busRight[3].load(),.4f)||!close(engine.masterLeft.load(),.1f)||!close(engine.masterRight.load(),.2f))return pulse::testFailure(__FILE__,__LINE__);
  engine.busPan[3]=1.f;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);if(!close(output.getSample(0,samples-1),0.f)||!close(output.getSample(1,samples-1),.2f))return pulse::testFailure(__FILE__,__LINE__);engine.busPan[3]=0.f;engine.busMute[3]=true;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);if(!close(output.getSample(1,samples-1),0.f)||!close(output.getSample(3,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);engine.busMute[3]=false;engine.masterMute=true;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);if(!close(output.getSample(1,samples-1),0.f)||!close(output.getSample(3,samples-1),.05f))return pulse::testFailure(__FILE__,__LINE__);engine.masterMute=false;
- engine.disarmAux();engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);
+ engine.auxPair[0]=-1;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,defaultOutputChannels,samples,context);   // unassigned: silent, no arming involved
  if(!close(output.getSample(2,samples-1),0.f)||!close(output.getSample(3,samples-1),0.f))return pulse::testFailure(__FILE__,__LINE__);
- engine.auxArmed[0]=true;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,2,samples,context);
+ engine.auxPair[0]=1;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,2,samples,context);
  if(engine.auxAvailable[0].load()||!close(engine.auxPeak[0].load(),0.f))return pulse::testFailure(__FILE__,__LINE__);
  // Route master to physical callback slots 15/16 and auxiliary to 31/32.
  engine.masterPair=7;engine.auxPair[0]=15;engine.auxPair[1]=-1;engine.auxPair[2]=-1;
@@ -45,7 +45,7 @@ inline bool testOutputMixes(){
  Engine dual;if(!dual.addChannel())return pulse::testFailure(__FILE__,__LINE__);
  dual.playback.setSize(2,samples);for(auto& b:dual.buses)b.setSize(2,samples);
  auto& d=dual.ch[0];d.source=0;d.rightSource=1;d.bus=3;d.gain=1;d.mute=false;d.broadcastGain=.5f;
- dual.master=.5f;dual.enabled=true;dual.broadcastDirectEnabled=true;dual.auxArmed[0]=true;
+ dual.master=.5f;dual.enabled=true;dual.broadcastPair=1;dual.broadcastMasterGain=.25f;   // Phase 1: Broadcast Master on Out 3/4 (was AUX 1 at -12 dB)
  dual.auxSend[3*auxMixCount]=.8f; // Direct mode must not double the legacy bus send.
  juce::AudioBuffer<float> separated(defaultOutputChannels,samples);
  float* separateOut[defaultOutputChannels];for(int c=0;c<defaultOutputChannels;++c)separateOut[c]=separated.getWritePointer(c);
@@ -58,16 +58,16 @@ inline bool testOutputMixes(){
  auto settle=[&]{for(int k=0;k<32;++k)dual.audioDeviceIOCallbackWithContext(inputs,2,separateOut,defaultOutputChannels,samples,context);};
  settle();if(!close(separated.getSample(0,samples-1),.1f)||!close(separated.getSample(2,samples-1),.025f))return pulse::testFailure(__FILE__,__LINE__);
  // True peak is held from the physical output, after the master fader and A/V delay.
- dual.disarmAux();settle();
+ dual.broadcastPair=-1;dual.broadcastBoundPair=-1;dual.enabled=false;settle();dual.enabled=true;dual.broadcastPair=1;   // engine stopped: Broadcast idle, meters reset
  if(dual.broadcastTruePeakEstimate.load()!=0.f)return pulse::testFailure(__FILE__,__LINE__);
  dual.broadcastAVDelay.prepare(24001);
- dual.broadcastDelayMs=100;dual.auxArmed[0]=true;
+ dual.broadcastDelayMs=100;
  dual.audioDeviceIOCallbackWithContext(inputs,2,separateOut,defaultOutputChannels,samples,context);
  if(dual.broadcastTruePeakEstimate.load()!=0.f)return pulse::testFailure(__FILE__,__LINE__);
  settle();
  if(!close(dual.broadcastTruePeakEstimate.load(),.05f))return pulse::testFailure(__FILE__,__LINE__);
- dual.disarmAux();settle();
- dual.broadcastDelayMs=0;dual.auxArmed[0]=true;
+ dual.enabled=false;settle();dual.enabled=true;
+ dual.broadcastDelayMs=0;
  d.gain=.2f;settle();if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(2,samples-1),.025f))return pulse::testFailure(__FILE__,__LINE__);
  d.broadcastGain=.2f;settle();if(!close(separated.getSample(0,samples-1),.02f)||!close(separated.getSample(2,samples-1),.01f))return pulse::testFailure(__FILE__,__LINE__);
  d.mute=true;settle();if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.01f))return pulse::testFailure(__FILE__,__LINE__);
@@ -95,7 +95,7 @@ inline bool testOutputMixes(){
  separateOut[0]=nullptr;separateOut[1]=nullptr;
  settle();
  const float expectedBroadcast=.4f*std::sqrt(.5f)*.25f;
- if(!dual.auxAvailable[0].load()||!close(separated.getSample(2,samples-1),expectedBroadcast)
+ if(!dual.broadcastAvailable.load()||!close(separated.getSample(2,samples-1),expectedBroadcast)
     ||!close(separated.getSample(3,samples-1),expectedBroadcast)||dual.masterLeft.load()!=0.f)
   return pulse::testFailure(__FILE__,__LINE__);
  // Master restoration and edits must leave that broadcast signal unchanged.
@@ -105,7 +105,7 @@ inline bool testOutputMixes(){
  if(!close(separated.getSample(2,samples-1),expectedBroadcast)
     ||!close(separated.getSample(3,samples-1),expectedBroadcast))
   return pulse::testFailure(__FILE__,__LINE__);
- dual.disarmAux();settle();
+ dual.broadcastMasterMute=true;settle();   // Broadcast Master mute: Broadcast silent below, Main untouched
  // Phase 12: no LIVE mode; a Broadcast-only channel can be added and removed while the engine runs.
  if(!close(separated.getSample(2,samples-1),0.f)||!dual.addIndependentBroadcast()||!dual.removeIndependentBroadcast(dual.broadcastChannelCount()-1))
   return pulse::testFailure(__FILE__,__LINE__);
@@ -115,10 +115,10 @@ inline bool testOutputMixes(){
  if(!dual.addIndependentBroadcast()||dual.channelCount()!=1||dual.broadcastChannelCount()!=2)
   return pulse::testFailure(__FILE__,__LINE__);
  auto& track=dual.broadcastChannel(1);
- if(track.broadcastSource.load()!=-1||!track.broadcastMute.load())return pulse::testFailure(__FILE__,__LINE__);
+ if(track.broadcastSource.load()!=-1||track.broadcastMute.load()||track.broadcastGain.load()!=0.f)return pulse::testFailure(__FILE__,__LINE__);   // Phase 1: unmuted, no source, legacy API gain 0
  track.broadcastSource=1;track.broadcastRightSource=0;track.broadcastGain=.5f;
  track.broadcastPan=0;track.broadcastMute=false;track.broadcastBus=4;
- dual.enabled=true;dual.auxArmed[0]=true;
+ dual.enabled=true;dual.broadcastMasterMute=false;
  settle();
  if(!close(separated.getSample(2,samples-1),.4f*.5f*.5f*.25f)
     ||!close(separated.getSample(3,samples-1),.2f*.5f*.5f*.25f))
@@ -139,7 +139,7 @@ inline bool testOutputMixes(){
  dual.enabled=false;
  if(!dual.removeChannel(0)||dual.channelCount()!=0||&dual.broadcastChannel(0)!=&track)
   return pulse::testFailure(__FILE__,__LINE__);
- dual.enabled=true;dual.auxArmed[0]=true;
+ dual.enabled=true;
  settle();
  if(!close(separated.getSample(0,samples-1),0.f)||!close(separated.getSample(2,samples-1),.00625f))
   return pulse::testFailure(__FILE__,__LINE__);
@@ -175,7 +175,7 @@ inline bool testOutputMixes(){
  if(restore.stage(project).isNotEmpty())return pulse::testFailure(__FILE__,__LINE__);
  if(PluginProject::restore(restored,project,0,[&]{restore.apply(restored);},restore.trackCount()).isNotEmpty())
   return pulse::testFailure(__FILE__,__LINE__);
- if(restored.channelCount()!=0||restored.broadcastChannelCount()!=1||restored.auxArmed[0].load())
+ if(restored.channelCount()!=0||restored.broadcastChannelCount()!=1||restored.broadcastMasterMute.load())
   return pulse::testFailure(__FILE__,__LINE__);
  const auto& saved=restored.broadcastChannel(0);
  const auto* savedTrackEffect=dynamic_cast<TestDelayEffect*>(saved.inserts->slots[0].plugin.get());
@@ -189,40 +189,39 @@ inline bool testOutputMixes(){
      &&saved.broadcastDelaySend.load()==.25f&&saved.broadcastReverbSend.load()==0.f
      &&saved.broadcastBus.load()==4&&!saved.broadcastMute.load();
 }
-// Additional broadcast destinations: a copy of AUX 1 on another pair with its own level,
-// arming and disarm; never FOH; refused on a pair already in use.
+// Optional Broadcast copies (Phase 1): the finished Broadcast Master programme on another output with its own level.
+// No arming: an assigned, free copy plays; never Main; refused on a pair already in use; Broadcast Master mute silences it.
 inline bool testBroadcastCopies(){
  auto fail=[](int line){return pulse::testFailure(__FILE__,line);};
  Engine engine;if(!engine.addChannel())return fail(__LINE__);
  constexpr int samples=2048,outs=10;
  engine.playback.setSize(2,samples);for(auto& b:engine.buses)b.setSize(2,samples);
  auto& ch=engine.ch[0];ch.source=0;ch.rightSource=1;ch.gain=1;ch.mute=false;ch.bus=3;
- engine.enabled=true;engine.master=.5f;engine.auxSend[3*auxMixCount]=.5f;engine.auxGain[0]=.25f;engine.auxArmed[0]=true;
- engine.broadcastCopyPair[0]=4;engine.broadcastCopyGain[0]=.5f;engine.broadcastCopyArmed[0]=true;
- engine.broadcastCopyPair[1]=1;engine.broadcastCopyArmed[1]=true;                           // same pair as AUX 1: must stay off
+ ch.broadcastSource=0;ch.broadcastRightSource=1;ch.broadcastGain=1.f;ch.broadcastMute=false;
+ engine.enabled=true;engine.master=.5f;engine.broadcastPair=1;engine.broadcastMasterGain=.25f;engine.broadcastLimiter.prepare();
+ engine.broadcastCopyPair[0]=4;engine.broadcastCopyGain[0]=.5f;
+ engine.broadcastCopyPair[1]=1;                           // same pair as the Broadcast Master: must stay off
  juce::AudioBuffer<float> input(2,samples),output(outs,samples);
  for(int i=0;i<samples;++i){input.setSample(0,i,.2f);input.setSample(1,i,.4f);}
  const float* inputs[]={input.getReadPointer(0),input.getReadPointer(1)};
  float* outputs[outs];for(int c=0;c<outs;++c)outputs[c]=output.getWritePointer(c);
  juce::AudioIODeviceCallbackContext context{};
  auto close=[](float a,float b){return std::abs(a-b)<.001f;};
- engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
- // First block ramps in from silence (no click), then follows AUX 1 at the copy's own level.
- if(!close(output.getSample(8,0),0.f)||!close(output.getSample(8,samples-1),.0125f)||!close(output.getSample(9,samples-1),.025f))return fail(__LINE__);
- engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
- if(!close(output.getSample(8,0),.0125f)||!close(output.getSample(9,10),.025f))return fail(__LINE__);
- if(!close(output.getSample(2,10),.025f)||!close(output.getSample(0,10),.1f))return fail(__LINE__);          // AUX 1 and FOH unchanged
+ for(int k=0;k<8;++k)engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
+ // The copy follows the Broadcast Master output at its own level; Main is unchanged.
+ if(output.getSample(2,10)<.01f)return fail(__LINE__);
+ for(int i=0;i<samples;i+=97)if(!close(output.getSample(8,i),.5f*output.getSample(2,i))||!close(output.getSample(9,i),.5f*output.getSample(3,i)))return fail(__LINE__);
+ if(!close(output.getSample(0,10),.1f))return fail(__LINE__);
  if(!engine.broadcastCopyAvailable[0].load()||engine.broadcastCopyAvailable[1].load()||engine.broadcastCopyPeak[1].load()!=0.f)return fail(__LINE__);
- if(!close(engine.broadcastCopyPeak[0].load(),.025f))return fail(__LINE__);
- // Without AUX 1 there is no broadcast feed to copy; disarming everything silences it.
- engine.auxArmed[0]=false;engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
- if(!close(output.getSample(8,10),0.f))return fail(__LINE__);
- engine.auxArmed[0]=true;engine.disarmAux();if(engine.broadcastCopyArmed[0].load())return fail(__LINE__);
- engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);if(!close(output.getSample(8,10),0.f))return fail(__LINE__);
- // Route changes need audio stopped, and a pair in use is refused.
- if(engine.setBroadcastCopyPair(0,3))return fail(__LINE__);
+ // Broadcast Master mute silences the copy too (it is the same programme), and never Main.
+ engine.broadcastMasterMute=true;for(int k=0;k<2;++k)engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);
+ if(!close(output.getSample(8,10),0.f)||!close(output.getSample(2,10),0.f)||!close(output.getSample(0,10),.1f))return fail(__LINE__);
+ engine.broadcastMasterMute=false;
+ // Unassigning the copy silences its output.
+ engine.broadcastCopyPair[0]=-1;output.clear();engine.audioDeviceIOCallbackWithContext(inputs,2,outputs,outs,samples,context);if(!close(output.getSample(8,10),0.f))return fail(__LINE__);
+ // A pair in use is refused.
  engine.enabled=false;
- if(engine.setBroadcastCopyPair(0,engine.masterPair.load())||engine.setBroadcastCopyPair(0,engine.auxPair[0].load()))return fail(__LINE__);
+ if(engine.setBroadcastCopyPair(0,engine.masterPair.load())||engine.setBroadcastCopyPair(0,engine.broadcastPair.load()))return fail(__LINE__);
  return true;
 }
 }

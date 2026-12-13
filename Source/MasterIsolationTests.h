@@ -15,8 +15,8 @@ inline bool setup(Engine& x,bool sourced){
  if(!x.addChannel())return false;x.playback.setSize(2,samples);for(auto& b:x.buses)b.setSize(2,samples);
  auto& c=x.ch[0];c.source=0;c.rightSource=1;c.gain=1;c.mute=false;c.bus=3;c.broadcastGain=1.f;
  if(sourced){c.broadcastSource=4;c.broadcastRightSource=5;}
- x.enabled=true;x.master=.5f;x.broadcastDirectEnabled=true;x.auxArmed[0]=true;x.auxGain[0]=1.f;x.broadcastLimiter.prepare();
- x.broadcastCopyPair[0]=5;x.broadcastCopyPair[1]=6;x.broadcastCopyArmed[0]=true;x.broadcastCopyArmed[1]=true;return true;
+ x.enabled=true;x.master=.5f;x.broadcastMasterGain=1.f;x.broadcastLimiter.prepare();
+ x.broadcastPair=1;x.broadcastCopyPair[0]=5;x.broadcastCopyPair[1]=6;return true;   // Broadcast Master on Out 3/4
 }
 struct Rig {
  std::vector<std::vector<float>> in=std::vector<std::vector<float>>(ins,std::vector<float>(samples));const float* inPtr[ins];
@@ -56,10 +56,10 @@ inline bool testMasterOutputIsolation(){
  for(const bool sourced:{true,false}){
   auto tHeap=std::make_unique<Engine>(),uHeap=std::make_unique<Engine>();Engine&t=*tHeap,&u=*uHeap;if(!setup(t,sourced)||!setup(u,sourced))return fail(__LINE__);Rig rt,ru;float bcDiff=0.f;
   for(int k=0;k<128;++k){
-   u.auxGain[0]=(k%5)/4.f;u.broadcastInputGainDb=(float)((k%9)*3-12);u.broadcastCeilingDb=-(float)(k%3)*3.f-1.f;u.broadcastQualityMode=(k/8)%2==1;
+   u.broadcastMasterGain=(k%5)/4.f;u.broadcastInputGainDb=(float)((k%9)*3-12);u.broadcastCeilingDb=-(float)(k%3)*3.f-1.f;u.broadcastQualityMode=(k/8)%2==1;
    u.broadcastDynamicsEnabled=(k/4)%2==1;u.broadcastEqEnabled=(k/16)%2==1;for(auto& g:u.broadcastEqGain)g=(float)((k%7)-3)*2.f;
    u.broadcastDelayMs=(k/32)*40;u.destinations[0].trim=(k%3)/2.f;u.destinations[1].mute=k%2;u.destinations[2].mono=(k/2)%2;u.broadcastCopyGain[0]=(k%4)/3.f;
-   u.resetBroadcastMeters=k%11==0;u.broadcastDirectEnabled=(k/64)==0||k%3!=0;
+   u.resetBroadcastMeters=k%11==0;
    fill(rt,ru,k);rt.run(t);ru.run(u);
    if(!samePairs(rt,ru,{mainPair}))return fail(__LINE__);
    bcDiff=std::max(bcDiff,std::abs(peak(rt,2*b1Pair)-peak(ru,2*b1Pair)));}
@@ -69,7 +69,7 @@ inline bool testMasterOutputIsolation(){
  {int mainOnset[3]{-1,-1,-1};int bcOnset=-1;int reported=0;
   for(int cfg=0;cfg<3;++cfg){
    auto xHeap=std::make_unique<Engine>();Engine&x=*xHeap;if(!setup(x,false))return fail(__LINE__);Rig r;
-   x.broadcastDirectEnabled=cfg>0;x.auxArmed[0]=cfg>0;x.broadcastQualityMode=cfg==2;x.broadcastDynamicsEnabled=cfg==2;x.broadcastDelayMs=cfg==2?120:0;
+   x.broadcastQualityMode=cfg==2;x.broadcastDynamicsEnabled=cfg==2;x.broadcastDelayMs=cfg==2?120:0;
    for(int k=0;k<40&&(mainOnset[cfg]<0||(cfg==1&&bcOnset<0));++k){for(auto& v:r.in)std::fill(v.begin(),v.end(),0.f);if(k==8){r.in[0][17]=.25f;r.in[1][17]=.25f;}
     r.run(x);for(int i=0;i<samples;++i){if(mainOnset[cfg]<0&&std::abs(r.out.getSample(0,i))>1e-6f)mainOnset[cfg]=k*samples+i;}
     if(cfg==1)for(int i=0;i<samples&&bcOnset<0;++i)if(std::abs(r.out.getSample(2*b1Pair,i))>1e-6f)bcOnset=k*samples+i;}
@@ -90,9 +90,9 @@ inline bool testMasterOutputIsolation(){
   u.broadcastCopyPair[0]=mainPair;
   for(int k=0;k<24;++k){fill(rt,ru,k);rt.run(t);ru.run(u);if(!samePairs(rt,ru,{mainPair}))return fail(__LINE__);}
   if(u.broadcastCopyAvailable[0].load())return fail(__LINE__);
-  u.broadcastCopyPair[0]=b2Pair;u.auxPair[0]=mainPair;
+  u.broadcastCopyPair[0]=b2Pair;u.broadcastPair=mainPair;
   for(int k=24;k<48;++k){fill(rt,ru,k);rt.run(t);ru.run(u);if(!samePairs(rt,ru,{mainPair}))return fail(__LINE__);}
-  if(u.auxAvailable[0].load())return fail(__LINE__);u.auxPair[0]=b1Pair;
+  if(u.broadcastAvailable.load())return fail(__LINE__);u.broadcastPair=b1Pair;
   u.broadcastCopyPair[1]=b2Pair;   // two copies on one pair: only the first is written
   for(int k=48;k<60;++k){fill(rt,ru,k);rt.run(t);ru.run(u);}
   if(!u.broadcastCopyAvailable[0].load()||u.broadcastCopyAvailable[1].load())return fail(__LINE__);

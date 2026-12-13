@@ -18,6 +18,7 @@ struct OversampledPeak {
  std::array<std::array<float,taps>,phases> ordered{};
  std::array<float,2*taps> historyL{},historyR{};
  int cursor=0;
+ int silentRun=taps;   // consecutive exact-zero inputs; at >= taps the history is all zero, so the result is exactly 0
 
  void prepare(){
   constexpr double pi=3.14159265358979323846;
@@ -39,9 +40,12 @@ struct OversampledPeak {
   if(KaiserBetaTenths==0)return .42-.5*std::cos(2*pi*k/(taps-1))+.08*std::cos(4*pi*k/(taps-1));
   const double beta=KaiserBetaTenths/10.0,u=(k-(taps-1)/2.0)/((taps-1)/2.0);
   return besselI0(beta*std::sqrt(std::max(0.0,1-u*u)))/besselI0(beta);}
- void reset(){historyL.fill(0);historyR.fill(0);cursor=0;}
+ void reset(){historyL.fill(0);historyR.fill(0);cursor=0;silentRun=taps;}
  float process(float l,float r){
   const float a=std::isfinite(l)?l:0.f,b=std::isfinite(r)?r:0.f;
+  // Exact silence skip (Phase 1 corrective): an idle mixer (e.g. Broadcast with nothing on it) costs no oversampling.
+  // Bit-identical: with an all-zero history every phase sums to zero.
+  if(a==0.f&&b==0.f){if(silentRun>=taps)return 0.f;++silentRun;}else silentRun=0;
   historyL[(size_t)cursor]=historyL[(size_t)(cursor+taps)]=a;
   historyR[(size_t)cursor]=historyR[(size_t)(cursor+taps)]=b;
   cursor=(cursor+1)%taps;

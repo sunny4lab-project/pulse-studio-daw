@@ -144,14 +144,13 @@ inline bool testChannelCountMatrix() {
     e.master = 1.f;
     if (rig.open(separateType, "Stage Box", "", {0, 1}, {}).isNotEmpty())
       return fail(__LINE__);
-    e.broadcastDirectEnabled = true;
-    e.auxGain[0] = 1.f;
-    e.auxArmed[0] = true; // operator arms Broadcast 1: nothing physical exists, so it is processed internally
+    
+    e.broadcastMasterGain = 1.f; // Broadcast Master on No output: processed internally, nothing to arm
     e.enabled = true;
     for (int k = 0; k < 6; ++k)
       rig.device()->pump([](int p) { return p == 0; });
     const float main = e.masterLeft.load(), broadcast = e.broadcastLeftPeak.load();
-    if (main < .01f || broadcast < .001f || !e.auxAvailable[0].load() || e.logicalState[0].load() != Engine::pairInternal || e.logicalState[1].load() != Engine::pairInternal)
+    if (main < .01f || broadcast < .001f || e.broadcastAvailable.load() || e.logicalState[0].load() != Engine::pairInternal || e.logicalState[Engine::broadcastLogicalIndex].load() != Engine::pairInternal)
       return fail(__LINE__);
     // Independent mixes: muting Main leaves Broadcast processing running.
     e.masterMute = true;
@@ -161,11 +160,10 @@ inline bool testChannelCountMatrix() {
       return fail(__LINE__);
     e.masterMute = false;
     e.enabled = false;
-    e.disarmAux();
     // Conflict protection is unchanged: no output pair can serve two destinations.
     if (rig.open(separateType, "Stage Box", "Stage Box", {0, 1}, {0, 1, 2, 3, 4, 5}).isNotEmpty())
       return fail(__LINE__);
-    if (e.setOutputPair(1, e.masterPair.load()) || e.setBroadcastCopyPair(0, e.auxPair[0].load()) || e.setControlRoomPair(0, e.masterPair.load()))
+    if (!e.setBroadcastPair(1) || e.setBroadcastPair(e.masterPair.load()) || e.setOutputPair(1, 1) || e.setBroadcastCopyPair(0, e.broadcastPair.load()) || e.setControlRoomPair(0, e.masterPair.load()))
       return fail(__LINE__);
     // Any pair the interface has can be assigned, even if switched off (it then runs internally).
     if (e.applyChannelSelection(bits({0, 1}), bits({0, 1})).isNotEmpty() || !e.setOutputPair(2, 2) || e.pairPhysicalState(2) != Engine::pairInternal)
@@ -173,7 +171,7 @@ inline bool testChannelCountMatrix() {
     // Control Room needs both physical channels: refused on a disabled pair and reported missing.
     if (e.setControlRoomPair(0, 3))
       return fail(__LINE__);
-    log("recording-only setup: Main and Broadcast 1 mixed and metered internally with 0 outputs; independent Main/Broadcast; conflict protection unchanged");
+    log("recording-only setup: Main and Broadcast Master mixed and metered internally with 0 outputs; independent Main/Broadcast; conflict protection unchanged");
   }
 
   // 4. A driver that keeps every output open: only routed outputs carry audio, the rest are silent.

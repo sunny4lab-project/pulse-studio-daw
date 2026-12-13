@@ -36,7 +36,7 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   }
   report<<"Engine fault: "<<(e.deviceFault.load()?"Yes":"No")<<"\n";
   report<<"Alignment fault: "<<(e.alignmentFault.load()?"Yes":"No")<<"\n";
-  report<<"Broadcast AUX 1 output pair (zero based): "<<e.auxPair[0].load()<<"\n";
+  report<<"Broadcast Master output pair (zero based, -1 = No output): "<<e.broadcastPair.load()<<"\n";
   report<<"Broadcast A/V audio delay (ms): "<<e.broadcastDelayMs.load()<<"\n";
   report<<"Broadcast limiter: 4x FIR intersample guard, 48-sample lookahead (not certified)\n";
   report<<"Broadcast bus compressor: "<<(e.broadcastDynamicsEnabled.load()?"On":"Off")<<" (look-ahead "<<juce::String(pulse::BroadcastBusDynamics::lookaheadMs,1)+" ms, always in the broadcast path)\n";
@@ -88,7 +88,7 @@ public:
    juce::Component::SafePointer<AudioDevicePage> safe(this);
    reportChooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting,[safe](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File{})return;auto output=f.getResult().withFileExtension("txt");auto text=safe->diagnosticReport();safe->result.setText(output.replaceWithText(text)?"Diagnostics saved to "+output.getFullPathName():"Could not write diagnostics file.",juce::dontSendNotification);});
   };
-  addAndMakeVisible(disconnect);disconnect.onClick=[this]{if(!e.canChangeLatencyMode())return;monitor.beginConfiguration();e.disarmAux();e.devices.closeAudioDevice();monitor.tick(false);refresh();};list.setRowHeight(26);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::bgPrimary);list.setOutlineThickness(1);list.setColour(juce::ListBox::outlineColourId,PulseTheme::border);select(0);
+  addAndMakeVisible(disconnect);disconnect.onClick=[this]{if(!e.canChangeLatencyMode())return;monitor.beginConfiguration();e.devices.closeAudioDevice();monitor.tick(false);refresh();};list.setRowHeight(26);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::bgPrimary);list.setOutlineThickness(1);list.setColour(juce::ListBox::outlineColourId,PulseTheme::border);select(0);
  }
  ~AudioDevicePage() override {list.setModel(nullptr);}
  // Test hooks

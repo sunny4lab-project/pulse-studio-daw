@@ -469,6 +469,45 @@ anything that should be silent.
 | 11 Hot-plug and detection | | Pending physical test |
 | 12 Project recall of No output | | Pending physical test |
 
+## 13. Phase 1 corrective: independent Main and Broadcast mixers (P1-ARCH-01)
+
+Replaces, wherever sections 2-12 mention them: **AUX 1 as the Broadcast output, arming / disarming outputs, the
+broadcast feed switch and LIVE.** There is a Main Master and a Broadcast Master, each with its own output (or No output);
+an assigned output plays as soon as the device runs. AUX 1-3 and Broadcast copies are optional and start on No output.
+Simulated evidence: `testIndependentMixers` ([PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md)). Everything below is physical.
+
+1. **WING over ASIO, 48 in / 48 out (the reported failure).** New project, a few channels on WING inputs. Main Master on
+   Out 1/2, Broadcast Master on another pair. Without pressing anything else: Main and Broadcast are both heard / metered
+   on the WING; the Program Master shows ON AIR; the header shows Broadcast Output Active. No FEED OFF anywhere.
+2. **Main-only / Broadcast-only / both.** Broadcast Master to No output: Broadcast outputs silent, Program Master meters
+   still move (INTERNAL). Main to No output: Main outputs silent, Broadcast unchanged. Both assigned again.
+3. **Independence by ear and meter.** Ride Main faders, mute, solo, EQ, Main Master mute: the Broadcast output does not
+   change. Ride Broadcast faders, mute, solo, Broadcast Master mute: Main does not change.
+4. **Defaults.** New project: Main and Broadcast channels unmuted, Broadcast counterparts at −12 dB, both masters
+   unmuted, no solo; no AUX or Broadcast copy written to any output until assigned.
+5. **Conflicts.** Try to put Main, an AUX, a Broadcast copy or a Control Room output on the Broadcast Master's pair: refused,
+   naming the Broadcast Master. Choose a pair the device does not have: Broadcast Output Unavailable, nothing moves.
+6. **Disconnect / reconnect** (USB or network cable): both mixers stop with the device; after reconnect Main and Broadcast
+   resume on their saved outputs, nothing else is assigned, no click on the outputs.
+7. **Legacy project** saved by an earlier build with Broadcast on AUX 1: it opens with the Broadcast Master on AUX 1's old
+   pair and level, and the load notes list every change.
+8. **Stereo-only interface** (e.g. Focusrite 2 x 2): Main on No output, Broadcast Master on Out 1/2: Broadcast heard, Main
+   still metered.
+9. **CPU / RAM** on the show PC with both mixers loaded (`--benchmark --broadcast-mix --channels=48`) and with the show
+   session: record in the table of section 3.
+
+| Check | Result | Status |
+| --- | --- | --- |
+| WING ASIO 48 x 48: Main and Broadcast both received (1) | | Pending physical test |
+| Main-only / Broadcast-only / both (2) | | Pending physical test |
+| Independence (3) | | Pending physical test |
+| Defaults (4) | | Pending physical test |
+| Conflicts and unavailable output (5) | | Pending physical test |
+| Disconnect / reconnect (6) | | Pending physical test |
+| Legacy project (7) | | Pending physical test |
+| Stereo-only interface (8) | | Pending physical test |
+| CPU / RAM (9) | | Pending physical test |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

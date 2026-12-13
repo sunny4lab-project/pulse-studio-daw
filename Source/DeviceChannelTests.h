@@ -245,14 +245,17 @@ inline juce::BigInteger bits(std::initializer_list<int> list) {
     b.setBit(i);
   return b;
 }
-// Nothing is armed: opening or reconfiguring a device must leave it that way. (Phase 12: the engine itself runs as
-// soon as the device does; there is no global LIVE state to check.)
-inline bool nothingActive(Engine &e) {
-  for (auto &a : e.auxArmed)
-    if (a.load())
+// Nothing is auto-assigned: opening or reconfiguring a device must never route the Broadcast Master, an AUX or a
+// Broadcast copy to a physical output on its own. (Phase 1 corrective: there is no arming; both mixers process as soon
+// as the device runs, and only explicit or saved assignments reach physical outputs.)
+inline bool nothingActive(Engine &e, int expectedBroadcastPair = -1) {
+  if (e.broadcastPair.load() != expectedBroadcastPair)
+    return false;
+  for (auto &a : e.auxPair)
+    if (a.load() != -1)
       return false;
-  for (auto &a : e.broadcastCopyArmed)
-    if (a.load())
+  for (auto &a : e.broadcastCopyPair)
+    if (a.load() != -1)
       return false;
   return true;
 }
@@ -412,7 +415,7 @@ inline bool testAudioDeviceChannels() {
     c.pan = 0.f;
     e.master = 1.f;
     e.masterPair = 0;
-    e.auxPair[0] = 2; // Broadcast 1 on outputs 5/6 (not armed)
+    e.broadcastPair = 2; // Broadcast Master explicitly on outputs 5/6
     const int bus = c.bus.load();
     auto live = [&] {
       e.enabled = true;
@@ -427,16 +430,16 @@ inline bool testAudioDeviceChannels() {
       return fail(__LINE__);
     // Disable outputs 1-2: the Main pair is now unavailable. It must NOT slide onto outputs 3-4.
     e.enabled = false;
-    if (e.applyChannelSelection(bits({0, 1, 2, 3}), bits({2, 3})).isNotEmpty() || !nothingActive(e))
+    if (e.applyChannelSelection(bits({0, 1, 2, 3}), bits({2, 3})).isNotEmpty() || !nothingActive(e, 2))
       return fail(__LINE__);
-    if (e.masterPair.load() != 0 || e.auxPair[0].load() != 2 || c.source.load() != 3 || c.bus.load() != bus)
+    if (e.masterPair.load() != 0 || e.broadcastPair.load() != 2 || c.source.load() != 3 || c.bus.load() != bus)
       return fail(__LINE__);
     live();
     if (rig.device()->outputPeak(2) != 0.f || rig.device()->outputPeak(3) != 0.f || rig.device()->outputPeak(0) != -1.f)
       return fail(__LINE__);
-    // Re-enable 1-2 plus 5-6 (gap at 3-4): Main returns on 1-2 at the same level; 5-6 stay silent (not armed).
+    // Re-enable 1-2 plus 5-6 (gap at 3-4): Main returns on 1-2 at the same level; 5-6 carry the Broadcast Master, silent here (no Broadcast level set).
     e.enabled = false;
-    if (e.applyChannelSelection(bits({0, 1, 2, 3}), bits({0, 1, 4, 5})).isNotEmpty() || !nothingActive(e))
+    if (e.applyChannelSelection(bits({0, 1, 2, 3}), bits({0, 1, 4, 5})).isNotEmpty() || !nothingActive(e, 2))
       return fail(__LINE__);
     live();
     if (std::abs(rig.device()->outputPeak(0) - reference) > 1e-4f || rig.device()->outputPeak(4) != 0.f || rig.device()->outputPeak(5) != 0.f)
@@ -444,7 +447,7 @@ inline bool testAudioDeviceChannels() {
     // Move Main to physical 5/6 with the gap in place: the packed driver buffers 3 and 4 carry it.
     e.enabled = false;
     e.masterPair = 2;
-    e.auxPair[0] = -1;
+    e.broadcastPair = -1;
     live();
     if (std::abs(rig.device()->outputPeak(4) - reference) > 1e-4f || rig.device()->outputPeak(0) != 0.f || rig.device()->outputPeak(1) != 0.f)
       return fail(__LINE__);
@@ -556,14 +559,16 @@ inline bool testAudioDeviceChannels() {
     picker.setSelection({}, bits({10}));
     if (!picker.noteText().contains("no enabled stereo partner"))
       return fail(__LINE__);
-    // On air (Broadcast armed, engine running): the picker refuses and says why. Phase 12: there is no LIVE mode.
+    // On air (Broadcast Master on a physical output, engine running): the picker refuses and says why. There is no LIVE
+    // mode and no arming; broadcastAvailable is what the callback reports for an assigned, present pair.
     e.enabled = true;
-    e.auxArmed[0] = true;
+    e.broadcastAvailable = true;
     picker.reload();
-    if (picker.canApply() || !picker.noteText().contains("Disarm the Broadcast output") || e.applyChannelSelection(bits({0}), bits({0, 1})).isEmpty())
+    if (picker.canApply() || !picker.noteText().contains("Set the Broadcast Master to No output") || e.applyChannelSelection(bits({0}), bits({0, 1})).isEmpty())
       return fail(__LINE__);
-    e.auxArmed[0] = false;
+    
     e.enabled = false;
+    e.broadcastAvailable = false;
     // Separate-endpoint backend: <none> on the output side is input-only; the input selector stays usable.
     if (!panel.selectForTest(separateType, "Mic Box", "") || !panel.inputSelectorEnabled() || !panel.reportText().contains("<none> on either side"))
       return fail(__LINE__);
@@ -590,7 +595,7 @@ inline bool testAudioDeviceChannels() {
     {
       auto rows = page.rowsForTest();
       if (rows.size() < 5 || juce::StringArray(rows.begin(), 4) != juce::StringArray{"1 | Line Out 1", "2 | Line Out 2", "7 | Line Out 7", "8 | Line Out 8"} ||
-          !page.columnsForTest().contains("4 enabled: 1-2, 7-8") || !rows.contains("Main  ->  Out 1/2  |  stereo") || !rows.contains("AUX 1 / Broadcast 1  ->  Out 3/4  |  internal only, no physical output (silent)"))
+          !page.columnsForTest().contains("4 enabled: 1-2, 7-8") || !rows.contains("Main Master  ->  Out 1/2  |  stereo") || !rows.contains("Broadcast Master  ->  No output  |  internal only, no physical output (silent)"))
         return fail(__LINE__);
     }
     if (false)

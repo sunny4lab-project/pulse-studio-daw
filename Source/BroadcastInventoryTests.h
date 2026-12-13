@@ -53,7 +53,7 @@ inline bool testBroadcastInventory() {
   auto fail = [](int line) { return pulse::testFailure(__FILE__, line); };
   auto log = [](const juce::String &s) { pulse::testLogLine("broadcast inventory: " + s); };
 
-  // 1. Auto Sync with 16, 32 and 64 Main channels: one muted counterpart per Main channel, stable unique ids, no
+  // 1. Auto Sync with 16, 32 and 64 Main channels: one unmuted counterpart at -12 dB per Main channel, stable unique ids, no
   //    duplicates however often sync or import runs.
   for (int n : {16, 32, 64}) {
     auto e = managed(Mode::AutoSync);
@@ -66,7 +66,7 @@ inline bool testBroadcastInventory() {
       return fail(__LINE__);
     for (int i = 0; i < n; ++i) {
       const auto &c = e->ch[i];
-      if (!c.broadcastMute.load() || std::abs(c.broadcastGain.load() - e->broadcastSync.newGain) > 1e-6f || e->broadcastStatus(i) != Status::Synced)
+      if (c.broadcastMute.load() || std::abs(c.broadcastGain.load() - e->broadcastSync.newGain) > 1e-6f || e->broadcastStatus(i) != Status::Synced)
         return fail(__LINE__);
       if (c.broadcastSource.load() != c.source.load()) // initial input copied as a dry tap, never -2 (Main processed)
         return fail(__LINE__);
@@ -98,13 +98,13 @@ inline bool testBroadcastInventory() {
       return fail(__LINE__);
   }
 
-  // 3. Broadcast-only channels: created muted with a conservative level, unique names, any count up to the limit.
+  // 3. Broadcast-only channels: created unmuted at -12 dB (Phase 1 corrective), unique names, any count up to the limit.
   {
     auto e = managed(Mode::AutoSync);
     e->addChannels(std::vector<int>(4, -1));
     for (int k = 0; k < 6; ++k) {
       const int at = e->addBroadcastChannel();
-      if (at < 0 || !e->isIndependentBroadcast(at) || !e->broadcastChannel(at).broadcastMute.load() || e->broadcastStatus(at) != Status::BroadcastOnly)
+      if (at < 0 || !e->isIndependentBroadcast(at) || e->broadcastChannel(at).broadcastMute.load() || e->broadcastStatus(at) != Status::BroadcastOnly)
         return fail(__LINE__);
     }
     if (visibleCount(*e) != 10 || !uniqueUids(*e) || e->channelCount() != 4)
@@ -163,7 +163,7 @@ inline bool testBroadcastInventory() {
       return fail(__LINE__); // sync did not touch Broadcast mix settings either
     e->ch[2].gain = .1f;
     e->ch[2].mute = true;
-    if (e->ch[2].broadcastGain.load() != e->broadcastSync.newGain || !e->ch[2].broadcastMute.load())
+    if (e->ch[2].broadcastGain.load() != e->broadcastSync.newGain || e->ch[2].broadcastMute.load())
       return fail(__LINE__);
     // Names follow Main while name sync is on; rename is refused, then allowed once name sync is off.
     e->mainChannelName = [](int i) { return "Main " + juce::String(i + 1); };
@@ -213,7 +213,7 @@ inline bool testBroadcastInventory() {
       if (e->independentBroadcast[k].originUid == origin2)
         orphan = e->channelCount() + k;
     e->serviceBroadcastInventory();
-    if (orphan < 0 || e->broadcastStatus(orphan) != Status::SourceMissing || !e->broadcastChannel(orphan).broadcastMute.load())
+    if (orphan < 0 || e->broadcastStatus(orphan) != Status::SourceMissing || e->broadcastChannel(orphan).broadcastMute.load()) // reported, not muted: it has no source, so it is silent anyway
       return fail(__LINE__);
     e->broadcastChannel(orphan).broadcastSource = 2; // re-patched by the operator: the warning clears
     e->serviceBroadcastInventory();
@@ -326,10 +326,8 @@ inline bool testBroadcastInventory() {
         c.broadcastGain = .4f;
       }
       e.master = .7f;
-      if (!e.setOutputPair(1, 1)) // Broadcast AUX 1 on outputs 3/4
+      if (!e.setBroadcastPair(1)) // Broadcast Master on outputs 3/4
         return false;
-      e.broadcastDirectEnabled = true;
-      e.auxArmed[0] = true;
       e.started = true; // as after startAudio(): structural edits now go through the block-boundary executor
       return e.enabled.load() && e.audioCallbackRunning();
     };
@@ -379,11 +377,12 @@ inline bool testBroadcastInventory() {
     while (progress.load() < 50)
       std::this_thread::yield();
     for (int round = 0; round < 6 && ok; ++round) {
-      const int at = e.addBroadcastChannel(); // muted: no output change
-      ok &= at >= 0 && e.broadcastChannel(at).broadcastMute.load();
-      e.broadcastChannel(at).broadcastSource = round % ins; // patched but still muted
+      const int at = e.addBroadcastChannel(); // unmuted at -12 dB but without a source: no output change
+      ok &= at >= 0 && !e.broadcastChannel(at).broadcastMute.load() && e.broadcastChannel(at).broadcastSource.load() < 0;
+      e.broadcastChannel(at).broadcastMute = true; // the operator mutes it before patching, so the reference stays comparable
+      e.broadcastChannel(at).broadcastSource = round % ins; // patched but muted
       ++edits;
-      ok &= e.addChannel(); // Main channel, no input; its counterpart is created muted
+      ok &= e.addChannel(); // Main channel, no input; its counterpart (unmuted) has nothing to play
       ++edits;
       ok &= e.importAllFromMixer(true) == 0;
       if (e.independentBroadcast.size() > 3) {
@@ -428,8 +427,12 @@ inline bool testBroadcastInventory() {
       t.broadcastSource = 0;
       t.broadcastGain = 1.f;
       t.broadcastMute = false;
-      for (int i = 0; i < 8; ++i)
-        r.ch[i].broadcastMute = true; // only the new channel on air
+      r.broadcastMasterGain = .25f;
+      r.broadcastMasterApplied = .25f; // audio is stopped here; no ramp from the previous level. The legacy AUX 1 level: the test signal repeats every block, and its own block-edge
+                                    // step (about .035 at this level) must stay below the click threshold
+      for (int i = 0; i < r.broadcastChannelCount(); ++i)
+        if (i != at)
+          r.broadcastChannel(i).broadcastMute = true; // only the new channel on air
       std::atomic<int> p{0};
       std::thread audio2([&] { runAudio(r, cr, &p); });
       while (p.load() < 200)
@@ -481,9 +484,7 @@ inline bool testBroadcastInventory() {
         e.broadcastChannel(at).broadcastSource = k % 16;
         e.broadcastChannel(at).broadcastMute = false;
       }
-      e.setOutputPair(1, 1);
-      e.broadcastDirectEnabled = counterparts;
-      e.auxArmed[0] = counterparts;
+      e.setBroadcastPair(1);
       constexpr int n = 256;
       juce::AudioBuffer<float> in(16, n), out(16, n);
       for (int c = 0; c < 16; ++c)
@@ -503,7 +504,7 @@ inline bool testBroadcastInventory() {
         e.audioDeviceIOCallbackWithContext(ip.data(), 16, op.data(), 16, n, {});
         t.push_back(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
       }
-      if (counterparts && e.auxPeak[0].load() < .01f)
+      if (counterparts && e.broadcastOutputPeak.load() < .01f)
         return std::make_pair(-1.0, -1.0); // the Broadcast path must really run
       std::sort(t.begin(), t.end());
       return std::make_pair(t[t.size() / 2], t[t.size() * 99 / 100]);

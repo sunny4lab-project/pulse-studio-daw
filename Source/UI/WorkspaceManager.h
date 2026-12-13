@@ -11,7 +11,7 @@ public:
   "Session overview, readiness and engine health",
   "Run the service: setlist, cues, stage outputs and DCA control",
   "Channel and bus mixing with inserts, sends and scenes",
-  "Assign channels and buses to outputs, checked before arming",
+  "Assign channels and buses to outputs, checked for conflicts",
   "Discover and configure any audio interface, rate and buffer",
   "Route audio to and from external processors",
   "An independent broadcast mix: channels, buses, processing and stream checks",

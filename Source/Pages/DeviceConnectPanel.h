@@ -219,7 +219,7 @@ class DeviceConnectPanel final : public juce::Component {
     if (d && d->isPlaying())
       report.setText("Connected: " + pulse::devcfg::operationMode(d->getActiveInputChannels().countNumberOfSetBits(), d->getActiveOutputChannels().countNumberOfSetBits()) +
                          ", inputs " + pulse::devcfg::channelList(d->getActiveInputChannels()) + ", outputs " + pulse::devcfg::channelList(d->getActiveOutputChannels()) +
-                         ". Outputs stay disarmed: verify routing, then arm outputs individually." + (e.deviceNotice.isNotEmpty() ? "\n" + e.deviceNotice : juce::String()) +
+                         ". Main and Broadcast process as soon as the device runs; only outputs you assigned (or a saved project assigned) are written." + (e.deviceNotice.isNotEmpty() ? "\n" + e.deviceNotice : juce::String()) +
                          "\nUse Channels... to enable or disable individual hardware channels." + (selectionDiffersFromDevice() ? "\n\nSelected (not yet connected): " + limitationText() : juce::String()),
                      false);
     else

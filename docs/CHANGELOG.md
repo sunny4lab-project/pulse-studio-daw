@@ -1,5 +1,15 @@
 # Changelog
 
+## Phase 1 corrective: Core Audio Architecture (branch `phase1-corrective-independent-mixers`, not merged; waiting for review)
+
+- P1-BC-01 (owner report, WING ASIO 48 x 48): Broadcast audio could not be obtained. The Broadcast mix rendered only into AUX 1 and only with the hidden, unsaved "Enable broadcast feed" switch on and AUX 1 armed, while the header said "Broadcast Output Active" without checking the switch. Fixed in the signal path, not the labels.
+- P1-ARCH-01: Main Master and Broadcast Master are the two primary masters, each with its own output (any pair, custom pair, mono or No output). The global LIVE mode, the broadcast feed switch and all output arming are removed; both mixers process as soon as the device runs, and with No output they keep processing internally. AUX 1-3 are optional AUX mixes and the former Broadcast 2/3 are optional "Broadcast copy 1/2"; all start on No output. Nothing is assigned automatically on startup or reconnect.
+- New projects and channels: Main and Broadcast channels unmuted (counterparts and Broadcast-only channels at −12 dB), both masters unmuted, solo off. Supersedes the 2026-12-12 muted-Broadcast default. Saved mute states load as saved.
+- Legacy projects: AUX 1's pair and level become the Broadcast Master's; unused default AUX 2/3 outputs are released; collisions dropped; all reported in the load notes. Routing snapshots v1 migrate to v2.
+- Status: "Broadcast Output Active" only when the assigned Broadcast pair reaches a physical channel; otherwise "Broadcast Output Unavailable", "Broadcast Master Muted" or "Broadcast: No output (internal)". A Main PDC alignment fault no longer silences Broadcast.
+- True-peak oversampling skips exact silence (bit-identical); benchmark option `--broadcast-mix`.
+- New native group `testIndependentMixers` (113 in total).
+
 ## Universal audio device and channel routing (branch `universal-audio-routing`, not merged)
 
 - UNI-IO-01: Main, AUX, Broadcast destinations and Control Room outputs can use any two physical outputs as a stereo pair (nonconsecutive, either order) or any single output as a true mono output (**Custom pair or mono...** in every output selector, with conflict and disabled-channel notes before applying). Conflicts and feedback are checked on physical channels. Channel aliases (right-click in Channels...) replace driver names in every channel list and are kept per device. Devices are tagged physical / virtual / network from generic words, overridable per device. Single-driver backends show one Device selector instead of a disabled input box. New native group `testUniversalRouting` and `--test-io`; `--capture-io` writes the new views. See docs/UNIVERSAL_ROUTING.md. Physical show-PC checks pending.

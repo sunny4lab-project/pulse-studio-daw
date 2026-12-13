@@ -30,6 +30,8 @@ inline bool oneStrip(Engine &e, int input) {
   return true;
 }
 inline bool clearAux(Engine &e) {
+  if (!e.setBroadcastPair(-1))
+    return false;
   for (int a = 0; a < pulse::auxMixCount; ++a)
     if (!e.setOutputPair(1 + a, -1))
       return false;
@@ -329,7 +331,7 @@ inline bool testUniversalRouting() {
         return fail(__LINE__); // AUX 1 on Out 3/4
       ioui::Picker picker(e, 0, e.masterPair.load());
       picker.chooseForTest(3, 6);
-      if (picker.canUseForTest() || !picker.hintForTest().contains("Output 4 already carries Broadcast 1 (AUX 1)"))
+      if (picker.canUseForTest() || !picker.hintForTest().contains("Output 4 already carries AUX 1"))
         return fail(__LINE__);
       picker.chooseForTest(4, 12);
       if (!picker.canUseForTest() || !picker.hintForTest().contains("not enabled"))
@@ -420,7 +422,7 @@ inline bool captureUniversalRouting() {
   }
   clearAux(e);
   e.setOutputPair(0, 0);
-  e.setOutputPair(1, 1);
+  e.setBroadcastPair(1);
   {
     ioui::Picker picker(e, 2, -1);
     picker.chooseForTest(4, 9);

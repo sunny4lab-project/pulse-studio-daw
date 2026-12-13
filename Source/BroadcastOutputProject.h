@@ -2,7 +2,7 @@
 // Project attributes for the Broadcast Program Master, Output Manager and Control Room.
 // Plain attributes on <PulseProject>; the project version is unchanged, older builds ignore them, and a
 // project without them loads with the defaults (unity input, -1 dBTP ceiling, live mode, monitoring off).
-// Arming is never saved: destinations always load disarmed.
+// Phase 1: there is no arming; destination outputs are restored by OutputProject.
 #include "AudioEngine.h"
 
 namespace pulse {
@@ -39,11 +39,11 @@ struct BroadcastOutputProject {
   e.broadcastAvAuto=root.getBoolAttribute("bcAvAuto",false);e.broadcastVideoDelayMs=juce::jlimit(0,Engine::maxVideoDelayMs,root.getIntAttribute("bcVideoDelayMs",0));
   e.broadcastLoudnessTargetLufs=(float)number("bcLoudnessTarget",-16,-36,-6);
   for(int d=0;d<Engine::destinationCount;++d){auto& x=e.destinations[(size_t)d];const juce::String k(d);
-   auto name=root.getStringAttribute("bcDestName"+k,"Broadcast "+juce::String(d+1)).trim().substring(0,40);x.name=name.isEmpty()?"Broadcast "+juce::String(d+1):name;
+   auto name=root.getStringAttribute("bcDestName"+k,Engine::defaultDestinationName(d)).trim().substring(0,40);if(name=="Broadcast "+juce::String(d+1))name=Engine::defaultDestinationName(d);x.name=name.isEmpty()?Engine::defaultDestinationName(d):name;   /* Phase 1: old default names follow the new roles */
    x.trim=(float)number(("bcDestTrim"+k).toRawUTF8(),1,0,1);x.mute=root.getBoolAttribute("bcDestMute"+k,false);x.mono=root.getBoolAttribute("bcDestMono"+k,false);x.clip=false;}
   // Monitor pair: kept only when it does not collide with any transmitted or FOH pair.
   int pair=juce::jlimit(-1,maxOutputChannels/2-1,root.getIntAttribute("bcMonitorPair",-1));
-  if(pair>=0){if(e.pairsOverlap(pair,e.masterPair.load()))pair=-1;for(auto& a:e.auxPair)if(e.pairsOverlap(pair,a.load()))pair=-1;for(auto& c:e.broadcastCopyPair)if(e.pairsOverlap(pair,c.load()))pair=-1;}
+  if(pair>=0){if(e.pairsOverlap(pair,e.masterPair.load())||e.pairsOverlap(pair,e.broadcastPair.load()))pair=-1;for(auto& a:e.auxPair)if(e.pairsOverlap(pair,a.load()))pair=-1;for(auto& c:e.broadcastCopyPair)if(e.pairsOverlap(pair,c.load()))pair=-1;}
   e.monitorPair=pair;
   e.monitorSource=juce::jlimit(0,(int)Engine::monitorSourceCount-1,root.getIntAttribute("bcMonitorSource",Engine::monitorProgram));
   e.monitorDestinationIndex=juce::jlimit(0,Engine::destinationCount-1,root.getIntAttribute("bcMonitorDestination",0));

@@ -17,16 +17,17 @@ inline void meterPair(juce::Graphics& g,juce::Rectangle<int> r,float l,float rr)
 }
 }
 
-// One Broadcast destination: name, device/backend, real channel names, mono/stereo, trim, mute, arming, meters, status.
+// One Broadcast destination: name, device/backend, real channel names, mono/stereo, trim, mute, meters, status.
+// Destination 0 is the Broadcast Master output; 1..2 are optional copies. Phase 1: no arming, an assigned output plays.
 class BroadcastDestinationRow final : public juce::Component {
 public:
  BroadcastDestinationRow(Engine& engine,int destination):e(engine),d(destination){
-  for(auto* c:std::array<juce::Component*,8>{&name,&device,&route,&mono,&trim,&mute,&arm,&status})addAndMakeVisible(c);
+  for(auto* c:std::array<juce::Component*,7>{&name,&device,&route,&mono,&trim,&mute,&status})addAndMakeVisible(c);
   name.setEditable(false,true);name.setText(e.destinations[(size_t)d].name,juce::dontSendNotification);PulseTheme::style(name,12,true);
-  name.setTooltip("Destination name (double-click to rename)");name.onTextChange=[this]{auto t=name.getText().trim().substring(0,40);if(t.isEmpty())t="Broadcast "+juce::String(d+1);e.destinations[(size_t)d].name=t;name.setText(t,juce::dontSendNotification);};
+  name.setTooltip("Destination name (double-click to rename)");name.onTextChange=[this]{auto t=name.getText().trim().substring(0,40);if(t.isEmpty())t=Engine::defaultDestinationName(d);e.destinations[(size_t)d].name=t;name.setText(t,juce::dontSendNotification);};
   PulseTheme::style(device,10,false,PulseTheme::muted);PulseTheme::style(status,10,false,PulseTheme::muted);
-  route.setTooltip(d==0?"Broadcast 1 output pair (AUX 1). Change with audio stopped.":"Output pair for this copy of the finished programme. Change with audio stopped.");
-  route.onChange=[this]{if(pulse::ioui::intercept(route,e,d==0?1:1+pulse::auxMixCount+d-1,pair()))return;const int id=route.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(d==0?1:1+pulse::auxMixCount+d-1,pair);const bool ok=d==0?e.setOutputPair(1,pair):e.setBroadcastCopyPair(d-1,pair);
+  route.setTooltip(d==0?"Broadcast Master output, or No output (Broadcast keeps processing internally).":"Optional output for a copy of the finished programme.");
+  route.onChange=[this]{const int logical=d==0?Engine::broadcastLogical:1+pulse::auxMixCount+d-1;if(pulse::ioui::intercept(route,e,logical,pair()))return;const int id=route.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(logical,pair);const bool ok=d==0?e.setBroadcastPair(pair):e.setBroadcastCopyPair(d-1,pair);
    refresh();if(!ok)status.setText(why.isNotEmpty()?why:juce::String("That output cannot be used"),juce::dontSendNotification);};
   mono.setClickingTogglesState(true);mono.setTooltip("Fold the programme to mono on both channels of this destination");mono.onClick=[this]{e.destinations[(size_t)d].mono=mono.getToggleState();refresh();};
   trim.setSliderStyle(juce::Slider::LinearHorizontal);trim.setRange(-60,0,.1);trim.setTextBoxStyle(juce::Slider::TextBoxRight,false,50,18);trim.setTextValueSuffix(" dB");trim.setDoubleClickReturnValue(true,0);
@@ -34,21 +35,17 @@ public:
   trim.onValueChange=[this]{const float g=juce::Decibels::decibelsToGain((float)trim.getValue(),-60.f);if(d==0)e.destinations[0].trim=g;else e.broadcastCopyGain[(size_t)d-1]=g;};
   mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff8a2430));mute.setTooltip("Mute this destination only");
   mute.onClick=[this]{e.destinations[(size_t)d].mute=mute.getToggleState();refresh();};
-  arm.setClickingTogglesState(false);arm.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff17665b));
-  arm.setTooltip("Arm this destination. Arming puts this destination on air while the audio engine is connected; disarming works any time.");
-  arm.onClick=[this]{auto& a=armedFlag();if(a.load())a=false;else if(e.enabled.load()&&!e.deviceFault.load()&&available())a=true;refresh();};
   refresh();
  }
- bool available()const{return d==0?e.auxAvailable[0].load():e.broadcastCopyAvailable[(size_t)d-1].load();}
- std::atomic<bool>& armedFlag(){return d==0?e.auxArmed[0]:e.broadcastCopyArmed[(size_t)d-1];}
- int pair()const{return d==0?e.auxPair[0].load():e.broadcastCopyPair[(size_t)d-1].load();}
+ bool available()const{return d==0?e.broadcastAvailable.load():e.broadcastCopyAvailable[(size_t)d-1].load();}
+ int pair()const{return d==0?e.broadcastPair.load():e.broadcastCopyPair[(size_t)d-1].load();}
  juce::String statusText(bool returnPresent)const{
   const auto& x=e.destinations[(size_t)d];const int p=pair();
-  if(p<0)return "Not routed";
   if(e.deviceFault.load()||e.devices.getCurrentAudioDevice()==nullptr)return "Audio device unavailable";
-  if(!available())return "Output pair unavailable on this device";
-  if(!const_cast<BroadcastDestinationRow*>(this)->armedFlag().load())return "Disarmed";
-  if(!e.enabled.load())return "Armed - engine disconnected";
+  if(p<0)return d==0?"No output: processing internally":"Not routed";
+  if(!available())return "Output pair unavailable on this device or used by another destination";
+  if(!e.enabled.load())return "Engine disconnected";
+  if(e.broadcastMasterMute.load())return "Broadcast Master muted";
   if(x.mute.load())return "Muted";
   juce::String s=bcdock::present(std::max(x.peakL.load(),x.peakR.load()))?"Sending signal":"Sending - silent";
   if(e.monitorDestinationIndex.load()==d&&e.returnLeft.load()>=0)s<<(returnPresent?" | return: signal present":" | return: silent");
@@ -62,27 +59,26 @@ public:
   juce::String where=dev?dev->getTypeName()+" | "+dev->getName():juce::String("No audio device");
   if(p>=0)where<<" | "<<(pulse::io::isCustom(p)?pulse::ioui::label(e,p,outs):2*p+1<outs.size()?outs[2*p]+" / "+outs[2*p+1]:"Out "+juce::String(2*p+1)+" / "+juce::String(2*p+2)+" (not on device)");
   device.setText(where,juce::dontSendNotification);
-  if(const auto k=pulse::ioui::key(outs,e);k!=lastOutputs||route.getNumItems()==0){lastOutputs=k;pulse::ioui::fill(route,e,outs,"Not routed");}
-  if(!route.isPopupActive())pulse::ioui::select(route,e,p,outs);route.setEnabled(e.canEditInserts());
+  if(const auto k=pulse::ioui::key(outs,e);k!=lastOutputs||route.getNumItems()==0){lastOutputs=k;pulse::ioui::fill(route,e,outs,d==0?"No output (internal)":"Not routed");}
+  if(!route.isPopupActive())pulse::ioui::select(route,e,p,outs);route.setEnabled(e.canEditRouting());
   mono.setToggleState(x.mono.load(),juce::dontSendNotification);mono.setButtonText(x.mono.load()?"Mono":"Stereo");
   mute.setToggleState(x.mute.load(),juce::dontSendNotification);
   const float g=d==0?x.trim.load():e.broadcastCopyGain[(size_t)d-1].load();if(!trim.isMouseButtonDown())trim.setValue(juce::Decibels::gainToDecibels(g,-60.f),juce::dontSendNotification);
-  const bool armed=armedFlag().load();arm.setToggleState(armed,juce::dontSendNotification);arm.setButtonText(armed?"Armed":available()?"Arm":"Unavailable");arm.setEnabled(armed||(e.enabled.load()&&!e.deviceFault.load()&&available()));
   const auto st=statusText(returnPresent);status.setText(st+(x.clip.load()?" | CLIPPED (reset on the master)":""),juce::dontSendNotification);
   status.setColour(juce::Label::textColourId,x.clip.load()||st.startsWith("Audio device")||st.startsWith("Output pair")?juce::Colour(0xfffb7185):st.startsWith("Sending signal")?PulseTheme::accent:PulseTheme::muted);
   pulse::DisplaySignature s;s.integer((int)std::lround(juce::Decibels::gainToDecibels(x.peakL.load(),-60.f))).integer((int)std::lround(juce::Decibels::gainToDecibels(x.peakR.load(),-60.f))).flag(x.clip.load());gate.repaintIfChanged(*this,s);
  }
  void paint(juce::Graphics& g)override{g.setColour(PulseTheme::railCard);g.fillRoundedRectangle(getLocalBounds().toFloat(),4);bcdock::meterPair(g,meter,e.destinations[(size_t)d].peakL.load(),e.destinations[(size_t)d].peakR.load());}
- // One column per destination: name and arming, route, device and channels, status, mono / mute / trim, meters.
+ // One column per destination: name, route, device and channels, status, mono / mute / trim, meters.
  void resized()override{
   auto r=getLocalBounds().reduced(8,5);
-  auto top=r.removeFromTop(22);arm.setBounds(top.removeFromRight(92).reduced(1));name.setBounds(top);
+  auto top=r.removeFromTop(22);name.setBounds(top);
   route.setBounds(r.removeFromTop(24).reduced(0,1));
   device.setBounds(r.removeFromTop(16));status.setBounds(r.removeFromTop(16));
   auto controls=r.removeFromTop(24);mono.setBounds(controls.removeFromLeft(60).reduced(1));mute.setBounds(controls.removeFromLeft(54).reduced(1));trim.setBounds(controls.reduced(1));
   meter=r.removeFromTop(12).reduced(0,2);
  }
- void armForTest(){arm.onClick();}
+ void setRouteForTest(int pair){route.setSelectedId(pulse::ioui::idFor(pair),juce::sendNotificationSync);}
  void setTrimForTest(float dbValue){trim.setValue(dbValue,juce::sendNotificationSync);}
  void setMonoForTest(bool on){mono.setToggleState(on,juce::dontSendNotification);mono.onClick();}
  void setMuteForTest(bool on){mute.setToggleState(on,juce::dontSendNotification);mute.onClick();}
@@ -90,7 +86,7 @@ public:
  juce::String statusForTest()const{return status.getText();}
  juce::String deviceForTest()const{return device.getText();}
 private:
- Engine& e;const int d;juce::Label name,device,status;juce::ComboBox route;juce::TextButton mono{"Stereo"},mute{"Mute"},arm{"Arm"};juce::Slider trim;
+ Engine& e;const int d;juce::Label name,device,status;juce::ComboBox route;juce::TextButton mono{"Stereo"},mute{"Mute"};juce::Slider trim;
  juce::StringArray lastOutputs;juce::Rectangle<int> meter;pulse::RepaintGate gate;
 };
 
