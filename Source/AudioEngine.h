@@ -62,6 +62,7 @@ struct Channel : BroadcastChannel {std::atomic<float> aiGain{1.f};std::atomic<in
  pulse::ToneSettings toneSettings() const {pulse::ToneSettings t;for(int i=0;i<pulse::eqBandCount;++i){t.frequency[i]=eqFreq[i].load();t.gain[i]=eqGain[i].load();t.q[i]=eqQ[i].load();}t.gate=gateThreshold.load();t.deess=deessThreshold.load();t.bypass=toneBypass.load();t.lowPass=lowPass.load();t.attackShape=attackShape.load();t.saturation=saturation.load();t.limit=channelLimit.load();t.limitDb=limitDb.load();return t;}
   std::atomic<bool> mute{false}, solo{false};   // Phase 1 corrective: new Main channels start unmuted (no input until patched; clicks are prevented by ramps)
  std::atomic<bool> removing{false};   /* Phase 12: fading out before a live removal */
+ int syncedMainSource=-3,syncedMainRight=-3;   /* Phase 1 audit (P1-AUD-01): Main input last copied to the counterpart; -3 = not seen yet. Message thread. */
  std::atomic<int> keySource{-1};   /* Phase 4: compressor sidechain key input (-1 = the channel itself) */ };
 class Engine : public AudioIODeviceCallback {
 public:
@@ -98,7 +99,7 @@ public:
     broadcastMasterGain: programme output gain after the limiter (<= 0 dB). broadcastMasterMute: ramped on the audio thread.
     broadcastAvailable: the assigned physical output is on the device and not claimed by another destination this block. */
  std::atomic<int> broadcastPair{-1};std::atomic<float> broadcastMasterGain{1.f},broadcastOutputPeak{0.f};std::atomic<bool> broadcastMasterMute{false},broadcastAvailable{false};
- float broadcastMasterApplied=-1.f;int blockBroadcastPair=-1;   // audio thread
+ float broadcastMasterApplied=-1.f;int blockBroadcastPair=-1,lastBroadcastDestPair=-1;   // audio thread
  bool broadcastHasPhysicalOutput()const{return broadcastPair.load()>=0;}
  std::atomic<int> broadcastDelayMs{0};static constexpr int maxBroadcastDelayMs=500;std::atomic<int> projectBpm{120},projectBeats{4};
  /* Tempo changes after bar 1 (message thread); the base tempo and meter stay in projectBpm/projectBeats.
@@ -251,6 +252,7 @@ public:
  void initCounterpart(int m,bool synced){
   auto& c=ch[m];c.broadcastPresent=false;c.broadcastMute=false;c.broadcastSolo=false;c.broadcastLock=false;c.broadcastPan=0.f;c.broadcastGain=broadcastSync.newGain;
   const int src=c.source.load();if(broadcastSync.inputs&&src>=0){c.broadcastSource=src;c.broadcastRightSource=c.rightSource.load();}else{c.broadcastSource=-1;c.broadcastRightSource=-1;}
+  c.syncedMainSource=src;c.syncedMainRight=src>=0?c.rightSource.load():-1;
   c.broadcastSynced=synced;c.broadcastExcluded=false;c.broadcastOrphan=false;c.broadcastSourceMissing=false;c.broadcastRetiring=false;
   c.broadcastName=synced&&broadcastSync.names?juce::String():mainNameAt(m);
   c.broadcastColour=synced&&broadcastSync.colours?0u:(std::uint32_t)getMainColour(m);
@@ -352,11 +354,26 @@ public:
   if(broadcastSync.order&&broadcastSyncedRow(rows[(size_t)fromRow]))return false;   // order follows Main
   auto id=broadcastOrder[(size_t)fromRow];broadcastOrder.erase(broadcastOrder.begin()+fromRow);broadcastOrder.insert(broadcastOrder.begin()+toRow,id);
   broadcastRows();return true;}
+ // Phase 1 audit (P1-AUD-01): with Auto Sync / Selective Sync and "inputs" on, a synced counterpart follows its Main
+ // channel's input also when Main is patched after the counterpart was created (add a channel, then choose its input).
+ // Before this, the counterpart kept the input Main had at creation (usually none), so Broadcast stayed silent while
+ // Main had the microphone. A counterpart whose input the operator changed on the Broadcast strip keeps that input, and
+ // a counterpart that taps Main's processing (-2) is never touched. Message thread; returns counterparts re-patched.
+ int followMainInputs(){
+  int changed=0;
+  for(int m=0;m<channelCount();++m){auto& c=ch[m];const int l=c.source.load(),r=l>=0?c.rightSource.load():-1;
+   if(c.syncedMainSource<-2){c.syncedMainSource=l;c.syncedMainRight=r;continue;}   // first look (loaded project): remember only
+   if(l==c.syncedMainSource&&r==c.syncedMainRight)continue;
+   const bool following=c.broadcastSource.load()==c.syncedMainSource&&(c.syncedMainSource<0||c.broadcastRightSource.load()==c.syncedMainRight);
+   if(broadcastSync.inputs&&broadcastSyncedRow(m)&&broadcastVisible(m)&&following){c.broadcastSource=l;c.broadcastRightSource=r;++changed;}
+   c.syncedMainSource=l;c.syncedMainRight=r;}
+  return changed;}
  // Message thread housekeeping (the Broadcast page calls it every tick): frees what the callback no longer reads,
  // erases Broadcast-only channels whose fade-out finished and reports channels whose source disappeared. Phase 1: such a
  // channel is silent because it has no audio; its mute state is left as the operator set it.
  // Returns the number of channels that newly lost their source.
  int serviceBroadcastInventory(){
+  followMainInputs();
   for(int k=independentBroadcast.size()-1;k>=0;--k){auto& t=independentBroadcast[k];if(t.broadcastRetiring.load()&&!t.broadcastAudible.load())eraseIndependent(k);}
   independentBroadcast.collect();int missing=0;
   for(int i=0;i<broadcastChannelCount();++i){auto& c=broadcastChannel(i);if(!broadcastVisible(i))continue;
@@ -745,7 +762,7 @@ public:
  // allows it, any individual channels on each side, zero inputs or zero outputs.
  // Never enables LIVE, never arms an output, never changes a route.
  String openDevice(pulse::devcfg::Request r){
-  if(!canChangeLatencyMode())return "Set the Broadcast Master to No output and stop playback and recording first (the change restarts the audio engine).";
+  if(!canChangeLatencyMode())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop playback and recording first (the change restarts the audio engine).";
   AudioIODeviceType* type=nullptr;for(auto* t:devices.getAvailableDeviceTypes())if(t->getTypeName()==r.type)type=t;
   if(r.type.isNotEmpty()&&!type)return "Selected audio backend is unavailable.";
   const bool shared=type&&!type->hasSeparateInputsAndOutputs();
@@ -778,7 +795,7 @@ public:
  // Reopens the running device with a new channel selection (same backend, endpoints, rate and buffer).
  // If the driver refuses, the previous selection is reopened with every output disarmed and the refusal is reported.
  String applyChannelSelection(const BigInteger& inputs,const BigInteger& outputs){
-  if(!canChangeLatencyMode())return "Set the Broadcast Master to No output and stop recording or playback first: changing channels restarts the audio engine.";
+  if(!canChangeLatencyMode())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop recording or playback first: changing channels restarts the audio engine.";
   auto* d=devices.getCurrentAudioDevice();if(!d||!d->isPlaying())return "Connect an audio device first.";
   const auto setup=devices.getAudioDeviceSetup();pulse::devcfg::Request r,previous;
   r.type=devices.getCurrentAudioDeviceType();r.inputDevice=setup.inputDeviceName;r.outputDevice=setup.outputDeviceName;r.sampleRate=d->getCurrentSampleRate();r.bufferSize=d->getCurrentBufferSizeSamples();
@@ -995,7 +1012,7 @@ public:
   for(const auto& l:loopbacks)if(l.first==returnFirst||l.first==returnFirst+1)return "That input is declared as a loopback of an output.";
   return {};}
  String startInsertMeasurement(int sendFirst,int returnFirst){
-  if(onAir()||recordingActive())return "Set the Broadcast Master to No output and stop recording before measuring: the measurement plays a test signal on the insert send.";
+  if(onAir()||recordingActive())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop recording before measuring: the measurement plays a test signal on the insert send.";
   if(auto error=checkHardwareInsertPorts(sendFirst,returnFirst);error.isNotEmpty())return error;
   if(!loopMeasure.start(sendFirst,returnFirst,rate.load()))return "A measurement is already running.";return {};}
  pulse::hwinsert::LoopMeasure::Result insertMeasurementResult()const{return loopMeasure.result();}
@@ -1062,6 +1079,7 @@ public:
   if(channel<0||channel>=channelCount()||left<-1||right<-1)return "Invalid input.";
   auto& c=ch[channel];const int ol=c.source.load(),orr=c.rightSource.load();c.source=left;c.rightSource=left<0?-1:right;
   if(auto loop=feedbackLoop();loop.isNotEmpty()){c.source=ol;c.rightSource=orr;return loop;}
+  followMainInputs();
   return {};}
  String setChannelBus(int channel,int bus){
   if(!canEditChannelRoutes())return routingLockedMessage();
@@ -1267,7 +1285,7 @@ public:
   for(int i=0;i<count;++i){const float* x=in?in[i]:nullptr;float p=0.f;if(x){const auto r=FloatVectorOperations::findMinAndMax(x,n);p=std::max(std::abs(r.getStart()),std::abs(r.getEnd()));if(!std::isfinite(p))p=0.f;}inputActivity[(size_t)i].store(p,std::memory_order_relaxed);}
   for(int i=count;i<pulse::routing::activityInputs;++i)inputActivity[(size_t)i].store(0.f,std::memory_order_relaxed);}
  ~Engine() override {devices.removeAudioCallback(this);devices.removeMidiInputDeviceCallback({},&midiRouter);for(auto& i:instruments)i->unload(); trackRecorder.stop();multitrack.stop();broadcastRecorder.stop();stopRecord(); setTransportSource(nullptr); stemDisk.stopThread(2000);disk.stopThread(2000);}
- void audioDeviceAboutToStart(AudioIODevice* d) override {internalOut.setSize(2*boundPairCount,std::max(d->getCurrentBufferSizeSamples(),2048),false,true,false);internalOut.clear();deviceInputLatency=std::max(0,d->getInputLatencyInSamples());deviceOutputLatency=std::max(0,d->getOutputLatencyInSamples());configureChannelMaps(d->getActiveInputChannels(),d->getActiveOutputChannels());for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();deviceFault=false;if(!controlledRestart.load())   /* a device start never activates a Broadcast or AUX output */for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());for(auto& b:broadcastLate)b.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));broadcastSendLate.setSize(4,std::max(2048,d->getCurrentBufferSizeSamples()));sendScratch.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();enabled=!deviceFault.load();}   /* Phase 12: a running, configured device is the Audio Engine Connected state (no global LIVE switch) */
+ void audioDeviceAboutToStart(AudioIODevice* d) override {lastBroadcastDestPair=-1;internalOut.setSize(2*boundPairCount,std::max(d->getCurrentBufferSizeSamples(),2048),false,true,false);internalOut.clear();deviceInputLatency=std::max(0,d->getInputLatencyInSamples());deviceOutputLatency=std::max(0,d->getOutputLatencyInSamples());configureChannelMaps(d->getActiveInputChannels(),d->getActiveOutputChannels());for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();deviceFault=false;if(!controlledRestart.load())   /* a device start never activates a Broadcast or AUX output */for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());for(auto& b:broadcastLate)b.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));broadcastSendLate.setSize(4,std::max(2048,d->getCurrentBufferSizeSamples()));sendScratch.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();enabled=!deviceFault.load();}   /* Phase 12: a running, configured device is the Audio Engine Connected state (no global LIVE switch) */
  void audioDeviceError(const String&) override {trackRecorder.invalidate();multitrack.invalidate();broadcastRecorder.invalidate();deviceFault=true;deviceFaultNotice=true;enabled=false;peak=0;rms=0;}
  void audioDeviceStopped() override {masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}if(!controlledRestart.load())++deviceStopSerial;monitorAvailable=false;headphoneAvailable=false;for(auto& a:speakerAvailable)a=false;monitorPeakL=0;monitorPeakR=0;headphonePeakL=0;headphonePeakR=0;monitorCorrelation.reset();enabled=false;multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;if(!controlledRestart.load()){for(auto& a:auxAvailable)a=false;broadcastAvailable=false;}for(auto& p:auxPeak)p=0;peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
  // Bypass costly per-sample DSP and plugin processing for silent strips, while
@@ -1473,6 +1491,7 @@ public:
   for(int d=0;d<destinationCount;++d){auto& dest=destinations[(size_t)d];
    const int p=d==0?(broadcastActive?bPair:-1):(dest.active.load(std::memory_order_relaxed)?broadcastCopyPair[(size_t)d-1].load():-1);
    if(d==0)dest.active=broadcastActive&&broadcastAvailable.load(std::memory_order_relaxed);   // on a physical output
+   if(d==0){const int physical=dest.active.load(std::memory_order_relaxed)?p:-1;if(physical>=0&&physical!=lastBroadcastDestPair)dest.applied=0.f;lastBroadcastDestPair=physical;}   /* Phase 1 audit (P1-AUD-02): ramp in on a newly assigned or moved physical output, never step to programme level */
    if(p<0){dest.peakL=0.f;dest.peakR=0.f;dest.applied=dest.mute.load()?0.f:std::clamp(dest.trim.load(),0.f,1.f);continue;}
    if(2*p+1>=no)continue;float* l=out[2*p];float* r=out[2*p+1];if(!l||!r)continue;
    const float target=dest.mute.load(std::memory_order_relaxed)?0.f:std::clamp(dest.trim.load(std::memory_order_relaxed),0.f,1.f),from=dest.applied;const bool mono=dest.mono.load(std::memory_order_relaxed);
@@ -1744,7 +1763,7 @@ public:
  // Phase 1 corrective: "on air" is a fact, not a mode. The Broadcast Master plays on a physical output with the engine
  // running. Latency mode changes use a controlled restart and are refused only during recording and arrangement
  // playback; the Audio interface page warns before a device change interrupts a live Broadcast output.
- bool onAir()const{return broadcastAvailable.load()&&enabled.load();}
+ bool onAir()const{if(!enabled.load())return false;if(broadcastAvailable.load())return true;for(auto& c:broadcastCopyAvailable)if(c.load())return true;return false;}   /* Phase 1 audit (P1-AUD-03): a Broadcast copy on a physical output is on air too */
  bool canChangeLatencyMode(){return canEditStructure()&&!onAir();}   // on-air protection: a controlled restart would interrupt the transmitted programme
  // Phase 12: engine status replaces the old global LIVE indicator. Highest-priority state first;
  // level 0 neutral, 1 good, 2 attention (on air / recording / unavailable output), 3 fault.
