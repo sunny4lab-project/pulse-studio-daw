@@ -1833,16 +1833,16 @@ bool testMainStereoMaster(){
   for(int i=0;i<6;++i){strips[i]->c.source=routes[i][0];strips[i]->c.rightSource=routes[i][1];strips[i]->name.setText(names[i],dontSendNotification);strips[i]->refreshInputs(activeInputs(),true);}
   e.setBroadcastPair(1);
   PNGImageFormat png;bool ok=true;
-  auto shot=[&](const String& name){timerCallback();auto img=createComponentSnapshot(getLocalBounds());auto f=File::getCurrentWorkingDirectory().getChildFile(name+".png");f.deleteFile();auto st=f.createOutputStream();ok=st!=nullptr&&png.writeImageToStream(img,*st)&&ok;};
+  auto shot=[&](const String& name){timerCallback();mainMaster.update();auto img=createComponentSnapshot(getLocalBounds());auto f=File::getCurrentWorkingDirectory().getChildFile(name+".png");f.deleteFile();auto st=f.createOutputStream();ok=st!=nullptr&&png.writeImageToStream(img,*st)&&ok;};
   for(auto size:std::array<Point<int>,3>{Point<int>(1360,800),Point<int>(1700,1000),Point<int>(864,648)}){setSize(size.x,size.y);setSidebarMode(size.x>=1360?1:1,false);
    for(int c=0;c<pulse::settings::categoryCount;++c){if(size.x==864&&c!=2&&c!=3&&c!=5)continue;openSettings(c);
     shot("PulseStudio-Settings-"+String(c+1).paddedLeft('0',2)+"-"+pulse::settings::name(c).removeCharacters(" ")+"-"+String(size.x));}}
   setSize(1360,800);
-  // Routing workflow: input patch simple (Source list) and with Advanced, bus view simple and advanced, mixer detail strip.
+  // Routing workflow: input patch simple (Source list) and with Advanced, bus view simple and advanced, mixer with inspector.
   openSettings((int)pulse::settings::Category::Routing);matrix.showTab(1);resized();shot("PulseStudio-Routing-InputPatch-Simple-1360");
   matrix.inputPatchForCapture().setAdvancedForTest(true);shot("PulseStudio-Routing-InputPatch-Advanced-1360");matrix.inputPatchForCapture().setAdvancedForTest(false);
   matrix.showTab(3);resized();shot("PulseStudio-Routing-Buses-Simple-1360");matrix.flowForCapture().setAdvancedForTest(true);shot("PulseStudio-Routing-Buses-Advanced-1360");matrix.flowForCapture().setAdvancedForTest(false);
-  matrix.showTab(0);closeSettings();workspaces.select(Workspace::Mixer);details.setToggleState(true,dontSendNotification);resized();shot("PulseStudio-Mixer-DetailStrips-Source-1360");
+  matrix.showTab(0);closeSettings();workspaces.select(Workspace::Mixer);inspectorShown=true;resized();shot("PulseStudio-Mixer-Inspector-1360");inspectorShown=false;
   details.setToggleState(false,dontSendNotification);resized();shot("PulseStudio-Mixer-CompactStrips-1360");
   e.devices.closeAudioDevice();dir.deleteRecursively();return ok;
  }
@@ -1898,6 +1898,15 @@ bool testMainStereoMaster(){
   {const auto c=e.inputSourceChoices(40,-1);if(c.size()<2||c[1].section!=pulse::layout::Section::current)return fail(__LINE__);}
   file.deleteFile();
   if(e.deviceStopSerial.load()!=stops||e.started!=started)return fail(__LINE__);   // browsing Settings never stopped or started audio
+  {// UI cost (message thread only; the audio callback is untouched): open / close every category, and the periodic refresh.
+   using clock=std::chrono::steady_clock;auto ms=[](clock::time_point a,clock::time_point b){return std::chrono::duration<double,std::milli>(b-a).count();};
+   const auto rss0=pulse::platform::residentKb();const auto t0=clock::now();int opens=0;
+   for(int round=0;round<10;++round)for(int c=0;c<pulse::settings::categoryCount;++c){openSettings(c);++opens;}
+   closeSettings();const auto t1=clock::now();const auto rss1=pulse::platform::residentKb();
+   auto tick=[&](int n){const auto a=clock::now();for(int i=0;i<n;++i)timerCallback();return ms(a,clock::now())/n;};
+   workspaces.select(Workspace::Mixer);resized();const double mixerTick=tick(100);
+   openSettings((int)C::InputConfig);const double inputTick=tick(100);openSettings((int)C::Performance);const double perfTick=tick(100);closeSettings();
+   pulse::testLogLine("phase 3 UI cost: "+String(ms(t0,t1)/opens,2)+" ms per category switch ("+String(opens)+" switches), resident memory "+String((juce::int64)rss0)+" -> "+String((juce::int64)rss1)+" kB; timer tick Mixer "+String(mixerTick,3)+" ms, Input Configuration "+String(inputTick,3)+" ms, Performance "+String(perfTick,3)+" ms");}
   pulse::testLogLine("phase 3 settings window: 13 categories at 864 / 1360 / 1700, search, Esc and Ctrl+, , rail entry, close, strip shortcut, project save / recall and legacy load keep routes, no device restart");
   return true;
  }

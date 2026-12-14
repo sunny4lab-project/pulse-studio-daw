@@ -1,0 +1,24 @@
+OLD | --channels=48 --block=256 | r1 | mean 7.56  p50 7.15  p95 10.55  p99 14.06 | over deadline: 0 | process CPU: 10.25% | RSS 15 MB -> 15 MB
+NEW | --channels=48 --block=256 | r1 | mean 7.33  p50 7.14  p95 8.10  p99 11.30 | over deadline: 0 | process CPU: 9.97% | RSS 17 MB -> 17 MB
+OLD | --channels=48 --block=256 | r2 | mean 7.71  p50 7.20  p95 10.44  p99 15.56 | over deadline: 0 | process CPU: 10.33% | RSS 15 MB -> 15 MB
+NEW | --channels=48 --block=256 | r2 | mean 7.07  p50 6.98  p95 7.56  p99 7.95 | over deadline: 0 | process CPU: 9.72% | RSS 17 MB -> 17 MB
+OLD | --channels=48 --block=32 | r1 | mean 8.22  p50 7.92  p95 10.29  p99 11.33 | over deadline: 0 | process CPU: 11.15% | RSS 15 MB -> 15 MB
+NEW | --channels=48 --block=32 | r1 | mean 8.53  p50 7.97  p95 10.91  p99 14.53 | over deadline: 2 | process CPU: 11.52% | RSS 16 MB -> 16 MB
+OLD | --channels=48 --block=32 | r2 | mean 8.35  p50 7.96  p95 10.63  p99 12.18 | over deadline: 0 | process CPU: 11.30% | RSS 15 MB -> 15 MB
+NEW | --channels=48 --block=32 | r2 | mean 8.35  p50 7.92  p95 10.63  p99 12.38 | over deadline: 0 | process CPU: 11.28% | RSS 16 MB -> 17 MB
+OLD | --channels=64 --block=64 --monitors=8 | r1 | mean 10.71  p50 10.12  p95 12.24  p99 15.26 | over deadline: 2 | process CPU: 14.31% | RSS 15 MB -> 15 MB
+NEW | --channels=64 --block=64 --monitors=8 | r1 | mean 11.06  p50 10.32  p95 14.30  p99 18.81 | over deadline: 0 | process CPU: 14.79% | RSS 17 MB -> 17 MB
+OLD | --channels=64 --block=64 --monitors=8 | r2 | mean 10.50  p50 10.05  p95 12.03  p99 14.08 | over deadline: 0 | process CPU: 14.18% | RSS 15 MB -> 15 MB
+NEW | --channels=64 --block=64 --monitors=8 | r2 | mean 11.30  p50 10.30  p95 14.49  p99 25.70 | over deadline: 3 | process CPU: 14.89% | RSS 16 MB -> 17 MB
+OLD | --channels=32 --block=128 --broadcast-mix | r1 | mean 7.78  p50 7.50  p95 8.76  p99 10.37 | over deadline: 0 | process CPU: 9.53% | RSS 15 MB -> 15 MB
+NEW | --channels=32 --block=128 --broadcast-mix | r1 | mean 7.83  p50 7.51  p95 8.65  p99 10.52 | over deadline: 1 | process CPU: 9.55% | RSS 17 MB -> 17 MB
+OLD | --channels=32 --block=128 --broadcast-mix | r2 | mean 8.12  p50 7.60  p95 10.54  p99 13.20 | over deadline: 0 | process CPU: 10.01% | RSS 15 MB -> 15 MB
+NEW | --channels=32 --block=128 --broadcast-mix | r2 | mean 7.70  p50 7.48  p95 8.55  p99 9.48 | over deadline: 0 | process CPU: 9.51% | RSS 17 MB -> 17 MB
+NEW | --channels=64 --block=64 --monitors=8 | r3 | mean 11.43  p50 10.31  p95 14.51  p99 23.92 | over deadline: 4 | process CPU: 14.84%| preempted 4
+OLD | --channels=64 --block=64 --monitors=8 | r3 | mean 10.92  p50 10.12  p95 14.59  p99 17.82 | over deadline: 0 | process CPU: 14.74%| preempted 0
+NEW | --channels=64 --block=64 --monitors=8 | r4 | mean 10.81  p50 10.23  p95 12.72  p99 15.78 | over deadline: 0 | process CPU: 14.53%| preempted 0
+OLD | --channels=64 --block=64 --monitors=8 | r4 | mean 10.35  p50 9.99  p95 11.66  p99 13.14 | over deadline: 0 | process CPU: 14.00%| preempted 0
+NEW | --channels=64 --block=64 --monitors=8 | r5 | mean 11.67  p50 10.31  p95 16.34  p99 20.96 | over deadline: 3 | process CPU: 15.34%| preempted 3
+OLD | --channels=64 --block=64 --monitors=8 | r5 | mean 13.21  p50 11.10  p95 22.23  p99 33.65 | over deadline: 1 | process CPU: 17.46%| preempted 1
+NEW | --channels=64 --block=64 --monitors=8 | r6 | mean 10.56  p50 10.26  p95 11.73  p99 13.12 | over deadline: 0 | process CPU: 14.22%| preempted 0
+OLD | --channels=64 --block=64 --monitors=8 | r6 | mean 10.50  p50 10.12  p95 11.67  p99 13.53 | over deadline: 0 | process CPU: 14.10%| preempted 0

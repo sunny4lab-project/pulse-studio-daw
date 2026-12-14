@@ -15,6 +15,8 @@ Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the co
 
 **Phase 2 ultra-low-latency FOH and IEM (2026-12-14).** Branch `phase2-ultra-low-latency` from `phase1-audit` `4936992` (kept unchanged as the rollback checkpoint). Main adds 0 samples on its clean path at 16-512 sample buffers; optional musician monitor mixes (up to 8, 0 samples added, never wait for Main or Broadcast compensation); plug-in latency inventory and insert warning; measured round trip; per-figure latency report; 16/32 buffers; bounded callback gate wait; deadline-miss classification. All evidence simulated. See [PHASE2_ULTRA_LOW_LATENCY.md](PHASE2_ULTRA_LOW_LATENCY.md) and [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md) (HARDWARE_ACCEPTANCE §14). Not merged, not released; Phase 1 physical acceptance is still open, and Phase 3 waits for Phase 2 review.
 
+**Phase 3 universal routing and centralized Settings (2026-12-14).** Branch `phase3-universal-routing-settings` from `audit/phase2-independent` `11ad502` (kept unchanged). One Settings button with 13 searchable categories built on the existing pages; Input / Output Configuration (offered Mono channels and Stereo pairs, names, Main and Broadcast Master outputs); one Mono / Stereo Source list on strips, tracks, Broadcast and the input patch with custom pairs under Advanced; simple bus view. 138/138 native groups on Linux; simulated only. Report: [PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md). Phase 1 and 2 physical acceptance and the Phase 2 latency limitations stay open; the recording and Arrangement phase waits for Phase 3 review.
+
 ## Current priorities
 
 The authoritative list of open work is [OUTSTANDING.md](OUTSTANDING.md).

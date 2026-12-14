@@ -3,6 +3,8 @@
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
 
 
+**2026-12-14:** the owner authorised Phase 3 software development while Phase 1 and Phase 2 physical acceptance remain pending. Phase 3 is on `phase3-universal-routing-settings`; the Phase 2 limitations above stay open.
+
 This is the one list of what is still open. Other documents link here instead of
 keeping their own lists. Evidence for each item is in the
 [issue register](KNOWN_ISSUES.md); run IDs and SHAs are in
@@ -59,6 +61,8 @@ Status words:
 | Phase 1 independent audit (P1-AUDIT) | Done on branch `phase1-audit` (from 89f7475): 4 defects fixed (P1-AUD-01..03, P1-AUD-06 in 78b769f), 120/120 native on Linux | [PHASE1_AUDIT.md](PHASE1_AUDIT.md). Remaining: physical acceptance ([PHASE1_HARDWARE_PROCEDURE.md](PHASE1_HARDWARE_PROCEDURE.md), §13). Phase 1 not complete; Phase 2 not started |
 | AI Control Room (command-driven mixing) | Verified | Preview / review / Apply / Undo with live approval: `testAiControlRoom`, DSP `testMixCommands`. |
 
+| Universal routing and centralized Settings (Phase 3) | Implemented on branch `phase3-universal-routing-settings` | `testPhase3*`, 138/138 Linux; [report](PHASE3_ROUTING_SETTINGS.md). CI and operator review pending. Not merged. |
+
 ## Hardware and operator acceptance
 
 | Requirement | Status | Procedure |
@@ -68,6 +72,7 @@ Status words:
 | Recording from physical inputs | Hardware-blocked | §3 |
 | Real third-party plugins (state, parameters, crash isolation, true peak) | Hardware-blocked | PLUG-02, PLUG-03, MIX-03, BC-03 |
 | Live instrument and keyboard, MIDI input latency | Hardware-blocked | MIDI-01 |
+| Phase 3 routing and Settings with real interfaces | Hardware-blocked | §15 |
 | Sustained CPU/RAM and dropouts on the show PC | Hardware-blocked | PERF-01, `--benchmark --gate` |
 | PH2-01 callback deadline misses: show-PC matrix (Balanced and High performance) and physical workload | Hardware-blocked | PH2-01, `tools/ph2-01-matrix.ps1`, `PH2-01_INVESTIGATION.md` |
 | Hung-helper and crash-moment timing on a physical Mac | Hardware-blocked | Hosted macOS VM only, with occasional stalls (PLUG-03, development status) |

@@ -75,3 +75,25 @@ The complete 153-item owner register is missing. Obtain the original IDs, wordin
 - P2-03 to 05 cover eight optional mixes, internal meters, conflict checks and project attributes. Hardware direct control remains external.
 - P2-02 and 09 to 14 have Linux evidence only for this revision. See [audit](PHASE2_INDEPENDENT_AUDIT.md) for CPU, memory, callback scope, calibration and open PH2-01. No hardware or cross-platform sign-off.
 - P2-15 retains the compact layout and independent outputs. No activation control introduced.
+
+## Phase 3 · Universal Audio Routing and Centralized Settings (owner, 2026-12-14)
+
+Branch `phase3-universal-routing-settings` from `11ad502`. Report: [PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md). Evidence is simulated (virtual devices, Linux); physical checks are [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §15.
+
+| ID | Requirement | Implementation | Test | Evidence | Status |
+| --- | --- | --- | --- | --- | --- |
+| P3-01 | One clearly accessible Settings button opening a professional configuration window | Header gear, Ctrl/Cmd+,, Esc; navigator panel with 13 categories | `testPhase3Settings` | Simulated | Implemented (in-window panel, not a separate OS window) |
+| P3-02 | Reuse existing functionality; no duplicate configuration systems | Categories host the existing device, routing, monitor-mix, settings and advanced pages; new pages only where none existed | Review, `testPhase3Settings` | n/a | Implemented |
+| P3-03 | Searchable, responsive, technical configuration separate from production workspaces; quick routing from channels | Search over names / descriptions / keywords; 864 / 1360 / 1700 layouts; Routing off the rail; "Routing settings…" on strips and tracks | `testPhase3Settings`, `testWorkspaceNavigation` | Simulated | Implemented |
+| P3-04 | Universal devices: shared / separate I/O, input-only, output-only, internal, mono to multichannel, consoles, virtual, network; dynamic discovery | Layout derived from whatever the driver enables; no device rules | `testPhase3DeviceMatrix` (2-256 channels, both backend kinds, reconnection) | Simulated | Implemented; physical §15.2 pending |
+| P3-05 | Editable input and output names | Existing per-device aliases plus Stereo pair names | `testPhase3ChannelLayout` | Simulated | Implemented |
+| P3-06 | Dedicated hardware channel configuration to enable Mono channels and Stereo pairs | Input / Output Configuration pages, saved per device | `testPhase3ChannelLayout`, `testPhase3DeviceMatrix` | Simulated | Implemented |
+| P3-07 | Normal routing shows Mono (Input 1) and Stereo (Input 1/2); no Input L/Mono + Input R/Stereo | One Source list on strips, tracks, Broadcast channels, input patch | `testPhase3StripRouting` | Simulated | Implemented |
+| P3-08 | Custom nonconsecutive L / R under Advanced; only enabled valid sources in normal selectors | Advanced (custom pair) submenu / toggle; unlisted assignments shown as Current, never changed | `testPhase3ChannelLayout`, `testPhase3StripRouting` | Simulated | Implemented |
+| P3-09 | Routing on Main and Broadcast channels, tracks, groups, buses, FX returns, masters; meaningful names; no raw indexes; physical / virtual / instrument / internal distinguished | Source and output lists with names and kinds; instruments labelled; outputs Stereo / Mono | `testPhase3StripRouting`, `testPhase3Outputs`, `testUniversalRouting` | Simulated | Implemented; UNI-IO-02 (instrument inputs at 256-271) open |
+| P3-10 | Main and Broadcast Masters each with own output or No output; no LIVE, feed enable, arm / disarm, mandatory AUX or Broadcast 1/2/3 | Output Configuration master selectors; nothing reintroduced | `testPhase3Outputs`, `testIndependentMixers` | Simulated | Implemented |
+| P3-11 | Buses route to their Master by default; advanced controls only when needed; keep reverb / delay sends; no flexible grouping | Simple bus view, Advanced routing toggle (auto when in use) | `testPhase3BusDefaults` | Simulated | Implemented |
+| P3-12 | Keep approved compact strips and collapsed icon navigation; Settings opens / closes without interrupting audio; design previews | Strips unchanged; rail order only lost Routing; no device restart; 35 previews | `testPhase3Settings`, `--capture-settings` | Simulated | Implemented; previews awaiting owner review |
+| P3-13 | Preserve safety: conflicts, feedback, recovery, isolation, recording, structural edit protection, latency measurement; no automatic assignment; no silent reroute | No audio-thread or safety code changed; lists never change routes | Full 138 groups | Simulated | Preserved |
+| P3-14 | Performance: no added buffering; Broadcast latency isolated; low CPU / RAM; tests not weakened | No callback change; A/B benchmark; UI cost measured | Benchmarks, `testPhase2*`, `testPhase3Settings` | Simulated | Preserved; Phase 2 limitations open |
+| P3-15 | Windows / macOS / Linux; 2-256 channels; keep 132 groups and add targeted tests | 138 groups; CI on three platforms | CI | Simulated | See report §8 |

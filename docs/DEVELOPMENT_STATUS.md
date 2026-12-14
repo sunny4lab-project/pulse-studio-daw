@@ -3,6 +3,10 @@
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
 
 
+## Phase 3 · universal routing and Settings · 2026-12-14
+
+Branch `phase3-universal-routing-settings` from `11ad502`. Linux VM: baseline 132/132 at 11ad502; Phase 3 `--test-stems` 138/138, `--test-phase3` 6/6, CTest pass, `--capture-settings` 35 images. Benchmarks A/B in [evidence/phase3/ab.txt](evidence/phase3/ab.txt): no audio-thread change, differences within VM noise. Windows, macOS and Ubuntu CI: recorded in [PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md) §8. Simulated only; no hardware.
+
 ## Audit baseline · 2026-11-30
 
 Source reviewed at `0d28fb1806ed113b2662c7edf62a19c69cf7f90d` on `feature/exact-ui-broadcast-console`. This checkout has no tracked `AGENTS.md` or `PROJECT_HANDOFF.md`. The project-specific handoff is distributed across the README files, [native overhaul status](../design/NATIVE_OVERHAUL_STATUS.md), [UI parity contract](../design/UI_PARITY.md), and [arrangement and mixer refinement](ARRANGEMENT_MIXER_REFINEMENT.md).

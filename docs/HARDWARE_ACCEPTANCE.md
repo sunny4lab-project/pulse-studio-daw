@@ -541,6 +541,25 @@ physical. Run sheet: [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md
 6. **Edits while playing and device recovery.** Add / delete channels and monitor mixes, insert / remove plug-ins,
    unplug / replug: no click, no dropout longer than one buffer.
 
+## 15. Phase 3: universal routing and centralized Settings (P3-ROUTE-01)
+
+Simulated evidence: `testPhase3*` ([PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md)). Everything below needs the
+show PC or another computer with a real interface, on Windows and on macOS where available.
+
+1. **Settings.** Open with the gear and Ctrl / Cmd+, while programme audio plays; switch all 13 categories, search,
+   close with Esc. No click, no dropout, device not reopened.
+2. **Device discovery.** The interface's channels appear with the driver's names in Input / Output Configuration;
+   a second device (or virtual / network device) shows its own layout; unplug / replug keeps names and layout.
+3. **Mono / Stereo offer.** Switch off a Mono channel and a Stereo pair; they leave the strip Source list and the input
+   patch; a channel already patched to them keeps its route and shows "Current: … (not enabled)".
+4. **Patching.** Patch a mono mic, a stereo keyboard pair and a custom L / R pair (Advanced) on Main channels, a
+   Broadcast channel and an Arrangement track; signal on the expected channels only.
+5. **Masters.** Main Master and Broadcast Master on separate outputs, then a Mono output, then No output: each mix
+   still meters internally; a conflict is refused; nothing else moves.
+6. **Buses.** Default bus view routes every bus to its Master; Advanced routing reveals direct outputs and sends;
+   reverb / delay sends unchanged.
+7. **Projects.** Open an existing show project: every input and output assignment as before; save, reopen.
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

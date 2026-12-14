@@ -1,0 +1,13 @@
+phase 3 layout: default mono + stereo lists, hidden sources, current custom / disabled kept, names, persistence, settings search
+PASS testPhase3ChannelLayout
+phase 3 device matrix (simulated): 2, 4, 8, 16, 32, 48, 64, 128, 256 channels on separate and single-driver backends; layout per device kept across reconnection; input-only, output-only; 2 ch list 0.02 ms, 256 ch list 0.29 ms
+PASS testPhase3DeviceMatrix
+phase 3 strip routing (simulated): mono / stereo from one list, refusal keeps both sides, custom pair kept as Current, input patch Source list, no device restart
+PASS testPhase3StripRouting
+phase 3 outputs (simulated): stereo and mono output lists, hidden current kept, Main mono out 6 = (L+R)/2 only there, Broadcast conflict refused, Main / Broadcast No output internal
+PASS testPhase3Outputs
+phase 3 buses: all buses to their Master by default, simple bus view, advanced on demand or when in use, legacy project buses on Main
+PASS testPhase3BusDefaults
+phase 3 UI cost: 0.03 ms per category switch (130 switches), resident memory 41432 -> 41432 kB; timer tick Mixer 0.009 ms, Input Configuration 0.004 ms, Performance 0.005 ms
+phase 3 settings window: 13 categories at 864 / 1360 / 1700, search, Esc and Ctrl+, , rail entry, close, strip shortcut, project save / recall and legacy load keep routes, no device restart
+PASS testPhase3Settings

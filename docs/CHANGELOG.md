@@ -1,5 +1,15 @@
 # Changelog
 
+## Phase 3 · Universal audio routing and centralized Settings (branch `phase3-universal-routing-settings` from 11ad502, not merged)
+
+- Report: [PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md). All evidence simulated.
+- Settings button (header gear, Ctrl/Cmd+,) opens one searchable Settings panel with 13 categories that reuse the existing pages; Routing moved from the rail into Settings.
+- Input Configuration and Output Configuration: offer each Mono channel and Stereo pair, edit channel and pair names, Main and Broadcast Master outputs. Saved per device with the channel aliases.
+- One Source list (No input, Mono, Stereo, Instruments) on Main strips, Arrangement tracks, Broadcast channels and the input patch; custom pairs under Advanced; unlisted assignments shown as Current and never changed.
+- Output lists show Stereo pairs and Mono outputs with names.
+- Bus view shows bus → Master only; Advanced routing reveals direct outputs, pre sends, keys, presets and loopbacks (opens by itself when in use).
+- 6 native groups `testPhase3*` (138 in total); `--test-phase3`, `--capture-settings`.
+
 ## Independent Phase 2 audit · 119d46b
 
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md). Low latency now skips delayed Main master slots without changing saved bypass. Internal IEMs meter with no assigned output. Calibration pauses programme audio and checks physical routes. Callback timing includes monitoring and gate failures. The structural gate never waits on the audio thread.

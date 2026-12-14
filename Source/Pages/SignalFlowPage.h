@@ -106,15 +106,15 @@ public:
   s.integer((int)(e.masterLeft.load()*40.f));
   gate.repaintIfChanged(*this,s);}
  void paint(juce::Graphics& g)override{
-  g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,busCard,"Bus outputs, direct outputs and sends");pulseui::card(g,flowCard,"Signal flow");pulseui::card(g,detailCard,"Latency, warnings and presets");
+  g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,busCard,shownAdvanced?"Bus outputs, direct outputs and sends":"Bus outputs");pulseui::card(g,flowCard,"Signal flow");pulseui::card(g,detailCard,"Latency, warnings and presets");
   auto head=busCard.reduced(8).withTrimmedTop(30).removeFromTop(18);g.setFont(PulseTheme::font(10));g.setColour(PulseTheme::muted);
   if(shownAdvanced)for(auto [text,share]:std::array<std::pair<const char*,int>,5>{{{"Bus",14},{"Output",22},{"Direct output",24},{"Sends (pre when lit)",30},{"Activity",10}}}){g.drawText(text,head.removeFromLeft(busCard.getWidth()*share/100),juce::Justification::centredLeft);}
   else{for(auto [text,share]:std::array<std::pair<const char*,int>,2>{{{"Bus",14},{"Output",22}}})g.drawText(text,head.removeFromLeft(busCard.getWidth()*share/100),juce::Justification::centredLeft);
-   g.drawText("Every bus feeds its Master by default. Broadcast buses always feed the Broadcast Master.",head,juce::Justification::centredLeft);}
+   auto act=head.removeFromRight(busCard.getWidth()*10/100);g.drawText("Each bus feeds its Master. Broadcast buses feed the Broadcast Master.",head,juce::Justification::centredLeft);g.drawText("Activity",act,juce::Justification::centredLeft);}
   for(int b=0;b<B;++b){const auto row=rows[(size_t)b].output.getBounds();if(row.isEmpty())continue;g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11));
    g.drawFittedText(bus(b),busCard.getX()+8,row.getY(),busCard.getWidth()*14/100-4,row.getHeight(),juce::Justification::centredLeft,1);
    auto m=juce::Rectangle<int>(busCard.getRight()-busCard.getWidth()*10/100,row.getY()+3,busCard.getWidth()*10/100-10,row.getHeight()-6);
-   pulseui::meter(g,m.removeFromTop(m.getHeight()/2),e.busPeak[b].load());pulseui::meter(g,m,e.busDirect[(size_t)b].active.load()?std::max(e.busDirect[(size_t)b].peakL.load(),e.busDirect[(size_t)b].peakR.load()):0.f);}
+   if(!shownAdvanced){pulseui::meter(g,m.withSizeKeepingCentre(m.getWidth(),std::max(4,m.getHeight()/2)),e.busPeak[b].load());continue;}pulseui::meter(g,m.removeFromTop(m.getHeight()/2),e.busPeak[b].load());pulseui::meter(g,m,e.busDirect[(size_t)b].active.load()?std::max(e.busDirect[(size_t)b].peakL.load(),e.busDirect[(size_t)b].peakR.load()):0.f);}
   auto f=flowCard.reduced(8).withTrimmedTop(100);g.setFont(PulseTheme::font(11));
   if(const int c=selectedChannel();c>=0&&c<e.channelCount()){const int src=e.ch[c].source.load();
    auto act=f.removeFromTop(20);g.setColour(PulseTheme::muted);g.drawText("Input",act.removeFromLeft(44),juce::Justification::centredLeft);pulseui::meter(g,act.removeFromLeft(act.getWidth()/3-8).reduced(0,5),src>=0&&src<pulse::routing::activityInputs?e.inputActivity[(size_t)src].load():0.f);
