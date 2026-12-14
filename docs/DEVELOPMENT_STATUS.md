@@ -5,7 +5,7 @@
 
 ## Phase 3 · universal routing and Settings · 2026-12-14
 
-Branch `phase3-universal-routing-settings` from `11ad502`. Linux VM: baseline 132/132 at 11ad502; Phase 3 `--test-stems` 138/138, `--test-phase3` 6/6, CTest pass, `--capture-settings` 35 images. Benchmarks A/B in [evidence/phase3/ab.txt](evidence/phase3/ab.txt): no audio-thread change, differences within VM noise. Windows, macOS and Ubuntu CI: recorded in [PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md) §8. Simulated only; no hardware.
+Branch `phase3-universal-routing-settings` from `11ad502`. Linux VM: baseline 132/132 at 11ad502; Phase 3 `--test-stems` 138/138, `--test-phase3` 6/6, CTest pass, `--capture-settings` 35 images. Benchmarks A/B in [evidence/phase3/ab.txt](evidence/phase3/ab.txt): no audio-thread change, differences within VM noise. CI run [49402064629](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49402064629) at `574296c`: Windows, macOS and Ubuntu green, 138/138 native groups on each (all six `testPhase3*` pass on all three). Earlier run [49398015972](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49398015972) at `3476194` also green. Windows test installer (unsigned) SHA256 `4D002956C2CB76FB89D7CCFF78B1155B9CBEE2393D33B735D4034AF8E351AFA8`, executable `0C2CA29F073715FFF1020F17707F760C731A2A359E77523734966520A4BE40B5`. This is a test build, not a release. Simulated only; no hardware.
 
 ## Audit baseline · 2026-11-30
 

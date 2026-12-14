@@ -70,7 +70,7 @@ New groups: `testPhase3ChannelLayout`, `testPhase3DeviceMatrix`, `testPhase3Stri
 
 Acceptance list coverage: settings navigation, expansion and collapse, search, responsive layouts at 864 / 1360 / 1700 (`testPhase3Settings`); device configuration and 2-256 channel matrix, reconnection, input-only / output-only (`testPhase3DeviceMatrix`); mono / stereo input activation, aliases, pair names (`testPhase3ChannelLayout`); input patching (`testPhase3StripRouting`); mono / stereo outputs, Main / Broadcast independent routing, No output, output conflict (`testPhase3Outputs`); virtual instrument routing (`testPhase3StripRouting`, `testPhase3ChannelLayout`); optional monitor mixes (Phase 2 groups plus mono outputs in `testPhase3Outputs`); project save / recall and legacy load (`testPhase3Settings`, `testPhase3BusDefaults`); audio continuity (no device restart while using Settings, `testPhase3Settings`).
 
-Windows, macOS and Ubuntu CI: see section 8.
+Windows, macOS and Ubuntu CI: 138/138 on each, see section 8.
 
 ## 4. CPU and RAM
 
@@ -114,4 +114,4 @@ Run: `"Pulse Studio" --test-phase3`, `--test-stems`, `--capture-settings` (write
 
 ## 8. CI
 
-Filled in after the push; see [development status](DEVELOPMENT_STATUS.md).
+CI run [49402064629](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49402064629) at `574296c`: Windows, macOS and Ubuntu green, 138/138 native groups on each (all six `testPhase3*` pass on all three). Earlier run [49398015972](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49398015972) at `3476194` also green. Windows test installer (unsigned) SHA256 `4D002956C2CB76FB89D7CCFF78B1155B9CBEE2393D33B735D4034AF8E351AFA8`, executable `0C2CA29F073715FFF1020F17707F760C731A2A359E77523734966520A4BE40B5`. This is a test build, not a release.
