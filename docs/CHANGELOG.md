@@ -7,6 +7,8 @@
 - P1-AUD-02 (Medium): assigning or moving the Broadcast Master output while the programme runs ramps in instead of stepping to full level; also after a device start.
 - P1-AUD-03 (Low): a Broadcast copy on a physical output counts as on air, so latency-mode and channel-selection restarts no longer interrupt it.
 - New native groups `testPhase1Isolation`, `testPhase1BroadcastPath`, `testPhase1Transients`, `testPhase1RealtimeSafety`, `testPhase1Latency` (118 in total); `--test-phase1-audit`.
+- P1-AUD-06 (Medium, pre-existing): a structural edit (Main channel add / delete, insert change) no longer runs on the message thread while an audio callback is inside the mixer after a driver stall. A callback gate serialises them; an edit the audio thread cannot take within 400 ms is applied under the gate, and refused with "The audio driver is not responding ... Nothing was changed" after 2 s. New groups `testPhase1StructuralStall` (fails on the old engine) and `testPhase1StructuralRecovery` (120 in total).
+- Concise physical run sheet: [PHASE1_HARDWARE_PROCEDURE.md](PHASE1_HARDWARE_PROCEDURE.md).
 
 ## Phase 1 corrective: Core Audio Architecture (branch `phase1-corrective-independent-mixers`, not merged; waiting for review)
 

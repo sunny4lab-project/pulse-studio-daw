@@ -39,7 +39,7 @@ three corrections against them:
 | --- | --- |
 | P1-01, P1-14 | P1-AUD-01: a counterpart did not follow a Main input chosen after the channel existed, so Broadcast could still be silent with the microphone on Main. Fixed; `testPhase1BroadcastPath` (fails on 89f7475). |
 | P1-02 | `testPhase1Isolation`: 26 kinds of Main change and 26 kinds of Broadcast change, distinct frequency per input, sample-exact both ways. |
-| P1-06, P1-16 | P1-AUD-03 (copies count as on air), `testPhase1RealtimeSafety` (0 audio-thread allocations during live channel edits). P1-AUD-06 open. |
+| P1-06, P1-16 | P1-AUD-03 (copies count as on air), `testPhase1RealtimeSafety` (0 audio-thread allocations during live channel edits). P1-AUD-06 fixed in 78b769f (`testPhase1StructuralStall`, `testPhase1StructuralRecovery`). |
 | P1-10 | P1-AUD-04: AUX 1 with sends handed to the Broadcast Master on migration; owner decision. |
 | P1-13 | P1-AUD-02: Broadcast Master assignment clicked; fixed, `testPhase1Transients`. |
 | P1-19 | Callback time, CPU and RSS for 16-128 channels and 32-256 sample buffers; Broadcast fixed latency 516 samples, Main 0 (`testPhase1Latency`). |

@@ -1,7 +1,8 @@
 # Phase 1 independent technical audit (P1-AUDIT)
 
-Status: **audit complete; Phase 1 NO-GO for completion at 89f7475. The corrected branch `phase1-audit` is ready for
-physical acceptance (HARDWARE_ACCEPTANCE.md §13).** Phase 2 has not been started. Nothing was merged, released or signed.
+Status: **audit complete; Phase 1 NO-GO for completion at 89f7475. The corrected branch `phase1-audit` (final safety
+correction `78b769f`, §12) is ready for physical acceptance ([PHASE1_HARDWARE_PROCEDURE.md](PHASE1_HARDWARE_PROCEDURE.md),
+HARDWARE_ACCEPTANCE.md §13).** Not production-ready until that passes. Phase 2 has not been started. Nothing was merged, released or signed.
 
 | Item | Value |
 | --- | --- |
@@ -23,7 +24,7 @@ against the audited engine before any fix (three of them fail on 89f7475, see §
 | P1-AUD-03 | Low | The on-air guard (`onAir()`) only looked at the Broadcast Master. With the Master on No output but a Broadcast copy on a physical output, latency-mode changes, channel-selection changes and insert measurement (all controlled engine restarts) were allowed and interrupted the transmitted copy; the restart also resets the Broadcast limiter, dynamics and A/V delay line. | **Fixed** in 269e3bb (copies count as on air; messages mention copies) |
 | P1-AUD-04 | Medium | **Owner decision needed.** Legacy migration moves AUX 1's output pair to the Broadcast Master even when AUX 1 had sends. In old builds the Broadcast feed switch was never saved and started off, so in most saved sessions that pair actually carried the **AUX 1 send mix** (e.g. a monitor or IEM feed). After upgrade it carries the Broadcast programme instead; AUX 1 keeps its sends but has no output. The load notes say so (not silent), but a performer's monitor feed changes content. Safer alternative: when AUX 1 had sends, keep AUX 1 on its pair and set the Broadcast Master to No output, with a note. | **Closed: owner decision 2026-12-13** — keep: the pair goes to the Broadcast Master (load notes report it) |
 | P1-AUD-05 | Low (test quality) | `testIndependentMixers` says each input carries its own frequency; the virtual device feeds **the same sine** on every live input, so its "source change" isolation steps cannot detect a wrong source. The copy test in `OutputTests.h` lost its first-block "ramps in from silence" assertion, and `testBroadcastInventory` sets `broadcastMasterApplied` directly to avoid a ramp. No test was skipped or disabled. | Covered by the new audit groups (distinct frequencies per input; copy and Master ramps); original tests left as they are |
-| P1-AUD-06 | Medium (pre-existing, Phase 12) | `runAtBlockBoundary` waits 400 ms for the audio thread and then runs the structural edit on the message thread. If a driver stalls longer than 400 ms and then resumes mid-edit, the callback can read a channel list being changed. Not introduced by Phase 1; not reproduced. | Open (recommend: refuse the edit instead of running it concurrently) |
+| P1-AUD-06 | Medium (pre-existing, Phase 12) | `runAtBlockBoundary` waited 400 ms for the audio thread and then ran the structural edit on the message thread with no guard (and ran it at once when the device reported stopped). A callback stuck in a block, or a driver resuming, could read the channel list while it changed. Reproduced by `testPhase1StructuralStall` on bcfb7ca: edit applied at 401 ms while the callback was still inside the mixer (channel list 6 -> 7 within one block). | **Fixed** (`78b769f`, §12) |
 | P1-AUD-07 | Info | Broadcast has a fixed processing latency of **516 samples (10.75 ms at 48 kHz)** in Low latency mode: true-peak limiter look-ahead 276 + bus-dynamics look-ahead 240 (kept even when dynamics are off, so latency never jumps). Main adds **0 samples**. Relevant for Phase 2 only if Broadcast is ever monitored by performers. | Documented |
 | P1-AUD-08 | Info | A controlled restart (latency mode / channel selection) resets Broadcast processing state and drops the A/V delay contents; this is why those actions are guarded while on air. | Documented |
 | P1-AUD-09 | Low | Missing-attribute defaults on load are `mute=true` for Main strips and Broadcast-only tracks (only when the attribute is absent; every save writes it). Old projects without `bcNewGain` load −12.04 dB instead of −12.00 dB for new counterparts. | Documented, harmless |
@@ -107,7 +108,7 @@ assigned on start or reconnect, saved mute states loaded as saved. There is no a
   message thread's `engineStatus()` takes `recordLock` briefly. Lifetime: Broadcast-only channels via the RCU
   `PublishedList` (freed on the message thread after readers leave); Main channels via block-boundary ownership transfer
   (freed on the message thread). Phase 1 added one per-block ramp and a few relaxed atomic loads per block.
-- Remaining: P1-AUD-06 (400 ms fallback), and `removeChannel` sleeps 60 ms on the message thread (UI hitch only).
+- P1-AUD-06 fixed (§12). Remaining: `removeChannel` sleeps 60 ms on the message thread (UI hitch only).
 - Plug-in crash containment is unchanged from Phase 6 / PLUGIN-SAFETY (sandbox, `renderFailed` bypass); not changed by
   Phase 1.
 
@@ -188,3 +189,58 @@ input/output latency and round trip, CPU / RAM with the show session.
 - **`phase1-audit`: GO for physical acceptance**, not for completion. Phase 1 can be marked complete only after §13
   passes on the show PC with the WING (CI is green for 158875a). Phase 2 stays closed until the owner approves.
 - P1-AUD-04 (legacy AUX 1 migration): decided by the owner 2026-12-13, behaviour kept.
+
+## 12. Final safety correction: P1-AUD-06 (`78b769f`)
+
+**Defect.** Structural edits (Main channel add / delete, insert graph changes) are handed to the audio thread and run at
+the next block boundary. If no block picked the edit up within 400 ms, the message thread ran it itself, unguarded. A
+callback stuck in a block (driver or plug-in stall) or a driver that resumed during the edit could therefore iterate the
+channel list while it was being changed (use-after-free / torn state risk). With the device reported stopped the edit ran
+at once with the same exposure.
+
+**Correction** (`Source/AudioEngine.h`):
+
+- `callbackGate` (atomic flag): the audio callback holds it for its whole block; the message thread holds it while it
+  applies an edit the audio thread did not take. A callback that arrives while an edit holds it outputs **one silent
+  block**, reads no engine state and allocates nothing (`gatedBlocks` counts these). No callback is removed or restarted.
+- Normal case unchanged: the audio thread runs the edit at its next block boundary.
+- After `blockOpHandOffMs` (400 ms) the edit is withdrawn from the audio thread (atomic compare-exchange, so it can run
+  only once) and applied under the gate. If the gate stays held for `blockOpGiveUpMs` (2 s), the edit is **refused**:
+  nothing is changed and `structuralEditError` reads "The audio driver is not responding (the audio callback has been
+  busy for over 2 seconds). Nothing was changed; try again when audio is running normally."
+- Callers report the refusal: `addChannels` frees the prepared channels; `removeChannel` checks first, before it touches
+  the Broadcast counterpart (a later failure says exactly what happened to the counterpart); `editInsertGraph`,
+  `reorderInsert`, plug-in and hardware insert loads and sidechain changes put the rack back in the signal path and
+  return the message. The Mixer's add / duplicate / delete / hardware-inputs / instrument-channel actions show it.
+
+**Tests** (`Source/Phase1AuditTests.h`, in `--test-stems` and `--test-phase1-audit`):
+
+| Group | What it does | bcfb7ca engine | 78b769f |
+| --- | --- | --- | --- |
+| `testPhase1StructuralStall` | A driver thread runs the callback; an insert holds one block for 700 ms (> 400 ms hand-off) while a Main channel is added, then deleted. The insert reads the channel count before and after its stall. Run with audio started (hand-off path) and with the device reported stopped. | **FAIL**: add applied at 401 ms, list 6 -> 7 inside the stuck callback; delete at 461 ms, 7 -> 6; stopped path applies at once (2 overlaps each) | PASS: edits wait for the block (applied at ~700 ms), 0 overlaps |
+| `testPhase1StructuralRecovery` | (1) callback stuck 2.4 s: add, delete and insert reorder refused at 2.0 s with the message, counts, counterpart and rack unchanged; (2) callback while an edit holds the gate: silent block, 0 allocations; (3) 12 driver stops resumed at 380-875 ms (around the hand-off) while Main channels are added and deleted under Auto Sync, Broadcast-only channels added / removed, each callback dwelling 1.5 ms in the mixer | n/a (new API) | PASS: 12/12 edits applied once, 6/6 counterparts unmuted at −12 dB, 0 overlaps, 0 audio-thread allocations, Main and Broadcast audible after, device never restarted (`deviceStopSerial` unchanged) |
+
+Reproduction log: `/mnt/project-files/phase1-audit/p1-aud-06-repro-on-bcfb7ca-engine.log`.
+
+**Remaining limitations.** A refused edit must be retried by the operator (no automatic retry). A callback that
+coincides with a message-thread edit after a > 400 ms stall outputs one silent block (one block of dropout instead of
+reading a list being changed); in normal running the audio thread performs every edit and no block is silenced. The
+2 s give-up blocks the UI for up to 2 s while a driver is hung. The test stalls are synthetic (in-process driver thread).
+
+## 13. Final Phase 1 acceptance report (2026-12-14)
+
+| Item | Result |
+| --- | --- |
+| Corrective commit | `78b769f277afb80cbaf13b88bbc8234b8814ece8` on `phase1-audit` (code); docs in the commit after it |
+| Full native regression, Linux Release | `--test-stems` **120/120 PASS** (118 before + 2 P1-AUD-06 groups); CTest 1/1. Binary SHA-256 `54bd0f26…08a401f`. Log `/mnt/project-files/phase1-audit/native-tests-p1-aud-06.log` |
+| Independent Main and Broadcast paths | `testPhase1Isolation` (26 + 26 kinds of change, bit-exact), `testIndependentMixers` (16-64 ch and WING-like 48 x 48: Main-only, Broadcast-only, both, No output) PASS |
+| Legacy AUX 1 migration (owner decision P1-AUD-04) | Preserved: AUX 1's pair and level go to the Broadcast Master (`testIndependentMixers` legacy case) |
+| New channels and both Masters unmuted | PASS (`testIndependentMixers`, `testPhase1StructuralRecovery`: counterparts unmuted at −12 dB) |
+| Broadcast input sync, channel created before its input | PASS (`testPhase1BroadcastPath`: add, then patch input 5, Broadcast carries it) |
+| Independent processing and output routing | PASS (isolation, latency: Main 0 samples, Broadcast 516; Broadcast plug-in latency never delays Main) |
+| Real-time safety | 0 audio-thread allocations in steady state, during live edits and in gated blocks; no structural edit overlaps a callback |
+| Sanitizers / CI | see the reply for this revision's CI run and Windows installer |
+| Physical acceptance | **Pending**: [PHASE1_HARDWARE_PROCEDURE.md](PHASE1_HARDWARE_PROCEDURE.md) on every show interface |
+
+Decision: **`phase1-audit` at `78b769f`: GO for physical acceptance only.** Phase 1 is not complete and the build is not
+production-ready until the hardware procedure passes. Phase 2 not started; nothing merged to `main`.

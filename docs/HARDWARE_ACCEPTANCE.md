@@ -475,6 +475,7 @@ Replaces, wherever sections 2-12 mention them: **AUX 1 as the Broadcast output, 
 broadcast feed switch and LIVE.** There is a Main Master and a Broadcast Master, each with its own output (or No output);
 an assigned output plays as soon as the device runs. AUX 1-3 and Broadcast copies are optional and start on No output.
 Simulated evidence: `testIndependentMixers` ([PHASE1_CORRECTIVE.md](PHASE1_CORRECTIVE.md)). Everything below is physical.
+Concise run sheet for the acceptance session: [PHASE1_HARDWARE_PROCEDURE.md](PHASE1_HARDWARE_PROCEDURE.md).
 
 1. **WING over ASIO, 48 in / 48 out (the reported failure).** New project, a few channels on WING inputs. Main Master on
    Out 1/2, Broadcast Master on another pair. Without pressing anything else: Main and Broadcast are both heard / metered
