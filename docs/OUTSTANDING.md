@@ -78,6 +78,7 @@ Status words:
 | Native instruments on the show PC: listening review by the music team, pedals, licensed sample import, split / set switching in rehearsal, CPU and deadlines while LIVE | Hardware-blocked / operator | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §11, INST-P9-01 |
 | Keyboard-only walkthrough of the shell | Operator | UI-01 |
 | Phase 10 audio device and routing checks on the show interface: counts, recording / playback only, mono, Main No output, internal AUX / Broadcast, conflict messages, ASIO shared device, hot-plug | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §12, AUD-P10-01 |
+| Phase 2 ultra-low latency on the show interface: buffers offered, measured round trip, FOH without added latency, monitor mixes, deadline cause split, edits while playing | Hardware-blocked | [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §14, [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md), P2-ARCH-01, P2-IEM-01, P2-LAT-01 |
 | Listening approval of the integrated candidate (Main, Broadcast, Control Room, native instruments) | Operator | No synthetic test substitutes for it |
 
 ## Release

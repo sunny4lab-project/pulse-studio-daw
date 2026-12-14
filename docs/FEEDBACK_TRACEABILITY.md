@@ -44,5 +44,28 @@ three corrections against them:
 | P1-13 | P1-AUD-02: Broadcast Master assignment clicked; fixed, `testPhase1Transients`. |
 | P1-19 | Callback time, CPU and RSS for 16-128 channels and 32-256 sample buffers; Broadcast fixed latency 516 samples, Main 0 (`testPhase1Latency`). |
 
+## Phase 2 · Ultra-low-latency FOH and IEM
+
+Source: owner request "Phase 2 — Ultra-Low-Latency FOH and IEM" (2026-12-14). Branch `phase2-ultra-low-latency`.
+Report: [PHASE2_ULTRA_LOW_LATENCY.md](PHASE2_ULTRA_LOW_LATENCY.md). All evidence simulated.
+
+| ID | Requirement | Implementation | Check | Evidence | Status |
+| --- | --- | --- | --- | --- | --- |
+| P2-01 | Ultra-low latency is the default architecture, not an activation mode; zero added latency on the clean Main path | Native Main DSP inspected: no algorithmic latency; Low latency mode stays default; no new buffer or copy on Main | `testPhase2MainLatency` (0 samples at 16-512) | Simulated | Implemented; physical §14 C pending |
+| P2-02 | Audio before UI; no audio-thread allocation or blocking | Per-block allocation counter; no new locks; gate wait bounded | `testPhase2AllocationSafety`, benchmarks (0 allocating blocks) | Simulated | Implemented |
+| P2-03 | Optional IEM / musician mixes, independently configurable, not inheriting Broadcast latency, lowest-latency path | Monitor mixes (`MonitorMix.h`, Routing > Monitor mixes), pre-insert taps, same-block output | `testPhase2MonitorLatency`, `testPhase2PdcIsolation`, `testPhase2MonitorPanel` | Simulated | Implemented; physical §14 D pending |
+| P2-04 | Hardware direct monitoring where exposed; no manufacturer hard-coding | No uniform driver API exposes it; UI points to the interface's own control; nothing hard-coded | Review | n/a | Documented limitation |
+| P2-05 | Do not clutter Main / Broadcast workflow with physical AUX outputs | Monitor mixes are optional, none in a new project, start on No output | `testPhase2MonitorPanel` | Simulated | Implemented |
+| P2-06 | Plug-in latency: per plug-in, cumulative, high-latency identification, warning before insertion, bypass/exclude | `pluginLatencyInventory`, `insertLatencyAdvice` (Keep / Bypass / Remove), `bypassMainLatencyPlugins`, rack row latency text | `testPhase2LatencyReport` | Simulated | Implemented |
+| P2-07 | Independent PDC; Broadcast PDC never delays Main or IEM | Unchanged Broadcast compensation; monitor taps before inserts | `testPhase2Isolation`, `testPhase2PdcIsolation` | Simulated | Verified (simulated) |
+| P2-08 | Preserve Broadcast independence | No Broadcast path changes; Phase 1 groups unchanged | `testPhase1*`, `testIndependentMixers` | Simulated | Preserved |
+| P2-09 | Buffers 16-512, only driver-supported sizes; remove benchmark 32 clamp | Device panel offers driver sizes; notice when driver picks another; clamp 8..4096 | `testPhase2SmallBuffers`, `testPhase2DeviceRecovery` | Simulated | Implemented; physical §14 A pending |
+| P2-10 | Latency report separating hardware in/out, buffer, internal, plug-in, driver estimate, measured round trip; buffer never shown as round trip | `latencyBreakdown()`, Measure round trip | `testPhase2LatencyReport` (loopback 300 samples measured as 300) | Simulated | Implemented; physical §14 B pending |
+| P2-11 | Classify deadline misses (DSP, driver, OS, contention, plug-ins, GUI, allocation, VM) | Thread CPU vs wall time per miss: CPU-bound / pre-empted / mixed / allocation | `testPhase2CallbackDeadline`, benchmark JSON | Simulated | Implemented; PH2-01 open |
+| P2-12 | Structural editing safety without unsafe concurrency or latency | Callback waits ≤ min(¼ block, 250 µs) for a short edit, else one silent block (unchanged) | `testPhase2CallbackDeadline`, `testPhase1StructuralStall`, `testPhase1StructuralRecovery`, `testPhase2ChannelEdits` | Simulated | Implemented |
+| P2-13 | Performance qualification Main + Broadcast, 16-128 channels, AI on/off, effects, plug-ins | Benchmark matrix §3 of the report | `testPhase2Workload`, `docs/evidence/phase2/` | Simulated | Simulated only; show PC §14 E pending |
+| P2-14 | Universal compatibility | No device-specific code; virtual devices; CI on Windows, macOS, Ubuntu | CI | Simulated | Implemented |
+| P2-15 | No LIVE, Feed Enable or Arm/Disarm; compact Mixer unchanged; no unrelated redesign | None added; Mixer untouched; one Routing tab and one Diagnostics button added | Review | n/a | Preserved |
+
 The "153 recorded feedback requirements" named in the audit request are not in the repository; this register holds
 P1-01 to P1-20. The audit changed no behaviour outside the three fixes.

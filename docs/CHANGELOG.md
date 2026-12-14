@@ -1,5 +1,15 @@
 # Changelog
 
+## Phase 2 ultra-low-latency FOH and IEM (branch `phase2-ultra-low-latency` from `phase1-audit` 4936992, not merged)
+
+- Report: [PHASE2_ULTRA_LOW_LATENCY.md](PHASE2_ULTRA_LOW_LATENCY.md); run sheet [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md). All evidence simulated.
+- Musician monitor mixes (Routing > Monitor mixes): up to 8 optional mixes with per-channel send and pan, level, mute, Channel or Input tap, pre / post fader, own output pair; 0 samples added; saved in the project as attributes (older builds ignore them).
+- Plug-in latency: warning after inserting a latency plug-in on a Main channel, bus or the Main master (Keep / Bypass it / Remove it); rack rows show which path a plug-in delays; latency inventory and per-figure latency (buffer, hardware in / out, internal per path, plug-ins, driver estimate) in diagnostics; **Measure round trip** by loopback cable.
+- Buffers 16 and 32 offered; while a device runs only the driver's sizes; notice when the driver picks another size. Benchmark accepts blocks from 8 (was clamped to 32); `--monitors=N`.
+- Callback gate: a short structural edit makes the callback wait up to min(¼ block, 250 µs) instead of a silent block.
+- Deadline misses classified by cause (thread CPU vs wall time, allocation) in Export diagnostics and the benchmark JSON.
+- 12 native groups `testPhase2*` (132 in total); `--test-phase2`.
+
 ## Phase 1 independent audit (branch `phase1-audit` from 89f7475, not merged)
 
 - Audit report: [PHASE1_AUDIT.md](PHASE1_AUDIT.md). Decision: 89f7475 NO-GO; `phase1-audit` ready for physical acceptance.

@@ -10,6 +10,8 @@ Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the co
 
 **Phase 1 independent audit (2026-12-13).** Branch `phase1-audit` from `89f7475`. Decision: 89f7475 NO-GO (P1-AUD-01 reproduced the WING symptom: Broadcast silent after a channel is added and then patched); `phase1-audit` fixes P1-AUD-01..03 and, in `78b769f` (2026-12-14), P1-AUD-06 (structural edits never overlap the audio callback; refused with a message if the driver hangs > 2 s), and is ready for physical acceptance ([PHASE1_HARDWARE_PROCEDURE.md](PHASE1_HARDWARE_PROCEDURE.md); HARDWARE_ACCEPTANCE.md §13 including items 10-13). Legacy AUX 1 migration kept as implemented (owner decision 2026-12-13, P1-AUD-04). See [PHASE1_AUDIT.md](PHASE1_AUDIT.md).
 
+**Phase 2 ultra-low-latency FOH and IEM (2026-12-14).** Branch `phase2-ultra-low-latency` from `phase1-audit` `4936992` (kept unchanged as the rollback checkpoint). Main adds 0 samples on its clean path at 16-512 sample buffers; optional musician monitor mixes (up to 8, 0 samples added, never wait for Main or Broadcast compensation); plug-in latency inventory and insert warning; measured round trip; per-figure latency report; 16/32 buffers; bounded callback gate wait; deadline-miss classification. All evidence simulated. See [PHASE2_ULTRA_LOW_LATENCY.md](PHASE2_ULTRA_LOW_LATENCY.md) and [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md) (HARDWARE_ACCEPTANCE §14). Not merged, not released; Phase 1 physical acceptance is still open, and Phase 3 waits for Phase 2 review.
+
 ## Current priorities
 
 The authoritative list of open work is [OUTSTANDING.md](OUTSTANDING.md).

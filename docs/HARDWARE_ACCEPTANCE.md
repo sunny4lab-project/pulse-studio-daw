@@ -523,6 +523,24 @@ Concise run sheet for the acceptance session: [PHASE1_HARDWARE_PROCEDURE.md](PHA
 | Copy on air blocks restarts (12) | | Pending physical test |
 | Buffer sizes and round trip (13) | | Pending physical test |
 
+## 14. Phase 2: ultra-low-latency FOH and musician monitor mixes (P2-ARCH-01, P2-IEM-01, P2-LAT-01)
+
+Simulated evidence: `testPhase2*` ([PHASE2_ULTRA_LOW_LATENCY.md](PHASE2_ULTRA_LOW_LATENCY.md)). Everything below is
+physical. Run sheet: [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md).
+
+1. **Buffers.** Only driver-supported sizes are offered while the device runs; 16 / 32 open where the driver offers
+   them; a driver that picks another size is reported.
+2. **Measured round trip.** Loopback cable, Diagnostics > Measure round trip at 16 (if offered), 32, 64, 128. Record
+   samples and ms; note the smallest stable buffer under 3 ms (target).
+3. **FOH adds nothing.** Main timing unchanged by Broadcast processing and by a latency plug-in on a Main channel in
+   Low latency mode; the insert warning's figures match the plug-in.
+4. **Monitor mix.** Own sends / pans / level on its own pair; musician hears no echo; timing unchanged when Main is
+   Compensated; pre / post fader and Input / Channel tap behave as labelled; conflicts refused; save / reopen.
+5. **Deadline cause split.** 20 min each: show workload, AI on, real plug-ins; Export diagnostics; `tools/ph2-01-matrix.ps1`
+   on Balanced and High performance. Record misses by cause (PH2-01).
+6. **Edits while playing and device recovery.** Add / delete channels and monitor mixes, insert / remove plug-ins,
+   unplug / replug: no click, no dropout longer than one buffer.
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

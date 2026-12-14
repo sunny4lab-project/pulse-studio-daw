@@ -291,3 +291,16 @@ CI run [48811397580](https://github.com/sunny4lab-project/pulse-studio-daw/actio
 CI run [48815778224](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/48815778224) at **`fa2dbcb`**: green on Windows, macOS and Ubuntu, 109/109 native groups each, CTest pass, packages install / upgrade / rollback / uninstall passed.
 Installer SHA-256: Windows `PulseStudio-Setup.exe` `2EF6FB298B27AA526D66AEC7FBB7BD8CA4A619B00F1148BB9F1F67F215F46119`; macOS `PulseStudio-0.29.0-macOS.dmg` `71497487A3F9D8749EB995E2A8B765331E49EDE39D374432DDCF631BB7662766`; Ubuntu `pulse-studio_0.29.0~rc2_amd64.deb` `19DB520100A384B0042548F6457C0D0AA4F8F11011F74CF6E144B36BC488BDD7`. Unsigned.
 Benchmark vs release-candidate `3ebe3ee` on the same Linux VM: p50 about 5-15 % higher (0.3 % of the deadline), p99 within run-to-run spread, overruns on both builds from VM stalls; AI Auto Mix about +1-1.5 CPU points; no memory growth trend. Not merged; `main` 6478b8c and `release-candidate` 3ebe3ee unchanged. Feature freeze.
+
+## Phase 2 ultra-low-latency FOH and IEM · 2026-12-14
+
+Branch `phase2-ultra-low-latency` from `phase1-audit` `4936992`. Report [PHASE2_ULTRA_LOW_LATENCY.md](PHASE2_ULTRA_LOW_LATENCY.md).
+
+| Check | Result |
+| --- | --- |
+| Baseline (`phase1-audit` binary, Linux) | `--test-stems` 120/120 |
+| Linux native after Phase 2 | 132/132 (`--test-stems`), `--test-phase2` 12/12, `--test-phase1-audit` 7/7, CTest pass |
+| CI | Run [49216548328](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49216548328) at `3a1ed00` green on Windows, macOS and Ubuntu: Release build, CTest, 132/132 native on each. Windows test installer (unsigned): `PulseStudio-Windows-Installer-3a1ed00…` artifact, installer SHA256 `CB61C39D397AC110091FC45AE0D3511C76E953CFB92304B1E1E29664C8B24A8C`, executable `A01F2745EE30E8691D61C1C24285AE90A3497A52BA147F9434A2438827C3A2E1`. Earlier run 49214764925 (`a9165f4`) failed Windows (gate test timing, test stack) and macOS (elided allocation); fixed in test code only |
+| Benchmarks | Interleaved A/B (3 runs, medians): no regression (48 ch @ 32: 76.3 → 76.0 µs; 128 ch @ 256: 1131 → 1122 µs). 0 allocating audio blocks in every run. JSON in `docs/evidence/phase2/` |
+| Evidence class | All simulated (Linux VM and hosted CI). No physical FOH or IEM qualification |
+
