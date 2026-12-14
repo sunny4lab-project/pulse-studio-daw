@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <new>
+#include "AudioThreadAlloc.h"
 
 namespace pulse::allocprobe {
 inline thread_local bool armed = false;
@@ -15,8 +16,8 @@ struct Scope {
   ~Scope() { armed = false; }
   long count() const { return allocations.load() + releases.load(); }
 };
-inline void* allocate(std::size_t n) { if (armed) allocations.fetch_add(1, std::memory_order_relaxed); return std::malloc(n ? n : 1); }
-inline void release(void* p) { if (p && armed) releases.fetch_add(1, std::memory_order_relaxed); std::free(p); }
+inline void* allocate(std::size_t n) { if (armed) allocations.fetch_add(1, std::memory_order_relaxed); if (pulse::rtalloc::audioThread) pulse::rtalloc::audioAllocations.fetch_add(1, std::memory_order_relaxed); return std::malloc(n ? n : 1); }
+inline void release(void* p) { if (p && armed) releases.fetch_add(1, std::memory_order_relaxed); if (p && pulse::rtalloc::audioThread) pulse::rtalloc::audioAllocations.fetch_add(1, std::memory_order_relaxed); std::free(p); }
 }  // namespace pulse::allocprobe
 
 void* operator new(std::size_t n) { if (void* p = pulse::allocprobe::allocate(n)) return p; throw std::bad_alloc(); }

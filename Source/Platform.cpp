@@ -74,6 +74,26 @@ double processCpuSeconds(){
  return u.ru_utime.tv_sec+u.ru_utime.tv_usec*1e-6+u.ru_stime.tv_sec+u.ru_stime.tv_usec*1e-6;
 #endif
 }
+#if defined(_WIN32)
+static std::atomic<double> cyclesPerNanosecond{0.0};
+void calibrateThreadCpuClock(){
+ if(cyclesPerNanosecond.load()>0.0)return;
+ ULONG64 c0=0,c1=0;const auto t0=std::chrono::steady_clock::now();if(!QueryThreadCycleTime(GetCurrentThread(),&c0))return;
+ auto t1=t0;volatile unsigned sink=0;do{for(int i=0;i<10000;++i)sink=sink+(unsigned)i;t1=std::chrono::steady_clock::now();}while(t1-t0<std::chrono::milliseconds(20));
+ if(!QueryThreadCycleTime(GetCurrentThread(),&c1))return;
+ const double ns=(double)std::chrono::duration_cast<std::chrono::nanoseconds>(t1-t0).count();
+ if(ns>0&&c1>c0)cyclesPerNanosecond.store((double)(c1-c0)/ns);   // the thread ran (almost) the whole time: cycles per wall ns
+}
+std::int64_t threadCpuNanoseconds(){
+ const double k=cyclesPerNanosecond.load(std::memory_order_relaxed);if(k<=0.0)return -1;
+ ULONG64 c=0;if(!QueryThreadCycleTime(GetCurrentThread(),&c))return -1;return (std::int64_t)((double)c/k);
+}
+#else
+void calibrateThreadCpuClock(){}
+std::int64_t threadCpuNanoseconds(){
+ timespec t{};if(clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t)!=0)return -1;return (std::int64_t)t.tv_sec*1000000000LL+t.tv_nsec;
+}
+#endif
 void ignoreBrokenPipeSignal(){
 #if !defined(_WIN32)
  ::signal(SIGPIPE,SIG_IGN);

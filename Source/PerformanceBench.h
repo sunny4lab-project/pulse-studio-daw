@@ -39,7 +39,7 @@
 // acceptance protocol (driver behaviour, real plugins, physical dropouts).
 namespace pulse::bench {
 
-struct Config {int channels=32,block=256,pluginsPerChannel=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false,broadcastMix=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
+struct Config {int channels=32,block=256,pluginsPerChannel=0,monitors=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false,broadcastMix=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
@@ -57,6 +57,9 @@ struct Result {
  long long overDeadlineWithStall=0;             // over-deadline callbacks overlapping a probe stall >= 1 ms
  long long sandboxLateBlocks=0;                 // sandboxed effects that answered too late (dry blocks)
  juce::StringArray failures;                    // filled only for --gate
+ // Phase 2: the engine's own deadline classification (CallbackDeadline) for the measured callbacks.
+ long long missCpuBound=0,missPreempted=0,missMixed=0,missCpuUnknown=0,missWithAllocation=0,blocksWithAllocation=0,lateStarts=0;double maxCpuUs=0;
+ long long gatedBlocks=0,gateWaits=0;
 };
 // Runs a function on its own juce::Thread (realtime if the OS allows it) and waits for it.
 struct FnThread final : juce::Thread {
@@ -108,9 +111,9 @@ inline double percentile(std::vector<double>& v,double q){
 
 inline Result run(const Config& requested){
  Result r;auto c=requested;
- c.channels=juce::jlimit(1,128,c.channels);c.block=juce::jlimit(32,4096,c.block);c.rate=juce::jlimit(22050.0,192000.0,c.rate);
+ c.channels=juce::jlimit(1,128,c.channels);c.block=juce::jlimit(8,4096,c.block);c.monitors=juce::jlimit(0,pulse::iem::maxMixes,c.monitors);   /* Phase 2: no artificial 32-sample floor; 16 is measurable */c.rate=juce::jlimit(22050.0,192000.0,c.rate);
  c.seconds=juce::jlimit(1.0,3600.0,c.seconds);c.pluginsPerChannel=juce::jlimit(0,4,c.pluginsPerChannel);r.config=c;
- const int ins=c.channels,outs=2*(B+3);
+ const int ins=c.channels,outs=2*(B+3)+2*c.monitors;
  Engine e;std::vector<int> sources;for(int i=0;i<c.channels;++i)sources.push_back(i);
  if(!e.addChannels(sources)){r.failures.add("Could not allocate channels");return r;}
  // Live-mix workload: every channel active with filter, EQ, dynamics and a bus; sends, limiter and analysis on.
@@ -124,6 +127,10 @@ inline Result run(const Config& requested){
  // --broadcast-mix (Phase 1 corrective): the Broadcast mixer carries every channel from its own dry input to the Broadcast
  // Master on outputs 3/4, so both mixers are fully loaded (by default the counterparts follow Main at zero level).
  if(c.broadcastMix){for(int i=0;i<c.channels;++i){auto& ch=e.ch[i];ch.broadcastSource=i;ch.broadcastGain=.25f;ch.broadcastMute=false;ch.broadcastBus=i%B;}e.broadcastPair=1;}
+ // --monitors=N (Phase 2): N musician monitor mixes (channel tap, pre-fader), every channel sending, on the pairs after
+ // the bench's own outputs. Assigned directly: the synthetic device is not opened through the device manager.
+ for(int m=0;m<c.monitors;++m){const int k=e.addMonitorMix("IEM "+juce::String(m+1));if(k<0)break;e.iem[(size_t)k].pair=B+3+m;
+  for(int i=0;i<c.channels;++i){e.ch[i].iemSend[(size_t)k]=.3f+.05f*(float)(i%5);e.ch[i].iemPan[(size_t)k]=(float)((i%5)-2)/2.f;}}
  SyntheticDevice device(c.rate,c.block,ins,outs);e.audioDeviceAboutToStart(&device);e.enabled=true;
  // --ai: the host's work on a side thread (meters -> engines -> gain atomics), never on the audio thread.
  std::atomic<bool> aiRun{c.ai};std::thread aiThread;std::atomic<long long> aiTicks{0};std::atomic<double> aiSumUs{0},aiMaxUs{0};
@@ -170,7 +177,7 @@ inline Result run(const Config& requested){
  long long sandboxLate0=0;
  auto measure=[&]{
   for(long long k=0;k<warm;++k){fillInput();e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});}
-  r.rssWarmKb=residentKb();cpu0=processCpuSeconds();sandboxLate0=lateBefore();wall0=std::chrono::steady_clock::now();measuring=true;
+  e.callbackDeadline.reset();e.gatedBlocks=0;e.gateWaits=0;r.rssWarmKb=residentKb();cpu0=processCpuSeconds();sandboxLate0=lateBefore();wall0=std::chrono::steady_clock::now();measuring=true;
   switches(v0,i0);sys=systemTicks(sb0,st0);
   for(long long k=0;k<total;++k){
    fillInput();
@@ -200,6 +207,9 @@ inline Result run(const Config& requested){
  {long long v1,i1;switches(v1,i1);if(v0>=0&&v1>=0){r.voluntarySwitches=v1-v0;r.involuntarySwitches=i1-i0;}unsigned long long sb1,st1;if(sys&&systemTicks(sb1,st1)&&st1>st0)r.systemCpuPercent=100.0*(double)(sb1-sb0)/(double)(st1-st0);}
  aiRun=false;if(aiThread.joinable())aiThread.join();r.aiTicks=aiTicks.load();r.aiTickMeanUs=r.aiTicks>0?aiSumUs.load()/(double)r.aiTicks:0;r.aiTickMaxUs=aiMaxUs.load();
  r.cpuSeconds=processCpuSeconds()-cpu0;r.rssEndKb=residentKb();r.rssPeakKb=peakResidentKb();
+ {auto& d=e.callbackDeadline;r.missCpuBound=d.missCpuBound.load();r.missPreempted=d.missPreempted.load();r.missMixed=d.missMixed.load();r.missCpuUnknown=d.missCpuUnknown.load();
+  r.missWithAllocation=d.missWithAllocation.load();r.blocksWithAllocation=(long long)d.blocksWithAllocation.load();r.lateStarts=d.lateStarts.load();r.maxCpuUs=d.maxCpuMicros.load();
+  r.gatedBlocks=(long long)e.gatedBlocks.load();r.gateWaits=(long long)e.gateWaits.load();}
  e.audioDeviceStopped();
  r.callbacks=total;r.audioSeconds=total*budget;
  double sum=0;for(size_t k=0;k<times.size();++k){const double t=times[k];sum+=t;if(t>budget){++r.overBudget;if(r.overDeadlineAt.size()<20)r.overDeadlineAt.push_back((double)k*budget);
@@ -223,7 +233,7 @@ inline Result run(const Config& requested){
 inline juce::String toJson(const Result& r){
  auto* o=new juce::DynamicObject();juce::var root(o);
  auto* cfg=new juce::DynamicObject();cfg->setProperty("channels",r.config.channels);cfg->setProperty("block",r.config.block);cfg->setProperty("rate",r.config.rate);
- cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("broadcastMix",r.config.broadcastMix);cfg->setProperty("paced",r.config.paced);cfg->setProperty("realtimeRequested",r.config.realtime);cfg->setProperty("probe",r.config.probe);o->setProperty("config",juce::var(cfg));
+ cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("broadcastMix",r.config.broadcastMix);cfg->setProperty("paced",r.config.paced);cfg->setProperty("realtimeRequested",r.config.realtime);cfg->setProperty("probe",r.config.probe);cfg->setProperty("monitorMixes",r.config.monitors);o->setProperty("config",juce::var(cfg));
  o->setProperty("callbackThread",r.thread);o->setProperty("sandboxLateBlocks",(juce::int64)r.sandboxLateBlocks);
  if(r.config.probe){auto* p=new juce::DynamicObject();p->setProperty("wakes",(juce::int64)r.probeWakes);p->setProperty("late1ms",(juce::int64)r.probeLate1ms);p->setProperty("late5ms",(juce::int64)r.probeLate5ms);
   p->setProperty("maxLateUs",r.probeMaxLateUs);p->setProperty("overDeadlineDuringStall",(juce::int64)r.overDeadlineWithStall);o->setProperty("schedulingProbe",juce::var(p));}
@@ -240,19 +250,24 @@ inline juce::String toJson(const Result& r){
  {auto* cs=new juce::DynamicObject();cs->setProperty("voluntary",(juce::int64)r.voluntarySwitches);cs->setProperty("involuntary",(juce::int64)r.involuntarySwitches);o->setProperty("contextSwitches",juce::var(cs));}
  o->setProperty("worstCallbackAtSeconds",r.worstAtSeconds);{juce::Array<juce::var> a;for(auto t:r.overDeadlineAt)a.add(t);o->setProperty("overDeadlineAtSeconds",a);}
  o->setProperty("systemCpuPercentAllCores",r.systemCpuPercent);
+ {auto* k=new juce::DynamicObject();k->setProperty("cpuBound",(juce::int64)r.missCpuBound);k->setProperty("preempted",(juce::int64)r.missPreempted);k->setProperty("mixed",(juce::int64)r.missMixed);
+  k->setProperty("cpuUnknown",(juce::int64)r.missCpuUnknown);k->setProperty("withAllocation",(juce::int64)r.missWithAllocation);k->setProperty("blocksWithAllocation",(juce::int64)r.blocksWithAllocation);
+  k->setProperty("lateStarts",(juce::int64)r.lateStarts);k->setProperty("maxThreadCpuUs",r.maxCpuUs);k->setProperty("gatedSilentBlocks",(juce::int64)r.gatedBlocks);k->setProperty("gateWaits",(juce::int64)r.gateWaits);
+  o->setProperty("deadlineClassification",juce::var(k));}
  if(r.config.ai){auto* a=new juce::DynamicObject();a->setProperty("ticks",(juce::int64)r.aiTicks);a->setProperty("meanUs",r.aiTickMeanUs);a->setProperty("maxUs",r.aiTickMaxUs);o->setProperty("aiSideThread",juce::var(a));}
  o->setProperty("outputFinite",r.outputFinite);juce::Array<juce::var> f;for(auto& s:r.failures)f.add(s);o->setProperty("gateFailures",f);
  o->setProperty("note","Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately.");
  return juce::JSON::toString(root,false);
 }
 inline juce::String summary(const Result& r){
- juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio"<<(r.config.ai?", AI Auto Mix ON":", AI Auto Mix off")<<(r.config.paced?", paced":"")<<", thread "<<r.thread<<"\n";
+ juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio"<<(r.config.ai?", AI Auto Mix ON":", AI Auto Mix off")<<(r.config.broadcastMix?", Broadcast mix loaded":"")<<(r.config.monitors>0?", "+juce::String(r.config.monitors)+" monitor mixes":juce::String())<<(r.config.paced?", paced":"")<<", thread "<<r.thread<<"\n";
  s<<"  callback % of deadline: mean "<<juce::String(r.mean,2)<<"  p50 "<<juce::String(r.p50,2)<<"  p95 "<<juce::String(r.p95,2)<<"  p99 "<<juce::String(r.p99,2)<<"  p99.9 "<<juce::String(r.p999,2)<<"  max "<<juce::String(r.max,2)<<"\n";
  s<<"  over deadline: "<<r.overBudget<<"  over half: "<<r.overHalf<<"  realtime factor: "<<juce::String(r.wallSeconds>0?r.audioSeconds/r.wallSeconds:0,1)<<"x\n";
  s<<"  process CPU: "<<juce::String(r.audioSeconds>0?r.cpuSeconds/r.audioSeconds*100:0,2)<<"% of audio time;  RSS "<<r.rssWarmKb/1024<<" MB -> "<<r.rssEndKb/1024<<" MB (growth "<<juce::String((r.rssEndKb-r.rssWarmKb)/1024.0,2)<<" MB, peak "<<r.rssPeakKb/1024<<" MB)\n";
  s<<"  context switches: voluntary "<<r.voluntarySwitches<<", involuntary "<<r.involuntarySwitches<<";  slowest callback at "<<juce::String(r.worstAtSeconds,2)<<" s;  whole-machine CPU "<<juce::String(r.systemCpuPercent,1)<<"%\n";
  if(!r.overDeadlineAt.empty()){s<<"  over deadline at (s):";for(auto t:r.overDeadlineAt)s<<" "<<juce::String(t,2);s<<"\n";}
  if(r.config.probe)s<<"  OS scheduling probe: "<<r.probeWakes<<" wakes, late >=1 ms "<<r.probeLate1ms<<", >=5 ms "<<r.probeLate5ms<<", max "<<juce::String(r.probeMaxLateUs/1000.0,2)<<" ms; over-deadline callbacks during a stall: "<<r.overDeadlineWithStall<<" of "<<r.overBudget<<"\n";
+ s<<"  deadline misses by cause: CPU-bound "<<r.missCpuBound<<", preempted "<<r.missPreempted<<", mixed "<<r.missMixed<<", unknown "<<r.missCpuUnknown<<"; blocks that allocated "<<r.blocksWithAllocation<<"; max thread CPU "<<juce::String(r.maxCpuUs,0)<<" us\n";
  if(r.config.sandbox)s<<"  sandboxed effects answered late (dry): "<<r.sandboxLateBlocks<<"\n";
  if(r.config.ai)s<<"  AI side thread: "<<r.aiTicks<<" ticks, mean "<<juce::String(r.aiTickMeanUs,1)<<" us, max "<<juce::String(r.aiTickMaxUs,1)<<" us\n";
  if(!r.failures.isEmpty())s<<"  GATE FAILED: "<<r.failures.joinIntoString("; ")<<"\n";
@@ -265,6 +280,7 @@ inline Config parse(const juce::StringArray& args){
   else if(a.startsWith("--block="))c.block=val("--block=").getIntValue();
   else if(a.startsWith("--rate="))c.rate=val("--rate=").getDoubleValue();
   else if(a.startsWith("--plugins="))c.pluginsPerChannel=val("--plugins=").getIntValue();
+  else if(a.startsWith("--monitors="))c.monitors=val("--monitors=").getIntValue();
   else if(a=="--gate")c.gate=true;
   else if(a=="--sandbox")c.sandbox=true;
   else if(a=="--ai")c.ai=true;

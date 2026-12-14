@@ -11,6 +11,11 @@ namespace pulse::platform {
 long long residentKb();          // current resident memory, -1 if unknown
 long long peakResidentKb();      // peak resident memory, -1 if unknown
 double processCpuSeconds();      // user + system CPU time of this process, -1 if unknown
+// Phase 2 (PH2-01 classification): CPU time consumed by the calling thread, in nanoseconds; -1 if unknown. Cheap enough to
+// call twice per audio callback. Windows counts thread cycles (QueryThreadCycleTime) and converts them with a rate measured
+// once by calibrateThreadCpuClock() (call it off the audio thread, e.g. at device start; it spins for about 20 ms once).
+std::int64_t threadCpuNanoseconds();
+void calibrateThreadCpuClock();
 void ignoreBrokenPipeSignal();   // POSIX: writes to a closed pipe fail instead of ending the process
 // Helper processes only (plugin scan, plugin sandbox, instrument render): a crash or abort() ends the
 // process at once with a failure exit code, without the operating system's crash reporter. Windows

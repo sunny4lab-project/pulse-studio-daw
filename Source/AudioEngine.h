@@ -32,6 +32,7 @@
 #include "LiveInstrument.h"
 #include "PerformanceSet.h"
 #include "MidiLatency.h"
+#include "MonitorMix.h"
 #include "HardwareInsert.h"
 #include "ChannelSpectrum.h"
 #include "ChannelColours.h"
@@ -40,6 +41,8 @@
 #include <atomic>
 #include <cmath>
 #include <optional>
+#include <thread>
+#include <chrono>
 using namespace juce;
 constexpr int B=pulse::busCount;
 static String busName(int b){switch(b){case 0:return "Drums";case 1:return "Instruments";case 2:return "Vocals";case 3:return "Other";default:return "Bus "+String(b+1);}}
@@ -63,7 +66,11 @@ struct Channel : BroadcastChannel {std::atomic<float> aiGain{1.f};std::atomic<in
   std::atomic<bool> mute{false}, solo{false};   // Phase 1 corrective: new Main channels start unmuted (no input until patched; clicks are prevented by ramps)
  std::atomic<bool> removing{false};   /* Phase 12: fading out before a live removal */
  int syncedMainSource=-3,syncedMainRight=-3;   /* Phase 1 audit (P1-AUD-01): Main input last copied to the counterpart; -3 = not seen yet. Message thread. */
- std::atomic<int> keySource{-1};   /* Phase 4: compressor sidechain key input (-1 = the channel itself) */ };
+ std::atomic<int> keySource{-1};   /* Phase 4: compressor sidechain key input (-1 = the channel itself) */
+ /* Phase 2 (P2-IEM-01): send level and pan into each musician monitor mix (MonitorMix.h). Atomics written by the message
+    thread; iemAppliedL/R and iemBlock belong to the audio thread (ramped gains, block in which the channel tap was mixed). */
+ std::array<std::atomic<float>,pulse::iem::maxMixes> iemSend{},iemPan{};
+ std::array<float,pulse::iem::maxMixes> iemAppliedL{},iemAppliedR{};std::uint32_t iemBlock=0; };
 class Engine : public AudioIODeviceCallback {
 public:
  pulse::StableList<Channel> ch;
@@ -436,6 +443,25 @@ public:
  std::atomic<bool> callbackGate{false};std::atomic<std::uint64_t> gatedBlocks{0};String structuralEditError;   // structuralEditError: message thread
  static constexpr double blockOpHandOffMs=400.0,blockOpGiveUpMs=2000.0;
  static String driverNotRespondingMessage(){return "The audio driver is not responding (the audio callback has been busy for over 2 seconds). Nothing was changed; try again when audio is running normally.";}
+ // Phase 2 (P2-GATE-01): a callback that finds the gate held no longer gives up at once. The message thread only holds it
+ // while it applies a pointer-only edit (microseconds), so the callback spins for at most a quarter of its own buffer
+ // period (capped at 250 us) and then renders normally: no silent block, no added latency, no lock, no allocation. Only an
+ // edit that is still running after that bound (message thread pre-empted while holding the gate) gives the silent block
+ // of Phase 1. gateWaits counts blocks that waited and then played; gatedBlocks still counts silent blocks.
+ std::atomic<std::uint64_t> gateWaits{0};std::atomic<std::uint32_t> gateWaitMaxMicros{0};
+ bool acquireGateForBlock(int frames)noexcept{
+  if(!callbackGate.exchange(true,std::memory_order_acquire))return true;
+  const double fs=std::max(8000.0,rate.load(std::memory_order_relaxed));
+  const auto budget=std::chrono::nanoseconds((long long)std::min(250000.0,std::max(0.0,(double)frames/fs*1.0e9*.25)));
+  const auto start=std::chrono::steady_clock::now();
+  for(;;){
+   if(!callbackGate.load(std::memory_order_relaxed)&&!callbackGate.exchange(true,std::memory_order_acquire)){
+    gateWaits.fetch_add(1,std::memory_order_relaxed);
+    pulse::CallbackDeadline::raise(gateWaitMaxMicros,(std::uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count());
+    return true;}
+   if(std::chrono::steady_clock::now()-start>budget)return false;
+   std::this_thread::yield();}
+ }
  bool acquireCallbackGate(double deadlineMs){for(;;){bool expected=false;if(callbackGate.compare_exchange_strong(expected,true,std::memory_order_acquire))return true;if(Time::getMillisecondCounterHiRes()>deadlineMs)return false;Thread::sleep(1);}}
  bool runAtBlockBoundary(std::function<void()> op){
   ++structuralEdits;structuralEditError.clear();
@@ -555,8 +581,9 @@ public:
  static int broadcastRackLatency(const pulse::InsertRack& rack)noexcept{return rack.renderFailed.load(std::memory_order_relaxed)||!rack.active(true)?0:rack.latency(true);}
  // Who already carries an output pair (empty: free). skipLogical is the destination being changed (0 Main, 1..3 AUX,
  // 4..5 Broadcast copies, broadcastLogical the Broadcast Master), skipCr a Control Room slot. Used for accurate conflict messages in every route selector.
- String outputPairUser(int pair,int skipLogical=-1,int skipCr=-1)const{
+ String outputPairUser(int pair,int skipLogical=-1,int skipCr=-1,int skipIem=-1)const{
   if(pair<0)return {};
+  for(int m=0;m<pulse::iem::maxMixes;++m)if(m!=skipIem&&iem[(size_t)m].exists.load()&&pairsOverlap(iem[(size_t)m].pair.load(),pair))return "monitor mix \""+monitorMixName(m)+"\"";
   if(skipLogical!=0&&pairsOverlap(masterPair.load(),pair))return "Main";
   if(skipLogical!=broadcastLogical&&pairsOverlap(broadcastPair.load(),pair))return "Broadcast Master";
   for(int a=0;a<pulse::auxMixCount;++a)if(skipLogical!=1+a&&pairsOverlap(auxPair[(size_t)a].load(),pair))return "AUX "+String(a+1);
@@ -568,6 +595,7 @@ public:
  // Who writes one physical output channel (empty: free). skip* as in outputPairUser.
  String outputChannelUser(int channel,int skipLogical=-1,int skipCr=-1)const{
   if(channel<0)return {};
+  for(int m=0;m<pulse::iem::maxMixes;++m)if(iem[(size_t)m].exists.load()&&pairCovers(iem[(size_t)m].pair.load(),channel))return "monitor mix \""+monitorMixName(m)+"\"";
   if(skipLogical!=0&&pairCovers(masterPair.load(),channel))return "Main";
   if(skipLogical!=broadcastLogical&&pairCovers(broadcastPair.load(),channel))return "Broadcast Master";
   for(int a=0;a<pulse::auxMixCount;++a)if(skipLogical!=1+a&&pairCovers(auxPair[(size_t)a].load(),channel))return "AUX "+String(a+1);
@@ -590,7 +618,7 @@ public:
  bool setOutputPair(int mix,int pair){
   if(!canEditRouting()||mix<0||mix>pulse::auxMixCount||pair<-1||pair>=pulse::maxOutputChannels/2)return false; // pair -1: No output (Main still mixes internally)
   if(pair>=0&&!pairOnDevice(pair))return false; // any pair the interface has: enabled (stereo or mono fold) or internal only; custom targets too
-  if(pair>=0){if(mix!=0&&pairsOverlap(masterPair.load(),pair))return false;if(pairsOverlap(broadcastPair.load(),pair))return false;for(int a=0;a<pulse::auxMixCount;++a)if(mix!=a+1&&pairsOverlap(auxPair[a].load(),pair))return false;for(auto& c:broadcastCopyPair)if(pairsOverlap(c.load(),pair))return false;if(controlRoomUses(pair)||busDirectUsesPair(pair)||externalInsertUsesPair(pair))return false;}
+  if(pair>=0){if(mix!=0&&pairsOverlap(masterPair.load(),pair))return false;if(pairsOverlap(broadcastPair.load(),pair))return false;for(int a=0;a<pulse::auxMixCount;++a)if(mix!=a+1&&pairsOverlap(auxPair[a].load(),pair))return false;for(auto& c:broadcastCopyPair)if(pairsOverlap(c.load(),pair))return false;if(controlRoomUses(pair)||busDirectUsesPair(pair)||externalInsertUsesPair(pair)||monitorMixUsesPair(pair))return false;}
   if(mix==0)masterPair=pair;else auxPair[mix-1]=pair;return true;
  }
  // Broadcast Master output (Phase 1 corrective). -1 = No output: the Broadcast mixer keeps processing internally.
@@ -612,7 +640,7 @@ public:
  bool setBroadcastCopyPair(int copy,int pair){
   if(!canEditInserts()||copy<0||copy>=broadcastCopyCount||pair<-1||pair>=pulse::maxOutputChannels/2)return false;
   if(pair>=0&&!pairOnDevice(pair))return false; // any pair the interface has: enabled (stereo or mono fold) or internal only; custom targets too
-  if(pair>=0){if(pairsOverlap(masterPair.load(),pair)||pairsOverlap(broadcastPair.load(),pair))return false;for(auto& a:auxPair)if(pairsOverlap(a.load(),pair))return false;for(int c=0;c<broadcastCopyCount;++c)if(c!=copy&&pairsOverlap(broadcastCopyPair[(size_t)c].load(),pair))return false;if(controlRoomUses(pair)||busDirectUsesPair(pair)||externalInsertUsesPair(pair))return false;}
+  if(pair>=0){if(pairsOverlap(masterPair.load(),pair)||pairsOverlap(broadcastPair.load(),pair))return false;for(auto& a:auxPair)if(pairsOverlap(a.load(),pair))return false;for(int c=0;c<broadcastCopyCount;++c)if(c!=copy&&pairsOverlap(broadcastCopyPair[(size_t)c].load(),pair))return false;if(controlRoomUses(pair)||busDirectUsesPair(pair)||externalInsertUsesPair(pair)||monitorMixUsesPair(pair))return false;}
   broadcastCopyPair[(size_t)copy]=pair;return true;}
  // ---- Program Master / Output Manager / Control Room, message thread ----
  // Control Room output pair: any free pair (not FOH master, an AUX, or a Broadcast destination). -1 = off.
@@ -623,7 +651,7 @@ public:
   if(slot>pulse::cr::speakerA&&slot<pulse::cr::speakerCount)return extraSpeakerPair[(size_t)slot-1].load();
   return slot==pulse::cr::headphones?headphonePair.load():-1;}
  bool controlRoomUses(int pair,int exceptSlot=-1)const{if(pair<0)return false;for(int s=0;s<pulse::cr::slotCount;++s)if(s!=exceptSlot&&pairsOverlap(controlRoomPair(s),pair))return true;return false;}
- bool transmittedUses(int pair)const{if(pair<0)return false;if(pairsOverlap(masterPair.load(),pair)||pairsOverlap(broadcastPair.load(),pair)||externalInsertUsesPair(pair))return true;for(auto& a:auxPair)if(pairsOverlap(a.load(),pair))return true;for(auto& c:broadcastCopyPair)if(pairsOverlap(c.load(),pair))return true;return busDirectUsesPair(pair);}
+ bool transmittedUses(int pair)const{if(pair<0)return false;if(pairsOverlap(masterPair.load(),pair)||pairsOverlap(broadcastPair.load(),pair)||externalInsertUsesPair(pair))return true;for(auto& a:auxPair)if(pairsOverlap(a.load(),pair))return true;for(auto& c:broadcastCopyPair)if(pairsOverlap(c.load(),pair))return true;return busDirectUsesPair(pair)||monitorMixUsesPair(pair);}
  // A Control Room pair must exist on the device and be free of FOH, every AUX, every Broadcast destination and the
  // other Control Room outputs. It never disarms or arms anything and is allowed while LIVE (it carries no programme).
  bool setControlRoomPair(int slot,int pair){
@@ -1005,8 +1033,109 @@ public:
  bool outputChannelTaken(int channel,int exceptBus=-1)const{
   if(channel<0)return false;const int p=channel/2;
   if(pairCovers(masterPair.load(),channel)||pairCovers(broadcastPair.load(),channel))return true;for(int s=0;s<pulse::cr::slotCount;++s)if(pairCovers(controlRoomPair(s),channel))return true;for(auto& a:auxPair)if(pairCovers(a.load(),channel))return true;for(auto& c:broadcastCopyPair)if(pairCovers(c.load(),channel))return true;
-  if(externalInsertUsesPair(p))return true;
+  if(externalInsertUsesPair(p)||monitorMixCovers(channel))return true;
   for(int b=0;b<B;++b)if(b!=exceptBus&&directCovers(b,channel))return true;return false;}
+ // ---- Phase 2 (P2-IEM-01): musician monitor mixes (MonitorMix.h) ----
+ // Optional (none by default). Each mix has its own output target, master level and mute, and one send and pan per Main
+ // channel. Fed inside the same callback from a tap before inserts, PDC and the Broadcast mixer: 0 samples of added latency.
+ std::array<pulse::iem::Mix,pulse::iem::maxMixes> iem;
+ AudioBuffer<float> iemBus,iemTap;   // iemBus: L/R per mix; iemTap: one channel's tap. Sized at device start, never on the audio thread.
+ std::uint32_t iemBlockSerial=0;std::array<bool,pulse::iem::maxMixes> iemActive{};std::array<pulse::io::Target,pulse::iem::maxMixes> iemTarget{};
+ int iemActiveCount=0,iemPhysical=0;bool iemChannelTaps=false;
+ std::atomic<std::uint64_t> iemBlocksRendered{0};
+ int monitorMixCount()const{int k=0;for(auto& m:iem)if(m.exists.load())++k;return k;}
+ bool monitorMixUsesPair(int pair,int except=-1)const{if(pair<0)return false;for(int m=0;m<pulse::iem::maxMixes;++m)if(m!=except&&iem[(size_t)m].exists.load()&&pairsOverlap(iem[(size_t)m].pair.load(),pair))return true;return false;}
+ bool monitorMixCovers(int channel,int except=-1)const{if(channel<0)return false;for(int m=0;m<pulse::iem::maxMixes;++m)if(m!=except&&iem[(size_t)m].exists.load()&&pairCovers(iem[(size_t)m].pair.load(),channel))return true;return false;}
+ String monitorMixName(int m)const{if(m<0||m>=pulse::iem::maxMixes)return {};const auto& x=iem[(size_t)m];return x.name.isNotEmpty()?x.name:"Monitor "+String(m+1);}
+ // Message thread. Returns the new mix index, or -1 when all mixes are in use. The mix starts with no output and no sends.
+ int addMonitorMix(const String& name={}){
+  for(int m=0;m<pulse::iem::maxMixes;++m){auto& x=iem[(size_t)m];if(x.exists.load())continue;
+   for(auto& c:ch){c.iemSend[(size_t)m]=0.f;c.iemPan[(size_t)m]=0.f;}
+   x.mute=false;x.postFader=false;x.pair=-1;x.tap=(int)pulse::iem::tapChannel;x.gain=1.f;x.peakL=0.f;x.peakR=0.f;x.name=name.trim().substring(0,40);
+   x.exists.store(true,std::memory_order_release);return m;}
+  return -1;}
+ // Message thread. The audio thread stops reading the mix at its next block; its sends are then cleared.
+ bool removeMonitorMix(int m){
+  if(m<0||m>=pulse::iem::maxMixes||!iem[(size_t)m].exists.load())return false;
+  auto& x=iem[(size_t)m];x.exists.store(false,std::memory_order_release);x.pair=-1;x.available=false;x.peakL=0.f;x.peakR=0.f;x.name.clear();
+  for(auto& c:ch){c.iemSend[(size_t)m]=0.f;c.iemPan[(size_t)m]=0.f;}
+  return true;}
+ // Why an output would be refused for monitor mix m (empty: accepted). Allowed while audio runs: a monitor mix carries no programme.
+ String monitorMixRouteRefusal(int m,int pair)const{
+  if(m<0||m>=pulse::iem::maxMixes||!iem[(size_t)m].exists.load())return "That monitor mix does not exist.";
+  if(pair<0)return {};
+  if(pair>=pulse::maxOutputChannels/2)return "That output does not exist.";
+  auto* d=devices.getCurrentAudioDevice();if(!d)return "No audio device is open. Connect one in Audio interface first.";
+  const auto t=pairTarget(pair);if(!t.valid())return "That output target is not set up.";
+  const auto active=d->getActiveOutputChannels();
+  if(!active[t.left]||(!t.mono()&&!active[t.right]))return targetName(pair)+" is not enabled on "+d->getName()+": a monitor mix needs every channel of its output.";
+  if(auto u=outputPairUser(pair,-1,-1,m);u.isNotEmpty())return targetName(pair)+(t.mono()?" already carries ":" already carry ")+u+". Choose another output, or set "+u+" to No output first.";
+  return {};}
+ String setMonitorMixPair(int m,int pair){if(auto r=monitorMixRouteRefusal(m,pair);r.isNotEmpty())return r;iem[(size_t)m].pair=pair<0?-1:pair;return {};}
+ bool setMonitorSend(int channel,int m,float level){if(channel<0||channel>=channelCount()||m<0||m>=pulse::iem::maxMixes||!iem[(size_t)m].exists.load()||!std::isfinite(level))return false;ch[channel].iemSend[(size_t)m]=std::clamp(level,0.f,2.f);return true;}
+ bool setMonitorPan(int channel,int m,float pan){if(channel<0||channel>=channelCount()||m<0||m>=pulse::iem::maxMixes||!std::isfinite(pan))return false;ch[channel].iemPan[(size_t)m]=std::clamp(pan,-1.f,1.f);return true;}
+ bool setMonitorMixLevel(int m,float gain,bool mute){if(m<0||m>=pulse::iem::maxMixes||!iem[(size_t)m].exists.load()||!std::isfinite(gain))return false;iem[(size_t)m].gain=std::clamp(gain,0.f,2.f);iem[(size_t)m].mute=mute;return true;}
+ bool setMonitorMixTap(int m,int tap,bool postFader){if(m<0||m>=pulse::iem::maxMixes||!iem[(size_t)m].exists.load()||(tap!=pulse::iem::tapChannel&&tap!=pulse::iem::tapInput))return false;iem[(size_t)m].tap=tap;iem[(size_t)m].postFader=postFader;return true;}
+ bool setMonitorMixName(int m,const String& name){if(m<0||m>=pulse::iem::maxMixes||!iem[(size_t)m].exists.load())return false;iem[(size_t)m].name=name.trim().substring(0,40);return true;}
+ // Audio thread, start of every callback (after the logical outputs are bound): which mixes play this block.
+ void beginMonitorMixes(float* const* out,int no,int n)noexcept{
+  ++iemBlockSerial;iemActiveCount=0;iemChannelTaps=false;
+  const bool sized=n>0&&n<=iemBus.getNumSamples()&&iemBus.getNumChannels()>=2*pulse::iem::maxMixes&&n<=iemTap.getNumSamples()&&iemTap.getNumChannels()>=2;
+  const bool running=sized&&out&&enabled.load(std::memory_order_relaxed)&&!deviceFault.load(std::memory_order_relaxed);
+  const int physical=std::min(iemPhysical,no);
+  for(int m=0;m<pulse::iem::maxMixes;++m){auto& x=iem[(size_t)m];bool on=false;
+   if(running&&x.exists.load(std::memory_order_acquire)){const int p=x.pair.load(std::memory_order_relaxed);
+    if(p>=0){const auto t=pairTarget(p);on=t.valid()&&t.left<physical&&out[t.left]&&(t.mono()||(t.right<physical&&out[t.right]));iemTarget[(size_t)m]=t;}}
+   x.available.store(on,std::memory_order_relaxed);iemActive[(size_t)m]=on;
+   if(!on){x.applied=0.f;x.peakL.store(0.f,std::memory_order_relaxed);x.peakR.store(0.f,std::memory_order_relaxed);continue;}
+   ++iemActiveCount;if(x.tap.load(std::memory_order_relaxed)==pulse::iem::tapChannel)iemChannelTaps=true;
+   FloatVectorOperations::clear(iemBus.getWritePointer(2*m),n);FloatVectorOperations::clear(iemBus.getWritePointer(2*m+1),n);}
+ }
+ // Audio thread: the channel feeds at least one playing channel-tap mix (or is still ramping out of one).
+ bool monitorChannelFeeds(const Channel& s)const noexcept{
+  if(!iemChannelTaps)return false;
+  for(int m=0;m<pulse::iem::maxMixes;++m)if(iemActive[(size_t)m]&&iem[(size_t)m].tap.load(std::memory_order_relaxed)==pulse::iem::tapChannel&&(s.iemSend[(size_t)m].load(std::memory_order_relaxed)>0.f||s.iemAppliedL[(size_t)m]!=0.f||s.iemAppliedR[(size_t)m]!=0.f))return true;
+  return false;}
+ // Audio thread: adds one source (channel tap or input tap) of channel s to every playing mix that uses that tap.
+ // mainGain is the channel's Main fader gain (fader x DCA x AI, 0 when muted / soloed out), used by post-fader mixes.
+ void mixMonitorSource(Channel& s,const float* l,const float* r,bool stereo,float scale,float mainGain,int tap,int n)noexcept{
+  for(int m=0;m<pulse::iem::maxMixes;++m){if(!iemActive[(size_t)m])continue;const auto& x=iem[(size_t)m];if(x.tap.load(std::memory_order_relaxed)!=tap)continue;
+   const float send=(s.removing.load(std::memory_order_relaxed)?0.f:s.iemSend[(size_t)m].load(std::memory_order_relaxed))*(x.postFader.load(std::memory_order_relaxed)?mainGain:1.f)*scale;
+   float pl=0.f,pr=0.f;pulse::iem::panGains(s.iemPan[(size_t)m].load(std::memory_order_relaxed),stereo,pl,pr);
+   float& al=s.iemAppliedL[(size_t)m];float& ar=s.iemAppliedR[(size_t)m];const float tl=send*pl,tr=send*pr;
+   pulse::iem::addRamped(iemBus.getWritePointer(2*m),l,n,al,tl);pulse::iem::addRamped(iemBus.getWritePointer(2*m+1),stereo&&r?r:l,n,ar,tr);al=tl;ar=tr;}
+ }
+ static constexpr float iemSilent=1.0e-9f;
+ // Audio thread, inside the Main channel loop: the channel tap (pre-fader, post channel processing) of channel s.
+ void mixMonitorChannel(Channel& s,const float* l,const float* r,bool stereo,float mainGain,int n)noexcept{
+  mixMonitorSource(s,l,r,stereo,1.f,mainGain,pulse::iem::tapChannel,n);s.iemBlock=iemBlockSerial;}
+ // Audio thread, after the mixers: input taps, channel taps the Main loop did not reach (Main path unavailable this
+ // block: they fall back to the input tap), master level / mute ramps, output and meters.
+ void renderMonitorMixes(const float* const* in,int ni,float* const* out,int n)noexcept{
+  if(iemActiveCount==0||!out)return;
+  bool solo=false;for(int c=0;c<channelCount();++c)solo|=ch[c].solo.load(std::memory_order_relaxed);
+  for(int c=0;c<channelCount();++c){auto& s=ch[c];bool any=false;
+   for(int m=0;m<pulse::iem::maxMixes&&!any;++m)if(iemActive[(size_t)m]&&(s.iemSend[(size_t)m].load(std::memory_order_relaxed)>0.f||s.iemAppliedL[(size_t)m]!=0.f||s.iemAppliedR[(size_t)m]!=0.f))any=true;
+   if(!any)continue;
+   const int src=s.source.load(std::memory_order_relaxed),rs=s.rightSource.load(std::memory_order_relaxed);
+   const float* x=in&&src>=0&&src<ni?in[src]:nullptr;const float* xr=in&&rs>=0&&rs<ni?in[rs]:nullptr;
+   const int dca=s.dca.load(std::memory_order_relaxed);const float dg=dca>=0&&dca<dcaCount?(dcaMute[dca].load(std::memory_order_relaxed)?0.f:dcaGain[dca].load(std::memory_order_relaxed)):1.f;
+   const float mainGain=(enabled.load(std::memory_order_relaxed)&&!s.mute.load(std::memory_order_relaxed)&&!s.removing.load(std::memory_order_relaxed)&&(!solo||s.solo.load(std::memory_order_relaxed)))?s.gain.load(std::memory_order_relaxed)*dg*s.aiGain.load(std::memory_order_relaxed):0.f;
+   const float trim=pulse::dbGain(std::clamp(s.trimDb.load(std::memory_order_relaxed),-24.f,24.f))*(s.polarity.load(std::memory_order_relaxed)?-1.f:1.f);
+   if(!x){for(int m=0;m<pulse::iem::maxMixes;++m){s.iemAppliedL[(size_t)m]=0.f;s.iemAppliedR[(size_t)m]=0.f;}continue;}   /* no input this block: nothing to ramp from */
+   mixMonitorSource(s,x,xr,rs>=0,trim,mainGain,pulse::iem::tapInput,n);
+   if(s.iemBlock!=iemBlockSerial)mixMonitorSource(s,x,xr,rs>=0,trim,mainGain,pulse::iem::tapChannel,n);}
+  for(int m=0;m<pulse::iem::maxMixes;++m){if(!iemActive[(size_t)m])continue;auto& x=iem[(size_t)m];
+   const float target=x.mute.load(std::memory_order_relaxed)?0.f:std::clamp(x.gain.load(std::memory_order_relaxed),0.f,2.f);
+   const auto t=iemTarget[(size_t)m];float* dl=out[t.left];float* dr=t.mono()?nullptr:out[t.right];
+   const float* bl=iemBus.getReadPointer(2*m);const float* br=iemBus.getReadPointer(2*m+1);
+   const float from=x.applied,step=(target-from)/(float)n;float g=from,pkL=0.f,pkR=0.f;
+   for(int i=0;i<n;++i){g+=step;const float l=bl[i]*g,r=br[i]*g;
+    if(dr){const float a=pulse::safeOutputSample(dl[i]+l),b=pulse::safeOutputSample(dr[i]+r);dl[i]=a;dr[i]=b;pkL=std::max(pkL,std::abs(l));pkR=std::max(pkR,std::abs(r));}
+    else{const float v=.5f*(l+r);dl[i]=pulse::safeOutputSample(dl[i]+v);pkL=std::max(pkL,std::abs(v));pkR=pkL;}}
+   x.applied=target;x.peakL.store(pkL,std::memory_order_relaxed);x.peakR.store(pkR,std::memory_order_relaxed);}
+  iemBlocksRendered.fetch_add(1,std::memory_order_relaxed);
+ }
  // ---- Phase 6 external hardware inserts (HardwareInsert.h) ----
  pulse::hwinsert::DeviceIo deviceIo;pulse::hwinsert::LoopMeasure loopMeasure;
  template<class F> void forEachLiveRack(F&& f)const{for(int r=0;r<=lastBroadcastRackIndex();++r)f(r,rackAt(r));}
@@ -1306,9 +1435,9 @@ public:
   for(int i=0;i<count;++i){const float* x=in?in[i]:nullptr;float p=0.f;if(x){const auto r=FloatVectorOperations::findMinAndMax(x,n);p=std::max(std::abs(r.getStart()),std::abs(r.getEnd()));if(!std::isfinite(p))p=0.f;}inputActivity[(size_t)i].store(p,std::memory_order_relaxed);}
   for(int i=count;i<pulse::routing::activityInputs;++i)inputActivity[(size_t)i].store(0.f,std::memory_order_relaxed);}
  ~Engine() override {devices.removeAudioCallback(this);devices.removeMidiInputDeviceCallback({},&midiRouter);for(auto& i:instruments)i->unload(); trackRecorder.stop();multitrack.stop();broadcastRecorder.stop();stopRecord(); setTransportSource(nullptr); stemDisk.stopThread(2000);disk.stopThread(2000);}
- void audioDeviceAboutToStart(AudioIODevice* d) override {lastBroadcastDestPair=-1;internalOut.setSize(2*boundPairCount,std::max(d->getCurrentBufferSizeSamples(),2048),false,true,false);internalOut.clear();deviceInputLatency=std::max(0,d->getInputLatencyInSamples());deviceOutputLatency=std::max(0,d->getOutputLatencyInSamples());configureChannelMaps(d->getActiveInputChannels(),d->getActiveOutputChannels());for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();deviceFault=false;if(!controlledRestart.load())   /* a device start never activates a Broadcast or AUX output */for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());for(auto& b:broadcastLate)b.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));broadcastSendLate.setSize(4,std::max(2048,d->getCurrentBufferSizeSamples()));sendScratch.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();enabled=!deviceFault.load();}   /* Phase 12: a running, configured device is the Audio Engine Connected state (no global LIVE switch) */
+ void audioDeviceAboutToStart(AudioIODevice* d) override {lastBroadcastDestPair=-1;internalOut.setSize(2*boundPairCount,std::max(d->getCurrentBufferSizeSamples(),2048),false,true,false);internalOut.clear();deviceInputLatency=std::max(0,d->getInputLatencyInSamples());deviceOutputLatency=std::max(0,d->getOutputLatencyInSamples());configureChannelMaps(d->getActiveInputChannels(),d->getActiveOutputChannels());for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}pulse::platform::calibrateThreadCpuClock();callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();deviceFault=false;if(!controlledRestart.load())   /* a device start never activates a Broadcast or AUX output */for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());for(auto& b:broadcastLate)b.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));broadcastSendLate.setSize(4,std::max(2048,d->getCurrentBufferSizeSamples()));sendScratch.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));iemBus.setSize(2*pulse::iem::maxMixes,std::max(2048,d->getCurrentBufferSizeSamples()));iemBus.clear();iemTap.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));for(auto& m:iem)m.applied=0.f;for(auto& c:ch){c.iemAppliedL.fill(0.f);c.iemAppliedR.fill(0.f);}playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();enabled=!deviceFault.load();}   /* Phase 12: a running, configured device is the Audio Engine Connected state (no global LIVE switch) */
  void audioDeviceError(const String&) override {trackRecorder.invalidate();multitrack.invalidate();broadcastRecorder.invalidate();deviceFault=true;deviceFaultNotice=true;enabled=false;peak=0;rms=0;}
- void audioDeviceStopped() override {masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}if(!controlledRestart.load())++deviceStopSerial;monitorAvailable=false;headphoneAvailable=false;for(auto& a:speakerAvailable)a=false;monitorPeakL=0;monitorPeakR=0;headphonePeakL=0;headphonePeakR=0;monitorCorrelation.reset();enabled=false;multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;if(!controlledRestart.load()){for(auto& a:auxAvailable)a=false;broadcastAvailable=false;}for(auto& p:auxPeak)p=0;peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
+ void audioDeviceStopped() override {masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}if(!controlledRestart.load())++deviceStopSerial;monitorAvailable=false;headphoneAvailable=false;for(auto& a:speakerAvailable)a=false;monitorPeakL=0;monitorPeakR=0;headphonePeakL=0;headphonePeakR=0;monitorCorrelation.reset();enabled=false;multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;if(!controlledRestart.load()){for(auto& a:auxAvailable)a=false;broadcastAvailable=false;}for(auto& p:auxPeak)p=0;for(auto& m:iem){m.available=false;m.peakL=0.f;m.peakR=0.f;}peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
  // Bypass costly per-sample DSP and plugin processing for silent strips, while
  // preserving their pre-fader hardware input meter and optional spectrum data.
  // This runs exclusively on the audio callback thread and never allocates.
@@ -1317,7 +1446,7 @@ public:
   const float dcaLevel=dca>=0&&dca<dcaCount?(dcaMute[dca].load()?0.f:dcaGain[dca].load()):1.f;
   bool mainAudible=enabled.load()&&!s.mute.load()&&(!solo||s.solo.load())&&s.gain.load()*dcaLevel>0.f;
   bool broadcastAudible=broadcastActive&&!s.broadcastMute.load()&&s.broadcastGain.load()>0.f;
-  if(x&&(mainAudible||broadcastAudible)){s.processingActive=true;return false;}
+  if(x&&(mainAudible||broadcastAudible||monitorChannelFeeds(s))){s.processingActive=true;return false;}   /* Phase 2: a channel-tap monitor mix keeps the channel processing when Main and Broadcast are silent */
   if(s.processingActive){s.dsp.reset();s.rightDsp.reset();s.toneLeft.reset();s.toneRight.reset();s.processingActive=false;}
   s.broadcastSmooth=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;
   if(pdc)channelInserts[index].clearAlignment();
@@ -1633,19 +1762,21 @@ public:
  // Adds the live instrument's output as virtual inputs (LiveInstrument::inputIndex, +1)
  // when one is loaded; hardware-only paths (recorders) still see the device inputs.
  void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext& context) override {
-  if(callbackGate.exchange(true,std::memory_order_acquire)){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);gatedBlocks.fetch_add(1,std::memory_order_relaxed);return;}   /* P1-AUD-06: a structural edit is being applied; one silent block, nothing read */
+  if(!acquireGateForBlock(n)){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);gatedBlocks.fetch_add(1,std::memory_order_relaxed);return;}   /* P1-AUD-06: a structural edit is still being applied after the bounded wait; one silent block, nothing read */
   struct GateScope{std::atomic<bool>& g;~GateScope(){g.store(false,std::memory_order_release);}} gateScope{callbackGate};
   deviceIn=in;deviceInputs=ni; // packed, as delivered: the multitrack recorder writes every enabled input in order
   // Expand to physical order so routes keep their hardware channel whatever else is enabled.
   if(!inputMap.identity&&ni==inputMap.active&&(int)physicalIn.size()>=inputMap.span){for(int p=0;p<inputMap.span;++p){const int c=inputMap.compactOf[(size_t)p];physicalIn[(size_t)p]=in&&c>=0?in[c]:nullptr;}in=physicalIn.data();ni=inputMap.span;}
   if(out&&!outputMap.identity&&no==outputMap.active&&(int)physicalOut.size()>=outputMap.span){for(int p=0;p<outputMap.span;++p){const int c=outputMap.compactOf[(size_t)p];physicalOut[(size_t)p]=c>=0?out[c]:nullptr;}out=physicalOut.data();no=outputMap.span;}
   hardwareIn=in;hardwareInputs=ni;
+  iemPhysical=std::min(no,pulse::io::physicalOutputLimit);   /* Phase 2: monitor mixes write physical channels only */
   out=bindLogicalOutputs(out,no,n);
+  beginMonitorMixes(out,no,n);
   struct LogicalScope{Engine& e;int n;~LogicalScope(){e.finishLogicalOutputs(n);}} logicalScope{*this,n};
   // One budget for the whole callback: crash-safe effects and a crash-safe live instrument
   // share it, so several slow helpers can never add up past the device deadline.
   pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load());
-  if(!anyInstrumentLoaded()||n>pulse::LiveInstrument::maxBlock||ni>pulse::LiveInstrument::inputIndex){processDevice(in,ni,out,no,n,context);return;}
+  if(!anyInstrumentLoaded()||n>pulse::LiveInstrument::maxBlock||ni>pulse::LiveInstrument::inputIndex){processDevice(in,ni,out,no,n,context);renderMonitorMixes(in,ni,out,n);return;}
   const bool playing=transport.isPlaying();const double position=transport.getCurrentPosition();const bool hold=transportMayHold(n);
   for(int i=0;i<ni;++i)extendedInputs[(size_t)i]=in?in[i]:nullptr;
   for(int i=ni;i<pulse::LiveInstrument::inputIndex;++i)extendedInputs[(size_t)i]=nullptr;
@@ -1653,6 +1784,7 @@ public:
    if(!slot.loaded()){extendedInputs[at]=extendedInputs[at+1]=nullptr;continue;}
    slot.render(n,playing,position,hold);extendedInputs[at]=slot.leftChannel();extendedInputs[at+1]=slot.rightChannel();}
   processDevice(extendedInputs.data(),pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs,out,no,n,context);
+  renderMonitorMixes(extendedInputs.data(),pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs,out,n);
  }
  std::array<const float*,pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs> extendedInputs{};const float* const* hardwareIn=nullptr;int hardwareInputs=0;
  void processDevice(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&){
@@ -1697,7 +1829,7 @@ public:
   }
   float* mixOut[]={out[2*mPair],out[2*mPair+1]};
   sends.begin(n);std::array<bool,B> used{}; bool solo=false; for(auto& c:ch) solo|=c.solo.load();
-  for(int c=0;c<channelCount();++c){auto& s=ch[c]; float p=0, post=0,pl=0,pr=0; int src=s.source.load(), group=pdc?channelGroup[c]:std::clamp(s.bus.load(),0,B-1); if(in && src>=0 && src<ni && in[src]) {int rs=s.rightSource.load();const float* xr=rs>=0&&rs<ni?in[rs]:nullptr;const bool bcPresent=s.broadcastPresent.load(std::memory_order_acquire);const bool followBroadcast=broadcastActive&&s.broadcastSource.load()==-2&&(bcPresent||s.broadcastSmooth>1.0e-6f);if(skipSilentChannel(s,c,in[src],xr,n,solo,pdc,followBroadcast))continue;if(!used[group]){buses[group].clear(0,n);used[group]=true;}auto* bl=buses[group].getWritePointer(0);auto* br=buses[group].getWritePointer(1);auto* x=in[src];bool stereo=rs>=0;const int keyInput=s.keySource.load(std::memory_order_relaxed);const float* key=keyInput>=0&&keyInput<ni?in[keyInput]:nullptr;if(keyInput>=0&&!key&&n<=pulse::LiveInstrument::maxBlock)key=silentKey();const bool mainCue=cueTarget.load(std::memory_order_relaxed)==cueMainChannelBase+c&&n<=cueBuffer.getNumSamples(),mainAfl=cueAfl.load(std::memory_order_relaxed);float* mcL=mainCue?cueBuffer.getWritePointer(0):nullptr;float* mcR=mainCue?cueBuffer.getWritePointer(1):nullptr;if(mainCue)cueWritten=true;if(analyzeMix.load(std::memory_order_relaxed)||aiAnalysis.load(std::memory_order_relaxed))channelCapture.push(c,x,xr,n);for(int i=0;i<n;++i){p=std::max(p,std::abs(x[i]));if(xr)p=std::max(p,std::abs(xr[i]));} {int dca=s.dca.load();float dg=dca>=0&&dca<dcaCount?(dcaMute[dca].load()?0.f:dcaGain[dca].load()):1.f;float g=(enabled && !s.mute && !s.removing.load(std::memory_order_relaxed) && (!solo || s.solo))?s.gain.load()*dg*s.aiGain.load(std::memory_order_relaxed):0.f, a=s.pan;float trim=pulse::dbGain(std::clamp(s.trimDb.load(),-24.f,24.f))*(s.polarity.load()?-1.f:1.f); float l=std::sqrt((1-a)*0.5f),r=std::sqrt((1+a)*0.5f); float hp=pulse::coefficient(s.hp.load(),rate), th=pulse::dbGain(s.threshold), ratio=s.ratio, attack=1.f-std::exp(-1000.f/(std::clamp(s.compAttack.load(),.1f,100.f)*(float)rate.load())), release=1.f-std::exp(-1000.f/(std::clamp(s.compRelease.load(),10.f,1000.f)*(float)rate.load())), smooth=pulse::coefficient(100,rate); bool insertActive=(g>0.f&&channelInserts[c].active(pdc))||(pdc&&channelDelay[c]>0);if(!insertActive&&pdc)channelInserts[c].clearAlignment();auto* il=insertActive?pluginBuffer.getWritePointer(0):nullptr;auto* ir=insertActive?pluginBuffer.getWritePointer(1):nullptr;auto& bcBus=broadcastBuses[std::clamp(s.broadcastBus.load(),0,B-1)];float* bcL=followBroadcast?bcBus.getWritePointer(0):nullptr;float* bcR=followBroadcast?bcBus.getWritePointer(1):nullptr;float broadcastTarget=followBroadcast&&bcPresent&&!s.broadcastMute.load()&&(!anyBroadcastSolo||s.broadcastSolo.load())?std::clamp(s.broadcastGain.load(),0.f,1.5f)*std::clamp(s.aiBroadcastGain.load(std::memory_order_relaxed),0.f,4.f):0.f;float broadcastPan=std::clamp(s.broadcastPan.load(),-1.f,1.f);float broadcastP=0.f,bcPeakL=0.f,bcPeakR=0.f;if(!followBroadcast)s.broadcastSmooth=0.f;auto tone=s.toneSettings();s.toneLeft.prepare(tone,rate.load());if(stereo)s.toneRight.prepare(tone,rate.load());for(int i=0;i<n;++i){float y=s.dsp.process(s.toneLeft.process(x[i]*trim),g,hp,th,ratio,attack,release,smooth,pulse::routing::keyLevel(key,i));if(followBroadcast)s.broadcastSmooth+=smooth*(broadcastTarget-s.broadcastSmooth);post=std::max(post,std::abs(y));if(stereo){float yr=s.rightDsp.process(s.toneRight.process(xr?xr[i]*trim:0.f),g,hp,th,ratio,attack,release,smooth,pulse::routing::keyLevel(key,i));post=std::max(post,std::abs(yr));if(followBroadcast){float lb=s.dsp.lastPreGain*s.broadcastSmooth*std::min(1.f,1.f-broadcastPan),rb=s.rightDsp.lastPreGain*s.broadcastSmooth*std::min(1.f,1.f+broadcastPan);bcL[i]+=lb;bcR[i]+=rb;if(cueTarget.load(std::memory_order_relaxed)==c&&i<cueBuffer.getNumSamples()){const bool after=cueAfl.load(std::memory_order_relaxed);cueBuffer.setSample(0,i,after?lb:s.dsp.lastPreGain);cueBuffer.setSample(1,i,after?rb:s.rightDsp.lastPreGain);cueWritten=true;}bcPeakL=std::max(bcPeakL,std::abs(lb));bcPeakR=std::max(bcPeakR,std::abs(rb));broadcastP=std::max(broadcastP,std::max(std::abs(lb),std::abs(rb)));}float left=y*std::min(1.f,1-a),right=yr*std::min(1.f,1+a);if(mainCue){mcL[i]=mainAfl?left:s.dsp.lastPreGain;mcR[i]=mainAfl?right:s.rightDsp.lastPreGain;}if(insertActive){il[i]=left;ir[i]=right;}else{bl[i]+=left;br[i]+=right;pl=std::max(pl,std::abs(left));pr=std::max(pr,std::abs(right));}}else{if(followBroadcast){float v=s.dsp.lastPreGain*s.broadcastSmooth;float lb=v*std::sqrt((1.f-broadcastPan)*.5f),rb=v*std::sqrt((1.f+broadcastPan)*.5f);bcL[i]+=lb;bcR[i]+=rb;if(cueTarget.load(std::memory_order_relaxed)==c&&i<cueBuffer.getNumSamples()){const bool after=cueAfl.load(std::memory_order_relaxed);cueBuffer.setSample(0,i,after?lb:s.dsp.lastPreGain);cueBuffer.setSample(1,i,after?rb:s.dsp.lastPreGain);cueWritten=true;}bcPeakL=std::max(bcPeakL,std::abs(lb));bcPeakR=std::max(bcPeakR,std::abs(rb));broadcastP=std::max(broadcastP,std::max(std::abs(lb),std::abs(rb)));}if(mainCue){mcL[i]=mainAfl?y*l:s.dsp.lastPreGain;mcR[i]=mainAfl?y*r:s.dsp.lastPreGain;}if(insertActive){il[i]=y*l;ir[i]=y*r;}else{bl[i]+=y*l;br[i]+=y*r;pl=std::max(pl,std::abs(y*l));pr=std::max(pr,std::abs(y*r));}}}if(insertActive){if(g>0.f)channelInserts[c].process(il,ir,n,pluginMidi,pdc,in,ni);if(pdc){if(g>0.f)channelInserts[c].align(il,ir,n,std::max(0,channelDelay[c]));else{channelInserts[c].clearAlignment();FloatVectorOperations::clear(il,n);FloatVectorOperations::clear(ir,n);}}if(mainCue&&mainAfl){FloatVectorOperations::copy(mcL,il,n);FloatVectorOperations::copy(mcR,ir,n);}post=0;for(int i=0;i<n;++i){post=std::max(post,std::max(std::abs(il[i]),std::abs(ir[i])));bl[i]+=il[i];br[i]+=ir[i];pl=std::max(pl,std::abs(il[i]));pr=std::max(pr,std::abs(ir[i]));}}s.broadcastPeak=broadcastP;s.broadcastPostL=bcPeakL;s.broadcastPostR=bcPeakR;}}else {skipSilentChannel(s,c,nullptr,nullptr,n,solo,pdc,broadcastActive&&s.broadcastSource.load()==-2);} s.peak=p;s.postPeak=post;s.postL=pl;s.postR=pr;}
+  for(int c=0;c<channelCount();++c){auto& s=ch[c]; float p=0, post=0,pl=0,pr=0; int src=s.source.load(), group=pdc?channelGroup[c]:std::clamp(s.bus.load(),0,B-1); if(in && src>=0 && src<ni && in[src]) {int rs=s.rightSource.load();const float* xr=rs>=0&&rs<ni?in[rs]:nullptr;const bool bcPresent=s.broadcastPresent.load(std::memory_order_acquire);const bool followBroadcast=broadcastActive&&s.broadcastSource.load()==-2&&(bcPresent||s.broadcastSmooth>1.0e-6f);if(skipSilentChannel(s,c,in[src],xr,n,solo,pdc,followBroadcast))continue;if(!used[group]){buses[group].clear(0,n);used[group]=true;}auto* bl=buses[group].getWritePointer(0);auto* br=buses[group].getWritePointer(1);auto* x=in[src];bool stereo=rs>=0;const int keyInput=s.keySource.load(std::memory_order_relaxed);const float* key=keyInput>=0&&keyInput<ni?in[keyInput]:nullptr;if(keyInput>=0&&!key&&n<=pulse::LiveInstrument::maxBlock)key=silentKey();const bool mainCue=cueTarget.load(std::memory_order_relaxed)==cueMainChannelBase+c&&n<=cueBuffer.getNumSamples(),mainAfl=cueAfl.load(std::memory_order_relaxed);float* mcL=mainCue?cueBuffer.getWritePointer(0):nullptr;float* mcR=mainCue?cueBuffer.getWritePointer(1):nullptr;if(mainCue)cueWritten=true;if(analyzeMix.load(std::memory_order_relaxed)||aiAnalysis.load(std::memory_order_relaxed))channelCapture.push(c,x,xr,n);for(int i=0;i<n;++i){p=std::max(p,std::abs(x[i]));if(xr)p=std::max(p,std::abs(xr[i]));} {int dca=s.dca.load();float dg=dca>=0&&dca<dcaCount?(dcaMute[dca].load()?0.f:dcaGain[dca].load()):1.f;float g=(enabled && !s.mute && !s.removing.load(std::memory_order_relaxed) && (!solo || s.solo))?s.gain.load()*dg*s.aiGain.load(std::memory_order_relaxed):0.f, a=s.pan;float trim=pulse::dbGain(std::clamp(s.trimDb.load(),-24.f,24.f))*(s.polarity.load()?-1.f:1.f); float l=std::sqrt((1-a)*0.5f),r=std::sqrt((1+a)*0.5f); float hp=pulse::coefficient(s.hp.load(),rate), th=pulse::dbGain(s.threshold), ratio=s.ratio, attack=1.f-std::exp(-1000.f/(std::clamp(s.compAttack.load(),.1f,100.f)*(float)rate.load())), release=1.f-std::exp(-1000.f/(std::clamp(s.compRelease.load(),10.f,1000.f)*(float)rate.load())), smooth=pulse::coefficient(100,rate); bool insertActive=(g>0.f&&channelInserts[c].active(pdc))||(pdc&&channelDelay[c]>0);if(!insertActive&&pdc)channelInserts[c].clearAlignment();auto* il=insertActive?pluginBuffer.getWritePointer(0):nullptr;auto* ir=insertActive?pluginBuffer.getWritePointer(1):nullptr;auto& bcBus=broadcastBuses[std::clamp(s.broadcastBus.load(),0,B-1)];float* bcL=followBroadcast?bcBus.getWritePointer(0):nullptr;float* bcR=followBroadcast?bcBus.getWritePointer(1):nullptr;float broadcastTarget=followBroadcast&&bcPresent&&!s.broadcastMute.load()&&(!anyBroadcastSolo||s.broadcastSolo.load())?std::clamp(s.broadcastGain.load(),0.f,1.5f)*std::clamp(s.aiBroadcastGain.load(std::memory_order_relaxed),0.f,4.f):0.f;float broadcastPan=std::clamp(s.broadcastPan.load(),-1.f,1.f);float broadcastP=0.f,bcPeakL=0.f,bcPeakR=0.f;if(!followBroadcast)s.broadcastSmooth=0.f;auto tone=s.toneSettings();s.toneLeft.prepare(tone,rate.load());if(stereo)s.toneRight.prepare(tone,rate.load());float* iemL=monitorChannelFeeds(s)?iemTap.getWritePointer(0):nullptr;float* iemR=iemL&&stereo?iemTap.getWritePointer(1):nullptr;for(int i=0;i<n;++i){float y=s.dsp.process(s.toneLeft.process(x[i]*trim),g,hp,th,ratio,attack,release,smooth,pulse::routing::keyLevel(key,i));if(iemL)iemL[i]=s.dsp.lastPreGain;if(followBroadcast)s.broadcastSmooth+=smooth*(broadcastTarget-s.broadcastSmooth);post=std::max(post,std::abs(y));if(stereo){float yr=s.rightDsp.process(s.toneRight.process(xr?xr[i]*trim:0.f),g,hp,th,ratio,attack,release,smooth,pulse::routing::keyLevel(key,i));if(iemR)iemR[i]=s.rightDsp.lastPreGain;post=std::max(post,std::abs(yr));if(followBroadcast){float lb=s.dsp.lastPreGain*s.broadcastSmooth*std::min(1.f,1.f-broadcastPan),rb=s.rightDsp.lastPreGain*s.broadcastSmooth*std::min(1.f,1.f+broadcastPan);bcL[i]+=lb;bcR[i]+=rb;if(cueTarget.load(std::memory_order_relaxed)==c&&i<cueBuffer.getNumSamples()){const bool after=cueAfl.load(std::memory_order_relaxed);cueBuffer.setSample(0,i,after?lb:s.dsp.lastPreGain);cueBuffer.setSample(1,i,after?rb:s.rightDsp.lastPreGain);cueWritten=true;}bcPeakL=std::max(bcPeakL,std::abs(lb));bcPeakR=std::max(bcPeakR,std::abs(rb));broadcastP=std::max(broadcastP,std::max(std::abs(lb),std::abs(rb)));}float left=y*std::min(1.f,1-a),right=yr*std::min(1.f,1+a);if(mainCue){mcL[i]=mainAfl?left:s.dsp.lastPreGain;mcR[i]=mainAfl?right:s.rightDsp.lastPreGain;}if(insertActive){il[i]=left;ir[i]=right;}else{bl[i]+=left;br[i]+=right;pl=std::max(pl,std::abs(left));pr=std::max(pr,std::abs(right));}}else{if(followBroadcast){float v=s.dsp.lastPreGain*s.broadcastSmooth;float lb=v*std::sqrt((1.f-broadcastPan)*.5f),rb=v*std::sqrt((1.f+broadcastPan)*.5f);bcL[i]+=lb;bcR[i]+=rb;if(cueTarget.load(std::memory_order_relaxed)==c&&i<cueBuffer.getNumSamples()){const bool after=cueAfl.load(std::memory_order_relaxed);cueBuffer.setSample(0,i,after?lb:s.dsp.lastPreGain);cueBuffer.setSample(1,i,after?rb:s.dsp.lastPreGain);cueWritten=true;}bcPeakL=std::max(bcPeakL,std::abs(lb));bcPeakR=std::max(bcPeakR,std::abs(rb));broadcastP=std::max(broadcastP,std::max(std::abs(lb),std::abs(rb)));}if(mainCue){mcL[i]=mainAfl?y*l:s.dsp.lastPreGain;mcR[i]=mainAfl?y*r:s.dsp.lastPreGain;}if(insertActive){il[i]=y*l;ir[i]=y*r;}else{bl[i]+=y*l;br[i]+=y*r;pl=std::max(pl,std::abs(y*l));pr=std::max(pr,std::abs(y*r));}}}if(insertActive){if(g>0.f)channelInserts[c].process(il,ir,n,pluginMidi,pdc,in,ni);if(pdc){if(g>0.f)channelInserts[c].align(il,ir,n,std::max(0,channelDelay[c]));else{channelInserts[c].clearAlignment();FloatVectorOperations::clear(il,n);FloatVectorOperations::clear(ir,n);}}if(mainCue&&mainAfl){FloatVectorOperations::copy(mcL,il,n);FloatVectorOperations::copy(mcR,ir,n);}post=0;for(int i=0;i<n;++i){post=std::max(post,std::max(std::abs(il[i]),std::abs(ir[i])));bl[i]+=il[i];br[i]+=ir[i];pl=std::max(pl,std::abs(il[i]));pr=std::max(pr,std::abs(ir[i]));}}if(iemL)mixMonitorChannel(s,iemL,iemR,iemR!=nullptr,g,n);s.broadcastPeak=broadcastP;s.broadcastPostL=bcPeakL;s.broadcastPostR=bcPeakR;}}else {skipSilentChannel(s,c,nullptr,nullptr,n,solo,pdc,broadcastActive&&s.broadcastSource.load()==-2);} s.peak=p;s.postPeak=post;s.postL=pl;s.postR=pr;}
   const bool clickActive=playbackClick.load()&&transport.isPlaying();const double clickStart=clickActive?transport.getCurrentPosition():0.0;playback.clear();
   // Quantized cues: split the block at the boundary sample, jump there if asked.
   // Phase 8 cycle: an outer cue jumps from the cycle end to its start; with no cycle armed it renders the whole
@@ -1718,7 +1850,7 @@ public:
   std::array<int,B> directFirst{};std::array<bool,B> directMono{};
   for(int b=0;b<B;++b){auto& d=busDirect[(size_t)b];const int f=d.first.load(std::memory_order_relaxed);const bool mono=d.mono.load(std::memory_order_relaxed);directFirst[(size_t)b]=-1;directMono[(size_t)b]=mono;
    bool ok=f>=0&&f+(mono?0:1)<no&&out[f]&&(mono||out[f+1]);
-   for(int k=0;ok&&k<(mono?1:2);++k){const int p=(f+k)/2;if(p==mPair||p==blockBroadcastPair||controlRoomUses(p))ok=false;for(int a=0;a<pulse::auxMixCount;++a)if(pair[(size_t)a]==p)ok=false;for(auto& c:broadcastCopyPair)if(c.load(std::memory_order_relaxed)==p)ok=false;for(int o=0;o<b;++o)if(directCovers(o,f+k))ok=false;}
+   for(int k=0;ok&&k<(mono?1:2);++k){const int p=(f+k)/2;if(p==mPair||p==blockBroadcastPair||controlRoomUses(p))ok=false;for(int a=0;a<pulse::auxMixCount;++a)if(pair[(size_t)a]==p)ok=false;for(auto& c:broadcastCopyPair)if(c.load(std::memory_order_relaxed)==p)ok=false;for(int o=0;o<b;++o)if(directCovers(o,f+k))ok=false;for(int m=0;m<pulse::iem::maxMixes;++m)if(iemActive[(size_t)m]&&iemTarget[(size_t)m].covers(f+k))ok=false;}
    d.available=ok;const bool active=ok&&enabled.load();d.active=active;if(active)directFirst[(size_t)b]=f;else{d.peakL=0.f;d.peakR=0.f;}}
   for(int step=0;step<B;++step){const int b=busSequence[(size_t)step];   // sources before the buses they feed
    if(!used[b]){busPeak[b]=0;busLeft[b]=0;busRight[b]=0;busDirect[(size_t)b].peakL=0.f;busDirect[(size_t)b].peakR=0.f;if(pdc)busInserts[b].clearAlignment();continue;}

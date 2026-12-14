@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include "AudioThreadAlloc.h"
+#include "Platform.h"
 
 namespace pulse {
 // Lock-free callback telemetry: 1000 units = 100% of the device buffer deadline.
@@ -25,6 +27,18 @@ struct CallbackDeadline {
  std::atomic<std::uint32_t> peakIntervalPermille{0}, lateStarts{0};
  std::array<std::atomic<std::uint32_t>,bins> histogram{};
  std::atomic<std::int64_t> lastStartNs{0};   // steady_clock, 0 = no previous callback (after reset)
+ // Phase 2 (PH2-01 classification). For every callback over the deadline, the CPU time the callback thread actually used
+ // during it is compared with its wall time:
+ //   missCpuBound  thread CPU >= 80 % of wall time: the work itself was too long (DSP, plug-ins, allocation, page faults).
+ //   missPreempted thread CPU <  50 % of wall time: the thread was not running (OS / VM scheduling, a higher-priority task,
+ //                 driver or interrupt work, waiting on a lock). Pulse Studio's audio thread takes no blocking lock, so a
+ //                 preempted miss points away from its DSP.
+ //   missMixed     in between. missCpuUnknown: no thread clock on this system.
+ // blocksWithAllocation / missWithAllocation: blocks in which the callback thread allocated or freed heap memory.
+ // maxCpuMicros: the most CPU time one callback used.
+ std::atomic<std::uint32_t> missCpuBound{0},missPreempted{0},missMixed{0},missCpuUnknown{0},missWithAllocation{0};
+ std::atomic<std::uint64_t> blocksWithAllocation{0};
+ std::atomic<std::uint32_t> maxCpuMicros{0};
 
  void reset() noexcept {
   latestPermille.store(0,std::memory_order_relaxed);
@@ -36,6 +50,19 @@ struct CallbackDeadline {
   lateStarts.store(0,std::memory_order_relaxed);
   lastStartNs.store(0,std::memory_order_relaxed);
   for(auto& h:histogram)h.store(0,std::memory_order_relaxed);
+  for(auto* a:{&missCpuBound,&missPreempted,&missMixed,&missCpuUnknown,&missWithAllocation,&maxCpuMicros})a->store(0,std::memory_order_relaxed);
+  blocksWithAllocation.store(0,std::memory_order_relaxed);
+ }
+ // seconds: wall time of the callback; cpuSeconds: thread CPU time (< 0 unknown); allocated: heap calls during it.
+ void classify(double seconds,double cpuSeconds,std::uint64_t allocated,int frames,double sampleRate) noexcept {
+  if(frames<=0||!std::isfinite(sampleRate)||sampleRate<=0||!std::isfinite(seconds))return;
+  if(allocated>0)blocksWithAllocation.fetch_add(1,std::memory_order_relaxed);
+  if(cpuSeconds>=0&&std::isfinite(cpuSeconds))raise(maxCpuMicros,static_cast<std::uint32_t>(std::min(cpuSeconds*1e6,4e9)));
+  if(seconds<=(double)frames/sampleRate)return;
+  if(allocated>0)missWithAllocation.fetch_add(1,std::memory_order_relaxed);
+  if(cpuSeconds<0||!std::isfinite(cpuSeconds)||seconds<=0){missCpuUnknown.fetch_add(1,std::memory_order_relaxed);return;}
+  const double share=cpuSeconds/seconds;
+  (share>=.8?missCpuBound:share<.5?missPreempted:missMixed).fetch_add(1,std::memory_order_relaxed);
  }
 
  static void raise(std::atomic<std::uint32_t>& a,std::uint32_t v) noexcept {
@@ -80,11 +107,20 @@ struct CallbackDeadline {
   int frames;
   double sampleRate;
   std::chrono::steady_clock::time_point started=std::chrono::steady_clock::now();
+  std::int64_t cpuStart=platform::threadCpuNanoseconds();
+  std::uint64_t allocStart=rtalloc::audioAllocations.load(std::memory_order_relaxed);
+  bool wasAudio=rtalloc::audioThread;
   Scope(CallbackDeadline& m,int n,double rate)noexcept:meter(m),frames(n),sampleRate(rate){
+   rtalloc::audioThread=true;
    meter.recordStart(std::chrono::duration_cast<std::chrono::nanoseconds>(started.time_since_epoch()).count(),n,rate);
   }
   ~Scope()noexcept {
-   meter.record(std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count(),frames,sampleRate);
+   const double wall=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+   const std::int64_t cpuEnd=cpuStart>=0?platform::threadCpuNanoseconds():-1;
+   const std::uint64_t allocated=rtalloc::audioAllocations.load(std::memory_order_relaxed)-allocStart;
+   rtalloc::audioThread=wasAudio;
+   meter.record(wall,frames,sampleRate);
+   meter.classify(wall,cpuEnd>=0&&cpuEnd>=cpuStart?(double)(cpuEnd-cpuStart)*1e-9:-1.0,allocated,frames,sampleRate);
   }
   Scope(const Scope&)=delete;
   Scope& operator=(const Scope&)=delete;
