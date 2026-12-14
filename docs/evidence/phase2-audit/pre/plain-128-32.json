@@ -1,0 +1,82 @@
+{
+  "config": {
+    "channels": 128,
+    "block": 32,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 0,
+    "sandboxed": false,
+    "aiAutoMix": false,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:52:40.134-06:00",
+  "callbacks": 6000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 1.51287422,
+  "realtimeFactor": 2.643973931950536,
+  "callbackPercentOfDeadline": {
+    "mean": 28.6711098,
+    "p50": 24.55245,
+    "p95": 42.582300000000004,
+    "p99": 63.849450000000004,
+    "p99_9": 152.618100000000027,
+    "max": 2068.629900000000362,
+    "overDeadline": 15,
+    "overHalfDeadline": 175
+  },
+  "processCpuPercentOfAudioTime": 37.803750000000001,
+  "residentMemory": {
+    "afterWarmupKb": 14732,
+    "endKb": 14888,
+    "growthKb": 156,
+    "peakKb": 14792
+  },
+  "contextSwitches": {
+    "voluntary": 6,
+    "involuntary": 42
+  },
+  "worstCallbackAtSeconds": 2.130666666666666,
+  "overDeadlineAtSeconds": [
+    0.318,
+    0.766,
+    0.77,
+    0.808,
+    0.926666666666667,
+    0.934,
+    1.184666666666667,
+    1.532666666666667,
+    1.995333333333333,
+    1.999333333333333,
+    2.130666666666666,
+    2.960666666666667,
+    3.124,
+    3.565333333333333,
+    3.603333333333333
+  ],
+  "systemCpuPercentAllCores": 20.580474934036939,
+  "deadlineClassification": {
+    "cpuBound": 15,
+    "preempted": 0,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 11,
+    "maxThreadCpuUs": 13788.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

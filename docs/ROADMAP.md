@@ -1,5 +1,8 @@
 # Development roadmap
 
+[Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
+
+
 What is still open is listed once, in [OUTSTANDING.md](OUTSTANDING.md). This page orders the work.
 
 **Current priorities.** The software requirements for the show are implemented and verified with synthetic signals and plugins on Windows, macOS and Ubuntu CI. The remaining gates are physical: the show's own audio hardware, licensed plugins, real instruments and an operator trial. Keep real-plugin and physical-device evidence separate from CI evidence.

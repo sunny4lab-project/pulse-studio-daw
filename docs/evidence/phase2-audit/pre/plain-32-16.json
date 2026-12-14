@@ -1,0 +1,83 @@
+{
+  "config": {
+    "channels": 32,
+    "block": 16,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 0,
+    "sandboxed": false,
+    "aiAutoMix": false,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:52:08.557-06:00",
+  "callbacks": 12000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 0.535660591,
+  "realtimeFactor": 7.46741512668047,
+  "callbackPercentOfDeadline": {
+    "mean": 10.478401974999995,
+    "p50": 8.502600000000001,
+    "p95": 18.444600000000001,
+    "p99": 39.989400000000003,
+    "p99_9": 117.639900000000026,
+    "max": 904.508399999999938,
+    "overDeadline": 16,
+    "overHalfDeadline": 83
+  },
+  "processCpuPercentOfAudioTime": 13.246249999999998,
+  "residentMemory": {
+    "afterWarmupKb": 14032,
+    "endKb": 14280,
+    "growthKb": 248,
+    "peakKb": 14184
+  },
+  "contextSwitches": {
+    "voluntary": 2,
+    "involuntary": 343
+  },
+  "worstCallbackAtSeconds": 1.529333333333333,
+  "overDeadlineAtSeconds": [
+    0.391,
+    0.418,
+    0.431,
+    0.435,
+    0.458666666666667,
+    0.500333333333333,
+    0.814,
+    0.815,
+    1.393,
+    1.394333333333333,
+    1.527666666666667,
+    1.529333333333333,
+    3.092666666666667,
+    3.320333333333333,
+    3.805666666666667,
+    3.9
+  ],
+  "systemCpuPercentAllCores": 20.224719101123597,
+  "deadlineClassification": {
+    "cpuBound": 15,
+    "preempted": 1,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 15,
+    "maxThreadCpuUs": 2990.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

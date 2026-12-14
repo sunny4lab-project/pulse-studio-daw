@@ -1,0 +1,95 @@
+{
+  "config": {
+    "channels": 48,
+    "block": 64,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 1,
+    "sandboxed": false,
+    "aiAutoMix": true,
+    "broadcastMix": true,
+    "paced": true,
+    "realtimeRequested": false,
+    "probe": true,
+    "monitorMixes": 8
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "schedulingProbe": {
+    "wakes": 3485,
+    "late1ms": 40,
+    "late5ms": 7,
+    "maxLateUs": 9845.924999999999272,
+    "overDeadlineDuringStall": 14
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:53:11.346-06:00",
+  "callbacks": 3000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 3.998984377,
+  "realtimeFactor": 1.000253970234503,
+  "callbackPercentOfDeadline": {
+    "mean": 20.053038725000022,
+    "p50": 18.060599999999997,
+    "p95": 24.777750000000005,
+    "p99": 52.954349999999991,
+    "p99_9": 735.386175000000094,
+    "max": 1305.151875000000246,
+    "overDeadline": 16,
+    "overHalfDeadline": 32
+  },
+  "processCpuPercentOfAudioTime": 26.702599999999997,
+  "residentMemory": {
+    "afterWarmupKb": 14784,
+    "endKb": 14984,
+    "growthKb": 200,
+    "peakKb": 14748
+  },
+  "contextSwitches": {
+    "voluntary": 6440,
+    "involuntary": 522
+  },
+  "worstCallbackAtSeconds": 3.917333333333333,
+  "overDeadlineAtSeconds": [
+    0.046666666666667,
+    0.164,
+    0.850666666666667,
+    0.873333333333333,
+    0.874666666666667,
+    1.050666666666667,
+    1.173333333333333,
+    1.856,
+    2.821333333333333,
+    3.230666666666667,
+    3.232,
+    3.317333333333333,
+    3.496,
+    3.72,
+    3.794666666666667,
+    3.917333333333333
+  ],
+  "systemCpuPercentAllCores": 66.405842462180487,
+  "deadlineClassification": {
+    "cpuBound": 7,
+    "preempted": 2,
+    "mixed": 3,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 37,
+    "maxThreadCpuUs": 9731.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "aiSideThread": {
+    "ticks": 61,
+    "meanUs": 948.337836065573811,
+    "maxUs": 11740.512000000000626
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

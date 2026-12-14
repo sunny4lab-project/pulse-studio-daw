@@ -1,0 +1,26 @@
+RUN testPhase1Isolation
+audit isolation: 208 blocks of Main changes (26 kinds incl. Main plug-ins, bus / master racks, FX and AUX sends, DCA, AI gain, Main output) + a Main channel added live: Broadcast Master and copy samples bit-identical; Main PDC change refused while a Broadcast copy is on air; a Main alignment fault silences Main only
+audit isolation: 208 blocks of Broadcast changes (26 kinds incl. own sources, Program Master EQ / dynamics / ceiling / input gain, A/V delay, Quality mode with latency plug-ins on track / bus / master racks, Broadcast-only channel added and removed live, Broadcast Master output moves, copies): Main and AUX samples bit-identical
+PASS testPhase1Isolation
+RUN testPhase1BroadcastPath
+audit broadcast path: 48 x 48 ASIO-style, channel added then patched to input 5: Main and Broadcast both carry it with no arming / feed / AUX 1; Main muted or No output leaves Broadcast samples identical; status matches samples (muted, unavailable)
+PASS testPhase1BroadcastPath
+RUN testPhase1Transients
+audit transients: Broadcast Master assigned live, first 4 samples at 1.4% of the already-assigned programme
+audit transients: Broadcast copy assigned live, first 4 samples at 1.6% of the already-assigned copy
+PASS testPhase1Transients
+RUN testPhase1RealtimeSafety
+audit realtime: 0 audio-thread allocations/frees in 64 steady blocks; 0 during 7 blocks with 6 live Main channel add/remove and Broadcast channel add/remove cycles from another thread; Main bit-identical
+PASS testPhase1RealtimeSafety
+RUN testPhase1Latency
+audit latency (simulated, samples after the impulse at 40): Main 40 / 40, Control Room (Main) 40 / 40, Broadcast 556 low latency / 3084 with 2528 samples of Broadcast plug-in latency
+PASS testPhase1Latency
+RUN testPhase1StructuralStall
+audit P1-AUD-06 stall (audio started, 400 ms hand-off path): callback stuck 700 ms; addChannel applied after 703.772 ms, channel list inside the stuck callback 6 -> 6; removeChannel applied after 770.134 ms, 7 -> 7; edits overlapping a callback: 0
+audit P1-AUD-06 stall (device reported stopped, last callback still running): callback stuck 700 ms; addChannel applied after 704.822 ms, channel list inside the stuck callback 6 -> 6; removeChannel applied after 707.108 ms, 7 -> 7; edits overlapping a callback: 0
+PASS testPhase1StructuralStall
+RUN testPhase1StructuralRecovery
+audit P1-AUD-06 give-up: callback stuck 2400 ms; addChannel refused after 2000.99 ms ("The audio driver is not responding (the audio callback has been busy for over 2 seconds). Nothing was changed; try again when audio is running normally."); removeChannel refused, counterpart kept; reorderInsert refused, rack back in path
+audit P1-AUD-06 gate: callback during an edit -> silent block, 0 allocations, gate left with the editor, next blocks Main and Broadcast audible
+audit P1-AUD-06 recovery: 12 driver stops resumed at 380..875 ms during Main add/delete; 12/12 applied, 6/6 Auto Sync counterparts unmuted at -12 dB, 12 Broadcast-only channels, edits overlapping a callback: 0, gated blocks 1, audio-thread allocations 0, Main audible, Broadcast audible, callback never restarted
+PASS testPhase1StructuralRecovery

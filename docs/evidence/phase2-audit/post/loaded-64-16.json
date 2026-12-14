@@ -1,0 +1,92 @@
+{
+  "config": {
+    "channels": 64,
+    "block": 16,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 1,
+    "sandboxed": false,
+    "aiAutoMix": true,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 4
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:57:58.729-06:00",
+  "callbacks": 12000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 1.060800181,
+  "realtimeFactor": 3.770738421470914,
+  "callbackPercentOfDeadline": {
+    "mean": 21.256893625000018,
+    "p50": 16.816200000000002,
+    "p95": 32.547600000000003,
+    "p99": 62.018399999999993,
+    "p99_9": 415.857900000000029,
+    "max": 1458.722700000000032,
+    "overDeadline": 46,
+    "overHalfDeadline": 182
+  },
+  "processCpuPercentOfAudioTime": 26.710774999999998,
+  "residentMemory": {
+    "afterWarmupKb": 14452,
+    "endKb": 14836,
+    "growthKb": 384,
+    "peakKb": 14564
+  },
+  "contextSwitches": {
+    "voluntary": 20,
+    "involuntary": 4
+  },
+  "worstCallbackAtSeconds": 1.749,
+  "overDeadlineAtSeconds": [
+    0.099,
+    0.719333333333333,
+    0.722666666666667,
+    0.725333333333333,
+    0.732,
+    0.732666666666667,
+    0.741666666666667,
+    0.768,
+    0.772333333333333,
+    0.891,
+    0.979666666666667,
+    1.026,
+    1.503333333333333,
+    1.556666666666667,
+    1.592333333333333,
+    1.618,
+    1.631,
+    1.661666666666667,
+    1.704,
+    1.749
+  ],
+  "systemCpuPercentAllCores": 46.268656716417908,
+  "deadlineClassification": {
+    "cpuBound": 45,
+    "preempted": 0,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 32,
+    "maxThreadCpuUs": 4861.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "aiSideThread": {
+    "ticks": 17,
+    "meanUs": 430.104705882352903,
+    "maxUs": 1721.780999999999949
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

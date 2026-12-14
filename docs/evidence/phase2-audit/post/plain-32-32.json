@@ -1,0 +1,79 @@
+{
+  "config": {
+    "channels": 32,
+    "block": 32,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 0,
+    "sandboxed": false,
+    "aiAutoMix": false,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:57:43.676-06:00",
+  "callbacks": 6000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 0.507541289,
+  "realtimeFactor": 7.881132208733466,
+  "callbackPercentOfDeadline": {
+    "mean": 10.112297149999979,
+    "p50": 7.523249999999999,
+    "p95": 16.369949999999999,
+    "p99": 37.329150000000006,
+    "p99_9": 208.26570000000001,
+    "max": 542.693700000000035,
+    "overDeadline": 12,
+    "overHalfDeadline": 26
+  },
+  "processCpuPercentOfAudioTime": 12.264200000000001,
+  "residentMemory": {
+    "afterWarmupKb": 14096,
+    "endKb": 14252,
+    "growthKb": 156,
+    "peakKb": 14140
+  },
+  "contextSwitches": {
+    "voluntary": 3,
+    "involuntary": 217
+  },
+  "worstCallbackAtSeconds": 3.618,
+  "overDeadlineAtSeconds": [
+    1.760666666666667,
+    3.305333333333333,
+    3.476,
+    3.618,
+    3.774666666666667,
+    3.787333333333333,
+    3.790666666666667,
+    3.809333333333333,
+    3.81,
+    3.825333333333333,
+    3.876666666666666,
+    3.892666666666666
+  ],
+  "systemCpuPercentAllCores": 49.011857707509883,
+  "deadlineClassification": {
+    "cpuBound": 2,
+    "preempted": 3,
+    "mixed": 4,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 10,
+    "maxThreadCpuUs": 2745.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

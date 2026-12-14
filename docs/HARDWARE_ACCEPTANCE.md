@@ -530,14 +530,14 @@ physical. Run sheet: [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md
 
 1. **Buffers.** Only driver-supported sizes are offered while the device runs; 16 / 32 open where the driver offers
    them; a driver that picks another size is reported.
-2. **Measured round trip.** Loopback cable, Diagnostics > Measure round trip at 16 (if offered), 32, 64, 128. Record
+2. **Measured round trip.** Follow the isolation steps in [procedure B](PHASE2_HARDWARE_PROCEDURE.md) first. Disconnect PA and IEMs and disable driver direct monitoring. Exclusive calibration interrupts programme audio. Use spare pairs at 16, 32, 64, 128, 256 and 512 where supported. Record
    samples and ms; note the smallest stable buffer under 3 ms (target).
 3. **FOH adds nothing.** Main timing unchanged by Broadcast processing and by a latency plug-in on a Main channel in
-   Low latency mode; the insert warning's figures match the plug-in.
-4. **Monitor mix.** Own sends / pans / level on its own pair; musician hears no echo; timing unchanged when Main is
+   Low latency mode. Repeat on Main master. Verify Compensated, bypass, cancel and recall with independent external capture.
+4. **Monitor mix.** Verify internal meters on all eight unassigned mixes and silence at unused connectors. Own sends / pans / level on its own pair; musician hears no echo; timing unchanged when Main is
    Compensated; pre / post fader and Input / Channel tap behave as labelled; conflicts refused; save / reopen.
 5. **Deadline cause split.** 20 min each: show workload, AI on, real plug-ins; Export diagnostics; `tools/ph2-01-matrix.ps1`
-   on Balanced and High performance. Record misses by cause (PH2-01).
+   on Balanced and High performance. Require zero misses, zero gated silence and no audible dropouts. Correlate failures with CPU and OS traces (PH2-01).
 6. **Edits while playing and device recovery.** Add / delete channels and monitor mixes, insert / remove plug-ins,
    unplug / replug: no click, no dropout longer than one buffer.
 

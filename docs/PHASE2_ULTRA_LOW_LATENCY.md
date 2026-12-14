@@ -1,5 +1,8 @@
 # Phase 2 · Ultra-low-latency FOH and IEM
 
+[Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
+
+
 Owner programme "Professional Corrective Development", Phase 2. Branch `phase2-ultra-low-latency`, created from
 `phase1-audit` at `4936992` (code `78b769f`, 120/120 native groups). `phase1-audit` is unchanged and stays the rollback
 checkpoint. Not merged into `main`, `development` or `release-candidate`; no release; no paid compute.

@@ -1,5 +1,8 @@
 # Outstanding requirements · authoritative checklist
 
+[Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
+
+
 This is the one list of what is still open. Other documents link here instead of
 keeping their own lists. Evidence for each item is in the
 [issue register](KNOWN_ISSUES.md); run IDs and SHAs are in

@@ -1,0 +1,84 @@
+{
+  "config": {
+    "channels": 32,
+    "block": 32,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 1,
+    "sandboxed": false,
+    "aiAutoMix": true,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 4
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:52:10.353-06:00",
+  "callbacks": 6000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 0.519861462,
+  "realtimeFactor": 7.694357617145315,
+  "callbackPercentOfDeadline": {
+    "mean": 10.509949474999988,
+    "p50": 8.670900000000001,
+    "p95": 16.78905,
+    "p99": 32.7879,
+    "p99_9": 235.401150000000001,
+    "max": 325.420650000000023,
+    "overDeadline": 12,
+    "overHalfDeadline": 23
+  },
+  "processCpuPercentOfAudioTime": 12.923575000000001,
+  "residentMemory": {
+    "afterWarmupKb": 14408,
+    "endKb": 14600,
+    "growthKb": 192,
+    "peakKb": 14472
+  },
+  "contextSwitches": {
+    "voluntary": 9,
+    "involuntary": 380
+  },
+  "worstCallbackAtSeconds": 2.618666666666666,
+  "overDeadlineAtSeconds": [
+    0.374,
+    0.375333333333333,
+    0.929333333333333,
+    2.552666666666667,
+    2.561333333333333,
+    2.594666666666666,
+    2.602666666666666,
+    2.618666666666666,
+    2.653333333333333,
+    2.688,
+    3.194,
+    3.922
+  ],
+  "systemCpuPercentAllCores": 20.463320463320464,
+  "deadlineClassification": {
+    "cpuBound": 11,
+    "preempted": 0,
+    "mixed": 1,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 10,
+    "maxThreadCpuUs": 2143.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "aiSideThread": {
+    "ticks": 8,
+    "meanUs": 229.711999999999989,
+    "maxUs": 291.754999999999995
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

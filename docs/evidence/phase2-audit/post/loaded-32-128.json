@@ -1,0 +1,84 @@
+{
+  "config": {
+    "channels": 32,
+    "block": 128,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 1,
+    "sandboxed": false,
+    "aiAutoMix": true,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 4
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:57:46.335-06:00",
+  "callbacks": 1500,
+  "audioSeconds": 4.0,
+  "wallSeconds": 0.576694961,
+  "realtimeFactor": 6.936075864203711,
+  "callbackPercentOfDeadline": {
+    "mean": 11.706521350000015,
+    "p50": 10.600537500000002,
+    "p95": 13.542225000000002,
+    "p99": 93.487387499999997,
+    "p99_9": 226.859812500000004,
+    "max": 239.260387500000036,
+    "overDeadline": 12,
+    "overHalfDeadline": 18
+  },
+  "processCpuPercentOfAudioTime": 14.492599999999999,
+  "residentMemory": {
+    "afterWarmupKb": 14672,
+    "endKb": 14860,
+    "growthKb": 188,
+    "peakKb": 14632
+  },
+  "contextSwitches": {
+    "voluntary": 10,
+    "involuntary": 3
+  },
+  "worstCallbackAtSeconds": 0.138666666666667,
+  "overDeadlineAtSeconds": [
+    0.034666666666667,
+    0.109333333333333,
+    0.117333333333333,
+    0.138666666666667,
+    0.141333333333333,
+    0.237333333333333,
+    0.24,
+    0.242666666666667,
+    0.245333333333333,
+    0.248,
+    0.258666666666667,
+    2.730666666666667
+  ],
+  "systemCpuPercentAllCores": 40.830449826989621,
+  "deadlineClassification": {
+    "cpuBound": 11,
+    "preempted": 0,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 7,
+    "maxThreadCpuUs": 6204.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "aiSideThread": {
+    "ticks": 9,
+    "meanUs": 319.221333333333291,
+    "maxUs": 1000.327999999999975
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

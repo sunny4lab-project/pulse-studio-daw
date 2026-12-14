@@ -1,0 +1,80 @@
+{
+  "config": {
+    "channels": 128,
+    "block": 64,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 0,
+    "sandboxed": false,
+    "aiAutoMix": false,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:58:16.089-06:00",
+  "callbacks": 3000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 1.426492616,
+  "realtimeFactor": 2.804080410325797,
+  "callbackPercentOfDeadline": {
+    "mean": 26.781238824999953,
+    "p50": 23.339475,
+    "p95": 36.676275000000004,
+    "p99": 52.089224999999992,
+    "p99_9": 238.855950000000007,
+    "max": 408.527925000000039,
+    "overDeadline": 13,
+    "overHalfDeadline": 32
+  },
+  "processCpuPercentOfAudioTime": 35.660749999999993,
+  "residentMemory": {
+    "afterWarmupKb": 14968,
+    "endKb": 15080,
+    "growthKb": 112,
+    "peakKb": 14960
+  },
+  "contextSwitches": {
+    "voluntary": 4,
+    "involuntary": 15
+  },
+  "worstCallbackAtSeconds": 0.66,
+  "overDeadlineAtSeconds": [
+    0.66,
+    0.669333333333333,
+    0.670666666666667,
+    1.568,
+    1.601333333333333,
+    1.905333333333333,
+    1.909333333333333,
+    1.910666666666667,
+    1.916,
+    1.945333333333333,
+    2.405333333333333,
+    2.550666666666666,
+    2.641333333333333
+  ],
+  "systemCpuPercentAllCores": 56.661991584852736,
+  "deadlineClassification": {
+    "cpuBound": 13,
+    "preempted": 0,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 13,
+    "maxThreadCpuUs": 5427.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

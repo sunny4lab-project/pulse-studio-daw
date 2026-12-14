@@ -1,5 +1,10 @@
 # Changelog
 
+## Independent Phase 2 audit · 119d46b
+
+[Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md). Low latency now skips delayed Main master slots without changing saved bypass. Internal IEMs meter with no assigned output. Calibration pauses programme audio and checks physical routes. Callback timing includes monitoring and gate failures. The structural gate never waits on the audio thread.
+
+
 ## Phase 2 ultra-low-latency FOH and IEM (branch `phase2-ultra-low-latency` from `phase1-audit` 4936992, not merged)
 
 - Report: [PHASE2_ULTRA_LOW_LATENCY.md](PHASE2_ULTRA_LOW_LATENCY.md); run sheet [PHASE2_HARDWARE_PROCEDURE.md](PHASE2_HARDWARE_PROCEDURE.md). All evidence simulated.

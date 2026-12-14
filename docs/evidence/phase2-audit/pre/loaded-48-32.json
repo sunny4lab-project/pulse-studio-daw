@@ -1,0 +1,80 @@
+{
+  "config": {
+    "channels": 48,
+    "block": 32,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 1,
+    "sandboxed": false,
+    "aiAutoMix": true,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 4
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:52:18.117-06:00",
+  "callbacks": 6000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 0.751201408,
+  "realtimeFactor": 5.324803651060249,
+  "callbackPercentOfDeadline": {
+    "mean": 15.178230750000028,
+    "p50": 11.950199999999999,
+    "p95": 22.616099999999999,
+    "p99": 39.463650000000008,
+    "p99_9": 119.347800000000007,
+    "max": 2086.159500000000207,
+    "overDeadline": 8,
+    "overHalfDeadline": 29
+  },
+  "processCpuPercentOfAudioTime": 18.762349999999998,
+  "residentMemory": {
+    "afterWarmupKb": 14536,
+    "endKb": 14824,
+    "growthKb": 288,
+    "peakKb": 14540
+  },
+  "contextSwitches": {
+    "voluntary": 14,
+    "involuntary": 91
+  },
+  "worstCallbackAtSeconds": 0.069333333333333,
+  "overDeadlineAtSeconds": [
+    0.069333333333333,
+    1.242666666666667,
+    3.495333333333333,
+    3.512666666666667,
+    3.542666666666666,
+    3.552666666666667,
+    3.575333333333333,
+    3.586
+  ],
+  "systemCpuPercentAllCores": 26.842105263157894,
+  "deadlineClassification": {
+    "cpuBound": 6,
+    "preempted": 2,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 6,
+    "maxThreadCpuUs": 13883.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "aiSideThread": {
+    "ticks": 12,
+    "meanUs": 563.231833333333384,
+    "maxUs": 2027.273999999999887
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

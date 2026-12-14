@@ -1,0 +1,82 @@
+{
+  "config": {
+    "channels": 48,
+    "block": 32,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 1,
+    "sandboxed": false,
+    "aiAutoMix": true,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 4
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:57:51.315-06:00",
+  "callbacks": 6000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 0.71086443,
+  "realtimeFactor": 5.626951963259717,
+  "callbackPercentOfDeadline": {
+    "mean": 14.026965375000024,
+    "p50": 11.52225,
+    "p95": 21.340800000000002,
+    "p99": 44.835600000000007,
+    "p99_9": 194.345550000000031,
+    "max": 550.316550000000007,
+    "overDeadline": 10,
+    "overHalfDeadline": 35
+  },
+  "processCpuPercentOfAudioTime": 17.652274999999999,
+  "residentMemory": {
+    "afterWarmupKb": 14444,
+    "endKb": 14732,
+    "growthKb": 288,
+    "peakKb": 14436
+  },
+  "contextSwitches": {
+    "voluntary": 12,
+    "involuntary": 613
+  },
+  "worstCallbackAtSeconds": 1.670666666666667,
+  "overDeadlineAtSeconds": [
+    0.725333333333333,
+    1.668,
+    1.668666666666667,
+    1.669333333333333,
+    1.67,
+    1.670666666666667,
+    1.675333333333333,
+    1.688,
+    2.028,
+    3.006
+  ],
+  "systemCpuPercentAllCores": 40.563380281690144,
+  "deadlineClassification": {
+    "cpuBound": 10,
+    "preempted": 0,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 9,
+    "maxThreadCpuUs": 3623.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "aiSideThread": {
+    "ticks": 11,
+    "meanUs": 295.163363636363613,
+    "maxUs": 406.925000000000011
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

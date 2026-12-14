@@ -1,5 +1,8 @@
 # Project handoff
 
+[Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
+
+
 Pulse Studio is a native C++17 JUCE DAW. Continue on `release-candidate`, the consolidated branch that integrates `corrective-audit` → `lean-ui-perf` (PR #2) → `backend-foundations` (PR #3) → `plugin-automation-isolation` (PR #4) → `show-readiness` (PR #5) → `online-update` (PR #6, merged 2026-12-08) → `rc2` (release candidate 2, merged 2026-12-08). PR #1 (`feature/pulse-studio-v0.2-alpha` → `main`) is the older v0.2 alpha line and is not part of this integration. Development branches are kept until the integration is verified. The original audited starting point was `0d28fb1806ed113b2662c7edf62a19c69cf7f90d`.
 
 **Release-candidate freeze (from 2026-12-08).** `release-candidate` holds 0.29.0-rc2. Only fixes for defects found in hardware or operator acceptance, signing and release documentation go in; no new features. The current checkpoint, CI run and installer hashes are in [development status](DEVELOPMENT_STATUS.md), section *Release candidate 0.29.0 rc2*. rc1 (`198fd41`, run 48011772762) and 0.28.0 are the rollback packages.

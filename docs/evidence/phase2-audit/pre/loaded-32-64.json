@@ -1,0 +1,84 @@
+{
+  "config": {
+    "channels": 32,
+    "block": 64,
+    "rate": 48000.0,
+    "seconds": 4.0,
+    "pluginsPerChannel": 1,
+    "sandboxed": false,
+    "aiAutoMix": true,
+    "broadcastMix": true,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 4
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T13:52:11.437-06:00",
+  "callbacks": 3000,
+  "audioSeconds": 4.0,
+  "wallSeconds": 0.515402712,
+  "realtimeFactor": 7.760921521887529,
+  "callbackPercentOfDeadline": {
+    "mean": 10.378423675000002,
+    "p50": 8.07225,
+    "p95": 17.723400000000002,
+    "p99": 42.6327,
+    "p99_9": 127.536975000000012,
+    "max": 192.60329999999999,
+    "overDeadline": 12,
+    "overHalfDeadline": 29
+  },
+  "processCpuPercentOfAudioTime": 12.9293,
+  "residentMemory": {
+    "afterWarmupKb": 13340,
+    "endKb": 13552,
+    "growthKb": 212,
+    "peakKb": 13212
+  },
+  "contextSwitches": {
+    "voluntary": 9,
+    "involuntary": 6
+  },
+  "worstCallbackAtSeconds": 0.597333333333333,
+  "overDeadlineAtSeconds": [
+    0.336,
+    0.337333333333333,
+    0.338666666666667,
+    0.597333333333333,
+    0.770666666666667,
+    0.772,
+    0.773333333333333,
+    0.793333333333333,
+    1.0,
+    1.010666666666667,
+    1.856,
+    2.44
+  ],
+  "systemCpuPercentAllCores": 21.235521235521237,
+  "deadlineClassification": {
+    "cpuBound": 11,
+    "preempted": 0,
+    "mixed": 0,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 5,
+    "maxThreadCpuUs": 2563.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "aiSideThread": {
+    "ticks": 8,
+    "meanUs": 240.005999999999972,
+    "maxUs": 327.918000000000006
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

@@ -1,0 +1,39 @@
+RUN testPhase2MainLatency
+phase2 latency (simulated) at 16 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 32 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 64 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 128 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 256 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 512 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+PASS testPhase2MainLatency
+RUN testPhase2MonitorLatency
+phase2 monitor (simulated): monitor 0 samples with Main delayed 1024; 0 samples with 2528 samples of Broadcast effects
+PASS testPhase2MonitorLatency
+RUN testPhase2Isolation
+PASS testPhase2Isolation
+RUN testPhase2PdcIsolation
+PASS testPhase2PdcIsolation
+RUN testPhase2SmallBuffers
+phase2 small buffers (simulated): 256 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 128 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 64 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 32 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 16 vs 512 samples, largest difference 0.00000000
+PASS testPhase2SmallBuffers
+RUN testPhase2CallbackDeadline
+PASS testPhase2CallbackDeadline
+RUN testPhase2AllocationSafety
+PASS testPhase2AllocationSafety
+RUN testPhase2Workload
+phase2 workload (simulated, unpaced VM): 64 ch @32, Main + Broadcast + 4 monitor mixes + AI: mean 331.9% p99 699.8% p99.9 4785.7% max 14053.7%, misses 3000 (cpu 3000, preempted 0), allocating blocks 0
+phase2 workload (simulated, unpaced VM): 128 ch @32, Main + Broadcast + 4 monitor mixes: mean 573.4% p99 1658.2% p99.9 5750.7% max 5919.0%, misses 1500 (cpu 1500, preempted 0), allocating blocks 0
+PASS testPhase2Workload
+RUN testPhase2ChannelEdits
+PASS testPhase2ChannelEdits
+RUN testPhase2DeviceRecovery
+PASS testPhase2DeviceRecovery
+RUN testPhase2LatencyReport
+phase2 round trip (simulated 300-sample loopback): Measured round trip: 300 samples (6.25 ms), confidence 20.3.
+PASS testPhase2LatencyReport
+RUN testPhase2MonitorPanel
+PASS testPhase2MonitorPanel
