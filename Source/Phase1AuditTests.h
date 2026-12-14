@@ -447,4 +447,346 @@ inline bool testPhase1Latency() {
     return fail(__LINE__);
   return true;
 }
+
+// ---- P1-AUD-06: structural edits while the audio driver stalls ----
+// The test can be built against the pre-correction engine (bcfb7ca) by defining PULSE_P1AUD06_OLD_ENGINE above the
+// include: testPhase1StructuralStall then uses only the old public API and reproduces the unsafe 400 ms fallback
+// (the edit ran on the message thread while a callback was still inside the mixer).
+namespace p1audit {
+// An insert that can hold the audio callback inside a block: stallMs once (a driver / plug-in stall), or dwellUs on
+// every block (to widen the window in which a concurrent edit would be seen). probe() reads the engine's channel list
+// from inside the callback; a different value before and after the wait means the list changed while a callback was
+// running, which is exactly what must never happen.
+class StallEffect final : public routetest::TestEffect {
+public:
+  std::function<int()> probe;
+  std::atomic<int> stallMs{0}, dwellUs{0}, before{-1}, after{-1}, stalls{0}, torn{0};
+  std::atomic<bool> inside{false};
+  StallEffect() : TestEffect(BusesProperties().withInput("In", juce::AudioChannelSet::stereo()).withOutput("Out", juce::AudioChannelSet::stereo())) {}
+  const juce::String getName() const override { return "Test stall"; }
+  void processBlock(juce::AudioBuffer<float> &, juce::MidiBuffer &) override {
+    const int ms = stallMs.exchange(0), dwell = dwellUs.load();
+    if (ms <= 0 && dwell <= 0)
+      return;
+    const int b = probe ? probe() : -1;
+    if (ms > 0) {
+      before = b;
+      inside = true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    } else
+      std::this_thread::sleep_for(std::chrono::microseconds(dwell));
+    const int a = probe ? probe() : -1;
+    if (a != b)
+      ++torn;
+    if (ms > 0) {
+      after = a;
+      inside = false;
+      ++stalls;
+    }
+  }
+  void fillInPluginDescription(juce::PluginDescription &d) const override {
+    d.name = getName();
+    d.pluginFormatName = "Synthetic Routing Test";
+    d.fileOrIdentifier = "pulse-test-stall";
+    d.uniqueId = 86;
+    d.numInputChannels = 2;
+    d.numOutputChannels = 2;
+  }
+};
+// The driver's callback thread: calls the bench every ~2 ms. paused = the driver stops calling (a stall outside the
+// callback); idle confirms no callback is in progress.
+struct DriverThread {
+  Bench &b;
+  std::atomic<bool> quit{false}, paused{false}, idle{false};
+  std::atomic<long> blocks{0}, allocations{0};
+  std::thread t;
+  explicit DriverThread(Bench &bench) : b(bench), t([this] { loop(); }) {}
+  ~DriverThread() {
+    quit = true;
+    t.join();
+  }
+  void loop() {
+    while (!quit.load()) {
+      if (paused.load()) {
+        idle = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        continue;
+      }
+      idle = false;
+      {
+        allocprobe::Scope probe;
+        b.run();
+        allocations += probe.count();
+      }
+      ++blocks;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  }
+  void pause() {
+    paused = true;
+    idle = false;
+    while (!idle.load())
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  bool waitBlocks(long n) {
+    const long target = blocks.load() + n;
+    for (int k = 0; k < 4000 && blocks.load() < target; ++k)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return blocks.load() >= target;
+  }
+};
+inline bool waitUntil(const std::function<bool()> &ready, int ms) {
+  for (int k = 0; k < ms; ++k) {
+    if (ready())
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return ready();
+}
+inline double nowMs() { return juce::Time::getMillisecondCounterHiRes(); }
+inline bool audible(const Bench &b, int o) {
+  float p = 0.f;
+  for (int i = 0; i < routetest::block; ++i) {
+    const float x = b.out.getSample(o, i);
+    if (!std::isfinite(x))
+      return false;
+    p = std::max(p, std::abs(x));
+  }
+  return p > 1.0e-4f;
+}
+inline StallEffect *addStall(Engine &e) {
+  auto stall = std::make_unique<StallEffect>();
+  auto *raw = stall.get();
+  raw->probe = [&e] { return e.channelCount(); };
+  put(e.channelInserts[0], 0, std::move(stall));
+  return raw;
+}
+} // namespace p1audit
+
+// testPhase1StructuralStall - the callback is stuck inside a block for 700 ms (longer than the 400 ms hand-off) while
+// a Main channel is added, then while one is removed. The channel list must not change while that callback runs.
+// Run twice: as in the app (audio started, the edit is posted to the audio thread and, before the correction, run on the
+// message thread after 400 ms) and with the device just reported stopped while its last callback is still running
+// (before the correction the edit ran at once). Before the correction both overlapped the running callback.
+inline bool testPhase1StructuralStall() {
+  using namespace p1audit;
+  auto fail = [](int line) { return testFailure(__FILE__, line); };
+  bool ok = true;
+  for (const bool appStarted : {true, false}) {
+    auto b = newProjectBench();
+    if (!b->ready)
+      return fail(__LINE__);
+    Engine &e = b->e;
+    e.started = appStarted;   // as after startAudio(): edits go through the block-boundary hand-off
+    auto *stall = addStall(e);
+    b->run(4);
+    const int start = e.channelCount();
+    bool added = false, removed = false;
+    int addBefore = -1, addAfter = -1, removeBefore = -1, removeAfter = -1;
+    double addMs = 0, removeMs = 0;
+    {
+      DriverThread driver(*b);
+      if (!driver.waitBlocks(8))
+        return fail(__LINE__);
+      stall->stallMs = 700;
+      if (!waitUntil([&] { return stall->inside.load(); }, 2000))
+        return fail(__LINE__);
+      double t0 = nowMs();
+      added = e.addChannel();
+      addMs = nowMs() - t0;
+      waitUntil([&] { return stall->stalls.load() >= 1; }, 3000);
+      addBefore = stall->before.load();
+      addAfter = stall->after.load();
+      driver.waitBlocks(8);
+      stall->stallMs = 700;
+      if (!waitUntil([&] { return stall->inside.load(); }, 2000))
+        return fail(__LINE__);
+      t0 = nowMs();
+      removed = e.removeChannel(e.channelCount() - 1);
+      removeMs = nowMs() - t0;
+      waitUntil([&] { return stall->stalls.load() >= 2; }, 3000);
+      removeBefore = stall->before.load();
+      removeAfter = stall->after.load();
+      driver.waitBlocks(8);
+    }
+    e.started = false;
+    testLogLine("audit P1-AUD-06 stall (" + juce::String(appStarted ? "audio started, 400 ms hand-off path" : "device reported stopped, last callback still running") +
+                "): callback stuck 700 ms; addChannel " + (added ? "applied" : "refused") + " after " + juce::String(addMs, 0) + " ms, channel list inside the stuck callback " +
+                juce::String(addBefore) + " -> " + juce::String(addAfter) + "; removeChannel " + (removed ? "applied" : "refused") + " after " + juce::String(removeMs, 0) +
+                " ms, " + juce::String(removeBefore) + " -> " + juce::String(removeAfter) + "; edits overlapping a callback: " + juce::String(stall->torn.load()));
+    if (stall->torn.load() != 0 || addBefore != addAfter || removeBefore != removeAfter)
+      ok = fail(__LINE__);   // a structural edit ran while the audio callback was inside the mixer
+    else if (!added || !removed || e.channelCount() != start)
+      ok = fail(__LINE__);
+  }
+  return ok;
+}
+
+// testPhase1StructuralRecovery - the rest of P1-AUD-06: a callback stuck past the 2 s give-up (edits refused with an
+// accurate message, nothing changed, edits work again after recovery); a callback arriving while an edit holds the
+// gate (one silent block, nothing read, no allocation); the driver stopping and resuming around the 400 ms hand-off
+// while Main channels are added and deleted (Auto Sync counterparts, Broadcast-only channels, Main and Broadcast
+// audio, no callback restart).
+inline bool testPhase1StructuralRecovery() {
+#if defined(PULSE_P1AUD06_OLD_ENGINE)
+  testLogLine("audit P1-AUD-06 recovery: skipped (built against the pre-correction engine)");
+  return true;
+#else
+  using namespace p1audit;
+  auto fail = [](int line) { return testFailure(__FILE__, line); };
+  auto b = newProjectBench();
+  if (!b->ready)
+    return fail(__LINE__);
+  Engine &e = b->e;
+  e.started = true;   // as in the app after startAudio()
+  struct Stop {
+    Engine &e;
+    ~Stop() { e.started = false; }
+  } stop{e};
+  auto *stall = addStall(e);
+  b->run(4);
+  auto *device = e.devices.getCurrentAudioDevice();
+  const auto stops = e.deviceStopSerial.load();
+  const int start = e.channelCount(), startBroadcast = e.broadcastChannelCount();
+  juce::String addError, removeError, insertError;
+  double refusedMs = 0;
+  bool addRefused = false, removeRefused = false, insertRefused = false, keptCounterpart = false, editingCleared = false;
+  {
+    DriverThread driver(*b);
+    if (!driver.waitBlocks(8))
+      return fail(__LINE__);
+    // 1. Stuck past the give-up: add refused, nothing changed.
+    stall->stallMs = 2400;
+    if (!waitUntil([&] { return stall->inside.load(); }, 2000))
+      return fail(__LINE__);
+    const double t0 = nowMs();
+    addRefused = !e.addChannel();
+    refusedMs = nowMs() - t0;
+    addError = e.structuralEditError;
+    addRefused &= e.channelCount() == start && e.broadcastChannelCount() == startBroadcast;
+    waitUntil([&] { return stall->stalls.load() >= 1; }, 4000);
+    driver.waitBlocks(8);
+    // 2. Delete refused: the Main channel and its Broadcast counterpart are untouched.
+    stall->stallMs = 2400;
+    if (!waitUntil([&] { return stall->inside.load(); }, 2000))
+      return fail(__LINE__);
+    const int last = e.channelCount() - 1;
+    removeRefused = !e.removeChannel(last);
+    removeError = e.structuralEditError;
+    removeRefused &= e.channelCount() == start && !e.ch[last].removing.load();
+    keptCounterpart = e.broadcastVisible(last);
+    waitUntil([&] { return stall->stalls.load() >= 2; }, 4000);
+    driver.waitBlocks(8);
+    // 3. Insert reorder on bus 1 refused; the rack is back in the signal path.
+    stall->stallMs = 2400;
+    if (!waitUntil([&] { return stall->inside.load(); }, 2000))
+      return fail(__LINE__);
+    const int busRack = e.channelCount();
+    insertRefused = !e.reorderInsert(busRack, 0, 1);
+    insertError = e.structuralEditError;
+    editingCleared = !e.busInserts[0].editing.load();
+    waitUntil([&] { return stall->stalls.load() >= 3; }, 4000);
+    driver.waitBlocks(8);
+  }
+  testLogLine("audit P1-AUD-06 give-up: callback stuck 2400 ms; addChannel " + juce::String(addRefused ? "refused" : "APPLIED") + " after " + juce::String(refusedMs, 0) +
+              " ms (\"" + addError + "\"); removeChannel " + (removeRefused ? "refused" : "APPLIED") + ", counterpart " + (keptCounterpart ? "kept" : "LOST") +
+              "; reorderInsert " + (insertRefused ? "refused" : "APPLIED") + ", rack " + (editingCleared ? "back in path" : "STILL BYPASSED"));
+  if (!addRefused || !removeRefused || !insertRefused || !keptCounterpart || !editingCleared)
+    return fail(__LINE__);
+  if (refusedMs < Engine::blockOpGiveUpMs - 50 || refusedMs > Engine::blockOpGiveUpMs + 500)
+    return fail(__LINE__);
+  if (!addError.contains("not responding") || !addError.contains("Nothing was changed") || !removeError.contains("not responding") || !insertError.contains("not responding"))
+    return fail(__LINE__);
+
+  // 4. A callback that arrives while an edit holds the gate outputs one silent block, reads nothing, allocates nothing.
+  {
+    const auto gatedBefore = e.gatedBlocks.load();
+    e.callbackGate = true;
+    for (int o = 0; o < routetest::outs; ++o)
+      for (int i = 0; i < routetest::block; ++i)
+        b->out.setSample(o, i, .5f);
+    juce::AudioIODeviceCallbackContext ctx{};
+    long allocations = 0;
+    {
+      allocprobe::Scope probe;
+      e.audioDeviceIOCallbackWithContext(b->ip.data(), routetest::ins, b->op.data(), routetest::outs, routetest::block, ctx);
+      allocations = probe.count();
+    }
+    bool silent = true;
+    for (int o = 0; o < routetest::outs; ++o)
+      silent &= b->silent(o);
+    const bool counted = e.gatedBlocks.load() == gatedBefore + 1, stillHeld = e.callbackGate.load();
+    e.callbackGate = false;
+    b->run(2);
+    const bool resumed = audible(*b, 0) && audible(*b, 2);
+    testLogLine("audit P1-AUD-06 gate: callback during an edit -> " + juce::String(silent ? "silent block" : "OUTPUT WRITTEN") + ", " + juce::String(allocations) +
+                " allocations, gate " + (stillHeld ? "left with the editor" : "TAKEN") + ", next blocks " + (resumed ? "Main and Broadcast audible" : "SILENT"));
+    if (!silent || allocations != 0 || !counted || !stillHeld || !resumed)
+      return fail(__LINE__);
+  }
+
+  // 5. The driver stops calling and resumes around the hand-off (380..875 ms) while Main channels are added and deleted
+  //    and Broadcast-only channels come and go. Every edit applies once, never under a running callback.
+  stall->dwellUs = 1500;
+  int applied = 0, counterparts = 0, broadcastOnly = 0;
+  long driverAllocations = 0;
+  bool countsRight = true;
+  {
+    DriverThread driver(*b);
+    if (!driver.waitBlocks(8))
+      return fail(__LINE__);
+    for (int k = 0; k < 12; ++k) {
+      driver.pause();
+      const int delay = 380 + 45 * k;
+      std::thread resume([&driver, delay] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+        driver.paused = false;
+      });
+      const int count = e.channelCount();
+      if (k % 2 == 0) {
+        if (e.addChannel()) {
+          ++applied;
+          const int m = e.channelCount() - 1;
+          if (e.broadcastVisible(m) && !e.ch[m].broadcastMute.load() && std::abs(e.ch[m].broadcastGain.load() - e.broadcastSync.newGain) < 1.0e-6f)
+            ++counterparts;
+          e.patchChannel(m, k % routetest::ins, -1);
+          countsRight &= e.channelCount() == count + 1;
+        }
+      } else {
+        if (e.removeChannel(e.channelCount() - 1)) {
+          ++applied;
+          countsRight &= e.channelCount() == count - 1;
+        }
+      }
+      const int bc = e.addBroadcastChannel("Stall " + juce::String(k));
+      if (bc >= 0) {
+        e.broadcastChannel(bc).broadcastSource = k % routetest::ins;
+        ++broadcastOnly;
+      }
+      e.serviceBroadcastInventory();
+      resume.join();
+      driver.waitBlocks(4);
+      if (bc >= 0)
+        e.removeBroadcastChannel(bc);
+      e.serviceBroadcastInventory();
+    }
+    driver.waitBlocks(16);
+    driverAllocations = driver.allocations.load();
+  }
+  stall->dwellUs = 0;
+  for (int k = 0; k < 200; ++k)
+    e.serviceBroadcastInventory(), b->run();
+  const bool mainOn = audible(*b, 0) && audible(*b, 1), broadcastOn = audible(*b, 2) && audible(*b, 3);
+  const bool sameDevice = e.devices.getCurrentAudioDevice() == device && device->isPlaying() && e.deviceStopSerial.load() == stops;
+  testLogLine("audit P1-AUD-06 recovery: 12 driver stops resumed at 380..875 ms during Main add/delete; " + juce::String(applied) + "/12 applied, " +
+              juce::String(counterparts) + "/6 Auto Sync counterparts unmuted at -12 dB, " + juce::String(broadcastOnly) + " Broadcast-only channels, edits overlapping a callback: " +
+              juce::String(stall->torn.load()) + ", gated blocks " + juce::String((juce::int64)e.gatedBlocks.load()) + ", audio-thread allocations " + juce::String(driverAllocations) +
+              ", Main " + (mainOn ? "audible" : "SILENT") + ", Broadcast " + (broadcastOn ? "audible" : "SILENT") + ", callback " + (sameDevice ? "never restarted" : "RESTARTED"));
+  if (applied != 12 || counterparts != 6 || broadcastOnly != 12 || !countsRight || e.channelCount() != start)
+    return fail(__LINE__);
+  if (stall->torn.load() != 0 || driverAllocations != 0 || !mainOn || !broadcastOn || !sameDevice)
+    return fail(__LINE__);
+  return true;
+#endif
+}
 } // namespace pulse

@@ -426,18 +426,36 @@ public:
  std::atomic<int> blockOpState{0};std::function<void()> blockOp;   // 0 idle, 1 posted, 2 running, 3 done
  std::atomic<std::uint64_t> structuralEdits{0};
  bool audioCallbackRunning(){auto* d=devices.getCurrentAudioDevice();return started&&d&&d->isPlaying();}
- void runAtBlockBoundary(std::function<void()> op){
-  ++structuralEdits;
-  if(!audioCallbackRunning()){op();return;}
+ // Phase 1 audit (P1-AUD-06): a structural edit never overlaps a callback. callbackGate is held by the audio callback for
+ // its whole block and by the message thread while it applies an edit the audio thread did not pick up. Before, after a
+ // 400 ms wait the message thread ran the edit unguarded, so a driver that resumed (or a callback stuck in a plug-in)
+ // could read the channel list while it changed. Now: the audio thread runs the edit at its next block as before; after
+ // blockOpHandOffMs the edit is withdrawn and applied under the gate (a callback arriving then outputs one silent block
+ // instead of reading half-made state); if the gate stays held (callback stuck in one block) for blockOpGiveUpMs the edit
+ // is refused, nothing is changed, and structuralEditError says why. Returns true when the edit was applied.
+ std::atomic<bool> callbackGate{false};std::atomic<std::uint64_t> gatedBlocks{0};String structuralEditError;   // structuralEditError: message thread
+ static constexpr double blockOpHandOffMs=400.0,blockOpGiveUpMs=2000.0;
+ static String driverNotRespondingMessage(){return "The audio driver is not responding (the audio callback has been busy for over 2 seconds). Nothing was changed; try again when audio is running normally.";}
+ bool acquireCallbackGate(double deadlineMs){for(;;){bool expected=false;if(callbackGate.compare_exchange_strong(expected,true,std::memory_order_acquire))return true;if(Time::getMillisecondCounterHiRes()>deadlineMs)return false;Thread::sleep(1);}}
+ bool runAtBlockBoundary(std::function<void()> op){
+  ++structuralEdits;structuralEditError.clear();
+  const double start=Time::getMillisecondCounterHiRes();
+  if(!audioCallbackRunning()){   // stopped device: a last callback may still be finishing, so take the gate too
+   if(!acquireCallbackGate(start+blockOpGiveUpMs)){structuralEditError=driverNotRespondingMessage();return false;}
+   op();callbackGate.store(false,std::memory_order_release);return true;}
   blockOp=std::move(op);blockOpState.store(1,std::memory_order_seq_cst);
-  const double deadline=Time::getMillisecondCounterHiRes()+400.0;
+  bool applied=true;
   for(;;){
    const int st=blockOpState.load(std::memory_order_seq_cst);
-   if(st==3)break;
-   if(st==1&&Time::getMillisecondCounterHiRes()>deadline){int expected=1;if(blockOpState.compare_exchange_strong(expected,0,std::memory_order_seq_cst)){blockOp();break;}}
+   if(st==3)break;   // the audio thread ran it at a block boundary
+   if(st==1&&Time::getMillisecondCounterHiRes()>start+blockOpHandOffMs){int expected=1;
+    if(blockOpState.compare_exchange_strong(expected,0,std::memory_order_seq_cst)){   // withdrawn: the audio thread can no longer take it
+     if(acquireCallbackGate(start+blockOpGiveUpMs)){blockOp();callbackGate.store(false,std::memory_order_release);}
+     else{applied=false;structuralEditError=driverNotRespondingMessage();}
+     break;}}
    Thread::sleep(1);
   }
-  blockOpState.store(0,std::memory_order_seq_cst);blockOp=nullptr;}
+  blockOpState.store(0,std::memory_order_seq_cst);blockOp=nullptr;return applied;}
  void runPendingBlockOp()noexcept{int expected=1;if(blockOpState.compare_exchange_strong(expected,2,std::memory_order_seq_cst)){blockOp();blockOpState.store(3,std::memory_order_seq_cst);}}
  void reserveMixerCapacity(){ch.reserve(pulse::mixerChannelCapacity);channelInserts.reserve(pulse::mixerChannelCapacity);channelDelay.reserve(pulse::mixerChannelCapacity);channelGroup.reserve(pulse::mixerChannelCapacity);}
  // Structural edits (channels, inserts) need no audio stop. Recording and arrangement playback still hold them, so a
@@ -455,8 +473,8 @@ public:
    const bool on=compensated.load();
    for(int source:sources){auto c=std::make_unique<Channel>();c->source=source;made.push_back(std::move(c));auto r=std::make_unique<pulse::InsertRack>();r->prepareAlignment(on);if(const auto prep=pluginPreparation();prep.connected)r->prepareBuffers(prep.sampleRate,prep.blockSize);else r->prepareKeyAlignment();racks.push_back(std::move(r));}
   }catch(const std::bad_alloc&){return false;}
-  runAtBlockBoundary([&]{for(size_t k=0;k<made.size();++k){ch.adopt(std::move(made[k]));channelInserts.adopt(std::move(racks[k]));}
-   if(compensated.load()){channelDelay.resize((size_t)channelCount(),0);channelGroup.resize((size_t)channelCount(),0);}});
+  if(!runAtBlockBoundary([&]{for(size_t k=0;k<made.size();++k){ch.adopt(std::move(made[k]));channelInserts.adopt(std::move(racks[k]));}
+   if(compensated.load()){channelDelay.resize((size_t)channelCount(),0);channelGroup.resize((size_t)channelCount(),0);}}))return false;   // refused: the prepared channels are freed here
   mainChannelsAdded(old);
   return true;
  }
@@ -465,13 +483,16 @@ public:
  // boundary and is freed here. Its Broadcast counterpart follows the inventory rules (BroadcastInventory.h).
  bool removeChannel(int i){
   if(i<0||i>=channelCount()||!canEditInserts())return false;
+  if(!runAtBlockBoundary([]{}))return false;   // P1-AUD-06: confirm the callback is not stuck before changing anything
+  const bool hadCounterpart=broadcastVisible(i),keptCounterpart=hadCounterpart&&broadcastSync.keepOnMainDelete;
   ch[i].removing=true;mainChannelRemoving(i);
   if(audioCallbackRunning())Thread::sleep(60);
   std::unique_ptr<Channel> gone;std::unique_ptr<pulse::InsertRack> goneRack;
   const int cue=cueTarget.load();
-  runAtBlockBoundary([&]{goneRack=channelInserts.take(i);gone=ch.take(i);
+  const bool applied=runAtBlockBoundary([&]{goneRack=channelInserts.take(i);gone=ch.take(i);
    if(channelDelay.size()>(size_t)i)channelDelay.erase(channelDelay.begin()+i);if(channelGroup.size()>(size_t)i)channelGroup.erase(channelGroup.begin()+i);
    if(cue==i||cue==cueMainChannelBase+i)cueTarget=-1;else if(cue>i&&cue<cueBusBase)cueTarget=cue-1;else if(cue>cueMainChannelBase+i&&cue<cueMainBusBase)cueTarget=cue-1;});
+  if(!applied){ch[i].removing=false;structuralEditError=String("The audio driver stopped responding while the channel was being deleted (the audio callback has been busy for over 2 seconds). The Main channel was kept")+(keptCounterpart?"; its Broadcast channel now stands on its own.":hadCounterpart?"; its Broadcast channel was taken out of Broadcast.":".")+" Try again when audio is running normally.";return false;}
   if(goneRack)goneRack->release();
   return true;}
  std::atomic<bool> compensated{false},alignmentFault{false};std::atomic<int> alignmentSamples{0};
@@ -1037,8 +1058,8 @@ public:
   if(auto error=checkHardwareInsertPorts(sendFirst,returnFirst);error.isNotEmpty())return error;
   if(rack!=rackCount()){int other=0;for(const auto& x:rackAt(rack).slots)if(x.plugin)other+=std::max(0,x.plugin->getLatencySamples());if(latencySamples>pulse::maxRackLatency-other)return "Effect chain latency exceeds the 4096-sample per-rack budget.";}
   auto insert=std::make_unique<pulse::hwinsert::ExternalInsert>(deviceIo,sendFirst,returnFirst,latencySamples);insert->portsConfirmed=true;
-  editInsertGraph(rack,[&]{auto& chain=rackAt(rack);auto& target=chain.slots[(size_t)slot];target.plugin=std::move(insert);target.bypass=false;target.fault=pulse::faultNone;target.keyChannels=0;target.keySource=-1;
-   chain.renderFailed=false;chain.visibleSlots=std::max(chain.visibleSlots,slot+1);});
+  if(!editInsertGraph(rack,[&]{auto& chain=rackAt(rack);auto& target=chain.slots[(size_t)slot];target.plugin=std::move(insert);target.bypass=false;target.fault=pulse::faultNone;target.keyChannels=0;target.keySource=-1;
+   chain.renderFailed=false;chain.visibleSlots=std::max(chain.visibleSlots,slot+1);}))return structuralEditError;
   return {};}
  String setBusOutput(int bus,int target){
   if(!canEditRouting())return routingLockedMessage();
@@ -1068,9 +1089,9 @@ public:
   auto& s=rackAt(rack).slots[(size_t)slot];if(!s.plugin)return "Load an effect in this slot first.";
   if(s.keyChannels==0&&input>=0){
    if(!pulse::supportsSidechain(*s.plugin))return s.plugin->getName()+" has no sidechain input.";
-   String error;editInsertGraph(rack,[&]{s.plugin->releaseResources();const int k=pulse::configureInsertLayout(*s.plugin,true);
+   String error;if(!editInsertGraph(rack,[&]{s.plugin->releaseResources();const int k=pulse::configureInsertLayout(*s.plugin,true);
     if(k<=0){pulse::configureInsertLayout(*s.plugin,false);error=s.plugin->getName()+" refused a sidechain layout.";}else s.keyChannels=k;
-    if(const auto prep=pluginPreparation();prep.connected)rackAt(rack).prepare(prep.sampleRate,prep.blockSize);});
+    if(const auto prep=pluginPreparation();prep.connected)rackAt(rack).prepare(prep.sampleRate,prep.blockSize);}))return structuralEditError;
    if(error.isNotEmpty())return error;}
   s.keySource=input;return {};}
  // Channel input patch with feedback protection (left / right: physical or virtual inputs, -1 = none).
@@ -1612,6 +1633,8 @@ public:
  // Adds the live instrument's output as virtual inputs (LiveInstrument::inputIndex, +1)
  // when one is loaded; hardware-only paths (recorders) still see the device inputs.
  void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext& context) override {
+  if(callbackGate.exchange(true,std::memory_order_acquire)){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);gatedBlocks.fetch_add(1,std::memory_order_relaxed);return;}   /* P1-AUD-06: a structural edit is being applied; one silent block, nothing read */
+  struct GateScope{std::atomic<bool>& g;~GateScope(){g.store(false,std::memory_order_release);}} gateScope{callbackGate};
   deviceIn=in;deviceInputs=ni; // packed, as delivered: the multitrack recorder writes every enabled input in order
   // Expand to physical order so routes keep their hardware channel whatever else is enabled.
   if(!inputMap.identity&&ni==inputMap.active&&(int)physicalIn.size()>=inputMap.span){for(int p=0;p<inputMap.span;++p){const int c=inputMap.compactOf[(size_t)p];physicalIn[(size_t)p]=in&&c>=0?in[c]:nullptr;}in=physicalIn.data();ni=inputMap.span;}
@@ -1815,27 +1838,28 @@ public:
  // Phase 12: inserts change while audio runs. The rack is taken out of the signal path (dry pass-through, latency held)
  // from the next block on, edited here, the changed effects are prepared at the running rate, and the rack goes back
  // in. Only that rack is affected; the callback is never detached and other channels stay sample-identical.
- template<class Operation> void editInsertGraph(int rack,Operation&& operate){
+ template<class Operation> bool editInsertGraph(int rack,Operation&& operate){
   if(isTimelineRack(rack)){
    SuspendTimeline pause(*this);
    operate();
-   return;
+   return true;
   }
   auto& chain=rackAt(rack);
   std::array<const AudioPluginInstance*,pulse::insertsPerRack> before{};for(int i=0;i<pulse::insertsPerRack;++i)before[(size_t)i]=chain.slots[(size_t)i].plugin.get();
   chain.editLatency.store(std::max(0,chain.latency(true)));chain.editing.store(true,std::memory_order_seq_cst);
-  runAtBlockBoundary([]{});   // any block that was inside this rack has finished
+  if(!runAtBlockBoundary([]{})){chain.editing.store(false,std::memory_order_seq_cst);return false;}   // any block that was inside this rack has finished (P1-AUD-06: refused if one is stuck there)
   operate();
   if(const auto prep=pluginPreparation();prep.connected){
    for(int i=0;i<pulse::insertsPerRack;++i){auto& s=chain.slots[(size_t)i];if(s.plugin&&s.plugin.get()!=before[(size_t)i])try{s.plugin->prepareToPlay(prep.sampleRate,prep.blockSize);}catch(...){s.bypass=true;}}
    chain.prepareBuffers(prep.sampleRate,prep.blockSize);}
   else chain.prepareKeyAlignment();
   chain.editing.store(false,std::memory_order_seq_cst);
+  return true;
  }
  bool reorderInsert(int rack,int from,int to){
   if(rack<0||rack>lastRackIndex()||from<0||from>=pulse::insertsPerRack
      ||to<0||to>=pulse::insertsPerRack||!canEditInserts()||(isTimelineRack(rack)&&clipLoop))return false;
-  editInsertGraph(rack,[&]{
+  return editInsertGraph(rack,[&]{
    auto& chain=rackAt(rack);
    auto& slots=chain.slots;
    std::swap(slots[from].plugin,slots[to].plugin);
@@ -1846,7 +1870,6 @@ public:
    const int key=slots[from].keySource.load();slots[from].keySource=slots[to].keySource.load();slots[to].keySource=key;
    chain.visibleSlots=std::max(chain.visibleSlots,to+1);
   });
-  return true;
  }
  // sandboxed: host the effect in a helper process (see PluginSandbox.h). Arrangement track racks use the
  // read-ahead wait policy (they render ahead of playback), live racks the real-time one.
@@ -1873,12 +1896,12 @@ public:
   }
   }catch(...){return "The effect reported an error while loading or preparing.";}
   if(!canEditInserts())return "Transport or live state changed. Stop audio first.";
-  editInsertGraph(rack,[&]{
+  if(!editInsertGraph(rack,[&]{
    auto& chain=rackAt(rack);
    auto& target=chain.slots[slot];target.plugin=std::move(instance);target.bypass=false;target.fault=pulse::faultNone;target.keyChannels=std::max(0,keyChannels);target.keySource=-1;
    chain.renderFailed=false;
    chain.visibleSlots=std::max(chain.visibleSlots,slot+1);
-  });
+  }))return structuralEditError;
   return {};
  }
  String changeInsert(int rack,int slot,const File& file){
