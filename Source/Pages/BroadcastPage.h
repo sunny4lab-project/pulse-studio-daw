@@ -1,5 +1,6 @@
 #pragma once
 #include "OutputTargetPicker.h"
+#include "../UI/SourceMenu.h"
 #include "BroadcastProgramMaster.h"
 #include "BroadcastFlow.h"
 #include "AutomationLaneEditor.h"
@@ -133,14 +134,27 @@ class BroadcastPage : public juce::Component {
   juce::String routeText()const{return sourceText()+juce::String::fromUTF8(" \xe2\x86\x92 ")+busTitle(engine.broadcastChannel(index).broadcastBus.load());}
   juce::Rectangle<int> sourceChip;
   // Source, mono / stereo and bus in one compact menu; each choice goes through the existing selector logic.
+  // Phase 3: Mono / Stereo source list for the Broadcast channel (physical inputs; Main's shared signal stays first).
+  std::vector<pulse::layout::Choice> bcChoices;
+  void buildBroadcastChoices(){auto& c=engine.broadcastChannel(index);bcChoices=engine.inputSourceChoices(c.broadcastSource.load(),c.broadcastRightSource.load());
+   bcChoices.erase(std::remove_if(bcChoices.begin(),bcChoices.end(),[](const pulse::layout::Choice& x){return x.section==pulse::layout::Section::instrument;}),bcChoices.end());}
+  void addBroadcastSources(juce::PopupMenu& m,juce::PopupMenu* advL,juce::PopupMenu* advR,bool idle){auto& c=engine.broadcastChannel(index);buildBroadcastChoices();
+   if(!engine.isIndependentBroadcast(index))m.addItem(40999,"Shared: Main processed",idle,c.broadcastSource.load()==-2);
+   pulse::srcui::addChoices(m,bcChoices,40000,c.broadcastSource.load(),c.broadcastRightSource.load(),idle);
+   if(advL&&advR){juce::PopupMenu adv;adv.addSubMenu("Left / mono input",*advL,idle);adv.addSubMenu("Right input",*advR,idle&&c.broadcastSource.load()>=0);m.addSubMenu("Advanced (custom pair)",adv,idle);}}
+  bool applyBroadcastChoice(int id){if(id==40999){if(engine.canEditInserts()&&!engine.isIndependentBroadcast(index)){engine.broadcastChannel(index).broadcastSource=-2;if(onChange)onChange("CH "+juce::String(index+1)+" input: Shared");}return true;}
+   if(id<40000||id>=40999)return false;const int k=id-40000;if(!engine.canEditInserts()||k>=(int)bcChoices.size())return true;auto& c=engine.broadcastChannel(index);const auto& ch=bcChoices[(size_t)k];
+   if(ch.right<0){c.broadcastRightSource=-1;c.broadcastSource=ch.left;}else{c.broadcastSource=ch.left;c.broadcastRightSource=ch.right;}
+   if(onChange)onChange("CH "+juce::String(index+1)+" input: "+ch.label);return true;}
   void showRouteMenu(){juce::PopupMenu m,src,right,bus;
    for(int k=0;k<input.getNumItems();++k){const int id=input.getItemId(k);src.addItem(1000+id,input.getItemText(k),input.isEnabled()&&input.isItemEnabled(id),input.getSelectedId()==id);}
    for(int k=0;k<rightInput.getNumItems();++k){const int id=rightInput.getItemId(k);right.addItem(3000+id,rightInput.getItemText(k),rightInput.isEnabled(),rightInput.getSelectedId()==id);}
    for(int k=0;k<destination.getNumItems();++k){const int id=destination.getItemId(k);bus.addItem(6000+id,destination.getItemText(k),destination.isEnabled(),destination.getSelectedId()==id);}
-   m.addSectionHeader(routeText());m.addSubMenu("Source (left / mono)",src,input.isEnabled());m.addSubMenu("Right input (stereo)",right,rightInput.isEnabled());m.addSubMenu("Bus",bus,destination.isEnabled());
+   m.addSectionHeader(routeText());addBroadcastSources(m,&src,&right,input.isEnabled());m.addSeparator();m.addSubMenu("Bus",bus,destination.isEnabled());
    if(!engine.canEditInserts())m.addItem(-1,"Stop recording or playback to change routing",false);
    juce::Component::SafePointer<ChannelRow> safe(this);
    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&routeLine),[safe](int id){if(!safe||id<=0)return;
+    if(safe->applyBroadcastChoice(id)){safe->refresh();return;}
     if(id>=6000)safe->destination.setSelectedId(id-6000,juce::sendNotificationSync);else if(id>=3000)safe->rightInput.setSelectedId(id-3000,juce::sendNotificationSync);else if(id>=1000)safe->input.setSelectedId(id-1000,juce::sendNotificationSync);
     safe->refresh();});}
   // Counterparts may carry their own Broadcast colour; Main's colour is never written from here.
@@ -214,12 +228,13 @@ class BroadcastPage : public juce::Component {
    m.addSeparator();m.addItem(20,"Rename...",renameAllowed());
    {juce::PopupMenu order;order.addItem(23,"Move left");order.addItem(24,"Move right");m.addSubMenu("Order",order,!(engine.broadcastSync.order&&engine.broadcastSyncedRow(index)));}
    if(engine.broadcastLinked(index)){m.addItem(21,"Unlink from Main (keep as Broadcast-only)");if(engine.broadcastSync.mode==pulse::bcinv::Mode::Selective)m.addItem(22,"Sync with Main",true,engine.ch[index].broadcastSynced.load());}
-   m.addItem(25,"Remove from Broadcast");m.addSeparator();if(!engine.isIndependentBroadcast(index))l.addItem(1000,"Shared: Main processed",idle,c.broadcastSource.load()==-2);else {m.addItem(6,"Effect sends");juce::PopupMenu roles;const char* labels[]={"General","Lead vocal","Speech","Backing vocals","Drums","Bass","Instrument"};for(int role=0;role<7;++role)roles.addItem(13001+role,labels[role],true,c.mixRole.load()==role+1);m.addSubMenu("Automation role",roles);}l.addItem(1001,"No input",idle,c.broadcastSource.load()==-1);r.addItem(6000,"Mono",idle,c.broadcastRightSource.load()<0);auto inputs=engine.activeChannelNames(true);for(int i=0;i<inputs.size()&&i<4096;++i){l.addItem(1002+i,inputs[i],idle,c.broadcastSource.load()==i);r.addItem(6001+i,inputs[i],idle,c.broadcastRightSource.load()==i);}m.addSubMenu("Broadcast input L",l,idle);m.addSubMenu("Broadcast input R",r,idle&&c.broadcastSource.load()>=0);if(engine.isIndependentBroadcast(index))appendTrackColours(colors,c,12000);
+   m.addItem(25,"Remove from Broadcast");m.addSeparator();if(!engine.isIndependentBroadcast(index))l.addItem(1000,"Shared: Main processed",idle,c.broadcastSource.load()==-2);else {m.addItem(6,"Effect sends");juce::PopupMenu roles;const char* labels[]={"General","Lead vocal","Speech","Backing vocals","Drums","Bass","Instrument"};for(int role=0;role<7;++role)roles.addItem(13001+role,labels[role],true,c.mixRole.load()==role+1);m.addSubMenu("Automation role",roles);}l.addItem(1001,"No input",idle,c.broadcastSource.load()==-1);r.addItem(6000,"Mono",idle,c.broadcastRightSource.load()<0);auto inputs=engine.activeChannelNames(true);for(int i=0;i<inputs.size()&&i<4096;++i){l.addItem(1002+i,inputs[i],idle,c.broadcastSource.load()==i);r.addItem(6001+i,inputs[i],idle,c.broadcastRightSource.load()==i);}{juce::PopupMenu srcMenu;addBroadcastSources(srcMenu,&l,&r,idle);m.addSubMenu("Broadcast input",srcMenu,idle);}if(engine.isIndependentBroadcast(index))appendTrackColours(colors,c,12000);
    else{const auto own=engine.ch[index].broadcastColour.load();const bool follows=engine.broadcastSyncedRow(index)&&engine.broadcastSync.colours;
     colors.addItem(14000,"Same as Main channel",!follows,own==0||follows);colors.addSeparator();
     static const char* colourNames[]={"Gold","Coral","Purple","Blue","Green","Orange","Crimson","Teal","Silver","Yellow","Pink","Sky Blue"};for(int k=0;k<pulse::channelPaletteSize;++k)colors.addItem(14001+k,k<12?colourNames[k]:"Colour",!follows,!follows&&own==(std::uint32_t)pulse::channelPalette[k]);}
    m.addSubMenu("Broadcast colour",colors);juce::Component::SafePointer<ChannelRow> safe(this);m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&title),[safe](int id){if(!safe||!id||safe->index>=safe->engine.broadcastChannelCount()||safe->identity!=&safe->engine.broadcastChannel(safe->index))return;auto& c=safe->engine.broadcastChannel(safe->index);
     if(id>=20&&id<=25){if(safe->onCommand)safe->onCommand(safe->index,id);return;}
+    if(safe->applyBroadcastChoice(id)){safe->refresh();return;}
     if(id>=14000&&id<=14000+pulse::channelPaletteSize&&safe->engine.broadcastLinked(safe->index)){safe->engine.ch[safe->index].broadcastColour=id==14000?0u:(std::uint32_t)pulse::channelPalette[id-14001];safe->refresh();return;}
     if(id==5){if(safe->onRemove)safe->onRemove(safe->index);return;}if(id==6){if(safe->onSends)safe->onSends(safe->index,safe->title.getScreenBounds());return;}if(id==7){if(safe->onClearAutomation)safe->onClearAutomation(safe->index);return;}if(id==8){if(safe->onEditAutomation)safe->onEditAutomation(safe->index);return;}if(id>=13001&&id<=13007&&safe->engine.isIndependentBroadcast(safe->index))c.mixRole=id-13000;else if(id==1)c.broadcastMute=!c.broadcastMute.load();else if(id==2){c.broadcastLock=!c.broadcastLock.load();safe->manualHold=false;}else if(id==3)c.broadcastPan=0.f;else if(id==4){safe->assistedUndo.reset();safe->anchor=juce::Decibels::decibelsToGain(-12.f);safe->setAutomatic(safe->anchor);}else if(id>=1000&&id<5098&&safe->engine.canEditInserts())c.broadcastSource=id-1002;else if(id>=6000&&id<10097&&safe->engine.canEditInserts()&&c.broadcastSource.load()>=0)c.broadcastRightSource=id-6001;else applyTrackColour(c,id,12000);safe->refresh();});}
   void paintUnified(juce::Graphics& g){

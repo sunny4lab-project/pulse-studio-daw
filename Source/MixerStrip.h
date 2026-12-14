@@ -8,6 +8,7 @@
 #include "UI/ChromeCache.h"
 #include "UI/StripParts.h"
 #include "UI/StripInserts.h"
+#include "UI/SourceMenu.h"
 struct ColourNameLabel : juce::Label {
  std::function<void()> openColours,onSelect;
  void mouseDown(const juce::MouseEvent& ev) override {
@@ -24,6 +25,16 @@ public:
  std::function<void(const String&)> onRouteRefused; // tests capture refusals here instead of a dialog
  bool routeAllowed(){if(!routeGuard)return true;const auto error=routeGuard();if(error.isEmpty())return true;if(onRouteRefused)onRouteRefused(error);else AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Routing",error);return false;}
  std::function<bool()> canArm;std::function<String(int)> busLabel,instrumentName;
+ // Phase 3: simplified Mono / Stereo source list (Engine::inputSourceChoices) and the shortcut to routing settings.
+ std::function<std::vector<pulse::layout::Choice>(int,int)> sourceChoices;std::function<void()> onRoutingSettings;
+ ComboBox source;std::vector<pulse::layout::Choice> shownChoices;
+ // Sets left and right together (one guard check). Refused or invalid: the route is unchanged and false is returned.
+ bool assignSource(int l,int r){if(l<0)r=-1;const int ol=c.source.load(),orr=c.rightSource.load();if(ol==l&&orr==r)return true;
+  if(r<0){c.rightSource=-1;c.source=l;}else{c.source=l;c.rightSource=r;}
+  if(!routeAllowed()){c.source=ol;c.rightSource=orr;refreshSource();return false;}
+  input.setSelectedId(l+2,dontSendNotification);rightInput.setSelectedId(r+2,dontSendNotification);refreshSource();updateRoute();repaint();return true;}
+ void refreshSource(){if(!sourceChoices){source.setVisible(false);return;}shownChoices=sourceChoices(c.source.load(),c.rightSource.load());pulse::srcui::fillBox(source,shownChoices,c.source.load(),c.rightSource.load());
+  const int k=pulse::srcui::findChoice(shownChoices,c.source.load(),c.rightSource.load());source.setTooltip(k>=0?shownChoices[(size_t)k].label+(shownChoices[(size_t)k].detail.isNotEmpty()?"\n"+shownChoices[(size_t)k].detail:String()):String("Input source"));}
  // PH12 channel-strip alternatives (style 0 = approved strip, unchanged; 1 Console, 2 Studio plate, 3 Rail).
  int style=0,headerBottom=0;pulse::strip::InsertList inserts;std::function<void(Strip&,int)> onInsertBypass,onInsertEditor,onInsertOpen;
  bool isInstrument()const{const int l=c.source.load();return l>=pulse::LiveInstrument::inputIndex&&l<pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs;}
@@ -36,7 +47,7 @@ public:
  void setStyle(int st){style=juce::jlimit(0,3,st);inserts.style=style;inserts.open=style==2;inserts.setVisible(style>0);fx.setVisible(style==0);if(style>0)fx2.setVisible(false);
   name.setJustificationType(style>=2?Justification::centredLeft:Justification::centred);inserts.open=style==1;inserts.refresh();updateRoute();resized();repaint();}const pulse::InsertRack* displayRack=nullptr;std::function<void(Strip&)> onFX;
  Strip(Channel& s,int i):c(s){addChildComponent(aiBadge);addChildComponent(inserts);inserts.rack=nullptr;
-  name.setMinimumHorizontalScale(.75f);inserts.onOpenRack=[this](int k){if(onInsertOpen)onInsertOpen(*this,k);else if(onFX)onFX(*this);};inserts.onBypass=[this](int k){if(onInsertBypass)onInsertBypass(*this,k);inserts.refresh();};inserts.onEditor=[this](int k){if(onInsertEditor)onInsertEditor(*this,k);};inserts.onLayout=[this]{resized();repaint();};name.openColours=[this]{if(onContext)onContext(*this);else openChannelColourMenu(name,c);};name.onSelect=[this]{if(onSelect)onSelect(*this);};name.setText("IN "+String(i+1),dontSendNotification); name.setEditable(false,true,false); for(int b=0;b<B;++b)group.addItem(busName(b),b+1);group.setSelectedId(4);group.onChange=[this]{const int old=c.bus.load();c.bus=group.getSelectedId()-1;if(!routeAllowed()){c.bus=old;group.setSelectedId(old+1,dontSendNotification);}};addAndMakeVisible(group);input.addItem("None",1);input.setSelectedId(1,dontSendNotification);input.onChange=[this]{const int old=c.source.load();c.source=input.getSelectedId()-2;if(!routeAllowed()){c.source=old;input.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(input);rightInput.addItem("Mono",1);rightInput.setSelectedId(1);rightInput.onChange=[this]{const int old=c.rightSource.load();c.rightSource=rightInput.getSelectedId()-2;if(!routeAllowed()){c.rightSource=old;rightInput.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(rightInput);for(auto label:{"General","Lead vocal","Speech","Backing vocal","Drums","Bass","Keys / guitar"})role.addItem(label,role.getNumItems()+1);role.setSelectedId(1);role.onChange=[this]{c.mixRole=role.getSelectedId();repaint();};addAndMakeVisible(role); name.setFont(Font(10.f,Font::bold));name.setColour(Label::textColourId,Colour(0xffd9e0e7));name.setTooltip("Right-click for track actions and routing; double-click to rename");name.setJustificationType(Justification::centred);name.setMinimumHorizontalScale(.6f);panText.setFont(Font(10.f));panText.setJustificationType(Justification::centred);panText.setColour(Label::textColourId,Colour(0xff94a3b8));addAndMakeVisible(panText); addAndMakeVisible(name);for(auto* button:{&fx,&fx2}){addAndMakeVisible(button);button->setTooltip("Open this channel insert rack");button->onClick=[this]{if(onFX)onFX(*this);};} for(auto* b:{&mute,&solo}){addAndMakeVisible(b);b->setClickingTogglesState(true);} mute.setColour(TextButton::buttonOnColourId,Colour(0xffa83240)); solo.setColour(TextButton::buttonOnColourId,Colour(0xff967322)); mute.setToggleState(c.mute.load(),dontSendNotification); mute.onClick=[this]{c.mute=mute.getToggleState();}; solo.onClick=[this]{c.solo=solo.getToggleState();}; gain.setSliderStyle(Slider::LinearVertical); gain.setRange(-60,3.52,0.01);gain.setSkewFactorFromMidPoint(-12);gain.setValue(Decibels::gainToDecibels(c.gain.load()));gain.setNumDecimalPlacesToDisplay(1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(Slider::TextBoxBelow,false,54,18);gain.setDoubleClickReturnValue(true,0.0);gain.getProperties().set("pulseCompactFader",true);gain.onValueChange=[this]{c.gain=Decibels::decibelsToGain((float)gain.getValue(),-60.f);anchor=c.gain.load();if(currentMode==3||currentMode==4){manualOverride=true;lock.setToggleState(true,dontSendNotification);}}; lock.setClickingTogglesState(true);lock.onClick=[this]{if(!lock.getToggleState())manualOverride=false;}; lock.setColour(TextButton::buttonOnColourId,Colour(0xff967322)); addAndMakeVisible(lock); addAndMakeVisible(apply); addAndMakeVisible(advice); advice.setFont(Font(11.f)); advice.setJustificationType(Justification::centred); apply.onClick=[this]{if(apply.isEnabled() && anchor>=0.001f) setAuto(suggest());}; pan.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);pan.setRange(-1,1,0.01);pan.setValue(0);pan.setTextBoxStyle(Slider::NoTextBox,false,0,0);pan.onValueChange=[this]{c.pan=(float)pan.getValue();};addAndMakeVisible(gain);addAndMakeVisible(pan);
+  name.setMinimumHorizontalScale(.75f);inserts.onOpenRack=[this](int k){if(onInsertOpen)onInsertOpen(*this,k);else if(onFX)onFX(*this);};inserts.onBypass=[this](int k){if(onInsertBypass)onInsertBypass(*this,k);inserts.refresh();};inserts.onEditor=[this](int k){if(onInsertEditor)onInsertEditor(*this,k);};inserts.onLayout=[this]{resized();repaint();};name.openColours=[this]{if(onContext)onContext(*this);else openChannelColourMenu(name,c);};name.onSelect=[this]{if(onSelect)onSelect(*this);};name.setText("IN "+String(i+1),dontSendNotification); name.setEditable(false,true,false); for(int b=0;b<B;++b)group.addItem(busName(b),b+1);group.setSelectedId(4);group.onChange=[this]{const int old=c.bus.load();c.bus=group.getSelectedId()-1;if(!routeAllowed()){c.bus=old;group.setSelectedId(old+1,dontSendNotification);}};addAndMakeVisible(group);input.addItem("None",1);input.setSelectedId(1,dontSendNotification);input.onChange=[this]{const int old=c.source.load();c.source=input.getSelectedId()-2;if(!routeAllowed()){c.source=old;input.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(input);rightInput.addItem("Mono",1);rightInput.setSelectedId(1);rightInput.onChange=[this]{const int old=c.rightSource.load();c.rightSource=rightInput.getSelectedId()-2;if(!routeAllowed()){c.rightSource=old;rightInput.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(rightInput);addChildComponent(source);source.setTitle("Input source");source.onChange=[this]{const int k=source.getSelectedId()-1;if(k>=0&&k<(int)shownChoices.size())assignSource(shownChoices[(size_t)k].left,shownChoices[(size_t)k].right);};for(auto label:{"General","Lead vocal","Speech","Backing vocal","Drums","Bass","Keys / guitar"})role.addItem(label,role.getNumItems()+1);role.setSelectedId(1);role.onChange=[this]{c.mixRole=role.getSelectedId();repaint();};addAndMakeVisible(role); name.setFont(Font(10.f,Font::bold));name.setColour(Label::textColourId,Colour(0xffd9e0e7));name.setTooltip("Right-click for track actions and routing; double-click to rename");name.setJustificationType(Justification::centred);name.setMinimumHorizontalScale(.6f);panText.setFont(Font(10.f));panText.setJustificationType(Justification::centred);panText.setColour(Label::textColourId,Colour(0xff94a3b8));addAndMakeVisible(panText); addAndMakeVisible(name);for(auto* button:{&fx,&fx2}){addAndMakeVisible(button);button->setTooltip("Open this channel insert rack");button->onClick=[this]{if(onFX)onFX(*this);};} for(auto* b:{&mute,&solo}){addAndMakeVisible(b);b->setClickingTogglesState(true);} mute.setColour(TextButton::buttonOnColourId,Colour(0xffa83240)); solo.setColour(TextButton::buttonOnColourId,Colour(0xff967322)); mute.setToggleState(c.mute.load(),dontSendNotification); mute.onClick=[this]{c.mute=mute.getToggleState();}; solo.onClick=[this]{c.solo=solo.getToggleState();}; gain.setSliderStyle(Slider::LinearVertical); gain.setRange(-60,3.52,0.01);gain.setSkewFactorFromMidPoint(-12);gain.setValue(Decibels::gainToDecibels(c.gain.load()));gain.setNumDecimalPlacesToDisplay(1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(Slider::TextBoxBelow,false,54,18);gain.setDoubleClickReturnValue(true,0.0);gain.getProperties().set("pulseCompactFader",true);gain.onValueChange=[this]{c.gain=Decibels::decibelsToGain((float)gain.getValue(),-60.f);anchor=c.gain.load();if(currentMode==3||currentMode==4){manualOverride=true;lock.setToggleState(true,dontSendNotification);}}; lock.setClickingTogglesState(true);lock.onClick=[this]{if(!lock.getToggleState())manualOverride=false;}; lock.setColour(TextButton::buttonOnColourId,Colour(0xff967322)); addAndMakeVisible(lock); addAndMakeVisible(apply); addAndMakeVisible(advice); advice.setFont(Font(11.f)); advice.setJustificationType(Justification::centred); apply.onClick=[this]{if(apply.isEnabled() && anchor>=0.001f) setAuto(suggest());}; pan.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);pan.setRange(-1,1,0.01);pan.setValue(0);pan.setTextBoxStyle(Slider::NoTextBox,false,0,0);pan.onValueChange=[this]{c.pan=(float)pan.getValue();};addAndMakeVisible(gain);addAndMakeVisible(pan);
   index=i;pulse::strip::styleFader(gain);gain.setTextBoxStyle(Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);
   arm.setClickingTogglesState(true);arm.setColour(TextButton::buttonOnColourId,Colour(0xffc2323f));arm.setTooltip("Arm this channel for recording");
   arm.onClick=[this]{if(canArm&&!canArm()){arm.setToggleState(c.recordArm.load(),dontSendNotification);return;}c.recordArm=arm.getToggleState();repaint();};addAndMakeVisible(arm);
@@ -47,28 +58,37 @@ public:
  String routeText()const{
   const int l=c.source.load(),r=c.rightSource.load(),b=c.bus.load();
   const bool compact=getWidth()>0&&getWidth()<70;// narrow strips: short form, e.g. "In 3 → Drums"
-  auto nameOf=[this,compact](int n){return n<0?String(compact?"":"No input"):!compact&&n<displayedInputs.size()?displayedInputs[n]:"In "+String(n+1);};
+  auto nameOf=[this,compact](int n){if(n<0)return String(compact?"":"No input");String label="In "+String(n+1);   /* Phase 3: "In 3 Lead vocal", never "3 | ..." */
+   if(!compact&&n<displayedInputs.size()){const auto d=displayedInputs[n].fromFirstOccurrenceOf("|",false,false).trim();if(d.isNotEmpty()&&!d.startsWith("Mic "+String(n+1))&&!d.startsWith("Input "+String(n+1)))label<<" "<<d;}return label;};
   // PH12-05: an instrument rack slot is named, not shown as its internal input number (was "In 259").
   constexpr int live=pulse::LiveInstrument::inputIndex,liveEnd=live+pulse::LiveInstrument::virtualInputs;
   if(l>=live&&l<liveEnd){const int k=(l-live)/2;const String n=instrumentName?instrumentName(k):String();
    const String base=n.isNotEmpty()?n:k==0?String("Live instrument"):"Instrument "+String(k+1);
    const bool pair=r==l+1&&(l-live)%2==0;
    return ((compact?String("Inst ")+String(k+1):base)+(pair?String():String((l-live)%2?" R":" L"))+String::fromUTF8(" \xe2\x86\x92 ")+(busLabel?busLabel(b):busName(b))).trim();}
-  String in=nameOf(l);if(r>=0&&l>=0)in+=" + "+nameOf(r);
+  String in=nameOf(l);if(r>=0&&l>=0)in=(r==l+1&&l%2==0)?"In "+String(l+1)+"/"+String(r+1):in+" + "+nameOf(r);   /* Phase 3: a stereo pair reads "In 1/2" */
   return (in+String::fromUTF8(" \xe2\x86\x92 ")+(busLabel?busLabel(b):busName(b))).trim();
  }
  void updateRoute(){const auto t=routeText();if(route.getText()!=t)route.setText(t,dontSendNotification);}
  // Same choices as the Detail view's Input / Right input / Bus boxes.
+ // Phase 3: Mono / Stereo / Instruments first; the separate left / right selectors are under Advanced.
  void showRouteMenu(){
-  PopupMenu in,right,bus;
+  PopupMenu in,right,bus,advanced;
   for(int k=0;k<input.getNumItems();++k)in.addItem(1000+input.getItemId(k),input.getItemText(k),true,input.getSelectedId()==input.getItemId(k));
   for(int k=0;k<rightInput.getNumItems();++k)right.addItem(2000+rightInput.getItemId(k),rightInput.getItemText(k),true,rightInput.getSelectedId()==rightInput.getItemId(k));
   for(int b=0;b<B;++b)bus.addItem(3000+b+1,busLabel?busLabel(b):busName(b),true,c.bus.load()==b);
-  PopupMenu m;m.addSectionHeader(name.getText());m.addSubMenu("Input",in);m.addSubMenu("Right input",right);m.addSubMenu("Bus",bus);
+  PopupMenu m;m.addSectionHeader(name.getText());
+  if(sourceChoices){shownChoices=sourceChoices(c.source.load(),c.rightSource.load());pulse::srcui::addChoices(m,shownChoices,20000,c.source.load(),c.rightSource.load(),true);
+   advanced.addSubMenu("Left / mono input",in);advanced.addSubMenu("Right input",right);m.addSubMenu("Advanced (custom pair)",advanced);}
+  else{m.addSubMenu("Input",in);m.addSubMenu("Right input",right);}
+  m.addSeparator();m.addSubMenu("Bus",bus);
+  if(onRoutingSettings){m.addSeparator();m.addItem(4000,String::fromUTF8("Routing settings\xe2\x80\xa6"));}
   Component::SafePointer<Strip> self(this);
   m.showMenuAsync(PopupMenu::Options().withTargetComponent(&route),[self](int id){if(!self||id<=0)return;
-   if(id>=3000)self->group.setSelectedId(id-3000,sendNotificationSync);else if(id>=2000)self->rightInput.setSelectedId(id-2000,sendNotificationSync);else self->input.setSelectedId(id-1000,sendNotificationSync);
-   self->updateRoute();});
+   if(id>=20000){const int k=id-20000;if(k<(int)self->shownChoices.size())self->assignSource(self->shownChoices[(size_t)k].left,self->shownChoices[(size_t)k].right);}
+   else if(id==4000){if(self->onRoutingSettings)self->onRoutingSettings();return;}
+   else if(id>=3000)self->group.setSelectedId(id-3000,sendNotificationSync);else if(id>=2000)self->rightInput.setSelectedId(id-2000,sendNotificationSync);else self->input.setSelectedId(id-1000,sendNotificationSync);
+   self->refreshSource();self->updateRoute();});
  }
  void setAuto(float v){c.gain=v; gain.setValue(Decibels::gainToDecibels(v,-60.f),dontSendNotification);}
  void updateAuto(int mode,bool active,int profile,bool speechActive){
@@ -101,6 +121,7 @@ public:
   if(l>=count&&(l<live||l>=liveEnd))input.addItem("Input slot "+String(l+1)+" (inactive)",l+2);
   if(r>=count&&(r<live||r>=liveEnd))rightInput.addItem("Input slot "+String(r+1)+" (inactive)",r+2);
   input.setSelectedId(l+2,dontSendNotification);rightInput.setSelectedId(r+2,dontSendNotification);
+  refreshSource();
  }
  // Lean UI: called by the periodic refresh instead of repaint(). Selection, arm and colour
  // changes repaint the strip; otherwise only the meter repaints, and only when a segment changes.
@@ -117,7 +138,7 @@ public:
  pulse::RepaintGate chromeGate,meterGate;
  void refreshInserts(){if(displayRack){pulseRefreshInsertButton(fx,*displayRack,0);pulseRefreshInsertButton(fx2,*displayRack,1);}
   if(inserts.rack!=displayRack)inserts.rack=displayRack;if(style>0){const int h=inserts.preferredHeight();if(inserts.refresh()&&h!=inserts.preferredHeight()){resized();repaint();}}}
- void setDetailed(bool v){detailed=v;for(auto* x:std::array<Component*,6>{&input,&rightInput,&role,&group,&hp,&ratio})x->setVisible(v);lock.setVisible(v);apply.setVisible(v);advice.setVisible(v);resized();repaint();}
+ void setDetailed(bool v){detailed=v;for(auto* x:std::array<Component*,6>{&input,&rightInput,&role,&group,&hp,&ratio})x->setVisible(v);if(sourceChoices){source.setVisible(v);input.setVisible(false);rightInput.setVisible(false);}lock.setVisible(v);apply.setVisible(v);advice.setVisible(v);resized();repaint();}
  // AI Mix indicator: a small pill at the top of the fader well, shown only when the AI is involved
  // with this channel (adjusting, holding an offset, or a channel the operator took over). Click it
  // for AI on/off, lock and manual override.
@@ -181,7 +202,7 @@ public:
    const bool narrow=getWidth()<70;auto r=getLocalBounds().reduced(4);r.removeFromTop(style==1?4:1);
    auto nameRow=r.removeFromTop(style==2?20:pulse::strip::nameHeight);name.setBounds(style==2?nameRow.withTrimmedLeft(14).withTrimmedRight(2):style==3?nameRow.withTrimmedLeft(7).withTrimmedRight(narrow?2:8):nameRow.withTrimmedLeft(2).withTrimmedRight(17));
    r.removeFromTop(1);route.setBounds(style==2?r.removeFromTop(13):r.removeFromTop(pulse::strip::sourceHeight).withTrimmedLeft(style==1?21:15));r.removeFromTop(2);inserts.setBounds(r.removeFromTop(inserts.preferredHeight()));headerBottom=inserts.getY();r.removeFromTop(2);
-   if(detailed){input.setBounds(r.removeFromTop(22));rightInput.setBounds(r.removeFromTop(22));role.setBounds(r.removeFromTop(22));group.setBounds(r.removeFromTop(22));}
+   if(detailed){if(sourceChoices){source.setBounds(r.removeFromTop(22));input.setBounds(0,0,0,0);rightInput.setBounds(0,0,0,0);}else{input.setBounds(r.removeFromTop(22));rightInput.setBounds(r.removeFromTop(22));}role.setBounds(r.removeFromTop(22));group.setBounds(r.removeFromTop(22));}
    fx.setBounds(0,0,0,0);fx2.setBounds(0,0,0,0);
    pan.setBounds(r.removeFromTop(detailed?30:32));panText.setBounds(r.removeFromTop(13));
    if(detailed){auto knobs=r.removeFromTop(48);hp.setBounds(knobs.removeFromLeft(knobs.getWidth()/2));ratio.setBounds(knobs);}
@@ -190,7 +211,7 @@ public:
    r.removeFromRight(18);gain.setBounds(r);layoutAiBadge();return;}
   updateRoute();
   auto r=getLocalBounds().reduced(4);r.removeFromTop(1);name.setBounds(r.removeFromTop(22).withTrimmedLeft(getWidth()<70?9:12).withTrimmedRight(getWidth()<70?4:8));route.setBounds(r.removeFromTop(14));r.removeFromTop(3);
-  if(detailed){input.setBounds(r.removeFromTop(22));rightInput.setBounds(r.removeFromTop(22));role.setBounds(r.removeFromTop(22));group.setBounds(r.removeFromTop(22));}
+  if(detailed){if(sourceChoices){source.setBounds(r.removeFromTop(22));input.setBounds(0,0,0,0);rightInput.setBounds(0,0,0,0);}else{input.setBounds(r.removeFromTop(22));rightInput.setBounds(r.removeFromTop(22));}role.setBounds(r.removeFromTop(22));group.setBounds(r.removeFromTop(22));}
   fx.setBounds(r.removeFromTop(20).reduced(2,1));fx2.setVisible(!detailed&&getHeight()>=250);if(fx2.isVisible())fx2.setBounds(r.removeFromTop(20).reduced(2,1));else fx2.setBounds(0,0,0,0);
   pan.setBounds(r.removeFromTop(detailed?30:32));panText.setBounds(r.removeFromTop(13));
   if(detailed){auto knobs=r.removeFromTop(48);hp.setBounds(knobs.removeFromLeft(knobs.getWidth()/2));ratio.setBounds(knobs);}

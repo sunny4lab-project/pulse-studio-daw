@@ -196,6 +196,68 @@ public:
     }
     return save();
   }
+  // Phase 3 hardware channel layout (ChannelLayout.h): which enabled channels are offered as Mono and which pairs as
+  // Stereo, stored as the hidden ones (hex bit strings) on the same per-device entry. Empty = default (all offered).
+  juce::String layoutValue(const juce::String &type, const juce::String &dev, bool input, bool pairs) {
+    if (auto *d = device(type, dev, false))
+      return d->getStringAttribute(juce::String(pairs ? "pairOff" : "monoOff") + (input ? "In" : "Out"));
+    return {};
+  }
+  bool setLayoutValue(const juce::String &type, const juce::String &dev, bool input, bool pairs, const juce::String &value) {
+    if (dev.isEmpty() || value.length() > 1100)
+      return false;
+    auto *d = device(type, dev, value.isNotEmpty());
+    if (!d)
+      return true;
+    const juce::String key = juce::String(pairs ? "pairOff" : "monoOff") + (input ? "In" : "Out");
+    if (value.isEmpty())
+      d->removeAttribute(key);
+    else
+      d->setAttribute(key, value);
+    return save();
+  }
+  // Stereo pair aliases (pair p = channels 2p, 2p+1), shown instead of "L / R" channel aliases when set.
+  juce::String pairAlias(const juce::String &type, const juce::String &dev, bool input, int pair) {
+    if (auto *d = device(type, dev, false))
+      for (auto *c : d->getChildWithTagNameIterator(input ? "InPair" : "OutPair"))
+        if (c->getIntAttribute("pair", -1) == pair)
+          return c->getStringAttribute("alias");
+    return {};
+  }
+  bool setPairAlias(const juce::String &type, const juce::String &dev, bool input, int pair, juce::String alias) {
+    if (pair < 0 || pair >= 2048 || dev.isEmpty())
+      return false;
+    alias = alias.replaceCharacters("\r\n\t|", "    ").trim().substring(0, maxAliasLength);
+    auto *d = device(type, dev, alias.isNotEmpty());
+    if (!d)
+      return true;
+    const char *tag = input ? "InPair" : "OutPair";
+    for (auto *c : d->getChildWithTagNameIterator(tag))
+      if (c->getIntAttribute("pair", -1) == pair) {
+        if (alias.isEmpty())
+          d->removeChildElement(c, true);
+        else
+          c->setAttribute("alias", alias);
+        return save();
+      }
+    if (alias.isNotEmpty()) {
+      auto *c = d->createNewChildElement(tag);
+      c->setAttribute("pair", pair);
+      c->setAttribute("alias", alias);
+    }
+    return save();
+  }
+  juce::StringArray allPairAliases(const juce::String &type, const juce::String &dev, bool input, int pairs) {
+    juce::StringArray r;
+    pairs = juce::jlimit(0, 2048, pairs);
+    for (int i = 0; i < pairs; ++i)
+      r.add({});
+    if (auto *d = device(type, dev, false))
+      for (auto *c : d->getChildWithTagNameIterator(input ? "InPair" : "OutPair"))
+        if (const int p = c->getIntAttribute("pair", -1); p >= 0 && p < pairs)
+          r.set(p, c->getStringAttribute("alias"));
+    return r;
+  }
   // Operator's kind for a device, or -1 (use classify()).
   int kindOverride(const juce::String &type, const juce::String &dev) {
     if (auto *d = device(type, dev, false))

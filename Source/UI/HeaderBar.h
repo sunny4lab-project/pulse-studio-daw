@@ -5,13 +5,15 @@
 class HeaderBar : public juce::Component {
  class IconButton final : public juce::Button {
  public:
-  enum Kind { home, reset, stop, play, record };
+  enum Kind { home, reset, stop, play, record, gear };
   explicit IconButton(Kind k,const juce::String& label):Button(label),kind(k){setTooltip(label);}
   void paintButton(juce::Graphics& g,bool hover,bool down)override{
    auto b=getLocalBounds().toFloat().reduced(.7f);bool on=getToggleState();g.setColour((on&&kind==play?juce::Colour(0xffc4f58a):on?PulseTheme::active:juce::Colour(0xff202328)).brighter(down?.15f:hover?.07f:0.f));g.fillRoundedRectangle(b,kind==home?7.f:4.f);g.setColour(on||hover||kind==home?PulseTheme::cyan:PulseTheme::border);g.drawRoundedRectangle(b,kind==home?7.f:4.f,.8f);
    auto c=b.getCentre();g.setColour(kind==record?juce::Colour(0xfffb7185):on&&kind==play?juce::Colour(0xff20271b):on||kind==home?juce::Colour(0xffc4f58a):PulseTheme::text);
    juce::Path p;if(kind==home){p.startNewSubPath(c.x-10,c.y);p.lineTo(c.x-5,c.y);p.lineTo(c.x-2,c.y-7);p.lineTo(c.x+1,c.y+7);p.lineTo(c.x+5,c.y-4);p.lineTo(c.x+7,c.y);p.lineTo(c.x+11,c.y);g.strokePath(p,juce::PathStrokeType(1.7f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}
    else if(kind==reset){g.fillRect(c.x-6,c.y-5,1.5f,10.f);p.addTriangle(c.x+5,c.y-5,c.x-3,c.y,c.x+5,c.y+5);g.fillPath(p);}
+   else if(kind==gear){g.setColour(on?juce::Colour(0xffc4f58a):hover?PulseTheme::cyan:PulseTheme::text);for(int k=0;k<8;++k){const float a=juce::MathConstants<float>::twoPi*(float)k/8.f;g.drawLine(c.x+std::cos(a)*5.f,c.y+std::sin(a)*5.f,c.x+std::cos(a)*8.f,c.y+std::sin(a)*8.f,2.2f);}
+    g.drawEllipse(c.x-5.5f,c.y-5.5f,11.f,11.f,1.8f);g.drawEllipse(c.x-2.f,c.y-2.f,4.f,4.f,1.4f);}
    else if(kind==stop)g.fillRect(c.x-4,c.y-4,8.f,8.f);
    else if(kind==play){p.addTriangle(c.x-4,c.y-6,c.x-4,c.y+6,c.x+6,c.y);g.fillPath(p);}
    else g.fillEllipse(c.x-3.7f,c.y-3.7f,7.4f,7.4f);
@@ -20,7 +22,7 @@ class HeaderBar : public juce::Component {
  };
  juce::Label *title=nullptr,*subtitle=nullptr,*metrics=nullptr,*time=nullptr;
  std::array<juce::TextButton*,6> controls{};
- IconButton logo{IconButton::home,"Application and device menu"},reset{IconButton::reset,"Return to start"},stop{IconButton::stop,"Stop"},play{IconButton::play,"Play"},record{IconButton::record,"Record stereo WAV / stop recording"};
+ IconButton logo{IconButton::home,"Application and device menu"},reset{IconButton::reset,"Return to start"},stop{IconButton::stop,"Stop"},play{IconButton::play,"Play"},record{IconButton::record,"Record stereo WAV / stop recording"},settings{IconButton::gear,"Settings (Ctrl/Cmd+,): audio devices, inputs, outputs, routing, MIDI, plug-ins and preferences"};
  juce::TextButton loop{"Loop"},click{"CLICK"},arr{"Arrangement"},mix{"Mixer"},stage{"Live"},ai{"AI Engineer"},files{"Files"},project{"Project"};
  juce::Label engineState; // engine status only: no global LIVE mode (Phase 12)
  juce::ComboBox meter;juce::TextEditor tempo;juce::Label bpmLabel,tcLabel,beatLabel,beat,sessionName,sessionCaption;
@@ -39,8 +41,10 @@ class HeaderBar : public juce::Component {
  }
  void applyTempo(){int n=juce::jlimit(40,240,tempo.getText().getIntValue());tempo.setText(juce::String(n),false);if(onTempo)onTempo(n);}
 public:
- std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset,onBypassToggle,onExportRc2,onConvertRc2;
+ std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset,onBypassToggle,onExportRc2,onConvertRc2,onSettings;
  std::function<bool()> isMasterBypassed;
+ void setSettingsOpen(bool open){settings.setToggleState(open,juce::dontSendNotification);}
+ juce::Button& settingsButtonForTest(){return settings;}
  std::function<void(int)> onWorkspace,onTempo,onMeter;
  std::function<void(bool)> onLoop,onClick;
  void setFilesOpen(bool open){files.setToggleState(open,juce::dontSendNotification);}
@@ -63,7 +67,7 @@ public:
   PulseTheme::style(sessionCaption,9,false,PulseTheme::railCaption);
   sessionCaption.setText("PROJECT",juce::dontSendNotification);
   for(auto* l:{title,subtitle,time})addAndMakeVisible(l);addChildComponent(*metrics);metrics->setVisible(false);for(auto* b:controls){addChildComponent(*b);b->setVisible(false);}
-  for(auto* c:std::array<juce::Component*,17>{&logo,&reset,&stop,&play,&record,&loop,&click,&files,&engineState,&project,&meter,&tempo,&bpmLabel,&tcLabel,&beatLabel,&beat,metrics})addAndMakeVisible(c);
+  for(auto* c:std::array<juce::Component*,18>{&settings,&logo,&reset,&stop,&play,&record,&loop,&click,&files,&engineState,&project,&meter,&tempo,&bpmLabel,&tcLabel,&beatLabel,&beat,metrics})addAndMakeVisible(c);
   // Page shortcuts duplicated the navigation rail; kept (hidden) so setWorkspace/onWorkspace keep working.
   for(auto* b:{&arr,&mix,&stage,&ai})addChildComponent(*b);metrics->setVisible(false);
   PulseTheme::style(t,16,true);PulseTheme::style(sub,10,false,PulseTheme::muted);PulseTheme::style(clock,14,true);
@@ -71,7 +75,7 @@ public:
   tcLabel.setText("TIMECODE",juce::dontSendNotification);beatLabel.setText("BAR.BEAT.TICK",juce::dontSendNotification);bpmLabel.setText("BPM",juce::dontSendNotification);for(auto* l:{&tcLabel,&beatLabel,&bpmLabel})PulseTheme::style(*l,10,false,PulseTheme::muted);
   tempo.setInputRestrictions(3,"0123456789");tempo.setText("120",false);tempo.setJustification(juce::Justification::centred);tempo.onReturnKey=[this]{applyTempo();tempo.giveAwayKeyboardFocus();};tempo.onFocusLost=[this]{applyTempo();};
   for(int n:{2,3,4,5,6,7})meter.addItem(juce::String(n)+"/4",n);meter.setSelectedId(4,juce::dontSendNotification);meter.onChange=[this]{if(onMeter)onMeter(meter.getSelectedId());};meter.setTooltip("Project quarter-note beats per bar");
-  logo.onClick=[this]{menu();};reset.onClick=[this]{if(onReset)onReset();};stop.onClick=[this]{invoke(controls[3]);};play.onClick=[this]{invoke(controls[2]);};record.onClick=[this]{invoke(record.getToggleState()?controls[5]:controls[4]);};
+  logo.onClick=[this]{menu();};settings.onClick=[this]{if(onSettings)onSettings();};reset.onClick=[this]{if(onReset)onReset();};stop.onClick=[this]{invoke(controls[3]);};play.onClick=[this]{invoke(controls[2]);};record.onClick=[this]{invoke(record.getToggleState()?controls[5]:controls[4]);};
   loop.setClickingTogglesState(true);loop.setTooltip("Repeat loaded arrangement or audio at end of playback");loop.onClick=[this]{if(onLoop)onLoop(loop.getToggleState());};click.setClickingTogglesState(true);click.setTooltip("Playback metronome on main master, not broadcast");click.onClick=[this]{if(onClick)onClick(click.getToggleState());};
   arr.onClick=[this]{if(onWorkspace)onWorkspace(7);};mix.onClick=[this]{if(onWorkspace)onWorkspace(2);};stage.onClick=[this]{if(onWorkspace)onWorkspace(1);};ai.onClick=[this]{if(onWorkspace)onWorkspace(8);};files.onClick=[this]{if(onFilesToggle)onFilesToggle();};project.onClick=[this]{projectMenu();};project.setTooltip("Save, load, master effect and bypass");files.setTooltip("Show or hide the file browser");engineState.setJustificationType(juce::Justification::centred);engineState.setFont(PulseTheme::font(11.f,true));engineState.setText("Audio Engine Disconnected",juce::dontSendNotification);engineState.setColour(juce::Label::outlineColourId,PulseTheme::border);
  }
@@ -107,12 +111,12 @@ public:
    auto projectArea=row.removeFromLeft(std::min(200,row.getWidth()/6)).reduced(0,2);
    sessionCaption.setBounds(projectArea.removeFromTop(14));sessionName.setBounds(projectArea.removeFromTop(24));
    divider=row.getX()+2;row.removeFromLeft(12);
-   placeRight(engineState,row,176,30);placeRight(files,row,58,30);placeRight(project,row,82,30);row.removeFromRight(10);
+   placeRight(settings,row,40,32);placeRight(engineState,row,176,30);placeRight(files,row,58,30);placeRight(project,row,82,30);row.removeFromRight(10);
    second=row;
   }else{
    auto first=r.removeFromTop(43).reduced(8,4);
    auto brand=first.removeFromLeft(std::min(218,first.getWidth()/3));logo.setBounds(brand.removeFromLeft(35).withSizeKeepingCentre(32,32));brand.removeFromLeft(7);title->setBounds(brand.withSizeKeepingCentre(brand.getWidth(),30));
-   placeRight(engineState,first,150);placeRight(files,first,50);placeRight(project,first,70);
+   placeRight(settings,first,36,30);placeRight(engineState,first,150);placeRight(files,first,50);placeRight(project,first,70);
    subtitle->setBounds(first.reduced(4,0));
    second=r.reduced(8,4);divider=-1;
   }

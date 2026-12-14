@@ -38,6 +38,7 @@
 #include "ChannelColours.h"
 #include "AdvancedRouting.h"
 #include "BroadcastInventory.h"
+#include "ChannelLayout.h"
 #include <atomic>
 #include <cmath>
 #include <optional>
@@ -855,7 +856,8 @@ public:
  StringArray channelDisplayNames(bool input){auto* d=devices.getCurrentAudioDevice();if(!d)return {};auto names=input?d->getInputChannelNames():d->getOutputChannelNames();
   const auto alias=channelAliases.all(devices.getCurrentAudioDeviceType(),deviceEndpointName(input),input,names.size());
   for(int i=0;i<names.size();++i)if(alias[i].isNotEmpty())names.set(i,alias[i]);return names;}
- bool setChannelAlias(bool input,int channel,const String& alias){auto* d=devices.getCurrentAudioDevice();if(!d)return false;return channelAliases.set(devices.getCurrentAudioDeviceType(),deviceEndpointName(input),input,channel,alias);}
+ std::atomic<int> layoutSerial{0};   /* Phase 3: bumped when aliases or the Mono / Stereo layout change, so selectors rebuild */
+ bool setChannelAlias(bool input,int channel,const String& alias){auto* d=devices.getCurrentAudioDevice();if(!d)return false;++layoutSerial;return channelAliases.set(devices.getCurrentAudioDeviceType(),deviceEndpointName(input),input,channel,alias);}
  String channelAlias(bool input,int channel){return channelAliases.get(devices.getCurrentAudioDeviceType(),deviceEndpointName(input),input,channel);}
  // Kind of the open input / output device (physical, virtual, network): a display hint the operator can override.
  pulse::io::Kind deviceKind(bool input){return channelAliases.kindOf(devices.getCurrentAudioDeviceType(),deviceEndpointName(input));}
@@ -867,6 +869,23 @@ public:
   for(int i=0;i<span;++i)result.add(String(i+1)+" | "+(i<names.size()?names[i]:String(input?"Input":"Output"))+(mask[i]?"":" (disabled)"));
   return result;
  }
+ // Phase 3: hardware channel layout (which enabled channels are offered as Mono, which pairs as Stereo) and the
+ // simplified source lists built from it. Stored per backend + device next to the aliases; see ChannelLayout.h.
+ pulse::layout::Layout channelLayout(bool input){const auto t=devices.getCurrentAudioDeviceType();const auto d=deviceEndpointName(input);
+  return {pulse::layout::decode(channelAliases.layoutValue(t,d,input,false)),pulse::layout::decode(channelAliases.layoutValue(t,d,input,true))};}
+ bool setChannelLayout(bool input,const pulse::layout::Layout& l){const auto t=devices.getCurrentAudioDeviceType();const auto d=deviceEndpointName(input);if(d.isEmpty()||!devices.getCurrentAudioDevice())return false;++layoutSerial;
+  return channelAliases.setLayoutValue(t,d,input,false,pulse::layout::encode(l.monoOff))&&channelAliases.setLayoutValue(t,d,input,true,pulse::layout::encode(l.pairOff));}
+ bool setPairAlias(bool input,int pair,const String& alias){if(!devices.getCurrentAudioDevice())return false;++layoutSerial;return channelAliases.setPairAlias(devices.getCurrentAudioDeviceType(),deviceEndpointName(input),input,pair,alias);}
+ String pairAlias(bool input,int pair){return channelAliases.pairAlias(devices.getCurrentAudioDeviceType(),deviceEndpointName(input),input,pair);}
+ pulse::layout::Device layoutDevice(bool input){pulse::layout::Device r;auto* d=devices.getCurrentAudioDevice();if(!d)return r;
+  r.driverNames=input?d->getInputChannelNames():d->getOutputChannelNames();r.span=std::min(r.driverNames.size(),pulse::devcfg::maxChannels);
+  r.enabled=input?d->getActiveInputChannels():d->getActiveOutputChannels();if(r.enabled.getHighestBit()>=r.span&&r.span>0)r.enabled.setRange(r.span,r.enabled.getHighestBit()+1-r.span,false);
+  const auto t=devices.getCurrentAudioDeviceType();const auto dev=deviceEndpointName(input);
+  r.aliases=channelAliases.all(t,dev,input,r.span);r.pairAliases=channelAliases.allPairAliases(t,dev,input,(r.span+1)/2);r.layout=channelLayout(input);r.kind=deviceKind(input);return r;}
+ pulse::layout::Instruments layoutInstruments(){pulse::layout::Instruments r;r.firstInput=pulse::LiveInstrument::inputIndex;r.slots=pulse::instrumentSlots;
+  for(int k=0;k<r.slots;++k){auto& slot=instrumentSlot(k);r.names.add(slot.loaded()?slot.name():String());}return r;}
+ std::vector<pulse::layout::Choice> inputSourceChoices(int left,int right){return pulse::layout::inputChoices(layoutDevice(true),layoutInstruments(),left,right);}
+ std::vector<pulse::layout::Choice> outputChoices(){return pulse::layout::outputChoices(layoutDevice(false));}
  // Only the enabled hardware channels, "number | driver name", for display and counts.
  StringArray enabledChannelNames(bool input){
   StringArray result;auto* d=devices.getCurrentAudioDevice();if(!d)return result;

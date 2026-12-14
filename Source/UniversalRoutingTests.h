@@ -346,7 +346,7 @@ inline bool testUniversalRouting() {
       const auto outs = e.activeChannelNames(false);
       ioui::fill(box, e, outs, "No output (internal only)");
       ioui::select(box, e, e.masterPair.load(), outs);
-      if (box.indexOfItemId(ioui::pickerId) < 0 || !box.getText().startsWith("Out 7 (mono)") || box.indexOfItemId(ioui::idFor(1)) < 0 || !box.getItemText(2).contains("Wedge L"))
+      if (box.indexOfItemId(ioui::pickerId) < 0 || !box.getText().startsWith("Output 7 (mono)") /* Phase 3 label: "Output 7 (mono)" */ || box.indexOfItemId(ioui::idFor(1)) < 0 || !box.getItemText(2).contains("Wedge L"))
         return fail(__LINE__);
     }
     log("one Device selector (no disabled input box) on single-driver backends with a [NETWORK] tag; aliases and device type in Channels...; custom output picker refuses Out 4 (AUX 1), accepts disabled Out 13 with a note, and sets Main to mono Out 7");

@@ -14,6 +14,17 @@ class SignalFlowPage : public juce::Component {
  juce::Label channelLabel,keyLabel,insertLabel,presetLabel,loopLabel;
  juce::Rectangle<int> busCard,flowCard,detailCard;juce::StringArray inputs,outputs,paths,warnings;Engine::LatencyReport latency;
  bool updating=false;int lastStrips=-1;pulse::RepaintGate gate;
+ // Phase 3: the default view shows each bus going to its Master. Direct hardware outputs, nested buses, pre-fader sends,
+ // sidechain keys, presets and loopbacks appear with "Advanced routing", or automatically while any of them is in use.
+ juce::TextButton advancedToggle{"Advanced routing"};bool shownAdvanced=true;
+ bool advancedInUse()const{for(int b=0;b<B;++b){if(e.busOutput[(size_t)b].load()!=pulse::routing::toMain||e.busDirect[(size_t)b].first.load()>=0||e.fxSendPre[(size_t)b].load())return true;
+   for(int a=0;a<pulse::auxMixCount;++a)if(e.auxSendPre[(size_t)(b*pulse::auxMixCount+a)].load())return true;}
+  for(int c=0;c<e.channelCount();++c)if(e.ch[c].keySource.load()>=0)return true;return !e.loopbacks.empty();}
+public:
+ bool advancedShown()const{return advancedToggle.getToggleState()||advancedInUse();}
+ void setAdvancedForTest(bool on){advancedToggle.setToggleState(on,juce::dontSendNotification);resized();}
+ bool directVisibleForTest(int b)const{return rows[(size_t)b].direct.isVisible();}
+private:
  juce::String bus(int b)const{return names[(size_t)b].isNotEmpty()?names[(size_t)b]:busName(b);}
  int selectedChannel()const{return channel.getSelectedId()-1;}
  void refuse(const juce::String& title,const juce::String& error){if(error.isNotEmpty())juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,title,error);}
@@ -21,7 +32,7 @@ class SignalFlowPage : public juce::Component {
  void select(juce::ComboBox& box,int id){if(id>0&&box.indexOfItemId(id)<0)box.addItem("Input "+juce::String(id-1)+" (unavailable)",id);box.setSelectedId(id,juce::dontSendNotification);}
  void rebuildDevice(){
   inputs=e.activeChannelNames(true);outputs=e.activeChannelNames(false);
-  for(int b=0;b<B;++b){auto& r=rows[(size_t)b];r.output.clear(juce::dontSendNotification);r.output.addItem("Main",1);r.output.addItem("No output (direct only)",2);
+  for(int b=0;b<B;++b){auto& r=rows[(size_t)b];r.output.clear(juce::dontSendNotification);r.output.addItem("Main Master",1);r.output.addItem("No output (direct only)",2);
    for(int t=0;t<B;++t)if(t!=b)r.output.addItem("> "+bus(t),t+3);
    r.direct.clear(juce::dontSendNotification);r.direct.addItem("No direct out",1);
    for(int o=0;o+1<outputs.size();o+=2)r.direct.addItem("Stereo "+juce::String(o+1)+"/"+juce::String(o+2),2+2*o);
@@ -51,6 +62,8 @@ class SignalFlowPage : public juce::Component {
 public:
  SignalFlowPage(Engine& eng,juce::OwnedArray<Strip>& s,std::array<juce::String,B>& n):e(eng),strips(s),names(n){
   setOpaque(true);
+  addAndMakeVisible(advancedToggle);advancedToggle.setClickingTogglesState(true);advancedToggle.setTooltip("Show direct hardware outputs, nested bus routing, pre-fader sends, sidechain keys, presets and loopbacks. Shown automatically while any of them is in use.");
+  advancedToggle.onClick=[this]{resized();repaint();};
   for(int b=0;b<B;++b){auto& r=rows[(size_t)b];
    for(auto* c:std::array<juce::Component*,3>{&r.output,&r.direct,&r.fx})addAndMakeVisible(c);
    r.output.setTooltip("Where "+bus(b)+" goes: the Main mix, another bus (subgroup) or nowhere except its direct output.");
@@ -82,7 +95,7 @@ public:
   declare.onClick=[this]{const int in=loopIn.getSelectedId()-2;if(in<0){refuse("Loopback","Select the input that carries the loopback.");return;}refuse("Loopback",e.declareLoopback(in,loopOut.getSelectedId()-2));refresh();};
   rebuildDevice();syncControls();
  }
- void refresh(){
+ void refresh(){if(advancedShown()!=shownAdvanced){resized();repaint();}
   if(e.activeChannelNames(true)!=inputs||e.activeChannelNames(false)!=outputs)rebuildDevice();
   bool popup=false;for(auto* c:getChildren())if(auto* b=dynamic_cast<juce::ComboBox*>(c))popup|=b->isPopupActive();
   if(!popup)syncControls();
@@ -95,7 +108,9 @@ public:
  void paint(juce::Graphics& g)override{
   g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,busCard,"Bus outputs, direct outputs and sends");pulseui::card(g,flowCard,"Signal flow");pulseui::card(g,detailCard,"Latency, warnings and presets");
   auto head=busCard.reduced(8).withTrimmedTop(30).removeFromTop(18);g.setFont(PulseTheme::font(10));g.setColour(PulseTheme::muted);
-  for(auto [text,share]:std::array<std::pair<const char*,int>,5>{{{"Bus",14},{"Output",22},{"Direct output",24},{"Sends (pre when lit)",30},{"Activity",10}}}){g.drawText(text,head.removeFromLeft(busCard.getWidth()*share/100),juce::Justification::centredLeft);}
+  if(shownAdvanced)for(auto [text,share]:std::array<std::pair<const char*,int>,5>{{{"Bus",14},{"Output",22},{"Direct output",24},{"Sends (pre when lit)",30},{"Activity",10}}}){g.drawText(text,head.removeFromLeft(busCard.getWidth()*share/100),juce::Justification::centredLeft);}
+  else{for(auto [text,share]:std::array<std::pair<const char*,int>,2>{{{"Bus",14},{"Output",22}}})g.drawText(text,head.removeFromLeft(busCard.getWidth()*share/100),juce::Justification::centredLeft);
+   g.drawText("Every bus feeds its Master by default. Broadcast buses always feed the Broadcast Master.",head,juce::Justification::centredLeft);}
   for(int b=0;b<B;++b){const auto row=rows[(size_t)b].output.getBounds();if(row.isEmpty())continue;g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11));
    g.drawFittedText(bus(b),busCard.getX()+8,row.getY(),busCard.getWidth()*14/100-4,row.getHeight(),juce::Justification::centredLeft,1);
    auto m=juce::Rectangle<int>(busCard.getRight()-busCard.getWidth()*10/100,row.getY()+3,busCard.getWidth()*10/100-10,row.getHeight()-6);
@@ -115,7 +130,11 @@ public:
   g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::text);auto notes=warnings;notes.addArray(latency.notes);
   const int listHeight=std::max(0,d.getHeight()-96);auto list=d.removeFromTop(listHeight);for(auto& w:notes){if(list.getHeight()<17)break;g.drawFittedText(w,list.removeFromTop(17),juce::Justification::centredLeft,1);}}
  void resized()override{
+  const bool adv=advancedShown();shownAdvanced=adv;
+  for(auto& x:rows){x.direct.setVisible(adv);x.fx.setVisible(adv);for(auto& s:x.aux)s.setVisible(adv);}
+  for(auto* c:std::array<juce::Component*,14>{&key,&keyLabel,&insertSlot,&insertKey,&insertLabel,&preset,&presetLabel,&store,&recall,&loopIn,&loopOut,&loopLabel,&declare,&channelLabel})c->setVisible(adv||c==&channelLabel);
   auto a=getLocalBounds().reduced(4);busCard=a.removeFromLeft(a.getWidth()*56/100);a.removeFromLeft(8);flowCard=a.removeFromTop(a.getHeight()*45/100);a.removeFromTop(8);detailCard=a;
+  advancedToggle.setBounds(busCard.getRight()-150,busCard.getY()+5,142,22);
   auto r=busCard.reduced(8).withTrimmedTop(50);const int h=std::max(20,std::min(30,r.getHeight()/B));const int w=busCard.getWidth();
   for(int b=0;b<B;++b){auto row=r.removeFromTop(h);auto& x=rows[(size_t)b];row.removeFromLeft(w*14/100);x.output.setBounds(row.removeFromLeft(w*22/100).reduced(2,2));
    auto direct=row.removeFromLeft(w*24/100);x.direct.setBounds(direct.reduced(2,2));

@@ -10,6 +10,9 @@ class RoutingPage:public Component{
 public:
  void setOpenAudio(std::function<void()> f){matrix.onOpenAudio=std::move(f);}
  void showTab(int i){select(std::clamp(i,0,4));}
+ int currentTab()const{return page;}
+ InputPatchPage& inputPatchForCapture(){return patch;}
+ SignalFlowPage& flowForCapture(){return flow;}
  MonitorMixPage& monitorMixesForTest(){return monitors;}
 private:
 public:

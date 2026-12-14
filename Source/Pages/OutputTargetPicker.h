@@ -16,6 +16,7 @@ inline juce::StringArray key(const juce::StringArray &outs, const Engine &e) {
   auto k = outs;
   for (int s = 0; s < io::customSlots; ++s)
     k.add("#" + e.pairTarget(io::customBase + s).encode());
+  k.add("#layout" + juce::String(e.layoutSerial.load())); // Phase 3: Output Configuration changes rebuild the lists
   return k;
 }
 inline juce::String label(const Engine &e, int pair, const juce::StringArray &outs) {
@@ -26,17 +27,60 @@ inline juce::String label(const Engine &e, int pair, const juce::StringArray &ou
   const auto labels = Engine::pairLabels(outs);
   return pair < labels.size() ? labels[pair] : "Out " + juce::String(2 * pair + 1) + " / " + juce::String(2 * pair + 2);
 }
-// classicPairs: false lists only full stereo pairs (Control Room speakers need both channels).
-inline void fill(juce::ComboBox &box, const Engine &e, const juce::StringArray &outs, const juce::String &noneLabel, bool fullPairsOnly = false) {
+// fullPairsOnly: true lists only full stereo pairs (Control Room speakers need both channels).
+// Phase 3: the lists follow Settings > Output Configuration. Stereo lists the pairs offered there (a pair with one
+// enabled channel still plays a mono fold, as before), Mono lists the offered single outputs (true mono, through a
+// custom slot allocated only when chosen), and "Advanced: custom pair" keeps nonconsecutive pairs. The current
+// assignment is always selectable (select() adds it as unavailable when hidden), so nothing is rerouted.
+constexpr int monoBase = 200000;
+inline bool isMonoItem(int id) { return id >= monoBase && id < monoBase + io::physicalOutputLimit; }
+inline void fill(juce::ComboBox &box, const Engine &engine, const juce::StringArray &outs, const juce::String &noneLabel, bool fullPairsOnly = false) {
+  auto &e = const_cast<Engine &>(engine); // layoutDevice reads the device manager; nothing is changed
   box.clear(juce::dontSendNotification);
   box.addItem(noneLabel, 1);
+  const auto dev = e.layoutDevice(false);
+  const bool layout = dev.span > 0;
   const auto labels = Engine::pairLabels(outs);
-  for (int k = 0; k < labels.size(); ++k)
-    if (!fullPairsOnly || 2 * k + 1 < outs.size())
+  bool heading = false;
+  for (int k = 0; k < labels.size(); ++k) {
+    if (fullPairsOnly && 2 * k + 1 >= outs.size())
+      continue;
+    if (layout && (!dev.layout.pair(k) || (!dev.enabled[2 * k] && !dev.enabled[2 * k + 1])))
+      continue;
+    if (!heading && layout) {
+      box.addSectionHeading("Stereo");
+      heading = true;
+    }
+    if (!layout) {
       box.addItem(labels[k], k + 2);
+      continue;
+    }
+    const bool half = !dev.enabled[2 * k] || !dev.enabled[2 * k + 1];
+    box.addItem(layout::pairLabel(false, k, dev.aliases, k < dev.pairAliases.size() ? dev.pairAliases[k] : juce::String()) + (half ? " (mono fold: one channel enabled)" : ""), k + 2);
+  }
+  std::array<bool, io::customSlots> usedAsMono{};
+  if (layout && !fullPairsOnly) {
+    bool monoHeading = false;
+    for (int c = dev.enabled.findNextSetBit(0); c >= 0 && c < io::physicalOutputLimit && c < outs.size(); c = dev.enabled.findNextSetBit(c + 1)) {
+      if (!dev.layout.mono(c))
+        continue;
+      int id = monoBase + c;
+      for (int s = 0; s < io::customSlots; ++s)
+        if (e.pairTarget(io::customBase + s) == io::Target{c, -1}) {
+          id = io::customBase + s + 2;
+          usedAsMono[(size_t)s] = true;
+        }
+      if (!monoHeading) {
+        box.addSeparator();
+        box.addSectionHeading("Mono");
+        monoHeading = true;
+      }
+      box.addItem(layout::monoLabel(false, c, dev.aliases) + " (mono)", id);
+    }
+  }
   bool any = false;
   for (int s = 0; s < io::customSlots; ++s)
-    if (const auto t = e.pairTarget(io::customBase + s); t.valid()) {
+    if (const auto t = e.pairTarget(io::customBase + s); t.valid() && !usedAsMono[(size_t)s]) {
       if (!any) {
         box.addSeparator();
         box.addSectionHeading("Custom outputs");
@@ -45,7 +89,7 @@ inline void fill(juce::ComboBox &box, const Engine &e, const juce::StringArray &
       box.addItem(io::targetLabel(t, outs), io::customBase + s + 2);
     }
   box.addSeparator();
-  box.addItem(juce::String::fromUTF8("Custom pair or mono\xe2\x80\xa6"), pickerId);
+  box.addItem(juce::String::fromUTF8("Advanced: custom pair or mono\xe2\x80\xa6"), pickerId);
 }
 // Selects the pair, adding an "(unavailable)" entry when the device does not offer it.
 inline void select(juce::ComboBox &box, const Engine &e, int pair, const juce::StringArray &outs) {
@@ -175,6 +219,22 @@ public:
 // selection, opens the picker, and returns true; after "Use output" the box is re-selected with the new pair id
 // (sendNotificationSync), so the caller's onChange applies it.
 inline bool intercept(juce::ComboBox &box, Engine &e, int logicalDestination, int currentPair) {
+  if (isMonoItem(box.getSelectedId())) {
+    // Phase 3 Mono item: allocate (or reuse) the custom slot for this single output, then apply it like any pair.
+    const int channel = box.getSelectedId() - monoBase;
+    box.setSelectedId(idFor(currentPair), juce::dontSendNotification);
+    juce::String why;
+    const int pair = e.outputTargetPair(io::Target{channel, -1}, &why);
+    if (pair < 0) {
+      if (box.isShowing())
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, "Output", why.isNotEmpty() ? why : juce::String("That output cannot be used."));
+      return true;
+    }
+    if (box.indexOfItemId(idFor(pair)) < 0)
+      box.addItem(label(e, pair, e.activeChannelNames(false)), idFor(pair));
+    box.setSelectedId(idFor(pair), juce::sendNotificationSync);
+    return true;
+  }
   if (box.getSelectedId() != pickerId)
     return false;
   box.setSelectedId(idFor(currentPair), juce::dontSendNotification);

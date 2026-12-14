@@ -54,10 +54,10 @@ class NavigationRail : public juce::Component {
   }
  } groupLook;
  // Visual grouping only: workspace IDs, routing and callbacks remain unchanged.
- // Entries after the grouped ones (Audio Devices, External Audio) are not shown on the rail;
- // they are reached from the Settings tabs and light the Settings entry when active.
- inline static constexpr std::array<int,WorkspaceManager::count> order{0,7,2,14,15,1,6,9,10,13,8,3,12,11,4,5};
- inline static constexpr std::array<int,4> groupSizes{5,4,3,2}; inline static constexpr std::array<const char*,4> groupNames{"STUDIO","LIVE & BROADCAST","ENGINEERING","SYSTEM"};
+ // Entries after the grouped ones (Routing, Audio Devices, External Audio) are not shown on the rail;
+ // they are categories of the Settings window (Phase 3) and light the Settings entry when active.
+ inline static constexpr std::array<int,WorkspaceManager::count> order{0,7,2,14,15,1,6,9,10,13,8,12,11,3,4,5};
+ inline static constexpr std::array<int,4> groupSizes{5,4,2,2}; inline static constexpr std::array<const char*,4> groupNames{"STUDIO","LIVE & BROADCAST","ENGINEERING","SYSTEM"};
  std::array<juce::TextButton,4> groupHeadings;
  unsigned expandedMask=15u;
  static int groupFor(int workspace){int index=0;for(size_t g=0;g<groupSizes.size();++g)for(int n=0;n<groupSizes[g];++n)if(order[(size_t)index++]==workspace)return (int)g;return -1;}

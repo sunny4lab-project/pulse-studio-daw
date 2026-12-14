@@ -16,10 +16,16 @@ class SettingsPage : public juce::Component, private juce::Timer {
  void timerCallback()override{refreshUpdate();}
  juce::Rectangle<int> preferencesPanel,safetyPanel,aboutPanel;
  bool syncing=false;
+ int section=-1;   // Phase 3 Settings window: -1 all cards (legacy), 0 General (safety + about), 1 Appearance
  static void choices(juce::ComboBox& box,std::initializer_list<std::pair<const char*,int>> values){
   for(auto [name,id]:values)box.addItem(name,id);
  }
 public:
+ void setSection(int s){if(section==s)return;section=s;
+  for(auto* c:std::array<juce::Component*,8>{&appearance,&navigation,&density,&inspector,&browser,&toggleBrowser,&toggleInspector,&status})c->setVisible(section!=0);
+  for(auto* c:std::array<juce::Component*,9>{&autosave,&recover,&save,&mixMode,&checkUpdate,&updateCandidates,&updateAtStartup,&updateStatus,&status})c->setVisible(section!=1||c==&status);
+  if(section!=1)refreshUpdate();resized();repaint();}
+ int sectionForTest()const{return section;}
  std::function<void(int)> onAppearance,onNavigation,onDensity,onInspector,onBrowser,onMixMode;
  std::function<void(bool)> onAutosave;
  std::function<void()> onRecover;
@@ -100,13 +106,14 @@ public:
  }
  void paint(juce::Graphics& g)override{
   g.fillAll(PulseTheme::bgPrimary);
-  pulseui::card(g,preferencesPanel,"Workspace preferences");
-  pulseui::card(g,safetyPanel,"Project / safety");
-  pulseui::card(g,aboutPanel,"About Pulse Studio");
+  if(!preferencesPanel.isEmpty())pulseui::card(g,preferencesPanel,"Workspace preferences");
+  if(!safetyPanel.isEmpty())pulseui::card(g,safetyPanel,"Project / safety");
+  if(!aboutPanel.isEmpty())pulseui::card(g,aboutPanel,"About Pulse Studio");
   auto row=[&](juce::Rectangle<int> b,const juce::String& name){g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::muted);g.drawText(name,b,juce::Justification::centredLeft);};
   auto p=preferencesPanel.reduced(10).withTrimmedTop(37);
-  for(auto* name:{"Appearance","Navigation","Channel density","Inspector","Asset browser"})row(p.removeFromTop(33).removeFromLeft(p.getWidth()*35/100),name);
+  if(!preferencesPanel.isEmpty())for(auto* name:{"Appearance","Navigation","Channel density","Inspector","Asset browser"})row(p.removeFromTop(33).removeFromLeft(p.getWidth()*35/100),name);
   auto q=safetyPanel.reduced(10).withTrimmedTop(37);
+  if(safetyPanel.isEmpty())return;
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Idle autosave");
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Default mix mode");
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Project backup");
@@ -120,8 +127,10 @@ public:
  void resized()override{
   auto r=getLocalBounds().reduced(4);const int gap=6;
   auto top=r.removeFromTop(std::min(282,std::max(238,r.getHeight()*55/100)));
-  preferencesPanel=top.removeFromLeft((top.getWidth()-gap)/2);top.removeFromLeft(gap);safetyPanel=top;
-  r.removeFromTop(std::min(gap,r.getHeight()));aboutPanel=r.removeFromTop(std::min(160,r.getHeight()));
+  if(section==1){preferencesPanel=top.removeFromLeft(std::min(top.getWidth(),640));safetyPanel={};aboutPanel={};}
+  else if(section==0){safetyPanel=top.removeFromLeft(std::min(top.getWidth(),640));preferencesPanel={};r.removeFromTop(std::min(gap,r.getHeight()));aboutPanel=r.removeFromTop(std::min(160,r.getHeight()));}
+  else{preferencesPanel=top.removeFromLeft((top.getWidth()-gap)/2);top.removeFromLeft(gap);safetyPanel=top;
+  r.removeFromTop(std::min(gap,r.getHeight()));aboutPanel=r.removeFromTop(std::min(160,r.getHeight()));}
   {auto u=aboutPanel.reduced(10).withTrimmedTop(92);auto row=u.removeFromTop(28);
    checkUpdate.setBounds(row.removeFromLeft(150).reduced(2));updateAction.setBounds(row.removeFromLeft(110).reduced(2));
    updateCandidates.setBounds(row.removeFromLeft(200).reduced(2));updateAtStartup.setBounds(row.removeFromLeft(230).reduced(2));

@@ -19,14 +19,14 @@ public:
   "Measured mix guidance and operator requests, with every change under your control",
   "Songs, sections and running order for the service",
   "Store and recall mix snapshots and scenes",
-  "Audio devices, project and appearance settings",
+  "Audio devices, inputs, outputs, routing, MIDI, plug-ins and preferences",
   "Live engine metrics: CPU, dropouts, loudness and latency",
   "Scan, organise and load plugins; crash-safe insert racks",
   "Virtual instruments, MIDI inputs and overdub",
   "Master chain, loudness and true peak, with approved assistance"};
- // Audio Devices and External Audio are set-up pages: they are shown as tabs inside Settings
- // rather than on the navigation rail. Their workspace IDs and callbacks are unchanged.
- static constexpr bool isOffRail(int i){return i==static_cast<int>(Workspace::AudioDevices)||i==static_cast<int>(Workspace::SoundGrid);}
+ // Audio Devices, External Audio and (Phase 3) Routing are set-up pages: they are categories of the Settings window
+ // rather than entries on the navigation rail. Their workspace IDs and callbacks are unchanged.
+ static constexpr bool isOffRail(int i){return i==static_cast<int>(Workspace::AudioDevices)||i==static_cast<int>(Workspace::SoundGrid)||i==static_cast<int>(Workspace::Routing);}
  static constexpr bool isSettingsSection(int i){return i==static_cast<int>(Workspace::Settings)||isOffRail(i);}
  // The rail entry that represents workspace `i` (Settings for the set-up pages).
  static constexpr int railEntry(int i){return isOffRail(i)?static_cast<int>(Workspace::Settings):i;}

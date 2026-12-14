@@ -61,7 +61,8 @@ public:
   mix.onChange=[this]{loadMix();refresh();};
   add.onClick=[this]{const int m=e.addMonitorMix();if(m<0){message("All "+String(pulse::iem::maxMixes)+" monitor mixes are in use.");return;}rebuildMixList();mix.setSelectedId(m+1,dontSendNotification);loadMix();refresh();};
   remove.onClick=[this]{if(!exists(current()))return;e.removeMonitorMix(current());rebuildMixList();loadMix();refresh();};
-  route.onChange=[this]{const int m=current();if(!exists(m))return;const int id=route.getSelectedId();if(id<=0)return;
+  route.onChange=[this]{const int m=current();if(!exists(m))return;int id=route.getSelectedId();if(id<=0)return;
+   if(pulse::ioui::isMonoItem(id)){String why;const int p=e.outputTargetPair(pulse::io::Target{id-pulse::ioui::monoBase,-1},&why);if(p<0){message(why.isNotEmpty()?why:String("That output cannot be used."));pulse::ioui::select(route,e,e.iem[(size_t)m].pair.load(),e.activeChannelNames(false));return;}id=p+2;}   /* Phase 3 Mono output item */
    if(id==pulse::ioui::pickerId){pulse::ioui::select(route,e,e.iem[(size_t)m].pair.load(),e.activeChannelNames(false));message("Define custom outputs in Routing > Output patch first; they then appear in this list.");return;}
    if(auto why=e.setMonitorMixPair(m,id-2);why.isNotEmpty()){message(why);pulse::ioui::select(route,e,e.iem[(size_t)m].pair.load(),e.activeChannelNames(false));}refresh();};
   tap.onChange=post.onClick=[this]{if(exists(current()))e.setMonitorMixTap(current(),tap.getSelectedId()==2?pulse::iem::tapInput:pulse::iem::tapChannel,post.getToggleState());};
