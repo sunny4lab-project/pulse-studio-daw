@@ -236,7 +236,7 @@ inline bool testPhase2CallbackDeadline(){
  {const auto a=platform::threadCpuNanoseconds();volatile double x=0;for(int i=0;i<2000000;++i)x=x+std::sqrt((double)i);const auto b=platform::threadCpuNanoseconds();
   if(a<0||b<=a)return fail(__LINE__);}
  // A heap allocation inside a callback scope is counted.
- {CallbackDeadline d;{CallbackDeadline::Scope s(d,256,48000.0);auto* p=new int(3);delete p;}if(d.blocksWithAllocation!=1)return fail(__LINE__);
+ {CallbackDeadline d;{CallbackDeadline::Scope s(d,256,48000.0);void* volatile p=::operator new(64);static_cast<volatile char*>(p)[0]=1;::operator delete(p);}   /* explicit call: clang may elide a new/delete expression pair */if(d.blocksWithAllocation!=1)return fail(__LINE__);
   {CallbackDeadline::Scope s(d,256,48000.0);}if(d.blocksWithAllocation!=1||d.callbacks!=2)return fail(__LINE__);}
  // Gate: an edit that holds the gate briefly makes the callback wait and play; a long hold still gives one silent block.
  auto b=std::make_unique<Bench>(2);if(!b->ready)return fail(__LINE__);Engine& e=b->e;e.enabled=true;b->amp[0]=.3f;b->run(4);
