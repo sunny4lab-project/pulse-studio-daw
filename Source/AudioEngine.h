@@ -836,6 +836,8 @@ public:
   deviceNotice=pulse::devcfg::compareWithRequest(r,actualIn,actualOut);
   {BigInteger extra;for(int i=actualOut.findNextSetBit(0);i>=0;i=actualOut.findNextSetBit(i+1))if(!r.outputs[i])extra.setBit(i);if(!extra.isZero())deviceNotice<<(deviceNotice.isEmpty()?"":"\n")<<"The driver keeps outputs "<<pulse::devcfg::channelList(extra)<<" open although they were not requested. They are cleared every block and stay silent; nothing is routed to them unless you assign it.";}
   if(auto stereo=pulse::devcfg::stereoNote(actualOut);stereo.isNotEmpty())deviceNotice<<(deviceNotice.isEmpty()?"":"\n")<<stereo;
+  if(r.bufferSize>0&&d->getCurrentBufferSizeSamples()!=r.bufferSize){String sizes;for(auto v:d->getAvailableBufferSizes())sizes<<(sizes.isEmpty()?"":", ")<<v;   /* Phase 2: only driver-supported buffer sizes run */
+   deviceNotice<<(deviceNotice.isEmpty()?"":"\n")<<"The driver does not run "<<r.bufferSize<<" samples; it chose "<<d->getCurrentBufferSizeSamples()<<" samples. Sizes it offers: "<<(sizes.isEmpty()?String("not reported"):sizes)<<".";}
   auto remembered=selected;remembered.inputs=actualIn;remembered.outputs=actualOut;remembered.sampleRate=d->getCurrentSampleRate();remembered.bufferSize=d->getCurrentBufferSizeSamples();remembered.totalInputs=d->getInputChannelNames().size();remembered.totalOutputs=d->getOutputChannelNames().size();
   if(shared)remembered.inputDevice=remembered.outputDevice=r.outputDevice;
   devicePreferences.remember(remembered);
@@ -1289,6 +1291,76 @@ public:
    for(int i:path){const auto& n=g.nodes[(size_t)i];if(n.kind==pulse::routing::Node::channel&&n.index!=channel){through=false;break;}if(n.kind==pulse::routing::Node::channel)through=true;names.add(nodeName(n,busNames,channelNames));}
    if(through&&names.size()>0)result.add(names.joinIntoString(" > ")+(g.nodes[(size_t)path.back()].kind==pulse::routing::Node::output?"":" (no output)"));}
   return result;}
+ // ---- Phase 2 (P2-LAT-01): plug-in latency inventory, insert advice, latency breakdown, measured round trip ----
+ // Every loaded effect with its reported latency and which paths it delays right now. Main channel and bus effects with
+ // latency run only in Compensated mode (Low latency, the default, skips them); Main master effects always run, so their
+ // latency always reaches FOH. Musician monitor mixes are tapped before every insert: no effect delays them. Broadcast
+ // effects delay only Broadcast (independent compensation).
+ struct PluginLatencyLine{int rack=-1,slot=-1;String where,name;int samples=0;bool bypassed=false,running=false,skipped=false,high=false,foh=false,broadcast=false,auxMixes=false;};
+ struct PluginLatencyInventory{double rate=48000.0;int highThreshold=48;bool compensated=false,broadcastCompensated=false;
+  int mainPath=0,mainMaster=0,monitorPath=0,broadcastPath=0,highOnFoh=0,skippedOnFoh=0;std::vector<PluginLatencyLine> lines;
+  double ms(int samples)const{return 1000.0*samples/std::max(1.0,rate);}};
+ static int highLatencyThreshold(double fs){return std::max(1,(int)std::lround(std::max(8000.0,fs)*0.001));}   // 1 ms
+ PluginLatencyInventory pluginLatencyInventory()const{
+  PluginLatencyInventory v;v.rate=std::max(8000.0,rate.load());v.highThreshold=highLatencyThreshold(v.rate);v.compensated=compensated.load();v.broadcastCompensated=broadcastQualityMode.load();
+  const auto main=latencyReport();v.mainPath=main.total;v.mainMaster=main.master;v.monitorPath=0;v.broadcastPath=broadcastLatency().processing();
+  for(int r=0;r<=lastBroadcastRackIndex();++r){const auto& rack=rackAt(r);const bool bc=isBroadcastRack(r),master=r==rackCount();
+   for(int k=0;k<pulse::insertsPerRack;++k){const auto& x=rack.slots[(size_t)k];if(!x.plugin)continue;PluginLatencyLine l;l.rack=r;l.slot=k;l.where=rackLabel(r)+" insert "+String(k+1);l.name=x.plugin->getName();
+    l.samples=std::max(0,x.plugin->getLatencySamples());l.bypassed=x.bypass.load();l.high=l.samples>=v.highThreshold;
+    const bool modeRuns=bc?(v.broadcastCompensated||l.samples==0):(master||v.compensated||l.samples==0);
+    l.running=!l.bypassed&&!rack.renderFailed.load()&&modeRuns;l.skipped=!l.bypassed&&!modeRuns&&l.samples>0;
+    l.broadcast=bc&&l.running&&l.samples>0;l.foh=!bc&&l.running&&l.samples>0;l.auxMixes=l.foh&&!master;   /* AUX bus sends wait for the Main reference time */
+    if(l.foh&&l.high)++v.highOnFoh;if(!bc&&l.skipped)++v.skippedOnFoh;v.lines.push_back(l);}}
+  return v;}
+ // Shown right after an effect is loaded into (rack, slot): empty when it adds no delay anywhere that matters live.
+ String insertLatencyAdvice(int rack,int slot)const{
+  if(rack<0||rack>lastBroadcastRackIndex()||slot<0||slot>=pulse::insertsPerRack)return {};
+  const auto& x=rackAt(rack).slots[(size_t)slot];if(!x.plugin)return {};
+  const int l=std::max(0,x.plugin->getLatencySamples());if(l==0)return {};
+  const double fs=std::max(8000.0,rate.load());const String amount=String(l)+" samples ("+String(1000.0*l/fs,2)+" ms)";
+  if(isBroadcastRack(rack))return {};   /* Broadcast-only delay, compensated independently; never reaches FOH or monitors */
+  if(rack==rackCount())return x.plugin->getName()+" reports "+amount+". Effects on the Main master always run, so this delays the FOH output (and the Control Room Main source) by that much. Musician monitor mixes are not delayed. Bypass it during live performance, or move it to a channel or bus where Low latency mode skips it.";
+  if(!compensated.load())return x.plugin->getName()+" reports "+amount+". Low latency mode (the default) skips it, so FOH and monitor mixes are not delayed and it is not heard on Main. It is heard only after you switch to Compensated mode, which would then delay FOH by at least that much.";
+  return x.plugin->getName()+" reports "+amount+". In Compensated mode the whole Main mix, and the AUX mixes, are delayed by at least that much to stay aligned. Musician monitor mixes are not delayed. Bypass it, or return to Low latency mode, for the lowest FOH latency.";}
+ // Bypass every Main effect that reports latency (channel, bus and master racks). Message thread. Returns how many.
+ int bypassMainLatencyPlugins(){int k=0;for(int r=0;r<=rackCount();++r){auto& rack=rackAt(r);for(auto& x:rack.slots)if(x.plugin&&!x.bypass.load()&&x.plugin->getLatencySamples()>0){x.bypass=true;++k;}}return k;}
+ // Round trip measured with a loopback cable from an output pair to an input (Measure round trip). Kept until the device,
+ // rate or buffer changes. Audio thread plays a -20 dBFS noise burst on the pair; nothing else is routed there.
+ pulse::hwinsert::LoopMeasure roundTrip;
+ struct MeasuredRoundTrip{bool valid=false;int samples=0;double ms=0,rate=0;int buffer=0;String device,when;float confidence=0.f;};
+ MeasuredRoundTrip measuredRoundTrip;
+ String startRoundTripMeasurement(int outFirst,int inFirst){
+  if(onAir()||recordingActive())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop recording first: the measurement plays a test signal.";
+  if(auto error=checkHardwareInsertPorts(outFirst,inFirst);error.isNotEmpty())return error;
+  if(!roundTrip.start(outFirst,inFirst,rate.load()))return "A measurement is already running.";return {};}
+ // Message thread: call until it returns true. On success the result is stored in measuredRoundTrip.
+ bool pollRoundTripMeasurement(String& message){
+  const auto st=roundTrip.status();if(st==pulse::hwinsert::LoopMeasure::armed||st==pulse::hwinsert::LoopMeasure::running)return false;
+  if(st==pulse::hwinsert::LoopMeasure::idle){message="No measurement is running.";return true;}
+  const auto r=roundTrip.result();roundTrip.cancel();
+  if(!r.ok){message=r.error;return true;}
+  auto* d=devices.getCurrentAudioDevice();measuredRoundTrip={true,r.samples,r.ms,rate.load(),d?d->getCurrentBufferSizeSamples():0,d?d->getName():String(),Time::getCurrentTime().toString(true,true),r.confidence};
+  message="Measured round trip: "+String(r.samples)+" samples ("+String(r.ms,2)+" ms), confidence "+String(r.confidence,1)+".";return true;}
+ // Every latency figure, kept apart. Buffer duration is one block and never the round trip.
+ struct LatencyBreakdown{double rate=48000.0;int buffer=0,hardwareIn=0,hardwareOut=0,mainInternal=0,mainPlugins=0,monitorInternal=0,broadcastInternal=0,broadcastPlugins=0;
+  bool driverReports=false,measured=false;int measuredSamples=0;String measuredNote;StringArray notes;
+  double ms(int samples)const{return 1000.0*samples/std::max(1.0,rate);}
+  double bufferMs()const{return ms(buffer);}
+  int driverRoundTripFoh()const{return hardwareIn+hardwareOut+mainInternal;}
+  int driverRoundTripMonitor()const{return hardwareIn+hardwareOut+monitorInternal;}};
+ LatencyBreakdown latencyBreakdown()const{
+  LatencyBreakdown b;b.rate=std::max(8000.0,rate.load());const auto main=latencyReport();const auto bc=broadcastLatency();
+  if(auto* d=devices.getCurrentAudioDevice()){b.buffer=d->getCurrentBufferSizeSamples();b.hardwareIn=std::max(0,d->getInputLatencyInSamples());b.hardwareOut=std::max(0,d->getOutputLatencyInSamples());}
+  b.driverReports=b.hardwareIn+b.hardwareOut>0;b.mainInternal=main.total;b.mainPlugins=main.total;b.monitorInternal=0;b.broadcastInternal=bc.processing();b.broadcastPlugins=bc.rack+bc.pdc;
+  if(measuredRoundTrip.valid){auto* d=devices.getCurrentAudioDevice();const bool same=d&&d->getName()==measuredRoundTrip.device&&std::abs(measuredRoundTrip.rate-b.rate)<1.0&&measuredRoundTrip.buffer==b.buffer;
+   b.measured=same;b.measuredSamples=measuredRoundTrip.samples;b.measuredNote=same?"measured "+measuredRoundTrip.when:"measured on another device, rate or buffer: measure again";}
+  b.notes.add("Buffer duration is one audio block ("+String(b.bufferMs(),2)+" ms); it is not the round-trip latency.");
+  if(!b.driverReports)b.notes.add("The driver reports no input / output latency, so no driver round-trip estimate is available. Measure it with a loopback cable.");
+  else b.notes.add("Driver round-trip estimate = reported input + output latency + internal processing. What a driver includes (buffers, converters, safety offsets) varies; only a loopback measurement is physical.");
+  b.notes.add("Musician monitor mixes add 0 samples (tap before inserts, Main compensation and the Broadcast mixer).");
+  if(b.broadcastInternal>0)b.notes.add("Broadcast processing adds "+String(b.broadcastInternal)+" samples to the Broadcast output only; FOH and monitor mixes are not delayed by it.");
+  b.notes.add(pulse::iem::directMonitoringNote());
+  return b;}
  // ---- Latency reporting ----
  struct LatencyLine{int channel=-1;int plugin=0,compensation=0,buses=0,total=0;bool reachesMain=false;};
  struct LatencyReport{bool compensated=false;int inputLatency=0,outputLatency=0,master=0,total=0;double rate=48000.0;std::vector<LatencyLine> channels;StringArray notes;
@@ -1793,7 +1865,7 @@ public:
   if(n<=0)return;if(deviceFault.load()){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);return;}multitrack.push(deviceIn,deviceInputs,n);trackRecorder.push(hardwareIn,hardwareInputs,n);measureInputs(in,ni,n);if(!out)return;
   for(int c=0;c<no;++c) if(out[c]) FloatVectorOperations::clear(out[c],n);
   deviceIo.in=hardwareIn;deviceIo.ni=hardwareInputs;deviceIo.out=out;deviceIo.no=no;deviceIo.live=enabled.load(std::memory_order_relaxed);
-  loopMeasure.process(hardwareIn,hardwareInputs,out,no,n,deviceIo.live);
+  loopMeasure.process(hardwareIn,hardwareInputs,out,no,n,deviceIo.live);roundTrip.process(hardwareIn,hardwareInputs,out,no,n,false);   /* Phase 2: loopback round-trip measurement (operator-started) */
   int mPair=masterPair.load();if(mPair<0)mPair=mainBoundPair; // No output: mixed into an internal pair, never a physical one
   // Phase 1 corrective: the Broadcast Master has its own pair (physical, or internal with No output). It needs no feed
   // switch and no arming; it processes whenever the engine runs. It never shares a pair with Main.

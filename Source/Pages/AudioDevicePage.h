@@ -10,7 +10,7 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
  Engine& e; pulse::DeviceMonitor& monitor; pulse::RepaintGate repaintGate;
  juce::Label heading,deviceName,format,connection,state,section,columns,tip,result;
  juce::TextButton configure{"Configure device"},scan{"Refresh devices"},save{"Save setup"},bulk{"Create mixer inputs"},routing{"Open routing"},autoReconnect{"Auto reconnect"};
- juce::TextButton inputs{"Active inputs"},outputs{"Active outputs"},discovered{"Discovered devices"},debug{"Diagnostics"},exportReport{"Export diagnostics"};
+ juce::TextButton inputs{"Active inputs"},outputs{"Active outputs"},discovered{"Discovered devices"},debug{"Diagnostics"},exportReport{"Export diagnostics"},measureRoundTrip{"Measure round trip"};bool measuring=false;
  juce::ListBox list{"Audio endpoints",this};
  juce::StringArray lines; int tab=0; bool live=false;std::unique_ptr<DeviceConnectPanel> inlineSetup;std::unique_ptr<juce::FileChooser> reportChooser;juce::TextButton disconnect{"Disconnect"};juce::Rectangle<int> connectionCard,assignmentCard,setupCard;
  juce::String diagnosticReport()const{
@@ -56,7 +56,8 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   report<<"Recording write errors: "<<juce::String((int)e.missedWrites.load())<<"\n";
   report<<"Device error: "<<e.deviceError<<"\n";
   report<<"Detected endpoints:\n"<<monitor.devices().joinIntoString("\n")<<"\n";
-  report<<"\nNote: This is a device inventory/status report, not a round-trip latency measurement.\n";
+  report<<"\n"<<latencyLines(e).joinIntoString("\n")<<"\n";
+  report<<"\nNote: This is a device inventory/status report. Round-trip figures are physical only when marked as measured.\n";
   return report;
  }
  int getNumRows() override {return lines.size();}
@@ -69,8 +70,43 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   g.drawFittedText(lines[row].trim(),r,juce::Justification::centredLeft,1);
   g.setColour(PulseTheme::border);g.drawHorizontalLine(h-1,0,(float)w);
  }
- void select(int n){tab=n;for(int i=0;i<4;++i)std::array<juce::TextButton*,4>{&inputs,&outputs,&discovered,&debug}[i]->setToggleState(i==tab,juce::dontSendNotification);exportReport.setVisible(tab==3);list.deselectAllRows();refresh();}
+ void select(int n){tab=n;for(int i=0;i<4;++i)std::array<juce::TextButton*,4>{&inputs,&outputs,&discovered,&debug}[i]->setToggleState(i==tab,juce::dontSendNotification);exportReport.setVisible(tab==3);measureRoundTrip.setVisible(tab==3);list.deselectAllRows();refresh();}
  void updateLines(const juce::StringArray& next){if(lines==next)return;lines=next;list.updateContent();list.repaint();}
+ // Phase 2 (P2-LAT-01): loopback round-trip measurement. The operator picks an output pair and an input pair joined by a
+ // cable; the result (samples and ms) is kept with the device, rate and buffer it was measured on.
+ void startRoundTripDialog(){
+  auto* d=e.devices.getCurrentAudioDevice();if(!d||!d->isPlaying()){result.setText("Connect an audio device first.",juce::dontSendNotification);return;}
+  auto* w=new juce::AlertWindow("Measure round trip","Connect a cable from the output to the input below. A short -20 dBFS noise burst plays on that output: "
+   "disconnect speakers and in-ear monitors from it first. The result is the physical round trip of this device at this sample rate and buffer size.",juce::MessageBoxIconType::NoIcon);
+  const auto outs=Engine::pairLabels(e.activeChannelNames(false)),ins=Engine::pairLabels(e.activeChannelNames(true));
+  w->addComboBox("out",outs,"Output pair");w->addComboBox("in",ins,"Input pair (left channel is measured)");
+  w->addButton("Measure",1,juce::KeyPress(juce::KeyPress::returnKey));w->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+  juce::Component::SafePointer<AudioDevicePage> safe(this);
+  w->enterModalState(true,juce::ModalCallbackFunction::create([safe,w](int r){if(!safe||r!=1)return;
+   const int out=w->getComboBoxComponent("out")->getSelectedItemIndex(),in=w->getComboBoxComponent("in")->getSelectedItemIndex();
+   const auto error=safe->e.startRoundTripMeasurement(2*std::max(0,out),2*std::max(0,in));
+   safe->measuring=error.isEmpty();safe->result.setText(error.isEmpty()?juce::String("Measuring round trip..."):error,juce::dontSendNotification);}),true);}
+ void pollRoundTrip(){if(!measuring)return;juce::String message;if(e.pollRoundTripMeasurement(message)){measuring=false;result.setText(message,juce::dontSendNotification);repaint();}}
+ static juce::StringArray latencyLines(const Engine& e){
+  juce::StringArray l;const auto b=e.latencyBreakdown();auto ms=[&](int n){return juce::String(n)+" samples ("+juce::String(b.ms(n),2)+" ms)";};
+  l.add("LATENCY (each figure separate; buffer duration is not the round trip)");
+  l.add("Buffer duration: "+ms(b.buffer));
+  l.add("Hardware input latency (driver-reported): "+(b.driverReports?ms(b.hardwareIn):juce::String("not reported")));
+  l.add("Hardware output latency (driver-reported): "+(b.driverReports?ms(b.hardwareOut):juce::String("not reported")));
+  l.add("Internal processing, Main / FOH: "+ms(b.mainInternal)+(b.mainInternal==0?" (zero added)":""));
+  l.add("Internal processing, monitor mixes: "+ms(b.monitorInternal));
+  l.add("Internal processing, Broadcast only: "+ms(b.broadcastInternal));
+  {const auto v=e.pluginLatencyInventory();int fohPlugins=0;for(const auto& x:v.lines)if(x.foh)fohPlugins+=x.samples;
+   l.add("Plug-in latency on FOH path: "+ms(fohPlugins)+(v.highOnFoh>0?"  ("+juce::String(v.highOnFoh)+" high-latency effect(s) of 1 ms or more)":"")+(v.skippedOnFoh>0?"  ("+juce::String(v.skippedOnFoh)+" skipped by Low latency mode)":""));
+   for(const auto& x:v.lines)if(x.samples>0)l.add("  "+x.where+": "+x.name+" "+ms(x.samples)+(x.bypassed?" bypassed":x.skipped?" skipped (Low latency)":x.foh?" delays FOH":x.broadcast?" Broadcast only":" not running"));}
+  l.add("Driver round-trip estimate, FOH: "+(b.driverReports?ms(b.driverRoundTripFoh()):juce::String("not available")));
+  l.add("Driver round-trip estimate, monitor mixes: "+(b.driverReports?ms(b.driverRoundTripMonitor()):juce::String("not available")));
+  l.add("Physically measured round trip: "+(b.measured?ms(b.measuredSamples)+", "+b.measuredNote:e.measuredRoundTrip.valid?b.measuredNote:juce::String("not measured (Measure round trip)")));
+  const auto& d=e.callbackDeadline;
+  l.add("Deadline misses by cause: CPU-bound "+juce::String((juce::int64)d.missCpuBound.load())+", preempted / not running "+juce::String((juce::int64)d.missPreempted.load())+", mixed "+juce::String((juce::int64)d.missMixed.load())+", unknown "+juce::String((juce::int64)d.missCpuUnknown.load())+"; late starts "+juce::String((juce::int64)d.lateStarts.load()));
+  l.add("Audio-thread heap use: "+juce::String((juce::int64)d.blocksWithAllocation.load())+" block(s); structural-edit waits "+juce::String((juce::int64)e.gateWaits.load())+", silent blocks "+juce::String((juce::int64)e.gatedBlocks.load()));
+  for(const auto& n:b.notes)l.add(n);
+  return l;}
 public:
  std::function<void()> onConfigure,onBulkAdd,onRouting;std::function<juce::StringArray()> assignmentRows;
  AudioDevicePage(Engine& engine,pulse::DeviceMonitor& watcher):e(engine),monitor(watcher){setOpaque(true);
@@ -88,6 +124,8 @@ public:
    juce::Component::SafePointer<AudioDevicePage> safe(this);
    reportChooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::warnAboutOverwriting,[safe](const juce::FileChooser& f){if(!safe||f.getResult()==juce::File{})return;auto output=f.getResult().withFileExtension("txt");auto text=safe->diagnosticReport();safe->result.setText(output.replaceWithText(text)?"Diagnostics saved to "+output.getFullPathName():"Could not write diagnostics file.",juce::dontSendNotification);});
   };
+  addAndMakeVisible(measureRoundTrip);measureRoundTrip.setTooltip("Loopback measurement of the physical round trip: a cable from an output to an input. Plays a short -20 dBFS noise burst on that output.");
+  measureRoundTrip.onClick=[this]{startRoundTripDialog();};
   addAndMakeVisible(disconnect);disconnect.onClick=[this]{if(!e.canChangeLatencyMode())return;monitor.beginConfiguration();e.devices.closeAudioDevice();monitor.tick(false);refresh();};list.setRowHeight(26);list.setColour(juce::ListBox::backgroundColourId,PulseTheme::bgPrimary);list.setOutlineThickness(1);list.setColour(juce::ListBox::outlineColourId,PulseTheme::border);select(0);
  }
  ~AudioDevicePage() override {list.setModel(nullptr);}
@@ -100,7 +138,7 @@ public:
  juce::String formatForTest()const{return format.getText();}
  juce::String reportForTest()const{return diagnosticReport();}
  DeviceConnectPanel* setupForTest(){return inlineSetup.get();}
- void refresh(){if(!inlineSetup){inlineSetup=std::make_unique<DeviceConnectPanel>(e,true);inlineSetup->beforeConnect=[this]{monitor.beginConfiguration();e.startAudio();};inlineSetup->afterConnect=[this]{monitor.tick(false);refresh();};addAndMakeVisible(*inlineSetup);resized();}
+ void refresh(){pollRoundTrip();if(!inlineSetup){inlineSetup=std::make_unique<DeviceConnectPanel>(e,true);inlineSetup->beforeConnect=[this]{monitor.beginConfiguration();e.startAudio();};inlineSetup->afterConnect=[this]{monitor.tick(false);refresh();};addAndMakeVisible(*inlineSetup);resized();}
   inlineSetup->updateStatus(); // status display follows device changes made elsewhere (repaints only on change)
   auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();live=e.enabled.load();bool idle=e.canChangeLatencyMode(),review=monitor.requiresReview();
   auto ins=e.enabledChannelNames(true),outs=e.enabledChannelNames(false);
@@ -123,6 +161,7 @@ public:
    next.add("Windows ASIO backend: ENABLED");
  #endif
    next.add(monitor.status());if(e.deviceError.isNotEmpty())next.add(e.deviceError);if(d){next.add("Device capacity: "+juce::String(d->getInputChannelNames().size())+" in / "+juce::String(d->getOutputChannelNames().size())+" out");juce::String rates="Available rates: ";for(auto v:d->getAvailableSampleRates())rates<<juce::String(v,0)<<" ";next.add(rates);juce::String buffers="Available buffers: ";for(auto v:d->getAvailableBufferSizes())buffers<<v<<" ";next.add(buffers);}
+   next.addArray(latencyLines(e));
    tip.setText("Driver details for troubleshooting only.",juce::dontSendNotification);
   }
   updateLines(next);
@@ -131,6 +170,6 @@ public:
   if(active)s.text(d->getName()).text(d->getTypeName()).num(d->getCurrentSampleRate(),1.0).integer(d->getCurrentBufferSizeSamples());
   repaintGate.repaintIfChanged(*this,s);
  }
- void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,setupCard,"Audio interface");pulseui::card(g,connectionCard,"Connection status");pulseui::card(g,assignmentCard,"Hardware channel assignment");auto a=connectionCard.reduced(8).withTrimmedTop(33);auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();pulseui::kv(g,a.removeFromTop(25),"Device",active?d->getName():juce::String("Offline"));pulseui::kv(g,a.removeFromTop(25),"Driver",active?d->getTypeName():juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Input channels",d?juce::String(d->getActiveInputChannels().countNumberOfSetBits())+"  ("+pulse::devcfg::channelList(d->getActiveInputChannels())+")":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Output channels",d?juce::String(d->getActiveOutputChannels().countNumberOfSetBits())+"  ("+pulse::devcfg::channelList(d->getActiveOutputChannels())+")":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Measured round trip","Not measured");pulseui::kv(g,a.removeFromTop(25),"Clock / sample rate",active?juce::String(d->getCurrentSampleRate(),0)+" Hz":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Buffer duration",active&&d->getCurrentSampleRate()>0?juce::String(1000.0*d->getCurrentBufferSizeSamples()/d->getCurrentSampleRate(),2)+" ms":juce::String("--"));}
- void resized()override{auto a=getLocalBounds().reduced(5);auto top=a.removeFromTop(std::min(300,a.getHeight()*3/5));setupCard=top.removeFromLeft((top.getWidth()-6)/2);top.removeFromLeft(6);connectionCard=top;a.removeFromTop(6);assignmentCard=a;auto left=setupCard.reduced(5);if(inlineSetup)inlineSetup->setBounds(setupCard.reduced(9,0).withTrimmedTop(38).withTrimmedBottom(8));auto right=connectionCard.reduced(7).withTrimmedTop(212);auto row=right.removeFromTop(25);configure.setButtonText("Advanced setup");configure.setBounds(row.removeFromLeft(std::min(115,row.getWidth()/2)).reduced(1));disconnect.setBounds(row.removeFromLeft(std::min(90,row.getWidth())).reduced(1));autoReconnect.setBounds(row.reduced(1));row=right.removeFromTop(25);scan.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(1));save.setBounds(row.reduced(1));result.setBounds(right.removeFromTop(24));for(auto* c:std::array<juce::Component*,6>{&heading,&deviceName,&format,&connection,&state,&section})c->setVisible(false);auto r=assignmentCard.reduced(7).withTrimmedTop(31);row=r.removeFromTop(27);int n=6;for(auto* b:{&inputs,&outputs,&discovered,&debug,&bulk,&routing})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(1));columns.setBounds(r.removeFromTop(20));if(tab==3)exportReport.setBounds(r.removeFromBottom(24).removeFromRight(std::min(150,r.getWidth())).reduced(1));tip.setBounds(r.removeFromBottom(20));list.setBounds(r);}
+ void paint(juce::Graphics& g)override{g.fillAll(PulseTheme::bgPrimary);pulseui::card(g,setupCard,"Audio interface");pulseui::card(g,connectionCard,"Connection status");pulseui::card(g,assignmentCard,"Hardware channel assignment");auto a=connectionCard.reduced(8).withTrimmedTop(33);auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();pulseui::kv(g,a.removeFromTop(25),"Device",active?d->getName():juce::String("Offline"));pulseui::kv(g,a.removeFromTop(25),"Driver",active?d->getTypeName():juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Input channels",d?juce::String(d->getActiveInputChannels().countNumberOfSetBits())+"  ("+pulse::devcfg::channelList(d->getActiveInputChannels())+")":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Output channels",d?juce::String(d->getActiveOutputChannels().countNumberOfSetBits())+"  ("+pulse::devcfg::channelList(d->getActiveOutputChannels())+")":juce::String("--"));{const auto b=e.latencyBreakdown();pulseui::kv(g,a.removeFromTop(25),"Measured round trip",b.measured?juce::String(b.measuredSamples)+" samples ("+juce::String(b.ms(b.measuredSamples),2)+" ms)":e.measuredRoundTrip.valid?juce::String("Measure again (device changed)"):juce::String("Not measured"));}pulseui::kv(g,a.removeFromTop(25),"Clock / sample rate",active?juce::String(d->getCurrentSampleRate(),0)+" Hz":juce::String("--"));pulseui::kv(g,a.removeFromTop(25),"Buffer duration",active&&d->getCurrentSampleRate()>0?juce::String(1000.0*d->getCurrentBufferSizeSamples()/d->getCurrentSampleRate(),2)+" ms":juce::String("--"));}
+ void resized()override{auto a=getLocalBounds().reduced(5);auto top=a.removeFromTop(std::min(300,a.getHeight()*3/5));setupCard=top.removeFromLeft((top.getWidth()-6)/2);top.removeFromLeft(6);connectionCard=top;a.removeFromTop(6);assignmentCard=a;auto left=setupCard.reduced(5);if(inlineSetup)inlineSetup->setBounds(setupCard.reduced(9,0).withTrimmedTop(38).withTrimmedBottom(8));auto right=connectionCard.reduced(7).withTrimmedTop(212);auto row=right.removeFromTop(25);configure.setButtonText("Advanced setup");configure.setBounds(row.removeFromLeft(std::min(115,row.getWidth()/2)).reduced(1));disconnect.setBounds(row.removeFromLeft(std::min(90,row.getWidth())).reduced(1));autoReconnect.setBounds(row.reduced(1));row=right.removeFromTop(25);scan.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(1));save.setBounds(row.reduced(1));result.setBounds(right.removeFromTop(24));for(auto* c:std::array<juce::Component*,6>{&heading,&deviceName,&format,&connection,&state,&section})c->setVisible(false);auto r=assignmentCard.reduced(7).withTrimmedTop(31);row=r.removeFromTop(27);int n=6;for(auto* b:{&inputs,&outputs,&discovered,&debug,&bulk,&routing})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(1));columns.setBounds(r.removeFromTop(20));if(tab==3){auto bottom=r.removeFromBottom(24);exportReport.setBounds(bottom.removeFromRight(std::min(150,bottom.getWidth())).reduced(1));measureRoundTrip.setBounds(bottom.removeFromRight(std::min(150,bottom.getWidth())).reduced(1));}tip.setBounds(r.removeFromBottom(20));list.setBounds(r);}
 };

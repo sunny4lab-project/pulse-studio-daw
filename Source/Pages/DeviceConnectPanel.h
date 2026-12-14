@@ -285,7 +285,7 @@ public:
       addAndMakeVisible(*boxes[i]);
     }
     choices(sampleRate, {"Driver default", "44100", "48000", "88200", "96000", "176400", "192000"}, 1);
-    choices(bufferSize, {"Driver default", "64", "128", "256", "512", "1024", "2048"}, 1);
+    choices(bufferSize, {"Driver default", "16", "32", "64", "128", "256", "512", "1024", "2048"}, 1);   // Phase 2: small buffers offered; the driver decides what it supports
     fillCounts(-1, -1);
     inputCount.setText("2", juce::dontSendNotification);
     outputCount.setText("2", juce::dontSendNotification);
@@ -362,6 +362,16 @@ public:
         backend.setSelectedId(idx + 2, juce::dontSendNotification);
       endpoints(current.inputDeviceName, current.outputDeviceName);
       sampleRate.setText(juce::String(d->getCurrentSampleRate(), 0), juce::dontSendNotification);
+      {  // Phase 2: while a device runs, offer exactly the buffer sizes its driver reports
+        const auto sizes = d->getAvailableBufferSizes();
+        if (!sizes.isEmpty()) {
+          juce::StringArray names{"Driver default"};
+          for (auto v : sizes) names.add(juce::String(v));
+          juce::StringArray current;
+          for (int i = 0; i < bufferSize.getNumItems(); ++i) current.add(bufferSize.getItemText(i));
+          if (current != names) { bufferSize.clear(juce::dontSendNotification); choices(bufferSize, names, 1); }
+        }
+      }
       bufferSize.setText(juce::String(d->getCurrentBufferSizeSamples()), juce::dontSendNotification);
       inputCount.setText(juce::String(d->getActiveInputChannels().countNumberOfSetBits()), juce::dontSendNotification);
       outputCount.setText(juce::String(d->getActiveOutputChannels().countNumberOfSetBits()), juce::dontSendNotification);
