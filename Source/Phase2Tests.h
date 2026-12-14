@@ -241,11 +241,11 @@ inline bool testPhase2CallbackDeadline(){
  // Gate: an edit that holds the gate briefly makes the callback wait and play; a long hold still gives one silent block.
  auto b=std::make_unique<Bench>(2);if(!b->ready)return fail(__LINE__);Engine& e=b->e;e.enabled=true;b->amp[0]=.3f;b->run(4);
  const auto silent0=e.gatedBlocks.load(),waits0=e.gateWaits.load();
- // Another thread takes the gate, then releases it 20 us later while the callback waits (the message thread's edit).
+ // Another thread takes the gate, then releases it 20 us later (busy wait: a Windows sleep lasts at least one timer tick) while the callback waits.
  // Up to 5 attempts: a VM can pre-empt the releasing thread past the 250 us bound, which correctly gives a silent block.
  bool played=false;int attempts=0;
  for(;attempts<5&&!played;++attempts){std::atomic<bool> held{false};
-  std::thread edit([&]{e.callbackGate=true;held=true;std::this_thread::sleep_for(std::chrono::microseconds(20));e.callbackGate=false;});
+  std::thread edit([&]{e.callbackGate=true;held=true;const auto t0=std::chrono::steady_clock::now();while(std::chrono::steady_clock::now()-t0<std::chrono::microseconds(20)){}e.callbackGate=false;});
   while(!held.load())std::this_thread::yield();
   b->run();edit.join();played=p2test::blockPeak(b->out,0)>1e-3f;}
  testLogLine("phase2 gate (simulated): short edit -> "+juce::String(played?"audio":"silence")+" after "+juce::String(attempts)+" attempt(s), waits "+juce::String((juce::int64)(e.gateWaits.load()-waits0))+", silent "+juce::String((juce::int64)(e.gatedBlocks.load()-silent0))+", max wait "+juce::String((int)e.gateWaitMaxMicros.load())+" us");
