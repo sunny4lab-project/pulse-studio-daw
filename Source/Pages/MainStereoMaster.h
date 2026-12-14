@@ -73,7 +73,7 @@ public:
   if(const auto k=pulse::ioui::key(outs,e);k!=lastOutputs||output.getNumItems()==0){lastOutputs=k;pulse::ioui::fill(output,e,outs,"No output (internal only)");}
   if(!output.isPopupActive())pulse::ioui::select(output,e,e.masterPair.load(),outs);output.setEnabled(e.canEditInserts());
   {const float now=e.limiterReduction.load();if(now>=grHold){grHold=now;grTicks=15;}else if(grTicks>0)--grTicks;else grHold=std::max(now,grHold-1.f);}
-  const double fs=std::max(8000.0,e.rate.load());const int pdc=e.compensated.load()?e.alignmentSamples.load():0,rackLat=std::max(0,e.masterInserts.latency(true));
+  const double fs=std::max(8000.0,e.rate.load());const int pdc=e.compensated.load()?e.alignmentSamples.load():0,rackLat=e.mainMasterLatency();
   const int deviceOut=dev?dev->getOutputLatencyInSamples():0;
   const juce::String ai=aiSummary?aiSummary():juce::String();
   info.setText((dev?dev->getTypeName()+" | "+dev->getName():juce::String("No audio device"))

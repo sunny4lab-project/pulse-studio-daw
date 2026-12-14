@@ -16,8 +16,7 @@
 //  testPhase2SmallBuffers     the same programme rendered at 16 ... 512 samples gives the same Main and monitor output;
 //                             the benchmark accepts 16 samples (the old 32-sample floor is gone).
 //  testPhase2CallbackDeadline miss classification (CPU-bound / preempted / mixed), audio-thread allocation counting,
-//                             bounded callback-gate wait (no silent block for a short structural edit; Phase 1 silent
-//                             block kept for a long one).
+//                             immediate fail-closed gate and next-block recovery.
 //  testPhase2AllocationSafety 0 audio-thread allocations with monitor mixes while sends, levels, taps and mixes change.
 //  testPhase2Workload         64 and 128 channels, Main + Broadcast + 4 monitor mixes at 32 samples: finite output,
 //                             bounded memory, the engine's own deadline statistics populated.
@@ -175,18 +174,25 @@ inline bool testPhase2PdcIsolation(){
  pdctest::put(e.masterInserts,0,std::make_unique<routetest::DelayEffect>(96));
  pdctest::put(e.broadcastInserts,0,std::make_unique<routetest::DelayEffect>(480));
  pdctest::put(e.channelInserts[1],0,std::make_unique<TestDelayEffect>(0,1.f));
- // Low latency (default): the channel effect is skipped; the master effect always runs and delays FOH; Broadcast is
+ // Low latency (default): both delayed Main effects are skipped; Broadcast is
  // in its own (Low latency) mode, so its effect is skipped too.
  {const auto v=e.pluginLatencyInventory();int fohLines=0,skipped=0,zero=0;
   for(const auto& l:v.lines){if(l.foh)++fohLines;if(l.skipped)++skipped;if(l.samples==0)++zero;}
-  if(v.compensated||v.monitorPath!=0||fohLines!=1||skipped!=2||zero!=1||v.mainMaster!=96||v.mainPath!=96)return fail(__LINE__);
-  const int threshold=Engine::highLatencyThreshold(48000.0);if(threshold!=48||v.highOnFoh!=1)return fail(__LINE__);}
- if(!e.insertLatencyAdvice(0,0).contains("Low latency mode")||!e.insertLatencyAdvice(e.rackCount(),0).contains("Main master always run"))return fail(__LINE__);
+  if(v.compensated||v.monitorPath!=0||fohLines!=0||skipped!=3||zero!=1||v.mainMaster!=0||v.mainPath!=0)return fail(__LINE__);
+  const int threshold=Engine::highLatencyThreshold(48000.0);if(threshold!=48||v.highOnFoh!=0)return fail(__LINE__);}
+ if(!e.insertLatencyAdvice(0,0).contains("Low latency mode")||!e.insertLatencyAdvice(e.rackCount(),0).contains("Low latency mode"))return fail(__LINE__);
  if(e.insertLatencyAdvice(e.broadcastRackIndex(),0).isNotEmpty()||e.insertLatencyAdvice(1,0).isNotEmpty())return fail(__LINE__);
+ if(!e.skipsMasterDelay()||pdctest::arrival(*b,0,0,64)!=pdctest::impulseAt||e.masterInserts.slots[0].bypass.load())return fail(__LINE__);
  // Compensated Main: the channel effect now delays FOH; the advice says so.
  e.enabled=false;if(!e.setCompensated(true))return fail(__LINE__);e.enabled=true;b->run(4);
- {const auto v=e.pluginLatencyInventory();int foh=0;for(const auto& l:v.lines)if(l.foh)foh+=l.samples;if(foh!=512+96||!v.compensated)return fail(__LINE__);}
+ {const auto v=e.pluginLatencyInventory();int foh=0;for(const auto& l:v.lines)if(l.foh)foh+=l.samples;if(foh!=512+96||!v.compensated||e.skipsMasterDelay())return fail(__LINE__);}
  if(!e.insertLatencyAdvice(0,0).contains("Compensated mode"))return fail(__LINE__);
+ // Parallel paths use the longest delay. A serial master may exceed the alignment ring budget.
+ pdctest::put(e.channelInserts[1],1,std::make_unique<routetest::DelayEffect>(128));
+ pdctest::put(e.masterInserts,1,std::make_unique<routetest::DelayEffect>(4800));
+ if(e.latencyBreakdown().mainPlugins!=512+96+4800)return fail(__LINE__);
+ e.masterInserts.slots[1].bypass=true;e.channelInserts[1].slots[1].bypass=true;
+ if(e.latencyBreakdown().mainPlugins!=512+96)return fail(__LINE__);
  // Broadcast compensation (Quality mode) changes Broadcast timing only.
  const int main0=pdctest::arrival(*b,0,0,64);
  if(!e.setBroadcastCompensated(true))return fail(__LINE__);pdctest::broadcastOn(e,0);
@@ -238,18 +244,15 @@ inline bool testPhase2CallbackDeadline(){
  // A heap allocation inside a callback scope is counted.
  {CallbackDeadline d;{CallbackDeadline::Scope s(d,256,48000.0);void* volatile p=::operator new(64);static_cast<volatile char*>(p)[0]=1;::operator delete(p);}   /* explicit call: clang may elide a new/delete expression pair */if(d.blocksWithAllocation!=1)return fail(__LINE__);
   {CallbackDeadline::Scope s(d,256,48000.0);}if(d.blocksWithAllocation!=1||d.callbacks!=2)return fail(__LINE__);}
- // Gate: an edit that holds the gate briefly makes the callback wait and play; a long hold still gives one silent block.
+ // The editor retains ownership until it releases the gate. Count each rejected block too.
  auto b=std::make_unique<Bench>(2);if(!b->ready)return fail(__LINE__);Engine& e=b->e;e.enabled=true;b->amp[0]=.3f;b->run(4);
- const auto silent0=e.gatedBlocks.load(),waits0=e.gateWaits.load();
- // Another thread takes the gate, then releases it 20 us later (busy wait: a Windows sleep lasts at least one timer tick) while the callback waits.
- // Up to 5 attempts: a VM can pre-empt the releasing thread past the 250 us bound, which correctly gives a silent block.
- bool played=false;int attempts=0;
- for(;attempts<5&&!played;++attempts){std::atomic<bool> held{false};
-  std::thread edit([&]{e.callbackGate=true;held=true;const auto t0=std::chrono::steady_clock::now();while(std::chrono::steady_clock::now()-t0<std::chrono::microseconds(20)){}e.callbackGate=false;});
-  while(!held.load())std::this_thread::yield();
-  b->run();edit.join();played=p2test::blockPeak(b->out,0)>1e-3f;}
- testLogLine("phase2 gate (simulated): short edit -> "+juce::String(played?"audio":"silence")+" after "+juce::String(attempts)+" attempt(s), waits "+juce::String((juce::int64)(e.gateWaits.load()-waits0))+", silent "+juce::String((juce::int64)(e.gatedBlocks.load()-silent0))+", max wait "+juce::String((int)e.gateWaitMaxMicros.load())+" us");
- if(!played||e.gatedBlocks.load()-silent0!=(std::uint64_t)(attempts-1)||e.gateWaits.load()<waits0+1)return fail(__LINE__);
+ for(int n:{16,32,64}){
+  const auto count=e.callbackDeadline.callbacks.load(),silent=e.gatedBlocks.load();
+  e.callbackGate=true;b->out.setSample(0,0,1.f);
+  e.audioDeviceIOCallbackWithContext(b->ip.data(),routetest::ins,b->op.data(),routetest::outs,n,{});
+  if(!e.callbackGate.load()||b->out.getSample(0,0)!=0.f||e.gatedBlocks!=silent+1||e.callbackDeadline.callbacks!=count+1||e.gateWaits!=0)return fail(__LINE__);
+  e.callbackGate=false;b->run();if(b->silent(0))return fail(__LINE__);
+ }
  const auto silent1=e.gatedBlocks.load();
  {e.callbackGate=true;b->run();const bool silentNow=b->silent(0)&&b->silent(1);e.callbackGate=false;if(!silentNow||e.gatedBlocks.load()!=silent1+1)return fail(__LINE__);}
  b->run();if(p2test::blockPeak(b->out,0)<=1e-3f||e.callbackGate.load())return fail(__LINE__);
@@ -298,6 +301,25 @@ inline bool testPhase2ChannelEdits(){
  if(!e.addChannels({1}))return fail(__LINE__);
  if(e.ch[e.channelCount()-1].iemSend[(size_t)m].load()!=0.f)return fail(__LINE__);
  b->run(4);if(std::abs(blockPeak(b->out,monitorL)-before)>1e-3f)return fail(__LINE__);
+ // Internal-only mixes meter independently, including opposite pans, with no output writes.
+ if(e.setMonitorMixPair(m,-1).isNotEmpty())return fail(__LINE__);
+ for(int i=0;i<iem::maxMixes;++i){
+  if(i&&e.addMonitorMix()!=i)return fail(__LINE__);
+  e.setMonitorSend(0,i,1.f);e.setMonitorPan(0,i,i%2?1.f:-1.f);e.setMonitorMixLevel(i,.1f*(i+1),false);
+ }
+ b->run(4);float prev=0;
+ for(int i=0;i<iem::maxMixes;++i){auto& x=e.iem[i];
+  const float l=x.peakL.load(),r=x.peakR.load();
+  if(x.available.load()||x.pair.load()!=-1||(i%2?l:r)!=0.f||l+r<=prev)return fail(__LINE__);
+  prev=l+r;}
+ if(!b->silent(monitorL)||!b->silent(monitorR))return fail(__LINE__);
+ for(int i=1;i<iem::maxMixes;++i)e.removeMonitorMix(i);
+ const int custom=e.outputTargetPair({8,10});
+ if(custom<0||e.setMonitorMixPair(m,custom).isNotEmpty()||!e.customSlotReferenced(pulse::io::customIndex(custom)))return fail(__LINE__);
+ b->run(2);if(b->silent(monitorL))return fail(__LINE__);
+ e.removeMonitorMix(m);if(e.addMonitorMix()!=m||e.setMonitorMixPair(m,monitorPair).isNotEmpty())return fail(__LINE__);
+ b->run();if(!b->silent(monitorL)||!b->silent(monitorR))return fail(__LINE__);
+ e.setMonitorSend(0,m,1.f);b->run(2);
  // Removing the mix silences its output and clears its sends.
  e.removeMonitorMix(m);b->run(2);if(!b->silent(monitorL)||e.ch[0].iemSend[(size_t)m].load()!=0.f)return fail(__LINE__);
  return true;
@@ -327,6 +349,14 @@ inline bool testPhase2LatencyReport(){
   if(!routetest::contains(r.notes,"not the round-trip latency")||!routetest::contains(r.notes,"Hardware direct monitoring"))return fail(__LINE__);
   if(r.driverReports&&r.driverRoundTripFoh()!=r.hardwareIn+r.hardwareOut)return fail(__LINE__);
   if(!r.driverReports&&!routetest::contains(r.notes,"reports no input / output latency"))return fail(__LINE__);}
+ auto* device=dynamic_cast<devtest::VirtualDevice*>(e.devices.getCurrentAudioDevice());if(!device)return fail(__LINE__);
+ device->driverIn=111;device->driverOut=222;
+ if(!e.latencyBreakdown().driverReports||e.latencyBreakdown().driverRoundTripFoh()!=333)return fail(__LINE__);
+ device->driverIn=0;if(e.latencyBreakdown().driverReports)return fail(__LINE__);device->driverOut=0;
+ if(e.startRoundTripMeasurement(0,6).isEmpty()||e.startRoundTripMeasurement(12,6).isNotEmpty())return fail(__LINE__);
+ const int guard=e.addMonitorMix();if(e.setMonitorMixPair(guard,6).isNotEmpty())return fail(__LINE__);
+ b->run();if(!b->silent(12)||!b->silent(13)||e.roundTrip.status()!=hwinsert::LoopMeasure::aborted)return fail(__LINE__);
+ e.removeMonitorMix(guard);
  // Loopback measurement through a simulated 300-sample cable from Out 13/14 to In 7/8.
  if(auto error=e.startRoundTripMeasurement(12,6);error.isNotEmpty()){testLogLine("round trip start: "+error);return fail(__LINE__);}
  {std::vector<float> cable(300+routetest::block*2,0.f);size_t w=0;juce::AudioIODeviceCallbackContext ctx{};juce::String message;bool finished=false;
@@ -338,6 +368,19 @@ inline bool testPhase2LatencyReport(){
   testLogLine("phase2 round trip (simulated 300-sample loopback): "+message);
   if(!finished||!e.measuredRoundTrip.valid||e.measuredRoundTrip.samples!=300)return fail(__LINE__);
   const auto r=e.latencyBreakdown();if(!r.measured||r.measuredSamples!=300)return fail(__LINE__);}
+ e.compensated=true;if(e.latencyBreakdown().measured)return fail(__LINE__);e.compensated=false;
+ ++e.deviceEpoch;if(e.latencyBreakdown().measured)return fail(__LINE__);
+ // Physical measurement can exceed the external-insert ring budget.
+ if(!e.startRoundTripMeasurement(12,6).isEmpty())return fail(__LINE__);
+ {std::vector<float> cable(5120,0.f);int pos=0;b->amp[0]=.3f;
+  while(e.roundTrip.busy()&&pos<60000){
+   b->in.clear();for(int i=0;i<routetest::block;++i){
+    b->in.setSample(0,i,.25f);b->in.setSample(6,i,cable[(pos+i)%5120]);}
+   e.audioDeviceIOCallbackWithContext(b->ip.data(),routetest::ins,b->op.data(),routetest::outs,routetest::block,{});
+   for(int c=0;c<routetest::outs;++c)if(c!=12&&c!=13&&!b->silent(c))return fail(__LINE__);
+   for(int i=0;i<routetest::block;++i)cable[(pos+i)%5120]=b->out.getSample(12,i);
+   pos+=routetest::block;}
+  juce::String message;if(e.roundTrip.result().ok||!e.pollRoundTripMeasurement(message)||!e.latencyBreakdown().measured||e.measuredRoundTrip.samples!=5120)return fail(__LINE__);}
  // Output conflicts: a monitor mix's output is refused to every other destination, and vice versa.
  {const int m=e.addMonitorMix("Vox");if(m<0||e.setMonitorMixPair(m,monitorPair).isNotEmpty())return fail(__LINE__);
   if(e.setOutputPair(2,monitorPair)||e.setBroadcastPair(monitorPair)||e.setBroadcastCopyPair(0,monitorPair)||e.setControlRoomPair(cr::speakerA,monitorPair))return fail(__LINE__);

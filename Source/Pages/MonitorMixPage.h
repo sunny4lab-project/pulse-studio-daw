@@ -79,8 +79,9 @@ public:
   if(exists(m)&&!route.isPopupActive())pulse::ioui::select(route,e,e.iem[(size_t)m].pair.load(),outputs);
   loadMix();
   if(exists(m)){const auto& x=e.iem[(size_t)m];const int p=x.pair.load();const bool live=e.enabled.load()&&!e.deviceFault.load();
-   status.setText((p<0?String("No output"):!live?String("Engine disconnected"):!x.available.load()?String("Output unavailable on this device"):x.mute.load()?String("Muted"):
-    String(Decibels::gainToDecibels(std::max(x.peakL.load(),x.peakR.load()),-100.f),1)+" dBFS peak")+"  |  added latency 0 samples",dontSendNotification);}
+   const String routeState=p<0?"Internal (no output) | ":!x.available.load()?"Internal (output unavailable) | ":"";
+   status.setText((!live?String("Engine disconnected"):routeState+(x.mute.load()?String("Muted"):
+    String(Decibels::gainToDecibels(std::max(x.peakL.load(),x.peakR.load()),-100.f),1)+" dBFS peak"))+"  |  added latency 0 samples",dontSendNotification);}
  }
  void resized()override{auto r=getLocalBounds().reduced(8);title.setBounds(r.removeFromTop(24));note.setBounds(r.removeFromTop(44));
   auto row=r.removeFromTop(28);mixLabel.setBounds(row.removeFromLeft(56));mix.setBounds(row.removeFromLeft(std::min(220,row.getWidth()/3)).reduced(2));add.setBounds(row.removeFromLeft(150).reduced(2));remove.setBounds(row.removeFromLeft(90).reduced(2));name.setBounds(row.reduced(2));

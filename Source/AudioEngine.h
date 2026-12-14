@@ -443,24 +443,11 @@ public:
  std::atomic<bool> callbackGate{false};std::atomic<std::uint64_t> gatedBlocks{0};String structuralEditError;   // structuralEditError: message thread
  static constexpr double blockOpHandOffMs=400.0,blockOpGiveUpMs=2000.0;
  static String driverNotRespondingMessage(){return "The audio driver is not responding (the audio callback has been busy for over 2 seconds). Nothing was changed; try again when audio is running normally.";}
- // Phase 2 (P2-GATE-01): a callback that finds the gate held no longer gives up at once. The message thread only holds it
- // while it applies a pointer-only edit (microseconds), so the callback spins for at most a quarter of its own buffer
- // period (capped at 250 us) and then renders normally: no silent block, no added latency, no lock, no allocation. Only an
- // edit that is still running after that bound (message thread pre-empted while holding the gate) gives the silent block
- // of Phase 1. gateWaits counts blocks that waited and then played; gatedBlocks still counts silent blocks.
+ // Never wait for a lower-priority editor. Normal edits use runPendingBlockOp.
  std::atomic<std::uint64_t> gateWaits{0};std::atomic<std::uint32_t> gateWaitMaxMicros{0};
- bool acquireGateForBlock(int frames)noexcept{
-  if(!callbackGate.exchange(true,std::memory_order_acquire))return true;
-  const double fs=std::max(8000.0,rate.load(std::memory_order_relaxed));
-  const auto budget=std::chrono::nanoseconds((long long)std::min(250000.0,std::max(0.0,(double)frames/fs*1.0e9*.25)));
-  const auto start=std::chrono::steady_clock::now();
-  for(;;){
-   if(!callbackGate.load(std::memory_order_relaxed)&&!callbackGate.exchange(true,std::memory_order_acquire)){
-    gateWaits.fetch_add(1,std::memory_order_relaxed);
-    pulse::CallbackDeadline::raise(gateWaitMaxMicros,(std::uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count());
-    return true;}
-   if(std::chrono::steady_clock::now()-start>budget)return false;
-   std::this_thread::yield();}
+ bool acquireGateForBlock(int)noexcept{
+  bool free=false;
+  return callbackGate.compare_exchange_strong(free,true,std::memory_order_acquire,std::memory_order_relaxed);
  }
  bool acquireCallbackGate(double deadlineMs){for(;;){bool expected=false;if(callbackGate.compare_exchange_strong(expected,true,std::memory_order_acquire))return true;if(Time::getMillisecondCounterHiRes()>deadlineMs)return false;Thread::sleep(1);}}
  bool runAtBlockBoundary(std::function<void()> op){
@@ -537,6 +524,7 @@ public:
  bool pairOnDevice(int pair)const{auto* d=devices.getCurrentAudioDevice();const auto t=pairTarget(pair);if(!d||!t.valid())return false;const int n=d->getOutputChannelNames().size();return t.regular()?t.left<n:t.left<n&&t.right<n;} // a classic pair whose partner is missing plays a mono fold
  int destinationPairs(std::vector<int>& out)const{out.clear();out.push_back(masterPair.load());out.push_back(broadcastPair.load());for(auto& a:auxPair)out.push_back(a.load());for(auto& c:broadcastCopyPair)out.push_back(c.load());for(int s=0;s<pulse::cr::slotCount;++s)out.push_back(controlRoomPair(s));return (int)out.size();}
  bool customSlotReferenced(int k)const{const int id=pulse::io::customBase+k;std::vector<int> used;destinationPairs(used);for(int p:used)if(p==id)return true;
+  for(const auto& m:iem)if(m.exists.load()&&m.pair.load()==id)return true;
   for(const auto& pr:routingPresets)if(pr.used){if(pr.routes.masterPair==id||pr.routes.broadcastPair==id)return true;for(int p:pr.routes.auxPair)if(p==id)return true;for(int p:pr.routes.copyPair)if(p==id)return true;}return false;}
  // Pair id for a target (message thread): the classic id for consecutive odd/even pairs, otherwise a custom slot with the
  // same channels, a free slot, or a slot nothing references any more. -1 with `why` set when no slot is left.
@@ -1043,7 +1031,10 @@ public:
  std::array<pulse::iem::Mix,pulse::iem::maxMixes> iem;
  AudioBuffer<float> iemBus,iemTap;   // iemBus: L/R per mix; iemTap: one channel's tap. Sized at device start, never on the audio thread.
  std::uint32_t iemBlockSerial=0;std::array<bool,pulse::iem::maxMixes> iemActive{};std::array<pulse::io::Target,pulse::iem::maxMixes> iemTarget{};
- int iemActiveCount=0,iemPhysical=0;bool iemChannelTaps=false;
+ int iemActiveCount=0,iemPhysical=0;bool iemChannelTaps=false,iemInputTaps=false;
+ std::array<int,pulse::iem::maxMixes> iemTapMode{};
+ std::array<bool,pulse::iem::maxMixes> iemPhysicalWrite{};
+ std::array<std::atomic<bool>,pulse::iem::maxMixes> resetMix{};
  std::atomic<std::uint64_t> iemBlocksRendered{0};
  int monitorMixCount()const{int k=0;for(auto& m:iem)if(m.exists.load())++k;return k;}
  bool monitorMixUsesPair(int pair,int except=-1)const{if(pair<0)return false;for(int m=0;m<pulse::iem::maxMixes;++m)if(m!=except&&iem[(size_t)m].exists.load()&&pairsOverlap(iem[(size_t)m].pair.load(),pair))return true;return false;}
@@ -1054,7 +1045,7 @@ public:
   for(int m=0;m<pulse::iem::maxMixes;++m){auto& x=iem[(size_t)m];if(x.exists.load())continue;
    for(auto& c:ch){c.iemSend[(size_t)m]=0.f;c.iemPan[(size_t)m]=0.f;}
    x.mute=false;x.postFader=false;x.pair=-1;x.tap=(int)pulse::iem::tapChannel;x.gain=1.f;x.peakL=0.f;x.peakR=0.f;x.name=name.trim().substring(0,40);
-   x.exists.store(true,std::memory_order_release);return m;}
+   resetMix[(size_t)m]=true;x.exists.store(true,std::memory_order_release);return m;}
   return -1;}
  // Message thread. The audio thread stops reading the mix at its next block; its sends are then cleared.
  bool removeMonitorMix(int m){
@@ -1081,27 +1072,31 @@ public:
  bool setMonitorMixName(int m,const String& name){if(m<0||m>=pulse::iem::maxMixes||!iem[(size_t)m].exists.load())return false;iem[(size_t)m].name=name.trim().substring(0,40);return true;}
  // Audio thread, start of every callback (after the logical outputs are bound): which mixes play this block.
  void beginMonitorMixes(float* const* out,int no,int n)noexcept{
-  ++iemBlockSerial;iemActiveCount=0;iemChannelTaps=false;
+  ++iemBlockSerial;iemActiveCount=0;iemChannelTaps=iemInputTaps=false;
   const bool sized=n>0&&n<=iemBus.getNumSamples()&&iemBus.getNumChannels()>=2*pulse::iem::maxMixes&&n<=iemTap.getNumSamples()&&iemTap.getNumChannels()>=2;
   const bool running=sized&&out&&enabled.load(std::memory_order_relaxed)&&!deviceFault.load(std::memory_order_relaxed);
   const int physical=std::min(iemPhysical,no);
   for(int m=0;m<pulse::iem::maxMixes;++m){auto& x=iem[(size_t)m];bool on=false;
-   if(running&&x.exists.load(std::memory_order_acquire)){const int p=x.pair.load(std::memory_order_relaxed);
-    if(p>=0){const auto t=pairTarget(p);on=t.valid()&&t.left<physical&&out[t.left]&&(t.mono()||(t.right<physical&&out[t.right]));iemTarget[(size_t)m]=t;}}
-   x.available.store(on,std::memory_order_relaxed);iemActive[(size_t)m]=on;
-   if(!on){x.applied=0.f;x.peakL.store(0.f,std::memory_order_relaxed);x.peakR.store(0.f,std::memory_order_relaxed);continue;}
-   ++iemActiveCount;if(x.tap.load(std::memory_order_relaxed)==pulse::iem::tapChannel)iemChannelTaps=true;
+   const bool active=running&&x.exists.load(std::memory_order_acquire);
+   if(!active&&!iemActive[m]&&!x.available.load(std::memory_order_relaxed))continue;
+   if(active&&resetMix[m].load(std::memory_order_acquire)&&resetMix[m].exchange(false)){x.applied=0.f;for(auto& c:ch)c.iemAppliedL[m]=c.iemAppliedR[m]=0.f;}
+   if(active){const int p=x.pair.load(std::memory_order_relaxed);
+    if(p>=0){const auto t=pairTarget(p);if(!iemPhysicalWrite[m]||!(iemTarget[m]==t))x.applied=0.f;on=t.valid()&&t.left<physical&&out[t.left]&&(t.mono()||(t.right<physical&&out[t.right]));iemTarget[(size_t)m]=t;}}
+   x.available.store(on,std::memory_order_relaxed);iemPhysicalWrite[m]=on;iemActive[m]=active;
+   if(!active){x.applied=0.f;x.peakL.store(0.f,std::memory_order_relaxed);x.peakR.store(0.f,std::memory_order_relaxed);continue;}
+   ++iemActiveCount;iemTapMode[m]=x.tap.load(std::memory_order_relaxed);
+   if(iemTapMode[m]==pulse::iem::tapChannel)iemChannelTaps=true;else iemInputTaps=true;
    FloatVectorOperations::clear(iemBus.getWritePointer(2*m),n);FloatVectorOperations::clear(iemBus.getWritePointer(2*m+1),n);}
  }
  // Audio thread: the channel feeds at least one playing channel-tap mix (or is still ramping out of one).
  bool monitorChannelFeeds(const Channel& s)const noexcept{
   if(!iemChannelTaps)return false;
-  for(int m=0;m<pulse::iem::maxMixes;++m)if(iemActive[(size_t)m]&&iem[(size_t)m].tap.load(std::memory_order_relaxed)==pulse::iem::tapChannel&&(s.iemSend[(size_t)m].load(std::memory_order_relaxed)>0.f||s.iemAppliedL[(size_t)m]!=0.f||s.iemAppliedR[(size_t)m]!=0.f))return true;
+  for(int m=0;m<pulse::iem::maxMixes;++m)if(iemActive[(size_t)m]&&iemTapMode[m]==pulse::iem::tapChannel&&(s.iemSend[(size_t)m].load(std::memory_order_relaxed)>0.f||s.iemAppliedL[(size_t)m]!=0.f||s.iemAppliedR[(size_t)m]!=0.f))return true;
   return false;}
  // Audio thread: adds one source (channel tap or input tap) of channel s to every playing mix that uses that tap.
  // mainGain is the channel's Main fader gain (fader x DCA x AI, 0 when muted / soloed out), used by post-fader mixes.
  void mixMonitorSource(Channel& s,const float* l,const float* r,bool stereo,float scale,float mainGain,int tap,int n)noexcept{
-  for(int m=0;m<pulse::iem::maxMixes;++m){if(!iemActive[(size_t)m])continue;const auto& x=iem[(size_t)m];if(x.tap.load(std::memory_order_relaxed)!=tap)continue;
+  for(int m=0;m<pulse::iem::maxMixes;++m){if(!iemActive[(size_t)m])continue;const auto& x=iem[(size_t)m];if(iemTapMode[m]!=tap)continue;
    const float send=(s.removing.load(std::memory_order_relaxed)?0.f:s.iemSend[(size_t)m].load(std::memory_order_relaxed))*(x.postFader.load(std::memory_order_relaxed)?mainGain:1.f)*scale;
    float pl=0.f,pr=0.f;pulse::iem::panGains(s.iemPan[(size_t)m].load(std::memory_order_relaxed),stereo,pl,pr);
    float& al=s.iemAppliedL[(size_t)m];float& ar=s.iemAppliedR[(size_t)m];const float tl=send*pl,tr=send*pr;
@@ -1116,7 +1111,8 @@ public:
  void renderMonitorMixes(const float* const* in,int ni,float* const* out,int n)noexcept{
   if(iemActiveCount==0||!out)return;
   bool solo=false;for(int c=0;c<channelCount();++c)solo|=ch[c].solo.load(std::memory_order_relaxed);
-  for(int c=0;c<channelCount();++c){auto& s=ch[c];bool any=false;
+  for(int c=0;c<channelCount();++c){auto& s=ch[c];if(!iemInputTaps&&s.iemBlock==iemBlockSerial)continue;
+   bool any=false;
    for(int m=0;m<pulse::iem::maxMixes&&!any;++m)if(iemActive[(size_t)m]&&(s.iemSend[(size_t)m].load(std::memory_order_relaxed)>0.f||s.iemAppliedL[(size_t)m]!=0.f||s.iemAppliedR[(size_t)m]!=0.f))any=true;
    if(!any)continue;
    const int src=s.source.load(std::memory_order_relaxed),rs=s.rightSource.load(std::memory_order_relaxed);
@@ -1129,11 +1125,12 @@ public:
    if(s.iemBlock!=iemBlockSerial)mixMonitorSource(s,x,xr,rs>=0,trim,mainGain,pulse::iem::tapChannel,n);}
   for(int m=0;m<pulse::iem::maxMixes;++m){if(!iemActive[(size_t)m])continue;auto& x=iem[(size_t)m];
    const float target=x.mute.load(std::memory_order_relaxed)?0.f:std::clamp(x.gain.load(std::memory_order_relaxed),0.f,2.f);
-   const auto t=iemTarget[(size_t)m];float* dl=out[t.left];float* dr=t.mono()?nullptr:out[t.right];
+   const auto t=iemTarget[(size_t)m];float* dl=iemPhysicalWrite[m]?out[t.left]:nullptr;float* dr=dl&&!t.mono()?out[t.right]:nullptr;
    const float* bl=iemBus.getReadPointer(2*m);const float* br=iemBus.getReadPointer(2*m+1);
    const float from=x.applied,step=(target-from)/(float)n;float g=from,pkL=0.f,pkR=0.f;
    for(int i=0;i<n;++i){g+=step;const float l=bl[i]*g,r=br[i]*g;
-    if(dr){const float a=pulse::safeOutputSample(dl[i]+l),b=pulse::safeOutputSample(dr[i]+r);dl[i]=a;dr[i]=b;pkL=std::max(pkL,std::abs(l));pkR=std::max(pkR,std::abs(r));}
+    if(!dl){pkL=std::max(pkL,std::abs(l));pkR=std::max(pkR,std::abs(r));}
+    else if(dr){const float a=pulse::safeOutputSample(dl[i]+l),b=pulse::safeOutputSample(dr[i]+r);dl[i]=a;dr[i]=b;pkL=std::max(pkL,std::abs(l));pkR=std::max(pkR,std::abs(r));}
     else{const float v=.5f*(l+r);dl[i]=pulse::safeOutputSample(dl[i]+v);pkL=std::max(pkL,std::abs(v));pkR=pkL;}}
    x.applied=target;x.peakL.store(pkL,std::memory_order_relaxed);x.peakR.store(pkR,std::memory_order_relaxed);}
   iemBlocksRendered.fetch_add(1,std::memory_order_relaxed);
@@ -1156,16 +1153,18 @@ public:
  // Send: an even output channel whose pair carries nothing else. Return: an input pair that feeds nothing else (no loop).
  String checkHardwareInsertPorts(int sendFirst,int returnFirst)const{
   auto* d=devices.getCurrentAudioDevice();if(!d)return "Open an audio device first.";
-  if(sendFirst<0||sendFirst%2!=0||sendFirst+1>=pulse::maxOutputChannels)return "Choose an output pair for the insert send.";
+  if(sendFirst<0||sendFirst%2!=0||sendFirst>=pulse::io::physicalOutputLimit-1)return "Choose an output pair for the insert send.";
   if(!d->getActiveOutputChannels()[sendFirst]||!d->getActiveOutputChannels()[sendFirst+1])return "That output pair is not enabled on the current audio device.";
-  if(returnFirst<0||!d->getActiveInputChannels()[returnFirst]||!d->getActiveInputChannels()[returnFirst+1])return "That input pair is not enabled on the current audio device.";
+  if(returnFirst<0||returnFirst>=pulse::devcfg::maxChannels-1||!d->getActiveInputChannels()[returnFirst]||!d->getActiveInputChannels()[returnFirst+1])return "That input pair is not enabled on the current audio device.";
   if(outputChannelTaken(sendFirst)||outputChannelTaken(sendFirst+1)||busDirectUsesPair(sendFirst/2))return "Output "+String(sendFirst+1)+"/"+String(sendFirst+2)+" already carries another destination.";
   if(inputInUse(returnFirst)||inputInUse(returnFirst+1))return "Input "+String(returnFirst+1)+"/"+String(returnFirst+2)+" already feeds the mix; the return needs its own inputs (feedback protection).";
   for(const auto& l:loopbacks)if(l.first==returnFirst||l.first==returnFirst+1)return "That input is declared as a loopback of an output.";
   return {};}
  String startInsertMeasurement(int sendFirst,int returnFirst){
-  if(onAir()||recordingActive())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop recording before measuring: the measurement plays a test signal on the insert send.";
+  if(roundTrip.busy()||loopMeasure.busy())return "A measurement is already running.";
+  if(onAir()||recordingActive()||broadcastRecorder.active())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop recording before measuring: the measurement plays a test signal on the insert send.";
   if(auto error=checkHardwareInsertPorts(sendFirst,returnFirst);error.isNotEmpty())return error;
+  insertEpoch=deviceEpoch.load();
   if(!loopMeasure.start(sendFirst,returnFirst,rate.load()))return "A measurement is already running.";return {};}
  pulse::hwinsert::LoopMeasure::Result insertMeasurementResult()const{return loopMeasure.result();}
  // A restored insert sends only after its ports pass the same checks again on this device (it is skipped by its own check).
@@ -1293,8 +1292,8 @@ public:
   return result;}
  // ---- Phase 2 (P2-LAT-01): plug-in latency inventory, insert advice, latency breakdown, measured round trip ----
  // Every loaded effect with its reported latency and which paths it delays right now. Main channel and bus effects with
- // latency run only in Compensated mode (Low latency, the default, skips them); Main master effects always run, so their
- // latency always reaches FOH. Musician monitor mixes are tapped before every insert: no effect delays them. Broadcast
+ // latency run only in Compensated mode, including the Main master. Their
+ // latency then reaches FOH. Musician monitor mixes are tapped before every insert: no effect delays them. Broadcast
  // effects delay only Broadcast (independent compensation).
  struct PluginLatencyLine{int rack=-1,slot=-1;String where,name;int samples=0;bool bypassed=false,running=false,skipped=false,high=false,foh=false,broadcast=false,auxMixes=false;};
  struct PluginLatencyInventory{double rate=48000.0;int highThreshold=48;bool compensated=false,broadcastCompensated=false;
@@ -1307,8 +1306,8 @@ public:
   for(int r=0;r<=lastBroadcastRackIndex();++r){const auto& rack=rackAt(r);const bool bc=isBroadcastRack(r),master=r==rackCount();
    for(int k=0;k<pulse::insertsPerRack;++k){const auto& x=rack.slots[(size_t)k];if(!x.plugin)continue;PluginLatencyLine l;l.rack=r;l.slot=k;l.where=rackLabel(r)+" insert "+String(k+1);l.name=x.plugin->getName();
     l.samples=std::max(0,x.plugin->getLatencySamples());l.bypassed=x.bypass.load();l.high=l.samples>=v.highThreshold;
-    const bool modeRuns=bc?(v.broadcastCompensated||l.samples==0):(master||v.compensated||l.samples==0);
-    l.running=!l.bypassed&&!rack.renderFailed.load()&&modeRuns;l.skipped=!l.bypassed&&!modeRuns&&l.samples>0;
+    const bool modeRuns=bc?(v.broadcastCompensated||l.samples==0):(v.compensated||l.samples==0);
+    l.running=!l.bypassed&&!rack.editing.load()&&!rack.renderFailed.load()&&modeRuns;l.skipped=!l.bypassed&&!modeRuns&&l.samples>0;
     l.broadcast=bc&&l.running&&l.samples>0;l.foh=!bc&&l.running&&l.samples>0;l.auxMixes=l.foh&&!master;   /* AUX bus sends wait for the Main reference time */
     if(l.foh&&l.high)++v.highOnFoh;if(!bc&&l.skipped)++v.skippedOnFoh;v.lines.push_back(l);}}
   return v;}
@@ -1319,7 +1318,7 @@ public:
   const int l=std::max(0,x.plugin->getLatencySamples());if(l==0)return {};
   const double fs=std::max(8000.0,rate.load());const String amount=String(l)+" samples ("+String(1000.0*l/fs,2)+" ms)";
   if(isBroadcastRack(rack))return {};   /* Broadcast-only delay, compensated independently; never reaches FOH or monitors */
-  if(rack==rackCount())return x.plugin->getName()+" reports "+amount+". Effects on the Main master always run, so this delays the FOH output (and the Control Room Main source) by that much. Musician monitor mixes are not delayed. Bypass it during live performance, or move it to a channel or bus where Low latency mode skips it.";
+  if(rack==rackCount()&&compensated.load())return x.plugin->getName()+" reports "+amount+". Compensated mode delays Main by this amount. Monitor mixes are unaffected. Bypass to remove this delay.";
   if(!compensated.load())return x.plugin->getName()+" reports "+amount+". Low latency mode (the default) skips it, so FOH and monitor mixes are not delayed and it is not heard on Main. It is heard only after you switch to Compensated mode, which would then delay FOH by at least that much.";
   return x.plugin->getName()+" reports "+amount+". In Compensated mode the whole Main mix, and the AUX mixes, are delayed by at least that much to stay aligned. Musician monitor mixes are not delayed. Bypass it, or return to Low latency mode, for the lowest FOH latency.";}
  // Bypass every Main effect that reports latency (channel, bus and master racks). Message thread. Returns how many.
@@ -1329,15 +1328,44 @@ public:
  pulse::hwinsert::LoopMeasure roundTrip;
  struct MeasuredRoundTrip{bool valid=false;int samples=0;double ms=0,rate=0;int buffer=0;String device,when;float confidence=0.f;};
  MeasuredRoundTrip measuredRoundTrip;
+ std::atomic<unsigned> deviceEpoch{0};
+ unsigned measuredEpoch=0,insertEpoch=0;
+ int measuredMain=0,measuredBroadcast=0;
+ bool measuredComp=false,measuredQuality=false;
+ bool measurementConflict(int send)const noexcept{
+  if(deviceFault.load()||stereoRecording.load()||multitrack.active()||trackRecorder.active()||broadcastRecorder.active()||broadcastPair.load()>=0)return true;
+  for(auto& c:broadcastCopyPair)if(c.load()>=0)return true;
+  for(int i=send;i<=send+1;++i){
+   if(pairCovers(masterPair.load(),i)||monitorMixCovers(i))return true;
+   for(auto& a:auxPair)if(pairCovers(a.load(),i))return true;
+   for(int s=0;s<pulse::cr::slotCount;++s)if(pairCovers(controlRoomPair(s),i))return true;
+   for(int b=0;b<B;++b)if(directCovers(b,i))return true;
+  }
+  return false;
+ }
+ bool skipsMasterDelay()const{
+  if(!compensated.load())for(const auto& x:masterInserts.slots)
+   if(x.plugin&&!x.bypass.load()&&x.plugin->getLatencySamples()>0)return true;
+  return false;
+ }
+ bool measurementCurrent()const{
+  return measuredEpoch==deviceEpoch.load()&&measuredComp==compensated.load()&&measuredQuality==broadcastQualityMode.load()
+      &&measuredMain==latencyReport().total&&measuredBroadcast==broadcastLatency().processing();
+ }
  String startRoundTripMeasurement(int outFirst,int inFirst){
-  if(onAir()||recordingActive())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop recording first: the measurement plays a test signal.";
+  if(roundTrip.busy()||loopMeasure.busy())return "A measurement is already running.";
+  if(onAir()||recordingActive()||broadcastRecorder.active())return "Set the Broadcast Master to No output, unassign the Broadcast copies, and stop recording first: the measurement plays a test signal.";
   if(auto error=checkHardwareInsertPorts(outFirst,inFirst);error.isNotEmpty())return error;
+  if(measurementConflict(outFirst)||transport.isPlaying())return "Stop playback and recording and clear Broadcast outputs before calibration.";
+  measuredRoundTrip.valid=false;measuredEpoch=deviceEpoch.load();measuredMain=latencyReport().total;
+  measuredBroadcast=broadcastLatency().processing();measuredComp=compensated.load();measuredQuality=broadcastQualityMode.load();
   if(!roundTrip.start(outFirst,inFirst,rate.load()))return "A measurement is already running.";return {};}
  // Message thread: call until it returns true. On success the result is stored in measuredRoundTrip.
  bool pollRoundTripMeasurement(String& message){
   const auto st=roundTrip.status();if(st==pulse::hwinsert::LoopMeasure::armed||st==pulse::hwinsert::LoopMeasure::running)return false;
   if(st==pulse::hwinsert::LoopMeasure::idle){message="No measurement is running.";return true;}
-  const auto r=roundTrip.result();roundTrip.cancel();
+  const auto r=roundTrip.result(false);roundTrip.cancel();
+  if(!measurementCurrent()){message="Device or processing changed. Measure again.";return true;}
   if(!r.ok){message=r.error;return true;}
   auto* d=devices.getCurrentAudioDevice();measuredRoundTrip={true,r.samples,r.ms,rate.load(),d?d->getCurrentBufferSizeSamples():0,d?d->getName():String(),Time::getCurrentTime().toString(true,true),r.confidence};
   message="Measured round trip: "+String(r.samples)+" samples ("+String(r.ms,2)+" ms), confidence "+String(r.confidence,1)+".";return true;}
@@ -1351,11 +1379,11 @@ public:
  LatencyBreakdown latencyBreakdown()const{
   LatencyBreakdown b;b.rate=std::max(8000.0,rate.load());const auto main=latencyReport();const auto bc=broadcastLatency();
   if(auto* d=devices.getCurrentAudioDevice()){b.buffer=d->getCurrentBufferSizeSamples();b.hardwareIn=std::max(0,d->getInputLatencyInSamples());b.hardwareOut=std::max(0,d->getOutputLatencyInSamples());}
-  b.driverReports=b.hardwareIn+b.hardwareOut>0;b.mainInternal=main.total;b.mainPlugins=main.total;b.monitorInternal=0;b.broadcastInternal=bc.processing();b.broadcastPlugins=bc.rack+bc.pdc;
-  if(measuredRoundTrip.valid){auto* d=devices.getCurrentAudioDevice();const bool same=d&&d->getName()==measuredRoundTrip.device&&std::abs(measuredRoundTrip.rate-b.rate)<1.0&&measuredRoundTrip.buffer==b.buffer;
-   b.measured=same;b.measuredSamples=measuredRoundTrip.samples;b.measuredNote=same?"measured "+measuredRoundTrip.when:"measured on another device, rate or buffer: measure again";}
+  b.driverReports=b.hardwareIn>0&&b.hardwareOut>0;b.mainInternal=main.total;b.mainPlugins=main.total;b.monitorInternal=0;b.broadcastInternal=bc.processing();b.broadcastPlugins=bc.rack+bc.pdc;
+  if(measuredRoundTrip.valid){auto* d=devices.getCurrentAudioDevice();const bool same=d&&measurementCurrent()&&d->getName()==measuredRoundTrip.device&&std::abs(measuredRoundTrip.rate-b.rate)<1.0&&measuredRoundTrip.buffer==b.buffer;
+   b.measured=same;b.measuredSamples=measuredRoundTrip.samples;b.measuredNote=same?"measured "+measuredRoundTrip.when:"device or processing changed, measure again";}
   b.notes.add("Buffer duration is one audio block ("+String(b.bufferMs(),2)+" ms); it is not the round-trip latency.");
-  if(!b.driverReports)b.notes.add("The driver reports no input / output latency, so no driver round-trip estimate is available. Measure it with a loopback cable.");
+  if(!b.driverReports)b.notes.add("The driver reports no input / output latency for at least one direction, so no driver round-trip estimate is available. Measure it with a loopback cable.");
   else b.notes.add("Driver round-trip estimate = reported input + output latency + internal processing. What a driver includes (buffers, converters, safety offsets) varies; only a loopback measurement is physical.");
   b.notes.add("Musician monitor mixes add 0 samples (tap before inserts, Main compensation and the Broadcast mixer).");
   if(b.broadcastInternal>0)b.notes.add("Broadcast processing adds "+String(b.broadcastInternal)+" samples to the Broadcast output only; FOH and monitor mixes are not delayed by it.");
@@ -1365,6 +1393,13 @@ public:
  struct LatencyLine{int channel=-1;int plugin=0,compensation=0,buses=0,total=0;bool reachesMain=false;};
  struct LatencyReport{bool compensated=false;int inputLatency=0,outputLatency=0,master=0,total=0;double rate=48000.0;std::vector<LatencyLine> channels;StringArray notes;
   double ms(int samples)const{return 1000.0*samples/std::max(1.0,rate);}};
+ // Master is serial, outside the alignment rings. Its delay may exceed maxRackLatency.
+ int mainMasterLatency()const{
+  if(!compensated.load()||masterInserts.renderFailed.load())return 0;
+  int64_t sum=0;
+  for(const auto& x:masterInserts.slots)if(x.plugin&&!x.bypass.load())sum+=std::max(0,x.plugin->getLatencySamples());
+  return (int)std::min<int64_t>(sum,1<<29);
+ }
  LatencyReport latencyReport()const{
   LatencyReport r;const bool pdc=compensated.load();r.compensated=pdc;r.rate=std::max(8000.0,rate.load());
   if(auto* d=devices.getCurrentAudioDevice()){r.inputLatency=d->getInputLatencyInSamples();r.outputLatency=d->getOutputLatencyInSamples();}
@@ -1372,8 +1407,8 @@ public:
   std::array<int,B> channelMax{},busLat{};std::array<bool,B> channelUsed{};
   for(int c=0;c<channelCount();++c){if(ch[c].source.load()<0)continue;const int g=std::clamp(ch[c].bus.load(),0,B-1);channelUsed[(size_t)g]=true;channelMax[(size_t)g]=std::max(channelMax[(size_t)g],std::max(0,channelInserts[c].latency(pdc)));}
   for(int b=0;b<B;++b)busLat[(size_t)b]=std::max(0,busInserts[b].latency(pdc));
-  const auto plan=pulse::routing::planBusAlignment(target,order,channelMax,channelUsed,busLat,0u,0,1<<30);
-  r.master=std::max(0,masterInserts.latency(true));r.total=(pdc?plan.total:0)+r.master;
+  const auto plan=pulse::routing::planBusAlignment(target,order,channelMax,channelUsed,busLat,arrangementMask.load(),pdc?(int)std::lround(timelineFxDelay.load()*r.rate/pulse::timelineRate):0,1<<30);
+  r.master=mainMasterLatency();r.total=(pdc?plan.total:0)+r.master;
   for(int c=0;c<channelCount();++c){if(ch[c].source.load()<0)continue;LatencyLine l;l.channel=c;l.plugin=std::max(0,channelInserts[c].latency(pdc));
    int b=std::clamp(ch[c].bus.load(),0,B-1);if(pdc)l.compensation=plan.arrival[(size_t)b]-l.plugin;
    for(int step=0;step<=B&&b>=0&&b<B;++step){l.buses+=busLat[(size_t)b]+(pdc?plan.busDelay[(size_t)b]:0);const int t=target[(size_t)b];if(t==pulse::routing::toMain)l.reachesMain=true;b=t;}
@@ -1382,7 +1417,7 @@ public:
    r.channels.push_back(l);}
   if(!pdc){auto note=[&](const pulse::InsertRack& rack,const String& where){for(int s=0;s<pulse::insertsPerRack;++s){const auto& x=rack.slots[(size_t)s];if(x.plugin&&!x.bypass.load()&&x.plugin->getLatencySamples()>0)
     r.notes.add(where+" insert "+String(s+1)+": "+x.plugin->getName()+" reports "+String(x.plugin->getLatencySamples())+" samples and is bypassed in Low latency mode.");}};
-   for(int c=0;c<channelCount();++c)note(channelInserts[c],"Channel "+String(c+1));for(int b=0;b<B;++b)note(busInserts[b],busName(b));}
+   for(int c=0;c<channelCount();++c)note(channelInserts[c],"Channel "+String(c+1));for(int b=0;b<B;++b)note(busInserts[b],busName(b));note(masterInserts,"Main master");}
   if(alignmentFault.load())r.notes.add("Latency compensation exceeded "+String(pulse::maxAlignmentLatency)+" samples; Main is muted until compensation fits (lower plug-in latency or turn compensation off).");
   addSharedLatencyNotes(r.notes,false);
   return r;}
@@ -1507,9 +1542,9 @@ public:
   for(int i=0;i<count;++i){const float* x=in?in[i]:nullptr;float p=0.f;if(x){const auto r=FloatVectorOperations::findMinAndMax(x,n);p=std::max(std::abs(r.getStart()),std::abs(r.getEnd()));if(!std::isfinite(p))p=0.f;}inputActivity[(size_t)i].store(p,std::memory_order_relaxed);}
   for(int i=count;i<pulse::routing::activityInputs;++i)inputActivity[(size_t)i].store(0.f,std::memory_order_relaxed);}
  ~Engine() override {devices.removeAudioCallback(this);devices.removeMidiInputDeviceCallback({},&midiRouter);for(auto& i:instruments)i->unload(); trackRecorder.stop();multitrack.stop();broadcastRecorder.stop();stopRecord(); setTransportSource(nullptr); stemDisk.stopThread(2000);disk.stopThread(2000);}
- void audioDeviceAboutToStart(AudioIODevice* d) override {lastBroadcastDestPair=-1;internalOut.setSize(2*boundPairCount,std::max(d->getCurrentBufferSizeSamples(),2048),false,true,false);internalOut.clear();deviceInputLatency=std::max(0,d->getInputLatencyInSamples());deviceOutputLatency=std::max(0,d->getOutputLatencyInSamples());configureChannelMaps(d->getActiveInputChannels(),d->getActiveOutputChannels());for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}pulse::platform::calibrateThreadCpuClock();callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();deviceFault=false;if(!controlledRestart.load())   /* a device start never activates a Broadcast or AUX output */for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());for(auto& b:broadcastLate)b.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));broadcastSendLate.setSize(4,std::max(2048,d->getCurrentBufferSizeSamples()));sendScratch.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));iemBus.setSize(2*pulse::iem::maxMixes,std::max(2048,d->getCurrentBufferSizeSamples()));iemBus.clear();iemTap.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));for(auto& m:iem)m.applied=0.f;for(auto& c:ch){c.iemAppliedL.fill(0.f);c.iemAppliedR.fill(0.f);}playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();enabled=!deviceFault.load();}   /* Phase 12: a running, configured device is the Audio Engine Connected state (no global LIVE switch) */
- void audioDeviceError(const String&) override {trackRecorder.invalidate();multitrack.invalidate();broadcastRecorder.invalidate();deviceFault=true;deviceFaultNotice=true;enabled=false;peak=0;rms=0;}
- void audioDeviceStopped() override {masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}if(!controlledRestart.load())++deviceStopSerial;monitorAvailable=false;headphoneAvailable=false;for(auto& a:speakerAvailable)a=false;monitorPeakL=0;monitorPeakR=0;headphonePeakL=0;headphonePeakR=0;monitorCorrelation.reset();enabled=false;multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;if(!controlledRestart.load()){for(auto& a:auxAvailable)a=false;broadcastAvailable=false;}for(auto& p:auxPeak)p=0;for(auto& m:iem){m.available=false;m.peakL=0.f;m.peakR=0.f;}peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
+ void audioDeviceAboutToStart(AudioIODevice* d) override {++deviceEpoch;lastBroadcastDestPair=-1;internalOut.setSize(2*boundPairCount,std::max(d->getCurrentBufferSizeSamples(),2048),false,true,false);internalOut.clear();deviceInputLatency=std::max(0,d->getInputLatencyInSamples());deviceOutputLatency=std::max(0,d->getOutputLatencyInSamples());configureChannelMaps(d->getActiveInputChannels(),d->getActiveOutputChannels());for(auto& i:instruments){i->prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());i->outputLatency=d->getOutputLatencyInSamples();}pulse::platform::calibrateThreadCpuClock();callbackDeadline.reset();monitorApplied=0.f;headphoneApplied=0.f;lastSpeaker=-1;cueStripChannel=-1;monitorCorrelation.reset();deviceFault=false;if(!controlledRestart.load())   /* a device start never activates a Broadcast or AUX output */for(auto& a:auxAvailable)a=false;rate=d->getCurrentSampleRate();multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();sends.prepare(rate.load(),d->getCurrentBufferSizeSamples());if(broadcastSends.enabled.load())broadcastSends.prepare(rate.load(),d->getCurrentBufferSizeSamples());limiter.reset();broadcastLimiter.prepare();broadcastLimiterWasActive=false;broadcastLoudness.reset(rate.load());broadcastMeterActive=false;broadcastLeftPeak=0;broadcastRightPeak=0;broadcastShortLufs=-100;broadcastIntegratedLufs=-100;broadcastTruePeakEstimate=0;loudness.reset(rate.load());for(auto& c:ch){c.broadcastSmooth=0.f;c.independentBroadcastSmooth=0.f;c.broadcastInputPeak=0.f;c.broadcastPeak=0.f;c.dsp.reset();c.rightDsp.reset();c.toneLeft.reset();c.toneRight.reset();c.spectrum.reset();for(auto& a:c.bandEnergy)a=0;c.inputPower=0;} for(auto& b:broadcastBuses)b.setSize(2,d->getCurrentBufferSizeSamples());for(auto& b:broadcastLate)b.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));broadcastSendLate.setSize(4,std::max(2048,d->getCurrentBufferSizeSamples()));sendScratch.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));iemBus.setSize(2*pulse::iem::maxMixes,std::max(2048,d->getCurrentBufferSizeSamples()));iemBus.clear();iemTap.setSize(2,std::max(2048,d->getCurrentBufferSizeSamples()));for(auto& m:iem)m.applied=0.f;for(auto& c:ch){c.iemAppliedL.fill(0.f);c.iemAppliedR.fill(0.f);}playback.setSize(2*(B+3),d->getCurrentBufferSizeSamples());pluginBuffer.setSize(2,d->getCurrentBufferSizeSamples());masterInserts.prepare(rate,d->getCurrentBufferSizeSamples());broadcastInserts.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:broadcastBusInserts)prepareBroadcastRack(rack,d->getCurrentBufferSizeSamples());for(auto& track:independentBroadcast){track.independentBroadcastSmooth=0.f;track.broadcastReverbSmooth=0.f;track.broadcastDelaySmooth=0.f;prepareBroadcastRack(*track.inserts,d->getCurrentBufferSizeSamples());}for(auto& rack:channelInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());for(auto& rack:busInserts)rack.prepare(rate,d->getCurrentBufferSizeSamples());pluginMidi.ensureSize(2048); for(auto& b:buses)b.setSize(2,d->getCurrentBufferSizeSamples());transport.prepareToPlay(d->getCurrentBufferSizeSamples(),rate);prepareAlignment();enabled=!deviceFault.load();}   /* Phase 12: a running, configured device is the Audio Engine Connected state (no global LIVE switch) */
+ void audioDeviceError(const String&) override {++deviceEpoch;trackRecorder.invalidate();multitrack.invalidate();broadcastRecorder.invalidate();deviceFault=true;deviceFaultNotice=true;enabled=false;peak=0;rms=0;}
+ void audioDeviceStopped() override {++deviceEpoch;masterLeft=0;masterRight=0;for(auto& c:ch){c.postL=0;c.postR=0;}for(int b=0;b<B;++b){busLeft[b]=0;busRight[b]=0;}if(!controlledRestart.load())++deviceStopSerial;monitorAvailable=false;headphoneAvailable=false;for(auto& a:speakerAvailable)a=false;monitorPeakL=0;monitorPeakR=0;headphonePeakL=0;headphonePeakR=0;monitorCorrelation.reset();enabled=false;multitrack.invalidate();broadcastRecorder.invalidate();trackRecorder.invalidate();limiterReduction=0;momentaryLufs=-100;shortLufs=-100;integratedLufs=-100;estimatedTruePeak=0;if(!controlledRestart.load()){for(auto& a:auxAvailable)a=false;broadcastAvailable=false;}for(auto& p:auxPeak)p=0;for(auto& m:iem){m.available=false;m.peakL=0.f;m.peakR=0.f;}peak=0;rms=0;transport.releaseResources();masterInserts.release();broadcastInserts.release();for(auto& rack:broadcastBusInserts)releaseBroadcastRack(rack);for(auto& track:independentBroadcast)releaseBroadcastRack(*track.inserts);for(auto& rack:channelInserts)rack.release();for(auto& rack:busInserts)rack.release();}
  // Bypass costly per-sample DSP and plugin processing for silent strips, while
  // preserving their pre-fader hardware input meter and optional spectrum data.
  // This runs exclusively on the audio callback thread and never allocates.
@@ -1834,13 +1869,24 @@ public:
  // Adds the live instrument's output as virtual inputs (LiveInstrument::inputIndex, +1)
  // when one is loaded; hardware-only paths (recorders) still see the device inputs.
  void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext& context) override {
-  if(!acquireGateForBlock(n)){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);gatedBlocks.fetch_add(1,std::memory_order_relaxed);return;}   /* P1-AUD-06: a structural edit is still being applied after the bounded wait; one silent block, nothing read */
+  pulse::CallbackDeadline::Scope callbackTiming(callbackDeadline,n,rate.load());
+  if(!acquireGateForBlock(n)){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);gatedBlocks.fetch_add(1,std::memory_order_relaxed);return;}   /* P1-AUD-06: a structural edit is still being applied by the editor; one silent block, nothing read */
   struct GateScope{std::atomic<bool>& g;~GateScope(){g.store(false,std::memory_order_release);}} gateScope{callbackGate};
   deviceIn=in;deviceInputs=ni; // packed, as delivered: the multitrack recorder writes every enabled input in order
   // Expand to physical order so routes keep their hardware channel whatever else is enabled.
   if(!inputMap.identity&&ni==inputMap.active&&(int)physicalIn.size()>=inputMap.span){for(int p=0;p<inputMap.span;++p){const int c=inputMap.compactOf[(size_t)p];physicalIn[(size_t)p]=in&&c>=0?in[c]:nullptr;}in=physicalIn.data();ni=inputMap.span;}
   if(out&&!outputMap.identity&&no==outputMap.active&&(int)physicalOut.size()>=outputMap.span){for(int p=0;p<outputMap.span;++p){const int c=outputMap.compactOf[(size_t)p];physicalOut[(size_t)p]=c>=0?out[c]:nullptr;}out=physicalOut.data();no=outputMap.span;}
   hardwareIn=in;hardwareInputs=ni;
+  // Exclusive calibration uses physical pointers before logical output substitution.
+  // No mixer, cue, insert, recorder or send can relay the return to a listener.
+  if(roundTrip.busy()||loopMeasure.busy()){
+   runPendingBlockOp();
+   if(out)for(int i=0;i<no;++i)if(out[i])FloatVectorOperations::clear(out[i],n);
+   auto& probe=roundTrip.busy()?roundTrip:loopMeasure;
+   const bool stale=(&probe==&roundTrip?measuredEpoch:insertEpoch)!=deviceEpoch.load();
+   probe.process(in,ni,out,no,n,stale||measurementConflict(probe.sendChannel()));
+   return;
+  }
   iemPhysical=std::min(no,pulse::io::physicalOutputLimit);   /* Phase 2: monitor mixes write physical channels only */
   out=bindLogicalOutputs(out,no,n);
   beginMonitorMixes(out,no,n);
@@ -1861,11 +1907,10 @@ public:
  std::array<const float*,pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs> extendedInputs{};const float* const* hardwareIn=nullptr;int hardwareInputs=0;
  void processDevice(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&){
   ScopedNoDenormals noDenormals;runPendingBlockOp();AudioPoolScope poolScope(*this);   // Broadcast-only channels: one published view per block
-  pulse::CallbackDeadline::Scope callbackTiming(callbackDeadline,n,rate.load());
+
   if(n<=0)return;if(deviceFault.load()){if(out)for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],n);return;}multitrack.push(deviceIn,deviceInputs,n);trackRecorder.push(hardwareIn,hardwareInputs,n);measureInputs(in,ni,n);if(!out)return;
   for(int c=0;c<no;++c) if(out[c]) FloatVectorOperations::clear(out[c],n);
   deviceIo.in=hardwareIn;deviceIo.ni=hardwareInputs;deviceIo.out=out;deviceIo.no=no;deviceIo.live=enabled.load(std::memory_order_relaxed);
-  loopMeasure.process(hardwareIn,hardwareInputs,out,no,n,deviceIo.live);roundTrip.process(hardwareIn,hardwareInputs,out,no,n,false);   /* Phase 2: loopback round-trip measurement (operator-started) */
   int mPair=masterPair.load();if(mPair<0)mPair=mainBoundPair; // No output: mixed into an internal pair, never a physical one
   // Phase 1 corrective: the Broadcast Master has its own pair (physical, or internal with No output). It needs no feed
   // switch and no arming; it processes whenever the engine runs. It never shares a pair with Main.
@@ -1977,7 +2022,7 @@ public:
      const double beatLength=60.0/seg.bpm,rel=t-seg.start;auto beatIndex=(int64)std::floor(rel/beatLength);double phase=rel-beatIndex*beatLength;if(phase>=0&&phase<.016){float tick=(float)(.045*(1.0-phase/.016)*std::sin(6.283185307179586*(beatIndex%std::max(1,seg.beats)==0?1500.0:1000.0)*phase));mixOut[0][i]+=tick;mixOut[1][i]+=tick;}}}}
   if(pdc){int delay=alignmentSamples.load()-timelineLatency;if(delay!=playbackDelay){playbackAlignment.configure(delay);playbackDelay=delay;}playbackAlignment.process(playback.getWritePointer(0),playback.getWritePointer(1),n);}
   for(int c=0;c<2;++c)FloatVectorOperations::add(mixOut[c],playback.getReadPointer(c),n);if(monitorSource.load(std::memory_order_relaxed)==monitorMainPre&&n<=mainPre.getNumSamples()){mainPre.copyFrom(0,0,mixOut[0],n);mainPre.copyFrom(1,0,mixOut[1],n);mainPreTapped=true;}   /* Control Room: Main before master inserts, fader and limiter */
-  masterInserts.process(mixOut[0],mixOut[1],n,pluginMidi,true);float p=0;double squares=0;const bool muteMaster=masterMute.load();float masterGain=muteMaster?0.f:master.load();for(int c=0;c<2;++c)FloatVectorOperations::multiply(mixOut[c],masterGain,n);
+  masterInserts.process(mixOut[0],mixOut[1],n,pluginMidi,pdc);float p=0;double squares=0;const bool muteMaster=masterMute.load();float masterGain=muteMaster?0.f:master.load();for(int c=0;c<2;++c)FloatVectorOperations::multiply(mixOut[c],masterGain,n);
   limiter.process(mixOut[0],mixOut[1],n,rate.load(),limiterCeiling.load(),limiterRelease.load(),limiterEnabled.load());limiterReduction=limiter.reduction;
   for(int c=0;c<2;++c){float cp=0;for(int i=0;i<n;++i){if(muteMaster)mixOut[c][i]=0.f;p=std::max(p,std::abs(mixOut[c][i]));mixOut[c][i]=pulse::safeOutputSample(mixOut[c][i]);cp=std::max(cp,std::abs(mixOut[c][i]));squares+=mixOut[c][i]*mixOut[c][i];}if(c)masterRight=cp;else masterLeft=cp;}peak=p;
   if(resetLoudness.exchange(false))loudness.reset(rate.load());loudness.process(mixOut[0],mixOut[1],n);momentaryLufs=loudness.getMomentary();shortLufs=loudness.getShortTerm();integratedLufs=loudness.getIntegrated();estimatedTruePeak=loudness.getHeldPeak();rms=n>0?(float)std::sqrt(squares/(2.0*n)):0.f;if(p>1.f)++clippedBlocks;

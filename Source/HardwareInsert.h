@@ -45,6 +45,8 @@ public:
   if(state.load()==running||state.load()==armed)return false;send=sendFirst;ret=returnFirst;rate=sampleRate>0?sampleRate:48000.0;position=0;
   std::fill(capture.begin(),capture.end(),0.f);state=armed;return true;}
  void cancel(){state=idle;}
+ bool busy()const{const auto st=status();return st==armed||st==running;}
+ int sendChannel()const{return send;}
  State status()const{return (State)state.load();}
  // Audio thread: plays the burst on both send channels and captures the left return. Outputs were cleared by the engine.
  void process(const float* const* in,int ni,float* const* out,int no,int n,bool live)noexcept{
@@ -58,9 +60,9 @@ public:
    const float r=in[ret][i];capture[(size_t)position]=std::isfinite(r)?r:0.f;}
   if(position>=captureLength)state.store(done,std::memory_order_release);}
  // Message thread, after done: lag of the strongest correlation, confidence = peak / next-best peak away from it.
- Result result()const{
+ Result result(bool forInsert=true)const{
   Result r;const int st=state.load(std::memory_order_acquire);
-  if(st==aborted){r.error="Measurement stopped: the Broadcast output was armed, recording started, or the send or return channel is not available.";return r;}
+  if(st==aborted){r.error="Measurement stopped: routing or device changed, recording started, or the send or return is unavailable.";return r;}
   if(st!=done){r.error="Measurement not finished.";return r;}
   const int lags=captureLength-burstLength;std::vector<double> c((size_t)lags,0.0);double best=0;int at=-1;
   for(int lag=0;lag<lags;++lag){double sum=0;const float* x=capture.data()+lag;for(int i=0;i<burstLength;++i)sum+=(double)x[i]*burst[(size_t)i];c[(size_t)lag]=sum;if(std::abs(sum)>best){best=std::abs(sum);at=lag;}}
@@ -69,7 +71,7 @@ public:
   r.returnLevelDb=(float)juce::Decibels::gainToDecibels(gain,-120.0);r.confidence=(float)(second>0?best/second:1000.0);
   if(at<0||gain<.003){r.error="No return signal: check the cable, the device and the return input.";return r;}   // below -50 dB
   if(r.confidence<4.f){r.error="The return is too noisy or distorted for a reliable measurement (confidence "+juce::String(r.confidence,1)+").";return r;}
-  if(at>maxInsertLatency){r.error="Round trip of "+juce::String(at)+" samples exceeds the "+juce::String(maxInsertLatency)+"-sample insert budget.";return r;}
+  if(forInsert&&at>maxInsertLatency){r.error="Round trip of "+juce::String(at)+" samples exceeds the "+juce::String(maxInsertLatency)+"-sample insert budget.";return r;}
   r.ok=true;r.samples=at;r.ms=1000.0*at/rate;return r;}
 private:
  std::vector<float> burst,capture;std::atomic<int> state{idle};int send=-1,ret=-1,position=0;double rate=48000.0;

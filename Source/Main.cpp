@@ -204,6 +204,7 @@ public:
  }
  void reportProjectSafety(){
   auto& n=pulse::pluginsafety::notices();const bool safe=pulse::pluginsafety::bypassOnNextLoad().exchange(false);
+  if(e.skipsMasterDelay())n.add("Low latency skips delayed Main master effects in this project. Saved bypass settings are unchanged. Select Compensated to hear those effects and their delay.");
   if(safe)n.add("Safe mode: every plugin in this project was loaded bypassed after an unexpected exit. Re-enable them one at a time in Plugin Manager.");
   if(!n.isEmpty()&&watchDevices)AlertWindow::showMessageBoxAsync(AlertWindow::InfoIcon,"Project opened with plugin changes",n.joinIntoString("\n\n"));
   lastSafetyNotices=n;n.clear();

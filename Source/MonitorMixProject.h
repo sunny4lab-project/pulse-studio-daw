@@ -30,7 +30,7 @@ struct MonitorMixProject {
    auto& x=e.iem[(size_t)m];for(auto& c:e.ch){c.iemSend[(size_t)m]=0.f;c.iemPan[(size_t)m]=0.f;}
    x.name=root.getStringAttribute(k+"Name").substring(0,40);x.gain=(float)finite(root.getDoubleAttribute(k+"Gain",1.0),0.0,2.0,1.0);x.mute=root.getBoolAttribute(k+"Mute",false);
    x.tap=root.getIntAttribute(k+"Tap",0)==iem::tapInput?(int)iem::tapInput:(int)iem::tapChannel;x.postFader=root.getBoolAttribute(k+"Post",false);x.pair=-1;
-   x.exists.store(true,std::memory_order_release);
+   e.resetMix[m]=true;x.exists.store(true,std::memory_order_release);
    const int pair=juce::jlimit(-1,maxOutputChannels/2-1,root.getIntAttribute(k+"Pair",-1));
    if(pair>=0){const auto user=e.outputPairUser(pair,-1,-1,m);
     if(user.isEmpty())x.pair=pair;else notes.add("Monitor mix \""+e.monitorMixName(m)+"\": "+e.targetName(pair)+" already carries "+user+"; the mix was set to No output.");}}

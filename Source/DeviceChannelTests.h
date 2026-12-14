@@ -96,8 +96,9 @@ public:
   int getCurrentBitDepth() override { return 32; }
   juce::BigInteger getActiveOutputChannels() const override { return out; }
   juce::BigInteger getActiveInputChannels() const override { return in; }
-  int getOutputLatencyInSamples() override { return 0; }
-  int getInputLatencyInSamples() override { return 0; }
+  int driverIn=0,driverOut=0;
+  int getOutputLatencyInSamples() override { return driverOut; }
+  int getInputLatencyInSamples() override { return driverIn; }
   // One block, packed as drivers deliver it: only enabled channels, in physical order.
   // Physical input p carries a sine only if live(p); amplitude 0.25.
   void pump(const std::function<bool(int)> &live) {

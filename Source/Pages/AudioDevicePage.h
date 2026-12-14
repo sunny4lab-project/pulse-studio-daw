@@ -42,9 +42,9 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
   report<<"Broadcast bus compressor: "<<(e.broadcastDynamicsEnabled.load()?"On":"Off")<<" (look-ahead "<<juce::String(pulse::BroadcastBusDynamics::lookaheadMs,1)+" ms, always in the broadcast path)\n";
   report<<"Broadcast limiter lookahead (ms): "<<juce::String(1000.0*pulse::BroadcastTruePeakLimiter::latencySamples/std::max(8000.0,e.rate.load()),3)<<"\n";
   report<<"Broadcast EQ enabled: "<<(e.broadcastEqEnabled.load()?"Yes":"No")<<"\n";
-  int inserts=0,activeInserts=0;for(const auto& slot:e.broadcastInserts.slots)if(slot.plugin){++inserts;if(!slot.bypass.load()&&slot.plugin->getLatencySamples()==0)++activeInserts;}
+  int inserts=0,activeInserts=0;for(const auto& slot:e.broadcastInserts.slots)if(slot.plugin){++inserts;if(!slot.bypass.load()&&(e.broadcastQualityMode.load()||slot.plugin->getLatencySamples()==0))++activeInserts;}
   report<<"Broadcast plugin inserts loaded / active: "<<inserts<<" / "<<activeInserts<<"\n";
-  report<<"Broadcast insert policy: stereo 2-in/2-out, zero reported latency; nonzero-latency effects skipped\n";
+  report<<"Broadcast insert policy: delayed effects require Broadcast Quality mode\n";
   report<<"Audio callback peak deadline usage (%): "<<juce::String(e.callbackDeadline.peakPermille.load()/10.0,1)<<"\n";
   report<<"Audio callback deadline warnings: "<<juce::String((juce::int64)e.callbackDeadline.missedDeadlines.load())<<"\n";
   {const auto& d=e.callbackDeadline;   // PH2-01: distribution of real device callbacks since the device started
@@ -75,29 +75,32 @@ class AudioDevicePage : public juce::Component, private juce::ListBoxModel {
  // Phase 2 (P2-LAT-01): loopback round-trip measurement. The operator picks an output pair and an input pair joined by a
  // cable; the result (samples and ms) is kept with the device, rate and buffer it was measured on.
  void startRoundTripDialog(){
+  if(measuring)return;
   auto* d=e.devices.getCurrentAudioDevice();if(!d||!d->isPlaying()){result.setText("Connect an audio device first.",juce::dontSendNotification);return;}
   auto* w=new juce::AlertWindow("Measure round trip","Connect a cable from the output to the input below. A short -20 dBFS noise burst plays on that output: "
-   "disconnect speakers and in-ear monitors from it first. The result is the physical round trip of this device at this sample rate and buffer size.",juce::MessageBoxIconType::NoIcon);
+   "ALL programme audio pauses. Physically disconnect PA and IEMs from both channels and disable direct monitoring first. The result is the physical round trip of this device at this sample rate and buffer size.",juce::MessageBoxIconType::NoIcon);
   const auto outs=Engine::pairLabels(e.activeChannelNames(false)),ins=Engine::pairLabels(e.activeChannelNames(true));
   w->addComboBox("out",outs,"Output pair");w->addComboBox("in",ins,"Input pair (left channel is measured)");
-  w->addButton("Measure",1,juce::KeyPress(juce::KeyPress::returnKey));w->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+  for(auto id:{"out","in"})w->getComboBoxComponent(id)->setSelectedId(0,juce::dontSendNotification);
+  w->addButton("Measure",1);w->addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
   juce::Component::SafePointer<AudioDevicePage> safe(this);
-  w->enterModalState(true,juce::ModalCallbackFunction::create([safe,w](int r){if(!safe||r!=1)return;
+  w->enterModalState(true,juce::ModalCallbackFunction::create([safe,w,epoch=e.deviceEpoch.load()](int r){if(!safe||r!=1)return;
    const int out=w->getComboBoxComponent("out")->getSelectedItemIndex(),in=w->getComboBoxComponent("in")->getSelectedItemIndex();
-   const auto error=safe->e.startRoundTripMeasurement(2*std::max(0,out),2*std::max(0,in));
+   const auto error=out<0||in<0||epoch!=safe->e.deviceEpoch.load()?juce::String("Choose both pairs on the current device."):safe->e.startRoundTripMeasurement(2*out,2*in);
    safe->measuring=error.isEmpty();safe->result.setText(error.isEmpty()?juce::String("Measuring round trip..."):error,juce::dontSendNotification);}),true);}
  void pollRoundTrip(){if(!measuring)return;juce::String message;if(e.pollRoundTripMeasurement(message)){measuring=false;result.setText(message,juce::dontSendNotification);repaint();}}
  static juce::StringArray latencyLines(const Engine& e){
   juce::StringArray l;const auto b=e.latencyBreakdown();auto ms=[&](int n){return juce::String(n)+" samples ("+juce::String(b.ms(n),2)+" ms)";};
   l.add("LATENCY (each figure separate; buffer duration is not the round trip)");
   l.add("Buffer duration: "+ms(b.buffer));
-  l.add("Hardware input latency (driver-reported): "+(b.driverReports?ms(b.hardwareIn):juce::String("not reported")));
-  l.add("Hardware output latency (driver-reported): "+(b.driverReports?ms(b.hardwareOut):juce::String("not reported")));
+  l.add("Hardware input latency (driver-reported): "+(b.hardwareIn>0?ms(b.hardwareIn):juce::String("not reported")));
+  l.add("Hardware output latency (driver-reported): "+(b.hardwareOut>0?ms(b.hardwareOut):juce::String("not reported")));
   l.add("Internal processing, Main / FOH: "+ms(b.mainInternal)+(b.mainInternal==0?" (zero added)":""));
   l.add("Internal processing, monitor mixes: "+ms(b.monitorInternal));
   l.add("Internal processing, Broadcast only: "+ms(b.broadcastInternal));
-  {const auto v=e.pluginLatencyInventory();int fohPlugins=0;for(const auto& x:v.lines)if(x.foh)fohPlugins+=x.samples;
-   l.add("Plug-in latency on FOH path: "+ms(fohPlugins)+(v.highOnFoh>0?"  ("+juce::String(v.highOnFoh)+" high-latency effect(s) of 1 ms or more)":"")+(v.skippedOnFoh>0?"  ("+juce::String(v.skippedOnFoh)+" skipped by Low latency mode)":""));
+  l.add("Broadcast breakdown: native "+ms(b.broadcastInternal-b.broadcastPlugins)+", plug-ins and alignment "+ms(b.broadcastPlugins)+", separate A/V offset "+ms(e.broadcastLatency().avDelay));
+  {const auto v=e.pluginLatencyInventory();const int fohPlugins=b.mainPlugins;
+   l.add("Plug-in latency including alignment (already in FOH total): "+ms(fohPlugins)+(v.highOnFoh>0?"  ("+juce::String(v.highOnFoh)+" high-latency effect(s) of 1 ms or more)":"")+(v.skippedOnFoh>0?"  ("+juce::String(v.skippedOnFoh)+" skipped by Low latency mode)":""));
    for(const auto& x:v.lines)if(x.samples>0)l.add("  "+x.where+": "+x.name+" "+ms(x.samples)+(x.bypassed?" bypassed":x.skipped?" skipped (Low latency)":x.foh?" delays FOH":x.broadcast?" Broadcast only":" not running"));}
   l.add("Driver round-trip estimate, FOH: "+(b.driverReports?ms(b.driverRoundTripFoh()):juce::String("not available")));
   l.add("Driver round-trip estimate, monitor mixes: "+(b.driverReports?ms(b.driverRoundTripMonitor()):juce::String("not available")));
@@ -114,7 +117,7 @@ public:
   heading.setText("AUDIO DEVICE SETUP",juce::dontSendNotification);PulseTheme::style(heading,16,true);
   PulseTheme::style(deviceName,16,true);PulseTheme::style(format,12,false,PulseTheme::muted);PulseTheme::style(connection,12,true,PulseTheme::cyan);PulseTheme::style(state,12,false,PulseTheme::muted);PulseTheme::style(section,11,true);PulseTheme::style(columns,11,false,PulseTheme::muted);PulseTheme::style(tip,11,false,PulseTheme::muted);PulseTheme::style(result,11,false,PulseTheme::cyan);
   configure.setColour(juce::TextButton::buttonColourId,PulseTheme::active);configure.onClick=[this]{if(onConfigure)onConfigure();};
-  scan.onClick=[this]{if(!monitor.scanNow()){result.setText("Disarm the Broadcast output and stop playback/recording before scanning.",juce::dontSendNotification);return;}result.setText("Device inventory refreshed.",juce::dontSendNotification);refresh();};
+  scan.onClick=[this]{if(!monitor.scanNow()){result.setText("Unassign Broadcast outputs and copies and stop playback/recording before scanning.",juce::dontSendNotification);return;}result.setText("Device inventory refreshed.",juce::dontSendNotification);refresh();};
   save.onClick=[this]{auto error=e.saveDeviceSettings();result.setText(error.isEmpty()?juce::String("Device setup saved."):error,juce::dontSendNotification);};
   bulk.onClick=[this]{if(onBulkAdd)onBulkAdd();};routing.onClick=[this]{if(onRouting)onRouting();};
   autoReconnect.setClickingTogglesState(true);autoReconnect.setToggleState(monitor.autoEnabled(),juce::dontSendNotification);autoReconnect.onClick=[this]{monitor.setAutoEnabled(autoReconnect.getToggleState());};
@@ -145,9 +148,9 @@ public:
   deviceName.setText(d?d->getName():"No audio interface connected",juce::dontSendNotification);
   connection.setText(active?"CONNECTED":"NOT CONNECTED",juce::dontSendNotification);connection.setColour(juce::Label::textColourId,active?PulseTheme::cyan:juce::Colour(0xfff59e0b));
   format.setText(d?d->getTypeName()+"  |  "+juce::String(d->getCurrentSampleRate(),0)+" Hz  |  "+juce::String(d->getCurrentBufferSizeSamples())+" samples  |  "+juce::String(ins.size())+" IN / "+juce::String(outs.size())+" OUT  |  "+pulse::devcfg::operationMode(ins.size(),outs.size()):"Select Configure device to choose a driver and interface.",juce::dontSendNotification);
-  state.setText(!idle?(e.onAir()?"Broadcast Output Active — disarm the Broadcast output to change device settings.":"Stop playback or recording to change device settings."):review?"Device needs verification — open Configure device, check and reconnect.":active?(live?"Audio Engine Connected — ready to patch inputs and outputs.":"Device running — starting the audio engine."):"Choose and connect an audio device.",juce::dontSendNotification);
+  state.setText(!idle?(e.onAir()?"Broadcast Output Active — unassign Broadcast outputs and copies to change device settings.":"Stop playback or recording to change device settings."):review?"Device needs verification — open Configure device, check and reconnect.":active?(live?"Audio Engine Connected — ready to patch inputs and outputs.":"Device running — starting the audio engine."):"Choose and connect an audio device.",juce::dontSendNotification);
   disconnect.setEnabled(idle&&active);configure.setEnabled(idle);scan.setEnabled(idle);save.setEnabled(idle&&active&&!review);bulk.setEnabled(idle&&active&&!ins.isEmpty()&&!review);
-  bulk.setTooltip(!idle?"Disarm the Broadcast output and stop playback/recording":!active?"Connect an audio device first":review?"Verify the device configuration first":ins.isEmpty()?"No inputs are enabled (output-only operation). Enable inputs with Channels... in Audio interface":"Create muted mixer strips for unused enabled inputs");
+  bulk.setTooltip(!idle?"Unassign Broadcast outputs and copies and stop playback/recording":!active?"Connect an audio device first":review?"Verify the device configuration first":ins.isEmpty()?"No inputs are enabled (output-only operation). Enable inputs with Channels... in Audio interface":"Create muted mixer strips for unused enabled inputs");
   inputs.setButtonText("Inputs ("+juce::String(ins.size())+")");outputs.setButtonText("Outputs ("+juce::String(outs.size())+")");
   juce::StringArray next;
   if(tab<2){
