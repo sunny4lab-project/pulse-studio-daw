@@ -239,7 +239,9 @@ reading a list being changed); in normal running the audio thread performs every
 | Broadcast input sync, channel created before its input | PASS (`testPhase1BroadcastPath`: add, then patch input 5, Broadcast carries it) |
 | Independent processing and output routing | PASS (isolation, latency: Main 0 samples, Broadcast 516; Broadcast plug-in latency never delays Main) |
 | Real-time safety | 0 audio-thread allocations in steady state, during live edits and in gated blocks; no structural edit overlaps a callback |
-| Sanitizers / CI | see the reply for this revision's CI run and Windows installer |
+| Sanitizers | ASan + UBSan, `--test-phase1-audit` (7 groups incl. both P1-AUD-06 groups): 7/7 PASS, no sanitizer report |
+| CI | run 49186623988 on `7d31121` (78b769f + docs): **Windows, macOS, Ubuntu success**; Windows 120/120 native |
+| Windows test installer | artifact `PulseStudio-Windows-Installer-7d31121…` (run 49186623988): `PulseStudio-Setup.exe` SHA-256 `F54930986F1F6D724CE8C2226A8B457A123F2A4E9BA5422B3EB476E7432C6DEE`, `Pulse Studio.exe` `6CA60FC88986542C53EFE76D498F491B3E1FFBF6A7CB593E757279AF621C240E`. Test build, not code-signed for release |
 | Physical acceptance | **Pending**: [PHASE1_HARDWARE_PROCEDURE.md](PHASE1_HARDWARE_PROCEDURE.md) on every show interface |
 
 Decision: **`phase1-audit` at `78b769f`: GO for physical acceptance only.** Phase 1 is not complete and the build is not
