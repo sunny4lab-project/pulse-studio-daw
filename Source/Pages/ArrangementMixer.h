@@ -159,17 +159,18 @@ class ArrangementMixer final : public juce::Component {
    auto commit=[this,track,control,isGain](const pulse::TimelineSource* expected){
     if(!source||source!=expected||source!=engine.timeline.get())return;
     const auto value=(float)control->getValue();
-    const auto current=source->trackMix((std::size_t)track);
+    const auto current=arrangement.displayMix(track);   // Phase 4A: the Main channel's mix for a linked track
     const auto& model=source->session().tracks[(std::size_t)track];
+    const bool linked=arrangement.trackLinked(track);
     if(isGain){
-     const bool automated=!model.gainAutomation.empty();
+     const bool automated=!linked&&!model.gainAutomation.empty();
      const auto gain=automated?current.automationGainTrim:current.gain;
      if(std::abs(juce::Decibels::gainToDecibels(gain,-60.f)-value)<.009f)return;
      edit(track,[value,automated](auto& t){
       (automated?t.automationGainTrim:t.gain)=juce::Decibels::decibelsToGain(value,-60.f);
      });
     }else{
-     const bool automated=!model.panAutomation.empty();
+     const bool automated=!linked&&!model.panAutomation.empty();
      if(std::abs((automated?current.automationPanOffset:current.pan)-value)<.009f)return;
      edit(track,[value,automated](auto& t){(automated?t.automationPanOffset:t.pan)=value;});
     }
@@ -186,7 +187,7 @@ class ArrangementMixer final : public juce::Component {
   strip->mute.onClick=[this,track]{edit(track,[](auto& t){t.mute=!t.mute;});};
   strip->solo.onClick=[this,track]{edit(track,[](auto& t){t.solo=!t.solo;});};
   strip->send.onClick=[this,track,strip]{
-   if(!source||source!=engine.timeline.get())return;
+   if(!source||source!=engine.timeline.get()||arrangement.trackLinked(track))return;   // a linked track uses its Mixer channel's sends
    const auto* expected=source;
    juce::Component::SafePointer<ArrangementMixer> self(this);
    auto controls=std::make_unique<SendControls>(source->trackMix((std::size_t)track).sends,
@@ -199,7 +200,8 @@ class ArrangementMixer final : public juce::Component {
   strip->effects.onClick=[this,track]{
    if(source&&source==engine.timeline.get()&&onEffects){
     arrangement.selectFromMixer(track);
-    onEffects(engine.timelineRackIndex(track));
+    const int channel=arrangement.channelOf(track);
+    onEffects(channel>=0?channel:engine.timelineRackIndex(track));   // Phase 4A: a linked track's effects are its channel's inserts
    }
   };
   strip->secondInsert.onClick=strip->effects.onClick;
@@ -239,11 +241,11 @@ public:
   for(int i=0;i<count;++i){
    auto& strip=*strips[i];
    const auto& track=source->session().tracks[(std::size_t)i];
-   const auto mix=source->trackMix((std::size_t)i);
+   const auto mix=arrangement.displayMix(i);const int channel=arrangement.channelOf(i);
    strip.name.setButtonText(track.name);
    strip.trackColour=arrangement.mixerTrackColour((std::size_t)i);
    auto describeInsert=[&](juce::TextButton& button,int index,const juce::String& emptyLabel){
-    const auto& insert=track.inserts->slots[(std::size_t)index];
+    const auto& insert=(channel>=0?engine.channelInserts[channel]:*track.inserts).slots[(std::size_t)index];
     const bool bypassed=insert.plugin&&insert.bypass.load();
     const auto name=insert.plugin?insert.plugin->getName():emptyLabel;
     button.setButtonText(name);
@@ -256,13 +258,14 @@ public:
    };
    describeInsert(strip.effects,0,"Track FX");
    describeInsert(strip.secondInsert,1,"+ Insert");
-   const bool gainAutomated=!track.gainAutomation.empty();
-   const bool panAutomated=!track.panAutomation.empty();
+   const bool gainAutomated=channel<0&&!track.gainAutomation.empty();
+   const bool panAutomated=channel<0&&!track.panAutomation.empty();
+   strip.send.setEnabled(editable&&channel<0);strip.send.setTooltip(channel>=0?"Sends are on this track's Mixer channel":"Open this track's reverb and delay sends");
    strip.gain.setEnabled(editable);
    strip.pan.setEnabled(editable);
    strip.mute.setEnabled(editable);
    strip.solo.setEnabled(editable);
-   strip.gain.setTooltip(gainAutomated?"Gain trim over the track's automation envelope":"Track gain");
+   strip.gain.setTooltip(channel>=0?"Mixer channel fader (shared with the Mixer)":gainAutomated?"Gain trim over the track's automation envelope":"Track gain");
    strip.pan.setTooltip(panAutomated?"Pan offset over the track's automation envelope":"Track pan");
    if(!strip.gain.isMouseButtonDown())
     strip.gain.setValue(juce::Decibels::gainToDecibels(gainAutomated?mix.automationGainTrim:mix.gain,-60.f),juce::dontSendNotification);

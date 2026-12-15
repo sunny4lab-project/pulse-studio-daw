@@ -39,7 +39,7 @@
 // acceptance protocol (driver behaviour, real plugins, physical dropouts).
 namespace pulse::bench {
 
-struct Config {int channels=32,block=256,pluginsPerChannel=0,monitors=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false,broadcastMix=false,profile=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
+struct Config {int channels=32,block=256,pluginsPerChannel=0,monitors=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false,broadcastMix=false,profile=false,arrangement=false,arrangementOnly=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
@@ -134,7 +134,20 @@ inline Result run(const Config& requested){
  // the bench's own outputs. Assigned directly: the synthetic device is not opened through the device manager.
  for(int m=0;m<c.monitors;++m){const int k=e.addMonitorMix("IEM "+juce::String(m+1));if(k<0)break;e.iem[(size_t)k].pair=B+3+m;
   for(int i=0;i<c.channels;++i){e.ch[i].iemSend[(size_t)k]=.3f+.05f*(float)(i%5);e.ch[i].iemPan[(size_t)k]=(float)((i%5)-2)/2.f;}}
+ // --arrangement (Phase 4A): every channel also plays an Arrangement clip through its own strip (a linked production
+ // track, docs/PHASE4A_TRACKS.md). --arrangement-only: the same clips on Arrangement-only tracks, the Phase 3 path that
+ // is mixed after the channels. The clips are a 10 s tone, one after another for the whole run.
+ if(c.arrangement||c.arrangementOnly){
+  const auto clipFile=juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pulse-bench-arrangement.wav");
+  if(!clipFile.existsAsFile()){juce::WavAudioFormat wav;std::unique_ptr<juce::OutputStream> os(clipFile.createOutputStream());std::unique_ptr<juce::AudioFormatWriter> w(os?wav.createWriterFor(os.get(),48000,2,24,{},0):nullptr);
+   if(!w){r.failures.add("Could not write the arrangement clip");return r;}os.release();juce::AudioBuffer<float> tone(2,480000);
+   for(int s=0;s<tone.getNumSamples();++s){const float v=.1f*(float)std::sin(6.283185307179586*220.0*s/48000.0);tone.setSample(0,s,v);tone.setSample(1,s,v);}w->writeFromAudioSampleBuffer(tone,0,tone.getNumSamples());}
+  pulse::TimelineSession s;const int clips=(int)std::ceil((c.seconds+20.0)/10.0);
+  for(int i=0;i<c.channels;++i){pulse::TimelineTrack t;t.name="Track "+juce::String(i+1);if(c.arrangement)t.channelUid=e.ch[i].uid;
+   for(int k=0;k<clips;++k){pulse::AudioClip a;a.file=clipFile;a.start=(pulse::Frame)k*480000;a.length=480000;t.clips.push_back(a);}s.tracks.push_back(std::move(t));}
+  if(const auto err=e.setTimeline(std::move(s),0);err.isNotEmpty()){r.failures.add("Arrangement: "+err);return r;}}
  SyntheticDevice device(c.rate,c.block,ins,outs);e.audioDeviceAboutToStart(&device);e.enabled=true;e.stageProfile.enabled=c.profile;
+ if(e.timeline&&e.timeline->getTotalLength()>0){e.transport.setPosition(0);std::this_thread::sleep_for(std::chrono::milliseconds(300));e.transport.start();}
  // --ai: the host's work on a side thread (meters -> engines -> gain atomics), never on the audio thread.
  std::atomic<bool> aiRun{c.ai};std::thread aiThread;std::atomic<long long> aiTicks{0};std::atomic<double> aiSumUs{0},aiMaxUs{0};
  if(c.ai)aiThread=std::thread([&]{using namespace pulse::aimix;
@@ -274,7 +287,7 @@ inline juce::String toJson(const Result& r){
  return juce::JSON::toString(root,false);
 }
 inline juce::String summary(const Result& r){
- juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels, "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio"<<(r.config.ai?", AI Auto Mix ON":", AI Auto Mix off")<<(r.config.broadcastMix?", Broadcast mix loaded":"")<<(r.config.monitors>0?", "+juce::String(r.config.monitors)+" monitor mixes":juce::String())<<(r.config.paced?", paced":"")<<", thread "<<r.thread<<"\n";
+ juce::String s;s<<"Pulse Studio benchmark: "<<r.config.channels<<" channels"<<(r.config.arrangement?" + linked Arrangement tracks":r.config.arrangementOnly?" + Arrangement-only tracks":"")<<", "<<r.config.block<<" samples @ "<<r.config.rate/1000<<" kHz, "<<r.config.pluginsPerChannel<<(r.config.sandbox?" sandboxed":"")<<" plugin(s)/channel, "<<r.config.seconds<<" s audio"<<(r.config.ai?", AI Auto Mix ON":", AI Auto Mix off")<<(r.config.broadcastMix?", Broadcast mix loaded":"")<<(r.config.monitors>0?", "+juce::String(r.config.monitors)+" monitor mixes":juce::String())<<(r.config.paced?", paced":"")<<", thread "<<r.thread<<"\n";
  s<<"  callback % of deadline: mean "<<juce::String(r.mean,2)<<"  p50 "<<juce::String(r.p50,2)<<"  p95 "<<juce::String(r.p95,2)<<"  p99 "<<juce::String(r.p99,2)<<"  p99.9 "<<juce::String(r.p999,2)<<"  max "<<juce::String(r.max,2)<<"\n";
  s<<"  over deadline: "<<r.overBudget<<"  over half: "<<r.overHalf<<"  realtime factor: "<<juce::String(r.wallSeconds>0?r.audioSeconds/r.wallSeconds:0,1)<<"x\n";
  s<<"  process CPU: "<<juce::String(r.audioSeconds>0?r.cpuSeconds/r.audioSeconds*100:0,2)<<"% of audio time;  RSS "<<r.rssWarmKb/1024<<" MB -> "<<r.rssEndKb/1024<<" MB (growth "<<juce::String((r.rssEndKb-r.rssWarmKb)/1024.0,2)<<" MB, peak "<<r.rssPeakKb/1024<<" MB)\n";
@@ -306,6 +319,8 @@ inline Config parse(const juce::StringArray& args){
   else if(a=="--realtime")c.realtime=c.paced=true;
   else if(a=="--probe")c.probe=true;
   else if(a=="--profile")c.profile=true;
+  else if(a=="--arrangement")c.arrangement=true;
+  else if(a=="--arrangement-only")c.arrangementOnly=true;
   else if(a.startsWith("--raw="))c.rawFile=val("--raw=");}
  return c;
 }

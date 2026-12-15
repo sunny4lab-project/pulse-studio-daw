@@ -1,6 +1,7 @@
 #pragma once
 #include "../AudioEngine.h"
 #include "../TimelineExport.h"
+#include "../ProductionTracks.h"
 #include "MusicPanel.h"
 #include "PluginBrowser.h"
 #include "../InstrumentBounce.h"
@@ -156,7 +157,7 @@ class TimelineEditor final : public juce::Component,private juce::Timer {
   chooser=std::make_unique<juce::FileChooser>("Export arrangement only (no master FX)",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getNonexistentChildFile("Pulse arrangement",".wav"),"*.wav");
   juce::Component::SafePointer<TimelineEditor> safe(this);
   chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[safe](const juce::FileChooser& f){
-   if(!safe||f.getResult()==juce::File{}||!safe->e.canEditInserts())return;juce::String error;auto source=pulse::TimelineSource::create(safe->e.formats,safe->model,error);
+   if(!safe||f.getResult()==juce::File{}||!safe->e.canEditInserts())return;juce::String error;auto source=pulse::TimelineSource::create(safe->e.formats,safe->e.offlineArrangement(safe->model),error);   /* Phase 4A: linked tracks export with their channel's fader, pan, mute and solo */
    if(!source){safe->message(error);return;}safe->exportTask=std::make_unique<pulse::TimelineExportTask>(std::move(source),f.getResult().withFileExtension("wav"));safe->exportTask->launchThread();
   });
  }

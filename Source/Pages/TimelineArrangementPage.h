@@ -1,5 +1,7 @@
 #pragma once
 #include "../AudioEngine.h"
+#include "../ChannelColourUI.h"
+#include "../ProductionTracks.h"
 #include "../CueLauncher.h"
 #include "../UI/EnterpriseTheme.h"
 #include "../UI/RepaintGate.h"
@@ -27,7 +29,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  static constexpr int rulerHeight=37;
  juce::Rectangle<int> lanes;
  struct TrackActions {
-  juce::TextButton mute{"M"},solo{"S"};
+  juce::TextButton mute{"M"},solo{"S"},arm{"R"};   // arm: Phase 4A, linked tracks only (the channel's record arm)
   int track=-1;
   std::size_t revision=0;
  };
@@ -43,17 +45,18 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    if(used==trackActions.size()){
     auto entry=std::make_unique<TrackActions>();
     auto* action=entry.get();
-    for(auto* button:{&action->mute,&action->solo}){
+    for(auto* button:{&action->mute,&action->solo,&action->arm}){
      button->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff292d34));
      button->setColour(juce::TextButton::textColourOffId,juce::Colour(0xff919aa7));
      button->setWantsKeyboardFocus(true);
      button->getProperties().set("timelineHeaderAction",true);
-     button->setColour(juce::TextButton::buttonOnColourId,button==&action->mute?juce::Colour(0xffa83240):juce::Colour(0xff967322));// same colours as mixer strips
+     button->setColour(juce::TextButton::buttonOnColourId,button==&action->mute?juce::Colour(0xffa83240):button==&action->arm?juce::Colour(0xffc2323f):juce::Colour(0xff967322));// same colours as mixer strips
      button->setColour(juce::TextButton::textColourOnId,juce::Colours::white);
      addChildComponent(*button);
     }
     action->mute.onClick=[this,action]{toggleHeaderMix(*action,true);};
     action->solo.onClick=[this,action]{toggleHeaderMix(*action,false);};
+    action->arm.onClick=[this,action]{toggleHeaderArm(*action);};
     trackActions.push_back(std::move(entry));
    }
    auto& entry=*trackActions[used++];
@@ -61,8 +64,10 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    if(entry.track!=i||entry.revision!=modelRevision){
     entry.mute.setTitle("Mute "+track.name);
     entry.solo.setTitle("Solo "+track.name);
+    entry.arm.setTitle("Arm "+track.name+" for recording");
     entry.mute.setTooltip(entry.mute.getTitle());
     entry.solo.setTooltip(entry.solo.getTitle());
+    entry.arm.setTooltip(entry.arm.getTitle()+" (the Mixer channel's record arm)");
    }
    entry.track=i;
    entry.revision=modelRevision;
@@ -76,12 +81,18 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
     button->setVisible(true);
     button->setEnabled(e.timeline!=nullptr);
    }
+   {const int c=channelOf(i);entry.arm.setVisible(c>=0);entry.arm.setBounds(x-actionWidth-actionSpacing,y,actionWidth,actionHeight);
+    entry.arm.setEnabled(c>=0&&e.canEditInserts());entry.arm.setToggleState(c>=0&&e.ch[c].recordArm.load(),juce::dontSendNotification);}
   }
-  for(;used<trackActions.size();++used){
+  for(;used<trackActions.size();++used){trackActions[used]->arm.setVisible(false);
    trackActions[used]->track=-1;
    trackActions[used]->mute.setVisible(false);
    trackActions[used]->solo.setVisible(false);
   }
+ }
+ void toggleHeaderArm(const TrackActions& entry){
+  if(entry.revision!=modelRevision)return;const int c=channelOf(entry.track);if(c<0)return;
+  setTrackArm(entry.track,!e.ch[c].recordArm.load());
  }
  void toggleHeaderMix(const TrackActions& entry,bool mute){
   if(entry.revision!=modelRevision||lastSource!=e.timeline.get())return;
@@ -120,7 +131,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  float xAt(pulse::Frame frames,juce::Rectangle<int> lane)const{return lane.getX()+lane.getWidth()*(float)((frames/pulse::timelineRate)/seconds);}
  bool editable()const{return e.canEditInserts();}
  void warn(const juce::String& title,const juce::String& message){juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,title,message);}
- void updateActions(){const bool hasClip=selectedTrack>=0&&selectedTrack<(int)model.tracks.size()&&selectedClip>=0&&selectedClip<(int)model.tracks[(size_t)selectedTrack].clips.size();split.setEnabled(hasClip&&editable());erase.setEnabled(hasClip&&editable());snapButton.setButtonText(snap?"SNAP ON":"SNAP OFF");updateTrackActions();}
+ void updateActions(){if(selectedTrack!=lastReportedSelection){lastReportedSelection=selectedTrack;if(const int c=channelOf(selectedTrack);c>=0&&production.select)production.select(e.ch[c].uid);}const bool hasClip=selectedTrack>=0&&selectedTrack<(int)model.tracks.size()&&selectedClip>=0&&selectedClip<(int)model.tracks[(size_t)selectedTrack].clips.size();split.setEnabled(hasClip&&editable());erase.setEnabled(hasClip&&editable());snapButton.setButtonText(snap?"SNAP ON":"SNAP OFF");updateTrackActions();}
  void timerCallback()override{if(isShowing()){refresh();prepareVisibleWaveforms();}else if(!waves.empty())waves.clear();}
  void splitAtPlayhead(){
   if(!editable()||selectedTrack<0||selectedClip<0)return;
@@ -173,7 +184,8 @@ private:
  // Edits are committed to the engine as a new arrangement (stopped transport only) and can be
  // undone (Cmd/Ctrl+Z) and redone (Cmd/Ctrl+Shift+Z); mute and solo work while playing.
  enum ContextAction{ctxMute=1,ctxSolo,ctxOpenEditor,ctxCut,ctxCopy,ctxPaste,ctxDuplicateClip,ctxSplitHere,ctxSplitPlayhead,ctxDeleteClip,
-  ctxRenameTrack,ctxDuplicateTrack,ctxDeleteTrack,ctxInsertAudio,ctxAddMarker,ctxUndo,ctxRedo,ctxSelectAll,ctxInsertMidi=100};   /* ctxInsertMidi+voice */
+  ctxRenameTrack,ctxDuplicateTrack,ctxDeleteTrack,ctxInsertAudio,ctxAddMarker,ctxUndo,ctxRedo,ctxSelectAll,ctxInsertMidi=100,
+  ctxArm=200,ctxMoveUp,ctxMoveDown,ctxCreateChannel,ctxColour=220};   /* Phase 4A; ctxColour+k: automatic (k = 0) or palette colour k */   /* ctxInsertMidi+voice */
  std::optional<pulse::AudioClip> clipClipboard;
  bool clipValid(int track,int clip)const{return juce::isPositiveAndBelow(track,(int)model.tracks.size())&&juce::isPositiveAndBelow(clip,(int)model.tracks[(size_t)track].clips.size());}
  pulse::Frame frameOf(double s)const{return juce::jlimit<pulse::Frame>(0,pulse::timelineLimit,(pulse::Frame)std::llround(std::max(0.0,s)*pulse::timelineRate));}
@@ -221,8 +233,14 @@ private:
    const auto& t=model.tracks[(size_t)track];
    m.addSectionHeader(t.name.isNotEmpty()?t.name:juce::String("Track ")+juce::String(track+1));
    m.addItem(ctxMute,"Mute track",e.timeline!=nullptr,t.mute);m.addItem(ctxSolo,"Solo track",e.timeline!=nullptr,t.solo);
+   const int channel=channelOf(track);
+   if(channel>=0)m.addItem(ctxArm,"Arm recording",ok,e.ch[channel].recordArm.load());
    m.addSeparator();
    m.addItem(ctxRenameTrack,"Rename...",ok);m.addItem(ctxDuplicateTrack,"Duplicate track",ok);m.addItem(ctxDeleteTrack,"Delete track",ok);
+   if(production.active()){
+    m.addItem(ctxMoveUp,"Move track up",ok&&track>0);m.addItem(ctxMoveDown,"Move track down",ok&&track+1<(int)model.tracks.size());
+    if(channel>=0){juce::PopupMenu colours;appendTrackColours(colours,e.ch[channel],ctxColour);m.addSubMenu("Track colour",colours);}
+    else m.addItem(ctxCreateChannel,"Create Mixer channel for this track",ok);}
    m.addSeparator();
    if(!header)m.addItem(ctxPaste,"Paste here",ok&&clipClipboard.has_value());
   }
@@ -253,6 +271,7 @@ private:
 public:
  bool setTrackName(int track,const juce::String& name){
   const auto clean=name.trim().substring(0,64);if(clean.isEmpty())return false;
+  if(const int c=channelOf(track);c>=0&&production.rename){const bool ok=production.rename(e.ch[c].uid,clean);refresh(true);return ok;}   /* Phase 4A: the channel's name */
   return applyEdit("Rename track",[&](pulse::TimelineSession& s){if(!juce::isPositiveAndBelow(track,(int)s.tracks.size()))return false;s.tracks[(size_t)track].name=clean;return true;},track);
  }
  // Item labels of a context menu with their enabled state ("*" prefix = disabled), for tests.
@@ -345,23 +364,34 @@ public:
     if(at2<=c.start||at2>=c.start+c.length){warn("Split","Choose a position inside the clip.");return false;}
     return applyEdit("Split",[&](pulse::TimelineSession& s){return s.split(track,clip,at2);},track,clip+1);}
    case ctxRenameTrack:if(!hasTrack)return false;renameTrack(track);return true;
+   case ctxArm:{const int c=channelOf(track);if(c<0)return false;return setTrackArm(track,!e.ch[c].recordArm.load());}
+   case ctxMoveUp:case ctxMoveDown:{if(!hasTrack||!production.move)return false;const bool ok=production.move(track,id==ctxMoveUp?-1:1);refresh(true);
+    if(ok)selectFromMixer(juce::jlimit(0,(int)model.tracks.size()-1,track+(id==ctxMoveUp?-1:1)));return ok;}
+   case ctxCreateChannel:{if(!hasTrack||!production.createChannel||trackLinked(track))return false;const bool ok=production.createChannel(track);refresh(true);return ok;}
    case ctxDuplicateTrack:{
     if(!hasTrack)return false;
+    if(trackLinked(track)&&production.duplicate){const bool ok=production.duplicate(track);refresh(true);if(ok)selectFromMixer(track+1);return ok;}   /* Phase 4A: channel and track together */
     return applyEdit("Duplicate track",[&](pulse::TimelineSession& s){auto t=s.tracks[(size_t)track];t.name=(t.name.isNotEmpty()?t.name:juce::String("Track"))+" Copy";t.solo=false;
      t.inserts.reset();   // effects belong to one track; the copy starts without them
      t.pluginAutomation.erase(std::remove_if(t.pluginAutomation.begin(),t.pluginAutomation.end(),[](const pulse::PluginAutomation& l){return l.slot!=pulse::instrumentAutomationSlot;}),t.pluginAutomation.end());
      s.tracks.insert(s.tracks.begin()+track+1,std::move(t));return true;},track+1);}
    case ctxDeleteTrack:
     if(!hasTrack)return false;
+    if(trackLinked(track)&&production.remove){const bool ok=production.remove(track);refresh(true);if(ok&&!model.tracks.empty())selectFromMixer(std::min(track,(int)model.tracks.size()-1));return ok;}   /* Phase 4A: the track and its Mixer channel; Undo restores both */
     return applyEdit("Delete track",[&](pulse::TimelineSession& s){s.tracks.erase(s.tracks.begin()+track);return true;},std::min(track,(int)model.tracks.size()-2));
    case ctxInsertAudio:{
     const int at3=hasTrack?track+1:(int)model.tracks.size();
+    if(production.insert){if(!editable()){warn("Insert track","Stop playback, live audio and recording before editing the arrangement.");return false;}   /* Phase 4A: with its Mixer channel */
+     const int r=production.insert(at3,-1,"Audio "+juce::String((int)model.tracks.size()+1));if(r>=0){refresh(true);if(r>0)selectFromMixer(at3);return r>0;}}
     return applyEdit("Insert track",[&](pulse::TimelineSession& s){pulse::TimelineTrack t;t.name="Audio "+juce::String((int)s.tracks.size()+1);s.tracks.insert(s.tracks.begin()+at3,std::move(t));return true;},at3);}
    case ctxAddMarker:addMarkerAt(at);return true;
    default:break;
   }
+  if(id>=ctxColour&&id<=ctxColour+pulse::channelPaletteSize){const int c=channelOf(track);if(c<0||!applyTrackColour(e.ch[c],id,ctxColour))return false;if(production.changed)production.changed();refresh();repaint();return true;}
   if(id>=ctxInsertMidi&&id<ctxInsertMidi+pulse::liveInstrumentVoice+pulse::instrumentSlots){
    const int voice=id-ctxInsertMidi;const int at3=hasTrack?track+1:(int)model.tracks.size();
+   if(production.insert){if(!editable()){warn("Insert MIDI track","Stop playback, live audio and recording before editing the arrangement.");return false;}
+    const int r=production.insert(at3,voice,(pulse::isInstrumentVoice(voice)?voiceName(voice):juce::String("MIDI"))+" "+juce::String((int)model.tracks.size()+1));if(r>=0){refresh(true);if(r>0)selectFromMixer(at3);return r>0;}}
    return applyEdit("Insert MIDI track",[&](pulse::TimelineSession& s){pulse::TimelineTrack t;t.instrument=voice;t.name=(pulse::isInstrumentVoice(voice)?voiceName(voice):juce::String("MIDI"))+" "+juce::String((int)s.tracks.size()+1);s.tracks.insert(s.tracks.begin()+at3,std::move(t));return true;},at3);
   }
   return false;
@@ -473,7 +503,41 @@ public:
   return updated;
  }
  int mixerSelection()const{return selectedTrack;}
- juce::Colour mixerTrackColour(std::size_t track)const{return palette[track%palette.size()];}
+ juce::Colour mixerTrackColour(std::size_t track)const{return trackColour((int)track);}
+ // ---- Phase 4A unified production tracks (ProductionTracks.h) ----
+ // The main window owns Mixer channels and sets these. A linked track's mix, arm, name, creation, duplication and
+ // order go through them; without them (the page on its own) the page edits the arrangement only, as before.
+ struct ProductionHooks{
+  std::function<bool(std::uint32_t,const pulse::TimelineTrackMix&)> setMix;   // fader, pan, mute, solo of the channel
+  std::function<bool(std::uint32_t,bool)> setArm;
+  std::function<bool(std::uint32_t,const juce::String&)> rename;
+  std::function<void()> changed;                                             // a channel colour changed here
+  std::function<int(int at,int voice,const juce::String& name)> insert;      // voice -1: audio track; -1 = not handled (plain track)
+  std::function<bool(int track)> duplicate,createChannel,remove;
+  std::function<bool(int track,int delta)> move;
+  std::function<void(std::uint32_t)> select;
+  bool active()const{return insert!=nullptr;}
+ } production;
+ // Main channel index of a linked track (-1: Arrangement-only, or the channel is gone).
+ int channelOf(int track)const{return juce::isPositiveAndBelow(track,(int)model.tracks.size())?e.channelIndexOf(model.tracks[(size_t)track].channelUid):-1;}
+ juce::Colour trackColour(int track)const{
+  if(const int c=channelOf(track);c>=0)return getChannelColour(e.ch[c]);
+  if(juce::isPositiveAndBelow(track,(int)model.tracks.size())&&model.tracks[(size_t)track].colour)return juce::Colour(model.tracks[(size_t)track].colour);
+  return palette[(size_t)std::max(0,track)%palette.size()];}
+ // The mix the Arrangement shows and edits: the channel's for a linked track, the track's own otherwise.
+ pulse::TimelineTrackMix displayMix(int track)const{
+  if(const int c=channelOf(track);c>=0){pulse::TimelineTrackMix m;m.gain=e.ch[c].gain.load();m.pan=e.ch[c].pan.load();m.mute=e.ch[c].mute.load();m.solo=e.ch[c].solo.load();return m;}
+  return e.timeline?e.timeline->trackMix((std::size_t)track):pulse::TimelineTrackMix{};}
+ bool trackLinked(int track)const{return channelOf(track)>=0;}
+ bool setTrackArm(int track,bool on){const int c=channelOf(track);if(c<0||!production.setArm)return false;const bool ok=production.setArm(e.ch[c].uid,on);refresh();return ok;}
+ int lastReportedSelection=-1;
+ int trackCountForTest(){refresh();return (int)model.tracks.size();}
+ juce::String trackKindForTest(int track){refresh();return juce::isPositiveAndBelow(track,(int)model.tracks.size())?trackKind(model.tracks[(size_t)track]):juce::String();}
+ // The R button of a visible track header: shown, and its state.
+ int armButtonForTest(int track){refresh();resized();for(auto& a:trackActions)if(a->track==track)return a->arm.isVisible()?(a->arm.getToggleState()?1:0):-1;return -2;}
+ bool pressArmForTest(int track){refresh();resized();for(auto& a:trackActions)if(a->track==track&&a->arm.isVisible()){a->arm.onClick();return true;}return false;}
+ bool pressMuteForTest(int track,bool mute){refresh();resized();for(auto& a:trackActions)if(a->track==track){(mute?a->mute:a->solo).onClick();return true;}return false;}
+ void overlayChannels(){for(int i=0;i<(int)model.tracks.size();++i)if(const int c=channelOf(i);c>=0){auto& t=model.tracks[(size_t)i];t.gain=e.ch[c].gain.load();t.pan=e.ch[c].pan.load();t.mute=e.ch[c].mute.load();t.solo=e.ch[c].solo.load();}}
  void selectFromMixer(int track){
   refresh();
   if(!juce::isPositiveAndBelow(track,(int)model.tracks.size()))return;
@@ -488,6 +552,9 @@ public:
  bool updateTrackMix(const pulse::TimelineSource* source,int track,
                      const std::function<void(pulse::TimelineTrackMix&)>& update){
   if(!source||source!=e.timeline.get()||track<0)return false;
+  if(const int c=channelOf(track);c>=0&&production.setMix){   /* Phase 4A: one mix, on the Main channel */
+   auto mix=displayMix(track);update(mix);if(!production.setMix(e.ch[c].uid,mix))return false;
+   overlayChannels();selectFromMixer(track);return true;}
   auto mix=source->trackMix((std::size_t)track);
   update(mix);
   if(!e.timeline->setTrackMix((std::size_t)track,mix))return false;
@@ -511,10 +578,10 @@ public:
  void refresh(bool force=false){
   if(force||lastSource!=e.timeline.get()||lastStems!=e.stemFiles){
    ++modelRevision;
-   lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();individualHeights.assign(model.tracks.size(),0);dragTrack=-1;selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
+   lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();overlayChannels();individualHeights.assign(model.tracks.size(),0);dragTrack=-1;selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
   }else{
    if(e.timeline)for(std::size_t i=0;i<model.tracks.size();++i)e.timeline->trackMix(i).applyTo(model.tracks[i]);
-   updateActions();repaintChanged();
+   overlayChannels();updateActions();repaintChanged();
   }
  }
  // Lean UI: a periodic refresh repaints the timeline only when something it draws changed.
@@ -529,6 +596,7 @@ public:
    .flag(launcher&&launcher->isPending()).num(launcher?launcher->pendingTime():0.0,1e-6);
   for(int h:individualHeights)s.integer(h);
   for(const auto& t:model.tracks)s.text(t.name).db(t.gain,.1f,-60.f).flag(t.mute).flag(t.solo);
+  for(int i=0;i<(int)model.tracks.size();++i)s.integer((long long)trackColour(i).getARGB());   /* Phase 4A: channel colours */
   for(const auto& w:waves)s.integer((long long)w.thumbnail->getNumSamplesFinished()).flag(w.thumbnail->isFullyLoaded());
   const int head=playheadX();
   if(contentGate.changed(s)){repaint();lastPlayhead=head;return;}
@@ -560,16 +628,16 @@ public:
   const int visible=visibleRows();
   for(int slot=0;slot<visible;++slot){int index=slot+firstVisibleTrack;const int rowHeight=heightFor(index);auto row=body.removeFromTop(rowHeight);if(row.isEmpty())break;
    auto head=row.removeFromLeft(headingWidth());g.setColour(selectedTrack==index?PulseTheme::selectedTrack:PulseTheme::trackSurface);g.fillRect(head);g.setColour(juce::Colour(0xff373e46));g.drawRect(head);
-   g.setColour(index<(int)model.tracks.size()?palette[(size_t)index%palette.size()]:PulseTheme::border);g.fillRect(head.removeFromLeft(3));
+   g.setColour(index<(int)model.tracks.size()?trackColour(index):PulseTheme::border);g.fillRect(head.removeFromLeft(3));
    if(index<(int)model.tracks.size()){
-    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(9,1).withTrimmedRight(headingWidth()>=220?66:40);
+    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(9,1).withTrimmedRight((headingWidth()>=220?66:40)+(channelOf(index)>=0?actionWidth+actionSpacing:0));
     auto number=content.removeFromLeft(27);
     auto title=content.removeFromTop(std::min(content.getHeight(),std::max(14,rowHeight/2)));
     g.setFont(9.f);g.setColour(PulseTheme::railCaption);
     g.drawFittedText(juce::String(index+1).paddedLeft('0',2),number.withHeight(title.getHeight()),juce::Justification::centredLeft,1);
     g.setFont(11.f);g.setColour(PulseTheme::text);
     g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),title,juce::Justification::centredLeft,1);
-    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText((t.mute?"MUTED ":t.solo?"SOLO ":"")+trackKind(t)+" | "+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft,1);
+    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText((t.mute?"MUTED ":t.solo?"SOLO ":"")+trackKind(t)+(production.active()&&!t.linked()?juce::String(" | Arrangement only"):juce::String())+" | "+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft,1);
    }
    g.setColour(index%2?juce::Colour(0xff1a1d21):juce::Colour(0xff181a1e));g.fillRect(row);
    // Draw the beat grid after filling each lane, before painting any clips.
@@ -578,7 +646,7 @@ public:
     for(int beat=0;beat<subdivisions;++beat){double at=a+(b-a)*beat/subdivisions;if(at>=seconds)break;int x=row.getX()+(int)std::lround(row.getWidth()*at/seconds);g.setColour(juce::Colour(beat==0?0xff30353b:0xff23272c));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
    g.setColour(juce::Colour(0xff373e46));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
    if(index>=(int)model.tracks.size())continue;
-   const auto& t=model.tracks[(size_t)index];auto colour=palette[(size_t)index%palette.size()];
+   const auto& t=model.tracks[(size_t)index];auto colour=trackColour(index);
    for(int c=0;c<(int)t.clips.size();++c){const auto& clip=t.clips[(size_t)c];int left=(int)xAt(clip.start,row),right=(int)xAt(clip.start+clip.length,row);if(right<=row.getX()||left>=row.getRight())continue;
     auto box=juce::Rectangle<int>(left,row.getY()+4,std::max(4,right-left-2),std::max(1,row.getHeight()-8)).getIntersection(row);
     if(box.isEmpty())continue;

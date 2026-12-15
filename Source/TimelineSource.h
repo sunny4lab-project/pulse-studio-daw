@@ -33,6 +33,8 @@ struct PluginAutomation {
  int slot=0,parameter=0;juce::String name;std::vector<AutomationPoint> points;
 };
 inline constexpr int maxPluginLanes=64;
+// Phase 4A: most linked tracks with media that can play into Main channel strips at once (two playback channels each).
+inline constexpr int maxArrangementLanes=256;
 struct TimelineTrack {
  juce::String name;float gain=1.f,pan=0.f;bool mute=false,solo=false;
  std::vector<AudioClip> clips;std::vector<MidiNote> notes;std::vector<AutomationPoint> gainAutomation,panAutomation;int instrument=0,bus=-1;
@@ -48,6 +50,14 @@ struct TimelineTrack {
  // Phase 8 (MIDI-P8-01): quantize, scale, MIDI effects, routing, chords, step patterns and MIDI takes (MidiData.h).
  // Default for tracks from earlier projects, which then play exactly as before.
  midi::TrackData midi;
+ // Phase 4A unified production tracks (ProductionTracks.h). channelUid: the stable id of the Main Mixer channel this
+ // track belongs to (0 = an Arrangement-only track from an earlier project, which plays exactly as before). A linked
+ // track has no mix of its own: its clips play once, at unity, into that channel's strip, which applies trim, EQ,
+ // dynamics, inserts, fader, pan, mute, solo and bus routing. colour: 0 = palette colour; linked tracks show the
+ // channel colour.
+ std::uint32_t channelUid=0,colour=0;
+ bool linked()const noexcept{return channelUid!=0;}
+ bool hasMedia()const{return !clips.empty()||!notes.empty()||!takes.empty()||!midi.patternClips.empty();}
  bool usesEdits()const{if(autoCrossfade||!takes.empty()||!comp.empty())return true;for(auto& c:clips)if(c.usesEdits())return true;return false;}
 };
 struct TimelineTrackMix {
@@ -132,6 +142,7 @@ class TimelineSource final : public juce::PositionableAudioSource {
  // once in create() on the message thread. Identical to the track notes when the track uses no Phase 8 processing.
  std::vector<std::vector<MidiNote>> playNotes;
  std::vector<TrackMixState> mixes;
+ std::vector<int> laneOf;int laneTotal=0;   // Phase 4A: playback lane of each linked track with media (-1 none)
  std::vector<std::size_t> trackItemEnds;
  std::vector<std::array<float,2>> blockPeaks;
  std::vector<std::array<std::atomic<float>,2>> trackPeaks;
@@ -140,7 +151,7 @@ class TimelineSource final : public juce::PositionableAudioSource {
  juce::AudioBuffer<float> slotDry{2,renderFrames};
  juce::AudioBuffer<float> scratch{2,8194};std::atomic<Frame> position{0};Frame total=0;bool routed=false,loop=false;unsigned routeMask=0;
  std::atomic<bool> readError{false};
- bool trackSends=false;
+ bool trackSends=false,channelLanes=false;
  bool trackEffects=false,trackEffectsPrepared=false,compensateTrackEffects=false;
  std::atomic<int> preparedLatency{0};
  std::atomic<int>* reportedLatency=nullptr;
@@ -167,6 +178,9 @@ public:
   auto src=std::unique_ptr<TimelineSource>(new TimelineSource(std::move(s)));
   for(auto& t:src->model.tracks){
    if(!t.inserts)t.inserts=std::make_shared<InsertRack>();
+   if(t.linked()){   // Phase 4A: the Main channel is the only fader, pan, mute, solo, send and bus of a linked track
+    t.gain=1.f;t.pan=0.f;t.mute=false;t.solo=false;t.sends={};t.automationGainTrim=1.f;t.automationPanOffset=0.f;t.bus=-1;
+    for(const auto& slot:t.inserts->slots)if(slot.plugin){error="Track \""+t.name+"\" belongs to a Mixer channel: load its effects on the channel.";return {};}}
    if(!std::isfinite(t.gain)||t.gain<0||t.gain>4||!std::isfinite(t.pan)||std::abs(t.pan)>1){error="Invalid track gain/pan.";return {};}
    if(t.bus<-1||t.bus>=10){error="Invalid arrangement bus.";return {};}
    if(t.bus>=0&&(!t.clips.empty()||!t.notes.empty()))src->routeMask|=1u<<t.bus;
@@ -186,6 +200,11 @@ public:
    }
    if(t.autoCrossfade)autoFades(src->items,src->trackItemEnds.empty()?0:src->trackItemEnds.back());
    src->trackItemEnds.push_back(src->items.size());
+   int lane=-1;
+   if(t.linked()&&(!t.clips.empty()||(!isInstrumentVoice(t.instrument)&&(!src->playNotes.back().empty()||!t.midi.patternClips.empty())))){
+    if(src->laneTotal>=maxArrangementLanes){error="More than "+juce::String(maxArrangementLanes)+" Mixer tracks hold arrangement media.";return {};}
+    lane=src->laneTotal++;}
+   src->laneOf.push_back(lane);
   }
   const bool initialSolo=std::any_of(src->model.tracks.begin(),src->model.tracks.end(),[](const auto& t){return t.solo;});
   for(std::size_t i=0;i<src->mixes.size();++i){
@@ -255,8 +274,16 @@ public:
  void enableLoop(){loop=total>0;}
  unsigned busMask()const{return routeMask;}
  int trackSendBase()const noexcept{return routed&&routeMask?2*(busCount+1):2;}
- int playbackChannelCount()const noexcept{return trackSendBase()+(trackSends?4:0);}
- int outputStart(const TimelineTrack& t)const{return routed&&t.bus>=0?2*(t.bus+1):0;}
+ // Phase 4A: the engine enables channel lanes, so each linked track with media gets its own stereo output after the
+ // sends, which the engine feeds into the track's Main channel strip. Without lanes (offline renders, clip analysis)
+ // a linked track plays at unity on outputs 0/1; the arrangement export applies the channel mix first
+ // (ProductionTracks.h, offlineSession).
+ void enableChannelLanes(){channelLanes=true;}
+ int laneBase()const noexcept{return trackSendBase()+(trackSends?4:0);}
+ int laneCount()const noexcept{return channelLanes?laneTotal:0;}
+ int laneOfTrack(std::size_t track)const noexcept{return channelLanes&&track<laneOf.size()?laneOf[track]:-1;}
+ int playbackChannelCount()const noexcept{return laneBase()+2*laneCount();}
+ int outputStart(std::size_t i,const TimelineTrack& t)const{if(t.linked()&&channelLanes){const int lane=laneOfTrack(i);return lane>=0?laneBase()+2*lane:1<<20;}return routed&&t.bus>=0?2*(t.bus+1):0;}
  const TimelineSession& session()const{return model;}
  TimelineTrackMix trackMix(std::size_t i)const noexcept{
   if(i>=mixes.size())return {};
@@ -539,7 +566,7 @@ private:
    bool anySolo=false;
    for(std::size_t i=0;i<mixes.size();++i){
     mixes[i].sampled=trackMix(i);
-    anySolo|=mixes[i].sampled.solo;
+    anySolo|=mixes[i].sampled.solo&&!model.tracks[i].linked();
    }
    for(std::size_t i=0;i<model.tracks.size();++i){
     const auto& track=model.tracks[i];
@@ -547,7 +574,7 @@ private:
     const auto& lanes=automation->tracks[i];
     mix.fader.setTargetValue(trackFader(lanes,mix.sampled));
     mix.balance.setTargetValue(trackBalance(lanes,mix.sampled));
-    mix.gate.setTargetValue(trackGate(mix.sampled,anySolo));
+    mix.gate.setTargetValue(track.linked()?1.f:trackGate(mix.sampled,anySolo));   // linked: the channel mutes and solos
     if(trackSends)for(int send=0;send<2;++send)
      mix.sendLevels[send].setTargetValue(mix.sampled.sends[send]);
     if((!mix.gate.isSmoothing()&&mix.gate.getCurrentValue()==0.f)
@@ -561,7 +588,7 @@ private:
     const auto first=i==0?0:trackItemEnds[i-1];
     const auto& notes=playNotes[i];
     if(first==trackItemEnds[i]&&(notes.empty()||isInstrumentVoice(track.instrument)))continue;
-    const int output=outputStart(track);
+    const int output=outputStart(i,track);
     if(output>=info.buffer->getNumChannels())continue;
     trackScratch.clear();
     for(auto item=first;item<trackItemEnds[i];++item)renderClip(items[item],start,frames);
@@ -575,9 +602,10 @@ private:
      }
     }
     auto& inserts=*track.inserts;
-    const int processedLatency=trackEffectsPrepared&&processTrackRack(inserts,mix,frames,lanes.plugin,start)?mix.plannedLatency:0;
+    const int processedLatency=!track.linked()&&trackEffectsPrepared&&processTrackRack(inserts,mix,frames,lanes.plugin,start)?mix.plannedLatency:0;
     mix.laneRampStart=false;mix.laneRampLeft=std::max(0,mix.laneRampLeft-frames);
-    const int trackDelay=timelineDelay-processedLatency;
+    // A linked lane is aligned by its channel's own delay compensation, like a live input, so it takes no timeline delay.
+    const int trackDelay=track.linked()?0:timelineDelay-processedLatency;
     if(mix.appliedDelay!=trackDelay){
      if(timelineDelay>0)mix.alignment.configure(trackDelay);
      mix.appliedDelay=trackDelay;
