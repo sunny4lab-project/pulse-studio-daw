@@ -1,11 +1,14 @@
 # Feedback requirement traceability register
 
+**Phase 4A unified Mixer and Arrangement tracks (2026-12-15)** — [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md) on `phase4-recording-arrangement-integration`. One track identity (the Main channel uid) shared by both views; linked Arrangement audio is processed once through its channel strip. Local Windows evidence only: 16/16 Phase 4A groups, 162/163 native groups (TEST-ISO-01 only). Waiting for independent review; no Phase 4B. PH2-01 and physical qualification remain open; no production approval.
+
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — PH2-01 and P3A-R09 are covered by testP3AHelperBudget, testPluginSandbox, testSandboxInstrument, the DSP cascade comparison and the paired runs. Functional coverage passes locally. Physical timing acceptance is pending.
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
 
 | Follow-up | Implementation | Regression coverage |
 | --- | --- | --- |
+| Phase 4A unified tracks (owner spec 2026-12-15) | `ProductionTracks.h`, `TimelineTrack::channelUid`, channel playback lanes, Main.cpp production sync | `testP4AMainToArrangement` … `testP4AScale` (16 groups, `--test-phase4a`) |
 | PH2-01 deadline and ownership | Callback entry time, bounded reply polling, one outstanding payload, aligned fallback | `testPluginSandbox`, `testSandboxInstrument`, `testP3AHelperBudget` |
 | P3A-R02 hardware and menus | 4096 physical inputs, distinct menu commands, v2t wire compatibility | `testP3ASourceIds`, `testP3ALargeDeviceInstruments` |
 | P3A-R04 ambiguous project | `LegacySourceReview.h` and staged XML choices | `testP3AProjectSourceIds` |

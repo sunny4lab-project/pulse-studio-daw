@@ -410,7 +410,7 @@
  bool captureP4A(const File& dir){
   if(!p4aSetup(28))return false;
   const char* names[]={"Kick","Snare","Hat","Tom 1","Tom 2","OH L","OH R","Bass DI","Bass Amp","Gtr 1","Gtr 2","Keys L","Keys R","Lead Vox","BGV 1","BGV 2","BGV 3","Pastor","Host","Choir L","Choir R","Click","Tracks L","Tracks R","Pad","Organ","Room L","Room R"};
-  for(int i=0;i<28;++i)strips[i]->name.setText(names[i],dontSendNotification);
+  for(int i=0;i<28;++i)strips[i]->name.setText(names[i],sendNotificationSync);   // the operator's rename path
   for(int i:{0,1,7,13,14})applyTrackColour(e.ch[i],12000+1+(i%12),12000);
   syncTracks();
   const auto take=p4aWav("capture",.4f,48000*20,-1);
@@ -418,7 +418,7 @@
    const ScopedValueSetter<bool> busy(productionBusy,true);if(e.setTimeline(s,0).isNotEmpty())return false;}
   {auto s=e.timelineSession();pulse::TimelineTrack legacy;legacy.name="Guide (Arrangement only)";pulse::AudioClip c;c.file=take;c.length=48000*8;legacy.clips.push_back(c);s.tracks.insert(s.tracks.begin()+2,legacy);
    const ScopedValueSetter<bool> busy(productionBusy,true);if(e.setTimeline(s,0).isNotEmpty())return false;}
-  e.ch[13].recordArm=true;strips[13]->arm.setToggleState(true,dontSendNotification);e.ch[4].mute=true;strips[4]->mute.setToggleState(true,dontSendNotification);
+  strips[1]->arm.setToggleState(true,sendNotificationSync);strips[0]->mute.setToggleState(true,sendNotificationSync);   // Snare armed, Kick muted
   timelineArrangement.refresh(true);
   PNGImageFormat png;bool ok=true;dir.createDirectory();
   for(auto size:{Point<int>(800,600),Point<int>(1366,768),Point<int>(1920,1080)}){

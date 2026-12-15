@@ -588,6 +588,23 @@ Simulated evidence: `testP3A*` ([PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT
 6. **Helper budget / PH2-01.** Run the PH2-01 matrix with crash-safe plug-ins and `--profile` on the show PC with this
    build and `dc3f2a7`; record misses, late (dry) helper blocks and the dominant stage.
 
+## 17. Phase 4A: unified Mixer and Arrangement tracks (P4A-TRACKS-01)
+
+Simulated evidence: `testP4A*` ([PHASE4A_TRACKS.md](PHASE4A_TRACKS.md)). Physical checks:
+
+1. **Show project.** Open the show project (28 or more Main channels): the Arrangement shows one track per Main
+   channel in Mixer order, named and coloured like the channels; Broadcast-only channels, buses, returns, DCAs and the
+   masters have no track. Earlier Arrangement tracks keep their clips and are marked "Arrangement only".
+2. **Playback through the strip.** Play a clip on a linked track with LIVE on and the real input connected: the clip is
+   heard once, through the channel's EQ, dynamics, inserts, fader and bus, with no echo, comb filtering or level jump;
+   muting the channel silences it in FOH.
+3. **Arm.** Arm a track from the Arrangement header: the strip's arm lights and the real input is armed; arming is
+   refused while the transport plays.
+4. **Create, move, delete, undo.** Insert a track from the Arrangement, move it, delete it and undo, while programme
+   audio plays on other channels: no dropout and no device restart; the channel comes back with its input and settings.
+5. **Load.** Run the PH2-01 matrix and the show channel count with every track playing a clip at the show buffer
+   size; record misses, CPU and RSS against `1f423ad`.
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

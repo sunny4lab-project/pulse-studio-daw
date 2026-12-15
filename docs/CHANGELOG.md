@@ -1,5 +1,7 @@
 # Changelog
 
+**Phase 4A unified Mixer and Arrangement tracks (2026-12-15)** — [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md) on `phase4-recording-arrangement-integration`. One track identity (the Main channel uid) shared by both views; linked Arrangement audio is processed once through its channel strip. Local Windows evidence only: 16/16 Phase 4A groups, 162/163 native groups (TEST-ISO-01 only). Waiting for independent review; no Phase 4B. PH2-01 and physical qualification remain open; no production approval.
+
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Reset stale helper timing estimates on period changes, corrected the shutdown doorbell and added tests covering dry delay wrap, wait policy and all EQ masks. Restored the original steady-state signal processing and IPC handoff after A/B comparisons.
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open. The callback shares one absolute deadline. A timed-out helper retains its payload until acknowledgment. Physical routing again covers 4096 inputs. Large source menus, old presets, sidechain validation and ambiguous project loading have dedicated checks.
@@ -10,6 +12,16 @@
 - Installer: optional `/DSourceSha` and `/DBuildInfo` put the revision in the setup properties, Programs and Features and `{app}\docs\BUILD_INFO.json`.
 - CI: checks the embedded SHA against the checkout and adds `embedded_source_sha`, `build_date`, `compiler` and `regression_tests` to `build.json` on all three platforms.
 - `tools/build-windows.ps1` (local CI-equivalent build, tests and hash manifest) and `tools/git-sync-check.ps1` (read-only start-of-task sync check). Workflow: [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
+
+## Phase 4A unified Mixer and Arrangement tracks (branch `phase4-recording-arrangement-integration` from 1f423ad, not merged)
+
+- Report: [PHASE4A_TRACKS.md](PHASE4A_TRACKS.md). All evidence simulated.
+- One track identity: every Main channel has one Arrangement track linked by its stable uid; Broadcast-only channels, buses, returns, DCAs and masters have none.
+- Linked Arrangement audio plays once through its channel strip (trim, EQ, dynamics, inserts, fader, pan, mute, solo, buses); WAV export applies the channel mix.
+- Create, rename, colour, arm, move, duplicate and delete from either view, with undo; record-arm button on Arrangement track headers.
+- Deterministic migration of earlier projects (never by name; Arrangement-only tracks keep their clips) with a load report; channel uids saved on each Channel node.
+- The Arrangement view reloads when its source is replaced, even at the same address (P4A-02).
+- Benchmark `--arrangement` / `--arrangement-only`; `--test-phase4a` (16 groups); `--capture-phase4a`.
 
 ## Phase 3 independent corrective audit (branch `audit/phase3-independent` from dc3f2a7, not merged)
 

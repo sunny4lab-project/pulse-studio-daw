@@ -1,5 +1,7 @@
 # Project handoff
 
+**Phase 4A unified Mixer and Arrangement tracks (2026-12-15)** — [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md) on `phase4-recording-arrangement-integration`. One track identity (the Main channel uid) shared by both views; linked Arrangement audio is processed once through its channel strip. Local Windows evidence only: 16/16 Phase 4A groups, 162/163 native groups (TEST-ISO-01 only). Waiting for independent review; no Phase 4B. PH2-01 and physical qualification remain open; no production approval.
+
 ## Current state (keep this table current at every checkpoint)
 
 Workflow, agent coordination and build identification rules: [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
@@ -7,11 +9,11 @@ Run `tools\git-sync-check.ps1` before starting and `tools\build-windows.ps1` aft
 
 | Item | State (2026-12-15) |
 | --- | --- |
-| Current development branch | `phase4-recording-arrangement-integration` (Phase 4A unified Mixer / Arrangement track model; in progress in its own worktree, nothing pushed yet). Build identification and workflow tooling: `claude/project-thread-l8qvjo` (from `1f423ad`, to be merged into the development branch after review). |
+| Current development branch | `phase4-recording-arrangement-integration` (from `1f423ad`): Phase 4A unified Mixer / Arrangement tracks, implemented and waiting for independent review ([Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md)). The build identification branch `claude/project-thread-l8qvjo` (`16f9263`) is merged into it. No Phase 4B before the review. |
 | Latest verified commit | `1f423ad660261cefef0e0d26ae54ba57c79b959e` (audited checkpoint, `audit/phase3-independent`; contains the previously tested source `97d0918`). Every remote development branch is contained in it or integrated under another id (sync check 2026-12-15); no Codex correction is missing. |
-| Completed work | Phases 1-3 corrective work and audits, PH2-01 requalification (`97d0918`), universal routing, build identification (`--build-info`, test-log header, installer and CI manifest, `tools/build-windows.ps1`) and the sync check (`tools/git-sync-check.ps1`). |
+| Completed work | Phases 1-3 corrective work and audits, PH2-01 requalification (`97d0918`), universal routing, build identification (`--build-info`, test-log header, installer and CI manifest, `tools/build-windows.ps1`) and the sync check (`tools/git-sync-check.ps1`).; Phase 4A unified tracks (software, simulated evidence). |
 | Outstanding defects | PH2-01 (P0, callback timing) open; TEST-ISO-01 (`testUnifiedMixer` reads the user's saved Inspector preference and fails on a PC where it is open: Main.cpp:696, same result at `1f423ad` and `ef348c0`); P12-PLUG-1 duplicate Waves shells; Phase 1-3 physical checks. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [OUTSTANDING.md](OUTSTANDING.md). |
-| Next development task | Phase 4A unified Mixer / Arrangement tracks (owner spec 2026-12-15), then its independent review. No Phase 4B before that review. |
+| Next development task | Independent review of Phase 4A ([Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md)). Phase 4B (recordings placed on their channel's track) waits for that review. Show-PC measurement of linked playback with the show channel count (HARDWARE_ACCEPTANCE.md §17). |
 | Local compilation status | `ef348c0` built on the show PC (DESKTOP-12KUPVM, MSVC 19.44, CI flags): CTest passed, `--test-asio` passed, `--test-stems` 146/147 (TEST-ISO-01 only; `1f423ad` gives the same 146/147 on this PC). Exe SHA-256 `C666F67935F13A697B962B352748B3E4DB96D0A4A2268E173CE621FAF0794089`. No installer built locally (Inno Setup not installed on this PC). |
 | Hardware acceptance status | Not passed. Phase 1, 2 and 3 physical procedures ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13-§14) and the Phase 12 GUI steps remain pending; no hardware evidence was recorded for this checkpoint. |
 

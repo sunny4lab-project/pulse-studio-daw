@@ -7,6 +7,10 @@
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
 
 
+## Phase 4A · unified Mixer and Arrangement tracks · 2026-12-15
+
+Branch `phase4-recording-arrangement-integration` from `1f423ad`, report [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md). Windows show PC, synthetic devices: `--test-phase4a` 16/16; `--test-stems` 162/163 (TEST-ISO-01 only, same as `1f423ad` 146/147); intermittent once each in four full runs: `testMidiRecording`, `testSandboxProject` (both 5/5 isolated on this build and on `1f423ad`). Benchmarks: no change without arrangement playback; linked playback costs more than Arrangement-only playback (128 tracks: mean 33.6 % vs 26.4 % of the deadline). Evidence: [evidence/phase4a](evidence/phase4a). Software only; PH2-01 open; hardware NO-GO.
+
 ## Build identification and Git sync · 2026-12-15
 
 Branch `claude/project-thread-l8qvjo` from the audited checkpoint `1f423ad` (no product behaviour change). Sync check: all remote branches and tags fetched; every development line is an ancestor of `1f423ad` or integrated under another id (phase 9, universal routing, UI probe, channel-count fix); the only Codex-authored commit (`de1705a`) and the owner commits through `97d0918` are in `1f423ad`; `copilot-source-export-v0.9.2` is a v0.9.2 text export, not a correction. Local uncommitted Phase 11 / 12 show-PC reports in the main clone (`docs/PHASE11_QUALIFICATION.md`, `docs/acceptance/`) were left in place, not pushed.

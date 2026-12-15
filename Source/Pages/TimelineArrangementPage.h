@@ -12,7 +12,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  Engine& e;
  pulse::TimelineSession model;
  std::size_t modelRevision=0;
- const pulse::TimelineSource* lastSource=nullptr;
+ const pulse::TimelineSource* lastSource=nullptr;std::uint64_t lastGeneration=~std::uint64_t{0};
  juce::Array<juce::File> lastStems;
  juce::TextButton add{"+ Add clip"},split{"Split"},erase{"Delete"},edit{"Open editor"},snapButton{"SNAP ON"},zoomIn{"+"},zoomOut{"-"},rowSize{"Height: 55"};
  juce::TextButton markerAdd{"+ Marker"},markerPrev,markerNext;
@@ -95,7 +95,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
   setTrackArm(entry.track,!e.ch[c].recordArm.load());
  }
  void toggleHeaderMix(const TrackActions& entry,bool mute){
-  if(entry.revision!=modelRevision||lastSource!=e.timeline.get())return;
+  if(entry.revision!=modelRevision||lastSource!=e.timeline.get()||lastGeneration!=e.timelineGeneration)return;
   updateTrackMix(lastSource,entry.track,[mute](auto& mix){
    if(mute)mix.mute=!mix.mute;
    else mix.solo=!mix.solo;
@@ -576,9 +576,9 @@ public:
   refresh(true);startTimerHz(5);
  }
  void refresh(bool force=false){
-  if(force||lastSource!=e.timeline.get()||lastStems!=e.stemFiles){
+  if(force||lastSource!=e.timeline.get()||lastGeneration!=e.timelineGeneration||lastStems!=e.stemFiles){
    ++modelRevision;
-   lastSource=e.timeline.get();lastStems=e.stemFiles;model=e.timelineSession();overlayChannels();individualHeights.assign(model.tracks.size(),0);dragTrack=-1;selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
+   lastSource=e.timeline.get();lastGeneration=e.timelineGeneration;lastStems=e.stemFiles;model=e.timelineSession();overlayChannels();individualHeights.assign(model.tracks.size(),0);dragTrack=-1;selectedTrack=-1;selectedClip=-1;firstVisibleTrack=0;seconds=extent()/zoom;waves.clear();clampScroll();updateActions();repaint();
   }else{
    if(e.timeline)for(std::size_t i=0;i<model.tracks.size();++i)e.timeline->trackMix(i).applyTo(model.tracks[i]);
    overlayChannels();updateActions();repaintChanged();

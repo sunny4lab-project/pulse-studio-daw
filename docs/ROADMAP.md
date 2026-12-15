@@ -1,5 +1,7 @@
 # Development roadmap
 
+**Phase 4A unified Mixer and Arrangement tracks (2026-12-15)** — [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md) on `phase4-recording-arrangement-integration`. One track identity (the Main channel uid) shared by both views; linked Arrangement audio is processed once through its channel strip. Local Windows evidence only: 16/16 Phase 4A groups, 162/163 native groups (TEST-ISO-01 only). Waiting for independent review; no Phase 4B. PH2-01 and physical qualification remain open; no production approval.
+
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Phase 4 remains on hold. The next gate is a matched show-computer comparison with recorded callback and helper fallback counts.
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
@@ -18,7 +20,8 @@ What is still open is listed once, in [OUTSTANDING.md](OUTSTANDING.md). This pag
 - **Phase 3 · Universal Audio Routing and Centralized Settings** — implemented on `phase3-universal-routing-settings` (from `audit/phase2-independent` 11ad502), simulated evidence only, waiting for review ([PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md)). Software development authorised by the owner while Phase 1 and 2 physical acceptance stay open. Physical checks: [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §15.
 - **Phase 3 independent corrective audit** — `audit/phase3-independent`, simulated evidence only, waiting for owner review ([PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md)); physical checks §16.
 - **Workflow (owner, 2026-12-15)** — every task starts with `tools/git-sync-check.ps1` and every checkpoint ends with a local Windows build (`tools/build-windows.ps1`), recorded SHA and push ([GIT_WORKFLOW.md](GIT_WORKFLOW.md)). Build identification is on `claude/project-thread-l8qvjo`, to be merged into the Phase 4A branch after review.
-- **Recording and Arrangement phase (Phase 4)** — not started; waits for the owner's review of the Phase 3 audit.
+- **Phase 4A · Unified Mixer and Arrangement tracks** — implemented on `phase4-recording-arrangement-integration`, simulated evidence only, waiting for independent review ([PHASE4A_TRACKS.md](PHASE4A_TRACKS.md)); physical checks §17.
+- **Phase 4B · Recordings on their tracks** — not started; waits for the Phase 4A review.
 
 1. **P0 · Qualify the release candidate.** Build the consolidated `release-candidate` branch on hosted Windows, macOS and Ubuntu from one SHA; record CTest, native groups, captures and the installer, package and payload hashes in [development status](DEVELOPMENT_STATUS.md).
 2. **P0 · Hardware acceptance on the show PC.** Follow [SHOW_PC_RUNBOOK.md](SHOW_PC_RUNBOOK.md) (supervised; `tools/showpc-check.ps1` on Windows), then [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) on whatever interface(s) the show uses (any manufacturer and driver; WING, Dante and Focusrite are optional references): isolation of FOH and Broadcast outputs including Broadcast 2/3, recording from physical inputs, A/V delay, limiter and true peak, sustained CPU/RAM with `--benchmark --gate`.
