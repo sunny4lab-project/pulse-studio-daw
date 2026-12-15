@@ -1,0 +1,6 @@
+Pulse Studio benchmark: 32 channels, 256 samples @ 48 kHz, 0 plugin(s)/channel, 30 s audio, AI Auto Mix off, thread message
+  callback % of deadline: mean 5.69  p50 5.57  p95 6.53  p99 8.86  p99.9 11.72  max 17.02
+  over deadline: 0  over half: 0  realtime factor: 14.5x
+  process CPU: 6.82% of audio time;  RSS 21 MB -> 21 MB (growth 0.11 MB, peak 21 MB)
+  context switches: voluntary -1, involuntary -1;  slowest callback at 20.54 s;  whole-machine CPU -1.0%
+  deadline misses by cause: CPU-bound 0, preempted 0, mixed 0, unknown 0; blocks that allocated 0; max thread CPU 736 us

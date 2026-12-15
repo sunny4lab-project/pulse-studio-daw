@@ -118,7 +118,25 @@ project".
 
 ## 6. Regression results
 
-See [evidence/phase4a/RESULTS.md](evidence/phase4a/RESULTS.md) for the exact build, logs and hashes.
+Source `8b9e49c`, built locally with `tools/build-windows.ps1`. Exe SHA-256 `EDB19214…F721A`. Full details are in
+[evidence/phase4a/RESULTS.md](evidence/phase4a/RESULTS.md).
+
+- **CTest and `--test-asio`:** pass.
+- **`--test-stems`:** 162 of 163 groups pass. The failure is `testUnifiedMixer` (TEST-ISO-01), which depends on this
+  PC's saved Inspector preference. It fails the same way at `1f423ad`, which gives 146/147.
+- **`--test-phase4a`:** 16 of 16 pass. That covers the 15 requested tests plus the scale test for 28→28, and 2, 8,
+  16, 32, 48, 64 and 128 tracks.
+- **Intermittent:** `testMidiRecording` and `testSandboxProject` each failed once in four full runs, and passed 5 of 5
+  isolated runs on both builds.
+- **Not run:** hosted CI (no paid compute was authorised) and every physical check.
+
+Key measurements from the groups:
+
+- **Processed once:** a channel gain of .25 gives a linked impulse peak of 0.0625, so gain is applied once. A ×2
+  channel insert doubles it once. With compensation on, an 8-sample insert delays it by 8 samples, not 16.
+- **No added latency:** linked and Arrangement-only impulses arrive at the same sample.
+- **Audio continuity:** a live channel kept a block RMS of exactly 0.02500 while tracks were created, renamed,
+  reordered and deleted. The worst callback was 0.116 ms, with 0 audio-thread allocations.
 
 ## 7. CPU, RAM and callback timing
 
@@ -128,23 +146,23 @@ channel DSP on every channel. The baseline is the `1f423ad` build. The raw outpu
 
 | Scenario | Mean % of deadline | p99 | Max | Over deadline | Process CPU | RSS |
 | --- | --- | --- | --- | --- | --- | --- |
-| 32 ch, no arrangement, baseline | 5.69 | 8.86 | 17.0 | 0 | 6.82 % | 21 MB |
-| 32 ch, no arrangement, Phase 4A | 5.59 | 7.94 | 18.9 | 0 | 6.72 % | 22 MB |
-| 32 ch + 32 Arrangement-only clips, Phase 4A | 6.93 | 16.86 | 28.9 | 0 | 9.01 % | 23 MB |
-| 32 ch + 32 linked clips, Phase 4A | 8.07 | 17.49 | 27.3 | 0 | 9.79 % | 27 MB |
-| 128 ch, no arrangement, baseline | 19.80 | 23.81 | 42.5 | 0 | 24.27 % | 23 MB |
-| 128 ch, no arrangement, Phase 4A | 19.96 | 25.61 | 44.0 | 0 | 24.32 % | 23 MB |
-| 128 ch + 128 Arrangement-only clips, Phase 4A | 26.44 | 80.98 | 143.9 | 19 | 32.97 % | 26 MB |
-| 128 ch + 128 linked clips, Phase 4A | 33.57 | 93.45 | 140.5 | 26 | 40.31 % | 43 MB |
+| 32 ch, no arrangement, `1f423ad` | 5.69 | 8.86 | 17.0 | 0 | 6.82 % | 21 MB |
+| 32 ch, no arrangement, `8b9e49c` | 5.59 | 7.21 | 14.1 | 0 | 6.61 % | 21 MB |
+| 32 ch + 32 Arrangement-only clips, `8b9e49c` | 6.93 | 17.21 | 28.2 | 0 | 8.75 % | 23 MB |
+| 32 ch + 32 linked clips, `8b9e49c` | 8.06 | 18.29 | 34.4 | 0 | 10.16 % | 27 MB |
+| 128 ch, no arrangement, `1f423ad` | 19.80 | 23.81 | 42.5 | 0 | 24.27 % | 23 MB |
+| 128 ch, no arrangement, `8b9e49c` | 19.76 | 24.24 | 42.8 | 0 | 24.22 % | 23 MB |
+| 128 ch + 128 Arrangement-only clips, `8b9e49c` | 24.10 | 73.37 | 110.2 | 2 | 29.32 % | 26 MB |
+| 128 ch + 128 linked clips, `8b9e49c` | 31.49 | 85.32 | 170.9 | 6 | 37.08 % | 43 MB |
 
 Memory growth during every run was 0.09 to 0.11 MB, and no block allocated on the audio thread.
 
 - **Without arrangement playback,** Phase 4A matches the baseline within run-to-run noise.
 - **With playback,** a linked track costs more than an Arrangement-only track. The channel strip processes its clip,
   and a mono input channel runs in stereo while its lane plays.
-  - At 128 channels, the channel stage rises from 1095 to 1829 µs mean (`--profile`).
-  - Both 128-clip arrangement paths exceed the deadline in a few blocks on this PC. The profile attributes those
-    misses to pre-emption, not to CPU-bound work.
+  - At 128 channels, the channel stage rises from 1095 µs mean (`1f423ad`, no arrangement) to 1641 µs (`--profile`).
+  - Both 128-clip arrangement paths exceed the deadline in a few blocks on this PC. Most of those misses fall in the first
+    2.5 s, while the clip readers fill, and the earlier run attributed them to pre-emption rather than CPU-bound work.
 - **RSS** grows by about 16 MB at 128 tracks. That is the lane buffers, sized once at device start.
 
 ## 8. Native screenshots

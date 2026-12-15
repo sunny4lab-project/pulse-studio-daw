@@ -1,0 +1,35 @@
+BUILD Pulse Studio 0.29.0-rc2, source 8b9e49c49b, built 2026-12-15T17:30:51Z sha 8b9e49c49bbe8de178815d1e2b8045c1543dfcbf platform Windows
+28 Main channels -> 28 Arrangement tracks, all linked by channel uid
+PASS testP4AMainToArrangement
+PASS testP4AArrangementToMain
+PASS testP4AInstrumentTracks
+PASS testP4ANameColour
+PASS testP4AReorderIdentity
+PASS testP4AArmSync
+PASS testP4AMixConsistency
+PASS testP4APluginAutomation
+PASS testP4ADeleteUndo
+recall: 6 channels, 7 tracks; [CH 1 1] [Arrangement only 0] [CH 2 2] [CH 6 6] [CH 4 4] [CH 5 5] [Kick 3] mixer: 1/CH 1 2/CH 2 6/CH 6 4/CH 4 5/CH 5 3/Kick saved: [CH 1 1] [Arrangement only 0] [CH 2 2] [CH 6 6] [CH 4 4] [CH 5 5] [Kick 3] | 1 Arrangement-only track from an earlier project
+recall: saved 7 tracks, loaded 7; 1 Arrangement-only track from an earlier project
+save / recall: 6 channels, 7 tracks (1 Arrangement-only), uids and links identical
+PASS testP4ASaveRecall
+legacy migration: 3 tracks created, 3 Arrangement-only tracks from an earlier project
+PASS testP4ALegacyMigration
+PASS testP4ABroadcastIndependence
+PASS testP4ABusMasterExclusion
+linked impulse: gain .25 -> 0.06250 at 4800, gain .5 -> 0.12500 at 4800
+linked impulse with a x2 channel insert: 0.12500 at 4800
+linked impulse with an 8-sample channel insert, compensated: 0.06250 at 4808
+linked impulse with LIVE on (silent stereo input): 0.06250 at 4800
+Arrangement-only impulse: 0.25000 at 4800
+PASS testP4ANoDuplicateProcessing
+live channel during track edits: block RMS 0.02500 .. 0.02500, worst callback 0.116 ms, audio-thread allocations 0
+PASS testP4AAudioContinuity
+2 tracks: sync 0.6 ms; mean callback linked 0.0427 ms (worst 0.329), Arrangement-only 0.0140 ms (worst 0.105), same channels on live input 0.0388 ms (worst 0.095); lanes 2; audio-thread allocations 0 / 0
+8 tracks: sync 1.8 ms; mean callback linked 0.0926 ms (worst 0.284), Arrangement-only 0.0134 ms (worst 0.057), same channels on live input 0.0728 ms (worst 0.234); lanes 8; audio-thread allocations 0 / 0
+16 tracks: sync 3.1 ms; mean callback linked 0.1949 ms (worst 0.674), Arrangement-only 0.0200 ms (worst 0.399), same channels on live input 0.0905 ms (worst 0.149); lanes 16; audio-thread allocations 0 / 0
+32 tracks: sync 5.1 ms; mean callback linked 0.4462 ms (worst 1.146), Arrangement-only 0.0484 ms (worst 0.930), same channels on live input 0.1614 ms (worst 0.385); lanes 32; audio-thread allocations 0 / 0
+48 tracks: sync 8.8 ms; mean callback linked 0.6182 ms (worst 1.849), Arrangement-only 0.0319 ms (worst 0.175), same channels on live input 0.2254 ms (worst 0.259); lanes 48; audio-thread allocations 0 / 0
+64 tracks: sync 10.5 ms; mean callback linked 0.7467 ms (worst 2.326), Arrangement-only 0.0716 ms (worst 1.360), same channels on live input 0.3057 ms (worst 0.599); lanes 64; audio-thread allocations 0 / 0
+128 tracks: sync 20.7 ms; mean callback linked 1.4866 ms (worst 4.746), Arrangement-only 0.0963 ms (worst 3.009), same channels on live input 0.5656 ms (worst 0.962); lanes 128; audio-thread allocations 0 / 0
+PASS testP4AScale
