@@ -39,7 +39,7 @@
 // acceptance protocol (driver behaviour, real plugins, physical dropouts).
 namespace pulse::bench {
 
-struct Config {int channels=32,block=256,pluginsPerChannel=0,monitors=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false,broadcastMix=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
+struct Config {int channels=32,block=256,pluginsPerChannel=0,monitors=0;double rate=48000,seconds=60;bool gate=false,sandbox=false,ai=false,paced=false,realtime=false,probe=false,broadcastMix=false,profile=false;juce::String rawFile;}; // sandbox: plugins run in helper processes
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
@@ -54,6 +54,9 @@ struct Result {
  long long aiTicks=0;double aiTickMeanUs=0,aiTickMaxUs=0;  // --ai side thread
  juce::String thread="message";                 // message | realtime | high (realtime refused)
  long long probeWakes=0,probeLate1ms=0,probeLate5ms=0;double probeMaxLateUs=0;   // --probe
+ // --profile (P3A-10): per-stage callback profile (StageProfile.h)
+ std::array<double,prof::stageCount> stageMeanUs{},stageMaxUs{},stageMissMeanUs{},worstStageUs{};std::array<long long,prof::stageCount> dominantOnMiss{};
+ long long profiledBlocks=0,profiledMisses=0,missWithSandboxWait=0;double sandboxWaitMeanUs=0,sandboxWaitMaxUs=0,sandboxWaitMissMeanUs=0,worstUs=0,worstSandboxUs=0;
  long long overDeadlineWithStall=0;             // over-deadline callbacks overlapping a probe stall >= 1 ms
  long long sandboxLateBlocks=0;                 // sandboxed effects that answered too late (dry blocks)
  juce::StringArray failures;                    // filled only for --gate
@@ -131,7 +134,7 @@ inline Result run(const Config& requested){
  // the bench's own outputs. Assigned directly: the synthetic device is not opened through the device manager.
  for(int m=0;m<c.monitors;++m){const int k=e.addMonitorMix("IEM "+juce::String(m+1));if(k<0)break;e.iem[(size_t)k].pair=B+3+m;
   for(int i=0;i<c.channels;++i){e.ch[i].iemSend[(size_t)k]=.3f+.05f*(float)(i%5);e.ch[i].iemPan[(size_t)k]=(float)((i%5)-2)/2.f;}}
- SyntheticDevice device(c.rate,c.block,ins,outs);e.audioDeviceAboutToStart(&device);e.enabled=true;
+ SyntheticDevice device(c.rate,c.block,ins,outs);e.audioDeviceAboutToStart(&device);e.enabled=true;e.stageProfile.enabled=c.profile;
  // --ai: the host's work on a side thread (meters -> engines -> gain atomics), never on the audio thread.
  std::atomic<bool> aiRun{c.ai};std::thread aiThread;std::atomic<long long> aiTicks{0};std::atomic<double> aiSumUs{0},aiMaxUs{0};
  if(c.ai)aiThread=std::thread([&]{using namespace pulse::aimix;
@@ -177,7 +180,7 @@ inline Result run(const Config& requested){
  long long sandboxLate0=0;
  auto measure=[&]{
   for(long long k=0;k<warm;++k){fillInput();e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});}
-  e.callbackDeadline.reset();e.gatedBlocks=0;e.gateWaits=0;r.rssWarmKb=residentKb();cpu0=processCpuSeconds();sandboxLate0=lateBefore();wall0=std::chrono::steady_clock::now();measuring=true;
+  e.callbackDeadline.reset();e.stageProfile.reset();e.gatedBlocks=0;e.gateWaits=0;r.rssWarmKb=residentKb();cpu0=processCpuSeconds();sandboxLate0=lateBefore();wall0=std::chrono::steady_clock::now();measuring=true;
   switches(v0,i0);sys=systemTicks(sb0,st0);
   for(long long k=0;k<total;++k){
    fillInput();
@@ -210,6 +213,12 @@ inline Result run(const Config& requested){
  {auto& d=e.callbackDeadline;r.missCpuBound=d.missCpuBound.load();r.missPreempted=d.missPreempted.load();r.missMixed=d.missMixed.load();r.missCpuUnknown=d.missCpuUnknown.load();
   r.missWithAllocation=d.missWithAllocation.load();r.blocksWithAllocation=(long long)d.blocksWithAllocation.load();r.lateStarts=d.lateStarts.load();r.maxCpuUs=d.maxCpuMicros.load();
   r.gatedBlocks=(long long)e.gatedBlocks.load();r.gateWaits=(long long)e.gateWaits.load();}
+ if(c.profile){auto& p=e.stageProfile;const double blocks=(double)std::max<std::uint64_t>(1,p.blocks.load()),misses=(double)std::max<std::uint64_t>(1,p.misses.load());
+  r.profiledBlocks=(long long)p.blocks.load();r.profiledMisses=(long long)p.misses.load();r.missWithSandboxWait=p.missWithSandboxWait.load();
+  for(int k=0;k<prof::stageCount;++k){r.stageMeanUs[(size_t)k]=(double)p.sumNs[(size_t)k].load()/blocks/1000.0;r.stageMaxUs[(size_t)k]=(double)p.maxNs[(size_t)k].load()/1000.0;
+   r.stageMissMeanUs[(size_t)k]=(double)p.missSumNs[(size_t)k].load()/misses/1000.0;r.dominantOnMiss[(size_t)k]=p.dominantOnMiss[(size_t)k].load();r.worstStageUs[(size_t)k]=(double)p.worstStageNs[(size_t)k].load()/1000.0;}
+  r.sandboxWaitMeanUs=(double)p.sandboxSumNs.load()/blocks/1000.0;r.sandboxWaitMaxUs=(double)p.sandboxMaxNs.load()/1000.0;r.sandboxWaitMissMeanUs=(double)p.sandboxOnMissNs.load()/misses/1000.0;
+  r.worstUs=(double)p.worstNs.load()/1000.0;r.worstSandboxUs=(double)p.worstSandboxNs.load()/1000.0;e.stageProfile.enabled=false;}
  e.audioDeviceStopped();
  r.callbacks=total;r.audioSeconds=total*budget;
  double sum=0;for(size_t k=0;k<times.size();++k){const double t=times[k];sum+=t;if(t>budget){++r.overBudget;if(r.overDeadlineAt.size()<20)r.overDeadlineAt.push_back((double)k*budget);
@@ -237,6 +246,11 @@ inline juce::String toJson(const Result& r){
  o->setProperty("callbackThread",r.thread);o->setProperty("sandboxLateBlocks",(juce::int64)r.sandboxLateBlocks);
  if(r.config.probe){auto* p=new juce::DynamicObject();p->setProperty("wakes",(juce::int64)r.probeWakes);p->setProperty("late1ms",(juce::int64)r.probeLate1ms);p->setProperty("late5ms",(juce::int64)r.probeLate5ms);
   p->setProperty("maxLateUs",r.probeMaxLateUs);p->setProperty("overDeadlineDuringStall",(juce::int64)r.overDeadlineWithStall);o->setProperty("schedulingProbe",juce::var(p));}
+ if(r.config.profile){auto* p=new juce::DynamicObject();p->setProperty("blocks",(juce::int64)r.profiledBlocks);p->setProperty("misses",(juce::int64)r.profiledMisses);
+  for(int k=0;k<prof::stageCount;++k){auto* st=new juce::DynamicObject();st->setProperty("meanUs",r.stageMeanUs[(size_t)k]);st->setProperty("maxUs",r.stageMaxUs[(size_t)k]);st->setProperty("meanUsOnMiss",r.stageMissMeanUs[(size_t)k]);
+   st->setProperty("dominantOnMiss",(juce::int64)r.dominantOnMiss[(size_t)k]);st->setProperty("worstCallbackUs",r.worstStageUs[(size_t)k]);p->setProperty(prof::stageName(k),juce::var(st));}
+  auto* sb=new juce::DynamicObject();sb->setProperty("meanUs",r.sandboxWaitMeanUs);sb->setProperty("maxUs",r.sandboxWaitMaxUs);sb->setProperty("meanUsOnMiss",r.sandboxWaitMissMeanUs);sb->setProperty("missesWithWait",(juce::int64)r.missWithSandboxWait);
+  sb->setProperty("worstCallbackUs",r.worstSandboxUs);p->setProperty("sandboxWait",juce::var(sb));p->setProperty("worstCallbackUs",r.worstUs);o->setProperty("stageProfile",juce::var(p));}
  o->setProperty("platform",juce::SystemStats::getOperatingSystemName());o->setProperty("cpu",juce::SystemStats::getCpuModel());
  o->setProperty("logicalCores",juce::SystemStats::getNumCpus());o->setProperty("juce",juce::SystemStats::getJUCEVersion());
  o->setProperty("timestamp",juce::Time::getCurrentTime().toISO8601(true));
@@ -269,6 +283,9 @@ inline juce::String summary(const Result& r){
  if(r.config.probe)s<<"  OS scheduling probe: "<<r.probeWakes<<" wakes, late >=1 ms "<<r.probeLate1ms<<", >=5 ms "<<r.probeLate5ms<<", max "<<juce::String(r.probeMaxLateUs/1000.0,2)<<" ms; over-deadline callbacks during a stall: "<<r.overDeadlineWithStall<<" of "<<r.overBudget<<"\n";
  s<<"  deadline misses by cause: CPU-bound "<<r.missCpuBound<<", preempted "<<r.missPreempted<<", mixed "<<r.missMixed<<", unknown "<<r.missCpuUnknown<<"; blocks that allocated "<<r.blocksWithAllocation<<"; max thread CPU "<<juce::String(r.maxCpuUs,0)<<" us\n";
  if(r.config.sandbox)s<<"  sandboxed effects answered late (dry): "<<r.sandboxLateBlocks<<"\n";
+ if(r.config.profile){s<<"  stage profile (mean / max / mean on miss us; dominant on miss):";for(int k=0;k<prof::stageCount;++k)s<<" "<<prof::stageName(k)<<" "<<juce::String(r.stageMeanUs[(size_t)k],1)<<"/"<<juce::String(r.stageMaxUs[(size_t)k],0)<<"/"<<juce::String(r.stageMissMeanUs[(size_t)k],0)<<" ("<<r.dominantOnMiss[(size_t)k]<<")";
+  s<<"\n  helper wait: mean "<<juce::String(r.sandboxWaitMeanUs,1)<<" us, max "<<juce::String(r.sandboxWaitMaxUs,0)<<" us, on misses "<<juce::String(r.sandboxWaitMissMeanUs,0)<<" us ("<<r.missWithSandboxWait<<" of "<<r.profiledMisses<<" misses waited); worst callback "<<juce::String(r.worstUs,0)<<" us:";
+  for(int k=0;k<prof::stageCount;++k)s<<" "<<prof::stageName(k)<<" "<<juce::String(r.worstStageUs[(size_t)k],0);s<<", helper wait "<<juce::String(r.worstSandboxUs,0)<<"\n";}
  if(r.config.ai)s<<"  AI side thread: "<<r.aiTicks<<" ticks, mean "<<juce::String(r.aiTickMeanUs,1)<<" us, max "<<juce::String(r.aiTickMaxUs,1)<<" us\n";
  if(!r.failures.isEmpty())s<<"  GATE FAILED: "<<r.failures.joinIntoString("; ")<<"\n";
  return s;
@@ -288,6 +305,7 @@ inline Config parse(const juce::StringArray& args){
   else if(a=="--paced")c.paced=true;
   else if(a=="--realtime")c.realtime=c.paced=true;
   else if(a=="--probe")c.probe=true;
+  else if(a=="--profile")c.profile=true;
   else if(a.startsWith("--raw="))c.rawFile=val("--raw=");}
  return c;
 }

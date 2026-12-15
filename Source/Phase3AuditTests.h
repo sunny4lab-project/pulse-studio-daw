@@ -326,4 +326,116 @@ inline bool testP3ADeviceChanges() {
   return true;
 }
 
+// P3A-10: the per-stage profile attributes callback time to engine stages and deadline misses to the dominant stage.
+inline bool testP3AStageProfile() {
+  auto fail = [](int line) { return pulse::testFailure(__FILE__, line); };
+  using namespace prof;
+  { // Attribution model
+    StageProfile p;
+    std::array<std::int64_t, stageCount> ns{};
+    ns[channels] = 900;
+    ns[mix] = 100;
+    p.record(ns, 0, 1000, 5000); // in time
+    ns[channels] = 1000;
+    ns[instruments] = 7000;
+    p.record(ns, 6500, 8200, 5000); // late, instruments dominant, waited for a helper
+    if (p.blocks.load() != 2 || p.misses.load() != 1 || p.dominantOnMiss[instruments].load() != 1 || p.dominantOnMiss[channels].load() != 0 || p.missWithSandboxWait.load() != 1 ||
+        p.worstNs.load() != 8200 || p.worstStageNs[instruments].load() != 7000 || p.maxNs[channels].load() != 1000 || p.sumNs[channels].load() != 1900)
+      return fail(__LINE__);
+  }
+  { // Engine: every block profiled, stages add up to the callback, off = nothing recorded.
+    bench::Config c;
+    c.channels = 16;
+    c.seconds = 1;
+    c.block = 128;
+    c.pluginsPerChannel = 1;
+    c.broadcastMix = true;
+    c.monitors = 2;
+    c.profile = true;
+    const auto r = bench::run(c);
+    if (!r.failures.isEmpty() || r.profiledBlocks != r.callbacks || r.stageMeanUs[channels] <= 0 || r.stageMeanUs[mix] <= 0 || r.stageMeanUs[monitors] <= 0)
+      return fail(__LINE__);
+    double sum = 0;
+    for (auto v : r.worstStageUs)
+      sum += v;
+    if (std::abs(sum - r.worstUs) > 1.0)
+      return fail(__LINE__);
+    auto json = juce::JSON::parse(bench::toJson(r));
+    if (!json["stageProfile"].isObject() || !json["stageProfile"]["channels"].isObject())
+      return fail(__LINE__);
+    c.profile = false;
+    const auto off = bench::run(c);
+    if (off.profiledBlocks != 0)
+      return fail(__LINE__);
+    pulse::testLogLine("p3a stage profile (16 ch, 128 smp, 1 insert, Broadcast mix, 2 IEM): mean us prelude " + juce::String(r.stageMeanUs[prelude], 1) + ", channels " +
+                       juce::String(r.stageMeanUs[channels], 1) + ", mix " + juce::String(r.stageMeanUs[mix], 1) + ", monitors " + juce::String(r.stageMeanUs[monitors], 1) + ", outputs " +
+                       juce::String(r.stageMeanUs[outputs], 1) + "; callback mean " + juce::String(r.mean, 2) + "% with profile, " + juce::String(off.mean, 2) + "% without");
+  }
+  return true;
+}
+
+// P3A-11: plug-in latency is assessed before the effect is published; in Compensated mode an effect that would delay
+// FOH goes live bypassed until accepted; the reported latency is remembered and shown before the next load.
+inline bool testP3APluginLatency() {
+  auto fail = [](int line) { return pulse::testFailure(__FILE__, line); };
+  auto e = std::make_unique<Engine>();
+  const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("p3a-latency", "");
+  dir.createDirectory();
+  const auto cacheFile = dir.getChildFile("plugin-latency.xml");
+  e->latencyCache.setFile(cacheFile);
+  if (!e->addChannel())
+    return fail(__LINE__);
+  const auto desc = sandbox::TestSandboxEffect::description("delay64");
+  const auto prep = e->pluginPreparation();
+  if (e->latencyCache.lookup(desc, prep.sampleRate, prep.blockSize).samples != -1 || !e->latencyCache.describe(desc, prep.sampleRate, prep.blockSize).contains("not known"))
+    return fail(__LINE__);
+  // Low latency mode: the effect is skipped on Main anyway, so it is not held.
+  e->setCompensated(false);
+  if (auto err = e->changeInsertDescription(0, 0, &desc, true, true); err.isNotEmpty()) {
+    pulse::testLogLine("load: " + err);
+    return fail(__LINE__);
+  }
+  if (e->lastInsertHeld.load() || e->rackAt(0).slots[0].bypass.load() || e->latencyCache.lookup(desc, prep.sampleRate, prep.blockSize).samples != 64)
+    return fail(__LINE__);
+  e->changeInsert(0, 0, juce::File{});
+  // Compensated mode: assessed as delaying FOH -> published bypassed; Main is not delayed until it is activated.
+  if (!e->setCompensated(true))
+    return fail(__LINE__);
+  const int before = e->latencyReport().total;
+  if (auto err = e->changeInsertDescription(0, 0, &desc, true, true); err.isNotEmpty())
+    return fail(__LINE__);
+  if (!e->lastInsertHeld.load() || !e->rackAt(0).slots[0].bypass.load() || e->latencyReport().total != before || e->rackAt(0).latency(true) != 0 ||
+      !e->insertLatencyAdvice(0, 0).contains("Compensated mode"))
+    return fail(__LINE__); // held: the rack adds no delay to the Main path
+  e->rackAt(0).slots[0].bypass = false; // operator accepts
+  if (e->rackAt(0).latency(true) != 64)
+    return fail(__LINE__);
+  // Without hold (existing callers, project recall): unchanged behaviour, published active.
+  e->changeInsert(0, 0, juce::File{});
+  if (auto err = e->changeInsertDescription(0, 0, &desc, true, false); err.isNotEmpty())
+    return fail(__LINE__);
+  if (e->lastInsertHeld.load() || e->rackAt(0).slots[0].bypass.load())
+    return fail(__LINE__);
+  e->changeInsert(0, 0, juce::File{});
+  // Broadcast rack: Broadcast-only delay never reaches FOH, never held.
+  if (auto err = e->changeInsertDescription(e->broadcastRackIndex(), 0, &desc, true, true); err.isNotEmpty())
+    return fail(__LINE__);
+  if (e->lastInsertHeld.load() || e->rackAt(e->broadcastRackIndex()).slots[0].bypass.load())
+    return fail(__LINE__);
+  e->changeInsert(e->broadcastRackIndex(), 0, juce::File{});
+  e->setCompensated(false);
+  // Persisted: a new session knows the latency before opening the plug-in.
+  PluginLatencyCache again;
+  again.setFile(cacheFile);
+  if (again.lookup(desc, prep.sampleRate, prep.blockSize).samples != 64 || !again.describe(desc, prep.sampleRate, prep.blockSize).contains("64 samples"))
+    return fail(__LINE__);
+  bool exact = true;
+  if (again.lookup(desc, 96000, 64, &exact).samples != 64 || exact || !again.describe(desc, 96000, 64).contains("may differ"))
+    return fail(__LINE__);
+  e.reset();
+  dir.deleteRecursively();
+  pulse::testLogLine("p3a plug-in latency: assessed before publishing (64 samples); Compensated Main rack -> published bypassed, Main latency unchanged until accepted; Low latency / Broadcast / non-hold loads unchanged; last reported latency persisted per plug-in, rate and block");
+  return true;
+}
+
 } // namespace pulse

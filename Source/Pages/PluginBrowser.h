@@ -61,7 +61,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
   if(!ambiguous.contains(rowKey(p)))return p.pluginFormatName;
   auto bundle=p.fileOrIdentifier.upToFirstOccurrenceOf(".vst3",false,true).fromLastOccurrenceOf("/",false,false).fromLastOccurrenceOf("\\",false,false);
   return p.pluginFormatName+" | "+(bundle.isNotEmpty()?bundle:p.fileOrIdentifier);}
- juce::String getTooltipForRow(int row)override{if(!juce::isPositiveAndBelow(row,filtered.size()))return {};auto& p=filtered.getReference(row);return p.name+" | "+p.manufacturerName+" | "+p.pluginFormatName+" "+p.version+"\n"+p.fileOrIdentifier;}
+ juce::String getTooltipForRow(int row)override{if(!juce::isPositiveAndBelow(row,filtered.size()))return {};auto& p=filtered.getReference(row);const auto prep=e.pluginPreparation();return p.name+" | "+p.manufacturerName+" | "+p.pluginFormatName+" "+p.version+"\n"+p.fileOrIdentifier+(p.isInstrument?juce::String():"\n"+e.latencyCache.describe(p,prep.sampleRate,prep.blockSize));}   /* P3A-11 */
  static void populate(juce::ComboBox& box,juce::StringArray values,const juce::String& all){
   auto current=box.getText();values.removeEmptyStrings();values.removeDuplicates(true);values.sort(true);
   box.clear(juce::dontSendNotification);box.addItem(all,1);for(int i=0;i<values.size();++i)box.addItem(values[i],i+2);

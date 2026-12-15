@@ -1,4 +1,5 @@
 #pragma once
+#include "StageProfile.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "NativeInstrumentPlugin.h"
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -301,7 +302,7 @@ public:
     for(int i=0;i<16&&response()==seen;++i)std::atomic_signal_fence(std::memory_order_acq_rel);
     return true;
    });
-  lastWait.store(std::chrono::duration<float,std::milli>(Clock::now()-waitStart).count(),std::memory_order_relaxed);
+  {const auto waited=Clock::now()-waitStart;lastWait.store(std::chrono::duration<float,std::milli>(waited).count(),std::memory_order_relaxed);prof::sandboxWaitNs()+=std::chrono::duration_cast<std::chrono::nanoseconds>(waited).count();}   // P3A-10
   if(!replied){missed();return;}
   lateRun=0;
   for(int c=0;c<2;++c)std::memcpy(buffer.getWritePointer(c),slot[c],sizeof(float)*(size_t)n);

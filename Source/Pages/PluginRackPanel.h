@@ -57,17 +57,19 @@ class PluginRackPanel : public Component, private ListBoxModel {
    self->refresh();return;
   }
   auto* b=id==1?&self->load:id==2?&self->editorButton:id==3?&self->bypass:id==4?&self->remove:id==5?&self->savePreset:&self->loadPreset;if(b->isEnabled()){if(id==3)b->setToggleState(!b->getToggleState(),dontSendNotification);if(b->onClick)b->onClick();}});}
- void ensureLibrary(){if(library)return;library=std::make_unique<PluginBrowser>(e,[this](const PluginDescription& desc){if(!e.canEditInserts())return;window.reset();auto error=e.changeInsertDescription(rackIndex(),slotIndex(),&desc,sandboxToggle.getToggleState());message(error);if(error.isEmpty())adviseLatency(rackIndex(),slotIndex());refresh();});addAndMakeVisible(*library);resized();}
+ void ensureLibrary(){if(library)return;library=std::make_unique<PluginBrowser>(e,[this](const PluginDescription& desc){if(!e.canEditInserts())return;window.reset();auto error=e.changeInsertDescription(rackIndex(),slotIndex(),&desc,sandboxToggle.getToggleState(),true);   /* P3A-11: assessed before it goes live; held bypassed if it would delay FOH */message(error);if(error.isEmpty())adviseLatency(rackIndex(),slotIndex());refresh();});addAndMakeVisible(*library);resized();}
  // Phase 2 (P2-LAT-01): right after a load, an effect that delays FOH (or would in Compensated mode) is named with its
  // latency, with safe choices: keep it, bypass it, or remove it. Broadcast effects never delay FOH or monitor mixes.
  String lastAdvice;bool quietAdvice=false;
  void adviseLatency(int rack,int slot){lastAdvice=e.insertLatencyAdvice(rack,slot);if(lastAdvice.isEmpty()||quietAdvice)return;
   Component::SafePointer<PluginRackPanel> self(this);
-  AlertWindow::showAsync(MessageBoxOptions().withIconType(MessageBoxIconType::WarningIcon).withTitle("Effect latency").withMessage(lastAdvice).withButton("Bypass it").withButton("Remove it").withButton("Keep"),
-   [self,rack,slot,original=e.rackAt(rack).slots[(size_t)slot].plugin.get()](int r){
+  const bool held=e.lastInsertHeld.load()&&e.rackAt(rack).slots[(size_t)slot].bypass.load();
+  if(held)lastAdvice<<" It was inserted bypassed, so FOH is not delayed until you activate it.";
+  AlertWindow::showAsync(MessageBoxOptions().withIconType(MessageBoxIconType::WarningIcon).withTitle("Effect latency").withMessage(lastAdvice).withButton(held?"Activate it":"Bypass it").withButton("Remove it").withButton(held?"Keep bypassed":"Keep"),
+   [self,rack,slot,held,original=e.rackAt(rack).slots[(size_t)slot].plugin.get()](int r){
     if(!self||rack>self->e.lastRackIndex()||r==0)return;
     auto& x=self->e.rackAt(rack).slots[(size_t)slot];if(!x.plugin||x.plugin.get()!=original)return;
-    if(r==1)x.bypass=true;else if(r==2&&self->e.canEditInserts()){self->window.reset();self->e.changeInsert(rack,slot,File{});}self->refresh();});}
+    if(r==1)x.bypass=!held;else if(r==2&&self->e.canEditInserts()){self->window.reset();self->e.changeInsert(rack,slot,File{});}self->refresh();});}
  void message(const String& error){if(error.isNotEmpty())AlertWindow::showMessageBoxAsync(AlertWindow::WarningIcon,"Plugin rack",error);}
 public:
  int selectedRackIndex()const{return rackIndex();}
