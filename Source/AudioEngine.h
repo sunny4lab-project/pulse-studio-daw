@@ -1628,7 +1628,7 @@ public:
    const bool present=s.broadcastPresent.load(std::memory_order_acquire);   // removed channels fade out before they go
    if(src==-2){s.independentBroadcastSmooth=0.f;s.broadcastInputPeak=houseAvailable&&i<channelCount()?ch[i].peak.load():0.f;if(!houseAvailable){s.broadcastSmooth=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;}continue;}
    const float* l=in&&src>=0&&src<ni?in[src]:nullptr;const float* rr=in&&rs>=0&&rs<ni?in[rs]:nullptr;
-   float ip=0.f,lp=0.f,rp=0.f;if(!broadcastActive||!l||(!present&&s.independentBroadcastSmooth<=1.0e-6f)){s.broadcastAudible.store(false,std::memory_order_release);s.independentBroadcastSmooth=0.f;s.broadcastReverbSmooth=0.f;s.broadcastDelaySmooth=0.f;s.broadcastInputPeak=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;continue;}auto& bcBus=broadcastBuses[std::clamp(s.broadcastBus.load(),0,B-1)];auto* bcL=bcBus.getWritePointer(0);auto* bcR=bcBus.getWritePointer(1);
+   float ip=0.f,op=0.f,lp=0.f,rp=0.f;if(!broadcastActive||!l||(!present&&s.independentBroadcastSmooth<=1.0e-6f)){s.broadcastAudible.store(false,std::memory_order_release);s.independentBroadcastSmooth=0.f;s.broadcastReverbSmooth=0.f;s.broadcastDelaySmooth=0.f;s.broadcastInputPeak=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;continue;}auto& bcBus=broadcastBuses[std::clamp(s.broadcastBus.load(),0,B-1)];auto* bcL=bcBus.getWritePointer(0);auto* bcR=bcBus.getWritePointer(1);
    const float target=!present||s.broadcastMute.load()||(anyBroadcastSolo&&!s.broadcastSolo.load())?0.f:std::clamp(s.broadcastGain.load(),0.f,1.5f)*std::clamp(s.aiBroadcastGain.load(std::memory_order_relaxed),0.f,4.f),pan=std::clamp(s.broadcastPan.load(),-1.f,1.f),smooth=pulse::coefficient(100,rate.load());
    const float lg=rs>=0?std::min(1.f,1.f-pan):std::sqrt((1.f-pan)*.5f),rg=rs>=0?std::min(1.f,1.f+pan):std::sqrt((1.f+pan)*.5f);
    auto inputRight=[&](int sample,float left){
@@ -1660,16 +1660,13 @@ public:
    if(!sendDelay)s.broadcastDelaySmooth=0.f;
    const bool cueHere=cueTarget.load(std::memory_order_relaxed)==i&&n<=cueBuffer.getNumSamples(),cueAfter=cueAfl.load(std::memory_order_relaxed);
    float* cueL=cueHere?cueBuffer.getWritePointer(0):nullptr;float* cueR=cueHere?cueBuffer.getWritePointer(1):nullptr;if(cueHere)cueWritten=true;
-   // Keep the fader recurrence in a register. Both peaks increase monotonically,
-   // so the combined meter only needs a single comparison at block end.
-   float level=s.independentBroadcastSmooth;
    for(int sample=0;sample<n;++sample){
     const float x=std::isfinite(l[sample])?l[sample]:0.f;
     const float y=inputRight(sample,x);
     ip=std::max({ip,std::abs(x),std::abs(y)});
-    level+=smooth*(target-level);
-    const float left=(processed?insertL[sample]:x)*lg*level;
-    const float right=(processed?insertR[sample]:y)*rg*level;
+    s.independentBroadcastSmooth+=smooth*(target-s.independentBroadcastSmooth);
+    const float left=(processed?insertL[sample]:x)*lg*s.independentBroadcastSmooth;
+    const float right=(processed?insertR[sample]:y)*rg*s.independentBroadcastSmooth;
     bcL[sample]+=left;bcR[sample]+=right;
     if(cueHere){cueL[sample]=cueAfter?left:(processed?insertL[sample]:x);cueR[sample]=cueAfter?right:(processed?insertR[sample]:y);}
     // Sends are post-track fader and inserts, before the dry bus processor.
@@ -1684,9 +1681,9 @@ public:
      chSends.delayRight[sample]+=right*s.broadcastDelaySmooth;
     }
     lp=std::max(lp,std::abs(left));rp=std::max(rp,std::abs(right));
+    op=std::max({op,lp,rp});
    }
-   s.independentBroadcastSmooth=level;
-   s.broadcastInputPeak=ip;s.broadcastPeak=std::max(lp,rp);s.broadcastPostL=lp;s.broadcastPostR=rp;
+   s.broadcastInputPeak=ip;s.broadcastPeak=op;s.broadcastPostL=lp;s.broadcastPostR=rp;
    s.broadcastAudible.store(target>0.f||s.independentBroadcastSmooth>1.0e-6f,std::memory_order_release);
   }
   if(broadcastActive){

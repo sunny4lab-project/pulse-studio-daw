@@ -69,20 +69,18 @@ inline double helperBudgetFraction(double reserveSeconds,double periodSeconds)no
  return std::clamp((.9*periodSeconds-std::max(0.0,reserveSeconds))/periodSeconds,.4,.7);
 }
 
-// A single scheduling stall must reserve headroom on the next block, but
-// should not starve the tail of the rack for hundreds of subsequent blocks.
-// Two consecutive expensive blocks retain the original slow peak decay.
+// Keep the measured peak through isolated spikes as well as sustained
+// load. Reset it when the callback period changes (old seconds no longer
+// represent the same fraction of the block). Never relax a live deadline.
 struct WorkReserve {
- double previous=0, sustained=0, period=0;
+ double peak=0, period=0;
  double fraction(double seconds)const noexcept{
-  return helperBudgetFraction(seconds==period?std::max(previous,sustained):0.0,seconds);
+  return helperBudgetFraction(seconds==period?peak:0.0,seconds);
  }
  void observe(double own,double seconds)noexcept{
   if(!(seconds>0)||!std::isfinite(own))return;
-  if(period!=seconds){previous=sustained=0;period=seconds;}
-  const double current=std::clamp(own,0.0,.5*period);
-  sustained=std::max(std::min(previous,current),sustained*.995);
-  previous=current;
+  if(period!=seconds){peak=0;period=seconds;}
+  peak=std::max(std::clamp(own,0.0,.5*period),peak*.995);
  }
 };
 

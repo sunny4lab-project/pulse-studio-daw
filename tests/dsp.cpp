@@ -26,7 +26,7 @@
 #include <cassert>
 #include <iostream>
 static void testTone(){
- // Compare the active filter list with the full cascade across all masks.
+ // Verify the EQ cascade across all active band masks and copies.
  // Reconfiguration must retain the histories of bands that remain active.
  {
   pulse::ToneDSP fast; pulse::ToneSettings settings;

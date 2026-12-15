@@ -466,6 +466,8 @@ inline bool testP3AHelperBudget() {
     reserve.observe(period,period);
     if(!near(reserve.fraction(period),.4))return fail(__LINE__);
     reserve.observe(.1*period,period);
+    if(!near(reserve.fraction(period),.4025))return fail(__LINE__);
+    for(int i=0;i<200;++i)reserve.observe(.1*period,period);
     if(!near(reserve.fraction(period),.7))return fail(__LINE__);
     for(int i=0;i<2;++i)reserve.observe(period,period);
     reserve.observe(.1*period,period);
