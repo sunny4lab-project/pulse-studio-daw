@@ -1234,11 +1234,11 @@ public:
  bool setAuxSendPre(int bus,int mix,bool pre){if(!canEditRouting()||bus<0||bus>=B||mix<0||mix>=pulse::auxMixCount)return false;auxSendPre[(size_t)(bus*pulse::auxMixCount+mix)]=pre;return true;}
  bool setFxSendPre(int bus,bool pre){if(!canEditRouting()||bus<0||bus>=B)return false;fxSendPre[(size_t)bus]=pre;return true;}
  // Channel compressor key: any input (hardware or virtual), or -1 for the channel's own signal.
- bool setChannelKey(int channel,int input){if(!canEditRouting()||channel<0||channel>=channelCount()||input<-1||input>=pulse::maxOutputChannels)return false;ch[channel].keySource=input;return true;}
+ bool setChannelKey(int channel,int input){if(!canEditRouting()||channel<0||channel>=channelCount()||!pulse::src::packedValid(input))return false;ch[channel].keySource=input;return true;}
  // Sidechain for effects that offer an aux input (channel and bus inserts). Enables the key layout when first used.
  String setInsertKey(int rack,int slot,int input){
   if(!canEditRouting())return routingLockedMessage();
-  if(rack<0||rack>=rackCount()||slot<0||slot>=pulse::insertsPerRack||input<-1||input>=pulse::maxOutputChannels)return "Sidechain keys are available on mixer channel and bus inserts.";
+  if(rack<0||rack>=rackCount()||slot<0||slot>=pulse::insertsPerRack||!pulse::src::packedValid(input))return "Sidechain keys are available on mixer channel and bus inserts.";
   auto& s=rackAt(rack).slots[(size_t)slot];if(!s.plugin)return "Load an effect in this slot first.";
   if(s.keyChannels==0&&input>=0){
    if(!pulse::supportsSidechain(*s.plugin))return s.plugin->getName()+" has no sidechain input.";

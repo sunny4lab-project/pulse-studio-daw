@@ -140,6 +140,8 @@ inline bool testP3ALargeDeviceInstruments() {
   if (!synth || !patchStrip(e, 0, 256, -1) || !patchStrip(e, 1, src::instrumentInput(0, 0), src::instrumentInput(0, 1)) || !patchStrip(e, 2, 257, -1))
     return fail(__LINE__);
   e.master = 1.f;
+  if(!e.setChannelKey(0,src::instrumentInput(7,1))||e.setChannelKey(0,src::resolvedInputs)||
+     e.ch[0].keySource.load()!=src::instrumentInput(7,1)||!e.setChannelKey(0,-1))return fail(__LINE__);
   // Instrument plays, hardware 257/258 silent.
   synth->held.set(60);
   pump(rig, [](int) { return false; });
