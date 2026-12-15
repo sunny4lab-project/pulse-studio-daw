@@ -16,7 +16,7 @@ acceptance is still open, and so is PH2-01.
 | `03d7ae8` | audit | Typed stable source ids, collision fix above 256 inputs, instruments to Broadcast, detachable Settings window, P3A tests |
 | `1715407` | audit | Per-stage callback profile, plug-in latency assessed before activation |
 | `913f9af` | audit | Adaptive crash-safe helper budget (P3A-12), audit screenshot capture |
-| (this commit) | audit | This report, traceability, known issues, evidence [skip ci] |
+| `e886429` | audit | This report, traceability, known issues, evidence [skip ci] |
 
 ## Defects found and corrections
 
