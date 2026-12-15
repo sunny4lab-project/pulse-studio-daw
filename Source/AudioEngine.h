@@ -1624,10 +1624,10 @@ public:
    if(chAlign>0){for(auto& late:broadcastLate)late.clear(0,n);broadcastSendLate.clear(0,n);}}
   // Explicit hardware input patches bypass the FOH channel path. No extra audio buffers or allocations.
   for(int i=0;i<audioBroadcastCount();++i){auto& s=audioBroadcast(i);
-   int src=s.broadcastSource.load();s.broadcastSourceMissing.store(src>=0&&!(in&&src<ni&&in[src]),std::memory_order_relaxed);   // Phase 12: own patch no longer delivers audio
+   int src=s.broadcastSource.load();const int rs=s.broadcastRightSource.load();s.broadcastSourceMissing.store(src>=0&&(!in||src>=ni||!in[src]||(rs>=0&&(rs>=ni||!in[rs]))),std::memory_order_relaxed);   // Phase 12: own patch no longer delivers audio
    const bool present=s.broadcastPresent.load(std::memory_order_acquire);   // removed channels fade out before they go
    if(src==-2){s.independentBroadcastSmooth=0.f;s.broadcastInputPeak=houseAvailable&&i<channelCount()?ch[i].peak.load():0.f;if(!houseAvailable){s.broadcastSmooth=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;}continue;}
-   int rs=s.broadcastRightSource.load();const float* l=in&&src>=0&&src<ni?in[src]:nullptr;const float* rr=in&&rs>=0&&rs<ni?in[rs]:nullptr;
+   const float* l=in&&src>=0&&src<ni?in[src]:nullptr;const float* rr=in&&rs>=0&&rs<ni?in[rs]:nullptr;
    float ip=0.f,op=0.f,lp=0.f,rp=0.f;if(!broadcastActive||!l||(!present&&s.independentBroadcastSmooth<=1.0e-6f)){s.broadcastAudible.store(false,std::memory_order_release);s.independentBroadcastSmooth=0.f;s.broadcastReverbSmooth=0.f;s.broadcastDelaySmooth=0.f;s.broadcastInputPeak=0.f;s.broadcastPeak=0.f;s.broadcastPostL=0.f;s.broadcastPostR=0.f;continue;}auto& bcBus=broadcastBuses[std::clamp(s.broadcastBus.load(),0,B-1)];auto* bcL=bcBus.getWritePointer(0);auto* bcR=bcBus.getWritePointer(1);
    const float target=!present||s.broadcastMute.load()||(anyBroadcastSolo&&!s.broadcastSolo.load())?0.f:std::clamp(s.broadcastGain.load(),0.f,1.5f)*std::clamp(s.aiBroadcastGain.load(std::memory_order_relaxed),0.f,4.f),pan=std::clamp(s.broadcastPan.load(),-1.f,1.f),smooth=pulse::coefficient(100,rate.load());
    const float lg=rs>=0?std::min(1.f,1.f-pan):std::sqrt((1.f-pan)*.5f),rg=rs>=0?std::min(1.f,1.f+pan):std::sqrt((1.f+pan)*.5f);

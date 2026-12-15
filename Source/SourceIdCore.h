@@ -5,10 +5,19 @@
 namespace pulse::src {
 
 inline constexpr int maxInstrumentSlots = 8;                          // == pulse::instrumentSlots (checked in LiveInstrument.h)
-inline constexpr int hardwareLimit = 1024;                             // physical inputs addressable by a route
+inline constexpr int hardwareLimit = 4096;                             // physical inputs addressable by a route
 inline constexpr int instrumentBase = hardwareLimit;                   // packed value of instrument slot 0, L
 inline constexpr int instrumentChannels = 2 * maxInstrumentSlots;
 inline constexpr int resolvedInputs = instrumentBase + instrumentChannels; // size of the callback's input table
+// v2t presets originally used 1024..1039 for rack sides. Preserve their wire
+// numbers. Physical 1024..1039 occupy the new tail instead. The swap is its own inverse.
+inline constexpr int presetWireSwap(int v) {
+  constexpr int first=1024;
+  return v>=first && v<first+instrumentChannels ? instrumentBase+(v-first)
+       : v>=instrumentBase && v<resolvedInputs ? first+(v-instrumentBase) : v;
+}
+inline constexpr int sourceMenuBase=40000, sourceMenuAction=50000;
+static_assert(sourceMenuBase+hardwareLimit+hardwareLimit/2+maxInstrumentSlots+2<sourceMenuAction);
 inline constexpr int none = -1, mainShared = -2;
 
 // Legacy (format <= 18, Phase 3 at dc3f2a7 and earlier) integer layout.

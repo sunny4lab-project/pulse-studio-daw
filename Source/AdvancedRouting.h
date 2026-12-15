@@ -142,7 +142,7 @@ inline bool legacySourcesSafe(const Snapshot& s){
  for(const auto& c:s.channels)if(!ok(c.source)||!ok(c.rightSource)||!ok(c.broadcastSource)||!ok(c.broadcastRightSource)||!ok(c.key))return false;
  return true;}
 inline std::string encode(const Snapshot& s,int auxCount,int copyCount){
- const bool legacy=legacySourcesSafe(s);auto out=[legacy](int v){return std::to_string(legacy?src::packedToLegacy(v):v);};
+ const bool legacy=legacySourcesSafe(s);auto out=[legacy](int v){return std::to_string(legacy?src::packedToLegacy(v):src::presetWireSwap(v));};
  std::string t=std::string(legacy?"v2|":"v2t|")+std::to_string(s.masterPair);
  for(int a=0;a<auxCount;++a)t+=","+std::to_string(s.auxPair[(std::size_t)a]);
  for(int c=0;c<copyCount;++c)t+=","+std::to_string(s.copyPair[(std::size_t)c]);
@@ -180,9 +180,12 @@ inline bool decode(const std::string& text,int auxCount,int copyCount,int maxCha
    auto& x=s.buses[i];x.output=(int)v[0];x.directFirst=(int)v[1];x.directMono=v[2]!=0;x.fxPre=v[3]!=0;for(int a=0;a<auxCount;++a)x.auxPre[(std::size_t)a]=(v[4]>>a)&1;}}
  if(!part[3].empty()){const auto c=split(part[3],';');if((int)c.size()>maxChannels)return false;
   for(const auto& item:c){const auto v=numbers(item);if(v.size()!=7)return false;ChannelRoute r;
-   if(!inRange(v[0],-1,4095)||!inRange(v[1],-1,4095)||!inRange(v[2],0,busCount-1)||!inRange(v[3],-2,4095)||!inRange(v[4],-1,4095)||!inRange(v[5],0,busCount-1)||!inRange(v[6],-1,4095))return false;
+   const int maxSource=typed?src::resolvedInputs-1:src::hardwareLimit-1;
+   if(!inRange(v[0],-1,maxSource)||!inRange(v[1],-1,maxSource)||!inRange(v[2],0,busCount-1)||!inRange(v[3],-2,maxSource)||!inRange(v[4],-1,maxSource)||!inRange(v[5],0,busCount-1)||!inRange(v[6],-1,maxSource))return false;
    r.source=(int)v[0];r.rightSource=(int)v[1];r.bus=(int)v[2];r.broadcastSource=(int)v[3];r.broadcastRightSource=(int)v[4];r.broadcastBus=(int)v[5];r.key=(int)v[6];
-   if(typed){if(!src::packedValid(r.source)||!src::packedValid(r.rightSource)||!src::packedValid(r.broadcastSource,true)||!src::packedValid(r.broadcastRightSource)||!src::packedValid(r.key))return false;}
+   if(typed){
+    for(int* id:{&r.source,&r.rightSource,&r.broadcastSource,&r.broadcastRightSource,&r.key})*id=src::presetWireSwap(*id);
+    if(!src::packedValid(r.source)||!src::packedValid(r.rightSource)||!src::packedValid(r.broadcastSource,true)||!src::packedValid(r.broadcastRightSource)||!src::packedValid(r.key))return false;}
    else{r.source=src::legacyToPacked(r.source);r.rightSource=src::legacyToPacked(r.rightSource);r.broadcastSource=src::legacyToPacked(r.broadcastSource,true);r.broadcastRightSource=src::legacyToPacked(r.broadcastRightSource);r.key=src::legacyToPacked(r.key);}
    s.channels.push_back(r);}}
  {std::array<int,busCount> t{};for(std::size_t i=0;i<t.size();++i)t[i]=s.buses[i].output;std::array<int,busCount> o{};if(!busOrder(t,o))return false;}

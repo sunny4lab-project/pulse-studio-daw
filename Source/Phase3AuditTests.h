@@ -55,6 +55,7 @@ inline bool testP3ASourceIds() {
   // Ranges never overlap and do not depend on any device.
   static_assert(instrumentBase >= hardwareLimit && resolvedInputs == instrumentBase + instrumentChannels, "disjoint ranges");
   for (int v = -2; v < resolvedInputs + 4; ++v) {
+    if(presetWireSwap(presetWireSwap(v))!=v)return fail(__LINE__);
     const auto id = unpack(v);
     if (isHardware(v) && isInstrument(v))
       return fail(__LINE__);
@@ -66,10 +67,10 @@ inline bool testP3ASourceIds() {
   }
   if (encode(hardware(0)) != "hw:0" || encode(hardware(1023)) != "hw:1023" || encode(instrument(3, 1)) != "inst:3:R" || encodePacked(mainShared) != "main" || encodePacked(none) != "none")
     return fail(__LINE__);
-  for (auto bad : {"hw:", "hw:1024", "hw:-1", "hw:1x", "inst:8:L", "inst:1", "inst:1:X", "input 3", "", "hw:00000001"})
+  for (auto bad : {"hw:", "hw:4096", "hw:-1", "hw:1x", "inst:8:L", "inst:1", "inst:1:X", "input 3", "", "hw:00000001"})
     if (Id x; decode(bad, x))
       return fail(__LINE__);
-  // Legacy integers: 256..271 were the instrument slots, everything else below 1024 is hardware.
+  // Legacy integers: 256..271 were the instrument slots, everything else below 4096 is hardware.
   if (legacyToPacked(258) != instrumentInput(1, 0) || legacyToPacked(271) != instrumentInput(7, 1) || legacyToPacked(255) != 255 || legacyToPacked(272) != 272 ||
       legacyToPacked(-2) != none || legacyToPacked(-2, true) != mainShared || legacyToPacked(5000) != none)
     return fail(__LINE__);
@@ -96,6 +97,12 @@ inline bool testP3ASourceIds() {
     if (readAttribute(x, "bs", 0, -2, true) != mainShared || readAttribute(x, "bs", 0, -2, false) == mainShared)
       return fail(__LINE__);
   }
+  if(presetWireSwap(1024)!=instrumentInput(0)||pack(hardware(4095))!=4095||legacyToPacked(1024)!=1024)return fail(__LINE__);
+  for(int n:{666,1100,4096}){
+    const auto list=layout::inputChoices(p3test::device(n),{instrumentBase,maxInstrumentSlots,{}},-1,-1);
+    if(!p3atest::uniqueChoices(list)||(int)list.size()!=1+n+n/2+maxInstrumentSlots||
+       sourceMenuBase+(int)list.size()>sourceMenuAction)return fail(__LINE__);
+  }
   // Routing presets: "v2" when unambiguous (older builds read it), "v2t" otherwise; both decode to the same routes.
   {
     using namespace routing;
@@ -110,15 +117,17 @@ inline bool testP3ASourceIds() {
     text = encode(s, 3, 2);
     if (text.rfind("v2t|", 0) != 0 || !decode(text, 3, 2, 4096, d) || !(d == s))
       return fail(__LINE__);
+    s.channels.push_back({1024,1025,0,4094,4095,9,1039});
+    if(!decode(encode(s,3,2),3,2,4096,d)||!(d==s))return fail(__LINE__);
     if (decode("v2t" + text.substr(3, text.rfind('|') - 3) + "|5000,-1,0,-2,-1,9,-1", 3, 2, 4096, d)) // out-of-range typed value
       return fail(__LINE__);
   }
-  pulse::testLogLine("p3a source ids: hardware 0..1023, instruments 1024..1039, Broadcast shared -2, none -1; text hw:N / inst:K:L|R / main / none; legacy 256..271 -> instrument; presets v2 (legacy-safe) or v2t");
+  pulse::testLogLine("p3a source ids: hardware 0..4095, instruments 4096..4111, Broadcast shared -2, none -1; text hw:N / inst:K:L|R / main / none; legacy 256..271 -> instrument; presets v2 (legacy-safe) or v2t");
   return true;
 }
 
 // P3A-01: a device with more than 256 inputs no longer silences or hijacks instruments, and the lists never offer the
-// same identifier twice. Also covers 1100 inputs (the hardware addressing limit is 1024).
+// same identifier twice. Also covers 1100 inputs (the hardware addressing limit is 4096).
 inline bool testP3ALargeDeviceInstruments() {
   using namespace p3atest;
   using layout::Section;
@@ -152,7 +161,7 @@ inline bool testP3ALargeDeviceInstruments() {
     if (p3test::count(cur, Section::current) != 0 || !p3test::find(cur, 257, -1) || p3test::find(cur, 257, -1)->section != Section::mono)
       return fail(__LINE__);
   }
-  // 1100 inputs: hardware 1..1024 addressable, everything else refused from lists; instruments still play.
+  // Inputs 1025 and 1026 overlap the previous rack encoding.
   if (rig.openMasks(separateType, "MADI 1100", "MADI 1100", iotest::first(1100), iotest::first(8)).isNotEmpty())
     return fail(__LINE__);
   e.ch[2].source = 1023;
@@ -162,17 +171,20 @@ inline bool testP3ALargeDeviceInstruments() {
     return fail(__LINE__);
   {
     const auto c = e.inputSourceChoices(-1, -1);
-    if (!uniqueChoices(c) || p3test::count(c, Section::mono) != src::hardwareLimit || p3test::count(c, Section::instrument) != instrumentSlots)
+    if (!uniqueChoices(c) || p3test::count(c, Section::mono) != 1100 || p3test::count(c, Section::instrument) != instrumentSlots)
       return fail(__LINE__);
   }
   synth->held.reset();
-  pump(rig, [](int p) { return p >= 1024; }); // inputs above the limit never reach any channel or instrument route
+  pump(rig, [](int p) { return p >= 1024; }); // unpatched inputs cannot leak into the instrument route
   for (int c = 0; c < 3; ++c)
     if (e.ch[(size_t)c].peak.load() != 0.f)
       return fail(__LINE__);
+  e.ch[2].source=1024;
+  pump(rig, [](int p){return p==1024;});
+  if(!near(e.ch[2].peak.load(),.25f)||e.ch[1].peak.load()!=0.f)return fail(__LINE__);
   e.enabled = false;
   e.instrumentSlot(0).unload();
-  pulse::testLogLine("p3a large devices (simulated): 300 and 1100 inputs with an instrument loaded; hardware 257/258 and instrument 1 stay separate; lists unique; inputs above 1024 never routed");
+  pulse::testLogLine("p3a large devices (simulated): 300 and 1100 inputs with an instrument loaded; hardware 257/258 and instrument 1 stay separate; lists unique; input 1025 isolated from instrument 1");
   return true;
 }
 

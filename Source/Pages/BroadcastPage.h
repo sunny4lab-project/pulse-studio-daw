@@ -140,23 +140,23 @@ class BroadcastPage : public juce::Component {
   std::vector<pulse::layout::Choice> bcChoices;
   void buildBroadcastChoices(){auto& c=engine.broadcastChannel(index);bcChoices=engine.inputSourceChoices(c.broadcastSource.load(),c.broadcastRightSource.load());}
   void addBroadcastSources(juce::PopupMenu& m,juce::PopupMenu* advL,juce::PopupMenu* advR,bool idle){auto& c=engine.broadcastChannel(index);buildBroadcastChoices();
-   if(!engine.isIndependentBroadcast(index))m.addItem(40999,"Shared: Main processed",idle,c.broadcastSource.load()==-2);
-   pulse::srcui::addChoices(m,bcChoices,40000,c.broadcastSource.load(),c.broadcastRightSource.load(),idle);
+   if(!engine.isIndependentBroadcast(index))m.addItem(pulse::src::sourceMenuAction,"Shared: Main processed",idle,c.broadcastSource.load()==-2);
+   pulse::srcui::addChoices(m,bcChoices,pulse::src::sourceMenuBase,c.broadcastSource.load(),c.broadcastRightSource.load(),idle);
    if(advL&&advR){juce::PopupMenu adv;adv.addSubMenu("Left / mono input",*advL,idle);adv.addSubMenu("Right input",*advR,idle&&c.broadcastSource.load()>=0);m.addSubMenu("Advanced (custom pair)",adv,idle);}}
-  bool applyBroadcastChoice(int id){if(id==40999){if(engine.canEditInserts()&&!engine.isIndependentBroadcast(index)){engine.broadcastChannel(index).broadcastSource=-2;if(onChange)onChange("CH "+juce::String(index+1)+" input: Shared");}return true;}
-   if(id<40000||id>=40999)return false;const int k=id-40000;if(!engine.canEditInserts()||k>=(int)bcChoices.size())return true;auto& c=engine.broadcastChannel(index);const auto& ch=bcChoices[(size_t)k];
+  bool applyBroadcastChoice(int id){if(id==pulse::src::sourceMenuAction){if(engine.canEditRouting()&&!engine.isIndependentBroadcast(index)){engine.broadcastChannel(index).broadcastSource=-2;if(onChange)onChange("CH "+juce::String(index+1)+" input: Shared");}return true;}
+   if(id<pulse::src::sourceMenuBase||id>=pulse::src::sourceMenuAction)return false;const int k=id-pulse::src::sourceMenuBase;if(!engine.canEditRouting()||k>=(int)bcChoices.size())return true;auto& c=engine.broadcastChannel(index);const auto& ch=bcChoices[(size_t)k];
    if(ch.right<0){c.broadcastRightSource=-1;c.broadcastSource=ch.left;}else{c.broadcastRightSource=-1;c.broadcastSource=ch.left;c.broadcastRightSource=ch.right;}   /* never a stereo pair made of the old left and the new right */
    if(onChange)onChange("CH "+juce::String(index+1)+" input: "+ch.label);return true;}
   void showRouteMenu(){juce::PopupMenu m,src,right,bus;
    for(int k=0;k<input.getNumItems();++k){const int id=input.getItemId(k);src.addItem(1000+id,input.getItemText(k),input.isEnabled()&&input.isItemEnabled(id),input.getSelectedId()==id);}
-   for(int k=0;k<rightInput.getNumItems();++k){const int id=rightInput.getItemId(k);right.addItem(3000+id,rightInput.getItemText(k),rightInput.isEnabled(),rightInput.getSelectedId()==id);}
-   for(int k=0;k<destination.getNumItems();++k){const int id=destination.getItemId(k);bus.addItem(6000+id,destination.getItemText(k),destination.isEnabled(),destination.getSelectedId()==id);}
+   for(int k=0;k<rightInput.getNumItems();++k){const int id=rightInput.getItemId(k);right.addItem(6000+id,rightInput.getItemText(k),rightInput.isEnabled(),rightInput.getSelectedId()==id);}
+   for(int k=0;k<destination.getNumItems();++k){const int id=destination.getItemId(k);bus.addItem(11000+id,destination.getItemText(k),destination.isEnabled(),destination.getSelectedId()==id);}
    m.addSectionHeader(routeText());addBroadcastSources(m,&src,&right,input.isEnabled());m.addSeparator();m.addSubMenu("Bus",bus,destination.isEnabled());
-   if(!engine.canEditInserts())m.addItem(-1,"Stop recording or playback to change routing",false);
+   if(!engine.canEditRouting())m.addItem(-1,"Stop recording or playback to change routing",false);
    juce::Component::SafePointer<ChannelRow> safe(this);
-   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&routeLine),[safe](int id){if(!safe||id<=0)return;
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&routeLine),[safe](int id){if(!safe||id<=0||!safe->engine.canEditRouting())return;
     if(safe->applyBroadcastChoice(id)){safe->refresh();return;}
-    if(id>=6000)safe->destination.setSelectedId(id-6000,juce::sendNotificationSync);else if(id>=3000)safe->rightInput.setSelectedId(id-3000,juce::sendNotificationSync);else if(id>=1000)safe->input.setSelectedId(id-1000,juce::sendNotificationSync);
+    if(id>=11000)safe->destination.setSelectedId(id-11000,juce::sendNotificationSync);else if(id>=6000)safe->rightInput.setSelectedId(id-6000,juce::sendNotificationSync);else if(id>=1000)safe->input.setSelectedId(id-1000,juce::sendNotificationSync);
     safe->refresh();});}
   // Counterparts may carry their own Broadcast colour; Main's colour is never written from here.
   juce::Colour rowColour()const{const auto own=engine.broadcastOwnColour(index);return own?juce::Colour(own):getChannelColour(engine.broadcastChannel(index));}
@@ -575,7 +575,7 @@ private:
       c.broadcastSource=pulse::src::readAttribute(*channel,"broadcastSource",0,-2,true);c.broadcastRightSource=pulse::src::readAttribute(*channel,"broadcastRightSource",0,-1);}}
     c.broadcastBus=channel->getIntAttribute("broadcastBus",-9999);
     if(c.source< -1||c.rightSource< -1||c.broadcastSource< -2||c.broadcastRightSource< -1||
-       c.source>4096||c.rightSource>4096||c.broadcastSource>4096||c.broadcastRightSource>4096||
+       c.source>=pulse::src::resolvedInputs||c.rightSource>=pulse::src::resolvedInputs||c.broadcastSource>=pulse::src::resolvedInputs||c.broadcastRightSource>=pulse::src::resolvedInputs||
        c.broadcastBus<0||c.broadcastBus>=B){valid=false;break;}
     c.name=channel->getStringAttribute("name");s.channels.push_back(std::move(c));
    }

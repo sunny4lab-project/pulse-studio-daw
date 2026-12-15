@@ -75,19 +75,19 @@ public:
  void showRouteMenu(){
   PopupMenu in,right,bus,advanced;
   for(int k=0;k<input.getNumItems();++k)in.addItem(1000+input.getItemId(k),input.getItemText(k),true,input.getSelectedId()==input.getItemId(k));
-  for(int k=0;k<rightInput.getNumItems();++k)right.addItem(2000+rightInput.getItemId(k),rightInput.getItemText(k),true,rightInput.getSelectedId()==rightInput.getItemId(k));
-  for(int b=0;b<B;++b)bus.addItem(3000+b+1,busLabel?busLabel(b):busName(b),true,c.bus.load()==b);
+  for(int k=0;k<rightInput.getNumItems();++k)right.addItem(6000+rightInput.getItemId(k),rightInput.getItemText(k),true,rightInput.getSelectedId()==rightInput.getItemId(k));
+  for(int b=0;b<B;++b)bus.addItem(11000+b+1,busLabel?busLabel(b):busName(b),true,c.bus.load()==b);
   PopupMenu m;m.addSectionHeader(name.getText());
   if(sourceChoices){shownChoices=sourceChoices(c.source.load(),c.rightSource.load());pulse::srcui::addChoices(m,shownChoices,20000,c.source.load(),c.rightSource.load(),true);
    advanced.addSubMenu("Left / mono input",in);advanced.addSubMenu("Right input",right);m.addSubMenu("Advanced (custom pair)",advanced);}
   else{m.addSubMenu("Input",in);m.addSubMenu("Right input",right);}
   m.addSeparator();m.addSubMenu("Bus",bus);
-  if(onRoutingSettings){m.addSeparator();m.addItem(4000,String::fromUTF8("Routing settings\xe2\x80\xa6"));}
+  if(onRoutingSettings){m.addSeparator();m.addItem(12000,String::fromUTF8("Routing settings\xe2\x80\xa6"));}
   Component::SafePointer<Strip> self(this);
   m.showMenuAsync(PopupMenu::Options().withTargetComponent(&route),[self](int id){if(!self||id<=0)return;
    if(id>=20000){const int k=id-20000;if(k<(int)self->shownChoices.size())self->assignSource(self->shownChoices[(size_t)k].left,self->shownChoices[(size_t)k].right);}
-   else if(id==4000){if(self->onRoutingSettings)self->onRoutingSettings();return;}
-   else if(id>=3000)self->group.setSelectedId(id-3000,sendNotificationSync);else if(id>=2000)self->rightInput.setSelectedId(id-2000,sendNotificationSync);else self->input.setSelectedId(id-1000,sendNotificationSync);
+   else if(id==12000){if(self->onRoutingSettings)self->onRoutingSettings();return;}
+   else if(id>=11000)self->group.setSelectedId(id-11000,sendNotificationSync);else if(id>=6000)self->rightInput.setSelectedId(id-6000,sendNotificationSync);else self->input.setSelectedId(id-1000,sendNotificationSync);
    self->refreshSource();self->updateRoute();});
  }
  void setAuto(float v){c.gain=v; gain.setValue(Decibels::gainToDecibels(v,-60.f),dontSendNotification);}
