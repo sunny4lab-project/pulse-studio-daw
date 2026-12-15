@@ -41,6 +41,8 @@ GitHub is the shared source of truth; a local working tree is never the only cop
    [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md); keep the issue register, roadmap, changelog and hardware
    checklist current. Failed, blocked and hardware-dependent checks are recorded as such.
 3. Push the verified commit to the task's branch on GitHub and record the CI run for that SHA.
+   GitHub skips the whole push when its newest commit says `[skip ci]`, so never end a push that
+   changes code with a `[skip ci]` commit.
 
 ## Build identification
 
