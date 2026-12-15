@@ -4,6 +4,13 @@
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open. The callback shares one absolute deadline. A timed-out helper retains its payload until acknowledgment. Physical routing again covers 4096 inputs. Large source menus, old presets, sidechain validation and ambiguous project loading have dedicated checks.
 
+## Build identification and Git workflow (branch `claude/project-thread-l8qvjo` from 1f423ad, not merged)
+
+- Every build embeds its source commit, branch, commit date, build date and modified flag (`cmake/PulseBuildInfo.cmake`, regenerated before each build). New `--build-info [file]` command (JSON, no window, no audio device). The native test log starts with a `BUILD` line; Settings shows the short SHA.
+- Installer: optional `/DSourceSha` and `/DBuildInfo` put the revision in the setup properties, Programs and Features and `{app}\docs\BUILD_INFO.json`.
+- CI: checks the embedded SHA against the checkout and adds `embedded_source_sha`, `build_date`, `compiler` and `regression_tests` to `build.json` on all three platforms.
+- `tools/build-windows.ps1` (local CI-equivalent build, tests and hash manifest) and `tools/git-sync-check.ps1` (read-only start-of-task sync check). Workflow: [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
+
 ## Phase 3 independent corrective audit (branch `audit/phase3-independent` from dc3f2a7, not merged)
 
 - Report: [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). All evidence simulated.

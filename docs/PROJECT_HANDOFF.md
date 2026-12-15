@@ -1,5 +1,20 @@
 # Project handoff
 
+## Current state (keep this table current at every checkpoint)
+
+Workflow, agent coordination and build identification rules: [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
+Run `tools\git-sync-check.ps1` before starting and `tools\build-windows.ps1` after each checkpoint.
+
+| Item | State (2026-12-15) |
+| --- | --- |
+| Current development branch | `phase4-recording-arrangement-integration` (Phase 4A unified Mixer / Arrangement track model; in progress in its own worktree, nothing pushed yet). Build identification and workflow tooling: `claude/project-thread-l8qvjo` (from `1f423ad`, to be merged into the development branch after review). |
+| Latest verified commit | `1f423ad660261cefef0e0d26ae54ba57c79b959e` (audited checkpoint, `audit/phase3-independent`; contains the previously tested source `97d0918`). Every remote development branch is contained in it or integrated under another id (sync check 2026-12-15); no Codex correction is missing. |
+| Completed work | Phases 1-3 corrective work and audits, PH2-01 requalification (`97d0918`), universal routing, build identification (`--build-info`, test-log header, installer and CI manifest, `tools/build-windows.ps1`) and the sync check (`tools/git-sync-check.ps1`). |
+| Outstanding defects | PH2-01 (P0, callback timing) open; TEST-ISO-01 (`testUnifiedMixer` reads the user's saved Inspector preference and fails on a PC where it is open: Main.cpp:696, same result at `1f423ad` and `ef348c0`); P12-PLUG-1 duplicate Waves shells; Phase 1-3 physical checks. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [OUTSTANDING.md](OUTSTANDING.md). |
+| Next development task | Phase 4A unified Mixer / Arrangement tracks (owner spec 2026-12-15), then its independent review. No Phase 4B before that review. |
+| Local compilation status | `ef348c0` built on the show PC (DESKTOP-12KUPVM, MSVC 19.44, CI flags): CTest passed, `--test-asio` passed, `--test-stems` 146/147 (TEST-ISO-01 only; `1f423ad` gives the same 146/147 on this PC). Exe SHA-256 `C666F67935F13A697B962B352748B3E4DB96D0A4A2268E173CE621FAF0794089`. No installer built locally (Inno Setup not installed on this PC). |
+| Hardware acceptance status | Not passed. Phase 1, 2 and 3 physical procedures ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13-§14) and the Phase 12 GUI steps remain pending; no hardware evidence was recorded for this checkpoint. |
+
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Use the retained revision for show-computer trials. Keep Phase 4 on hold. The two experimental revisions in the timing report are superseded.
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
@@ -44,7 +59,7 @@ Preserve the approved Option C navigation, independent Broadcast processing, pro
 
 ## Release evidence
 
-CI records its source SHA, workflow run and attempt, runner platform, and CTest XML. The Windows installer artifact carries a manifest with the verified executable and installer SHA-256 hashes. Preserve the artifact, manifest, native-test log and platform results together. For tagged releases require the tag to point to the verified source SHA and compare the distributed installer against the recorded hash. Add signing and hardware evidence before approval.
+Every executable embeds the commit it was built from, its build date and version (`--build-info`, the first line of the native test log, Settings, the installer's `BUILD_INFO.json`); see [GIT_WORKFLOW.md](GIT_WORKFLOW.md). CI fails when the embedded SHA differs from the checkout. CI records its source SHA, workflow run and attempt, runner platform, build date, regression test counts and CTest XML. The Windows installer artifact carries a manifest with the verified executable and installer SHA-256 hashes. Preserve the artifact, manifest, native-test log and platform results together. For tagged releases require the tag to point to the verified source SHA and compare the distributed installer against the recorded hash. Add signing and hardware evidence before approval.
 
 - [Approved HTML reference](../design/Pulse_Studio_UI_Broadcast_Console.html)
 - [Approved Arrangement frame](https://www.figma.com/design/iv9yuqKYCgO6PBKiqD4iVv?node-id=2-2)
