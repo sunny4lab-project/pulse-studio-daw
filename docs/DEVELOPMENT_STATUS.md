@@ -1,11 +1,13 @@
 # Development status
 
+**Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
+
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
 
 
 ## Phase 3 independent corrective audit · 2026-12-15
 
-Branch `audit/phase3-independent` from `dc3f2a7` (with owner commit `6b9b571`). Defects P3A-01..12 and the corrections are in [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). Linux VM: baseline 138/138 at `dc3f2a7`; audit `913f9af` `--test-stems` **147/147**, `--test-phase3-audit` 9/9, CTest pass. CI run 49440463911 at `913f9af` green Windows / macOS / Ubuntu, 147/147 each (push run 49440450567: one intermittent Ubuntu `testControlRoom` failure). Evidence: [evidence/phase3-audit/](evidence/phase3-audit/). Software: GO to start Phase 4 development after owner review. Hardware and production: NO-GO (Phase 1-3 physical acceptance, PH2-01, signing open). Simulated only.
+Branch `audit/phase3-independent` from `dc3f2a7` (with owner commit `6b9b571`). Defects P3A-01..12 and the corrections are in [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). Linux VM: baseline 138/138 at `dc3f2a7`; audit `913f9af` `--test-stems` **147/147**, `--test-phase3-audit` 9/9, CTest pass. CI run 49440463911 at `913f9af` green Windows / macOS / Ubuntu, 147/147 each (push run 49440450567: one intermittent Ubuntu `testControlRoom` failure). Evidence: [evidence/phase3-audit/](evidence/phase3-audit/). The earlier software GO has been superseded by the follow-up. Hardware and production: NO-GO (Phase 1-3 physical acceptance, PH2-01, signing open). Simulated only.
 
 ## Phase 3 · universal routing and Settings · 2026-12-14
 

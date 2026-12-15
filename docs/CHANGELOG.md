@@ -1,9 +1,11 @@
 # Changelog
 
+**Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open. The callback shares one absolute deadline. A timed-out helper retains its payload until acknowledgment. Physical routing again covers 4096 inputs. Large source menus, old presets, sidechain validation and ambiguous project loading have dedicated checks.
+
 ## Phase 3 independent corrective audit (branch `audit/phase3-independent` from dc3f2a7, not merged)
 
 - Report: [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). All evidence simulated.
-- Typed stable source ids (hardware 0..1023, instruments 1024..1039, Main-shared): instruments no longer dropped or leaked above 256 inputs (P3A-01, closes UNI-IO-02); typed `*Id` attributes in projects, scenes and presets (`v2t`) with legacy integers kept (P3A-02).
+- Typed stable source ids (hardware 0..4095, instruments 4096..4111, Main-shared): instruments no longer dropped or leaked above 256 inputs (P3A-01, closes UNI-IO-02); typed `*Id` attributes in projects, scenes and presets (`v2t`) with legacy integers kept (P3A-02).
 - Virtual instruments selectable as Broadcast sources (P3A-03).
 - Settings can be detached into a resizable, modeless window and docked again (P3A-08).
 - Per-stage callback profile with miss attribution, benchmark `--profile` (P3A-10).

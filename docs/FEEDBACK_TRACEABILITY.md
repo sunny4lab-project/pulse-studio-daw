@@ -1,5 +1,13 @@
 # Feedback requirement traceability register
 
+**Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
+
+| Follow-up | Implementation | Regression coverage |
+| --- | --- | --- |
+| PH2-01 deadline and ownership | Callback entry time, bounded reply polling, one outstanding payload, aligned fallback | `testPluginSandbox`, `testSandboxInstrument`, `testP3AHelperBudget` |
+| P3A-R02 hardware and menus | 4096 physical inputs, distinct menu commands, v2t wire compatibility | `testP3ASourceIds`, `testP3ALargeDeviceInstruments` |
+| P3A-R04 ambiguous project | `LegacySourceReview.h` and staged XML choices | `testP3AProjectSourceIds` |
+
 Each row is one owner requirement, where it is implemented, how it is checked, and whether the evidence is
 **simulated** (virtual devices or synthetic engines on Linux/CI) or **physical** (a real interface on the show PC).
 Nothing here is marked physical until it has been heard or measured on real hardware.
@@ -105,7 +113,7 @@ Branch `audit/phase3-independent` from `dc3f2a7`. Report: [PHASE3_INDEPENDENT_AU
 | ID | Owner requirement | Implementation | Test | Status |
 | --- | --- | --- | --- | --- |
 | P3A-R01 | Replace physical / virtual input indexing with stable, typed source identifiers | `SourceIdCore.h` / `SourceId.h`; engine resolves typed ids | `testP3ASourceIds` | Implemented (P3A-01) |
-| P3A-R02 | No collisions between multichannel hardware, instruments and internal sources | Disjoint ranges; 1024-input limit; lists capped | `testP3ALargeDeviceInstruments` | Implemented (P3A-01, P3A-05) |
+| P3A-R02 | No collisions between multichannel hardware, instruments and internal sources | Disjoint ranges for 4096 inputs and 16 rack sides | `testP3ALargeDeviceInstruments` | Implemented (P3A-01, P3A-05) |
 | P3A-R03 | Virtual instruments routable to the independent Broadcast mixer | Broadcast source filter removed | `testP3AInstrumentBroadcast` | Implemented (P3A-03) |
 | P3A-R04 | Preserve ids, assignments and compatibility across save, load and device changes | Legacy int + typed `*Id` attributes; presets `v2` / `v2t` | `testP3AProjectSourceIds`, `testP3ADeviceChanges` | Implemented (P3A-02); limitation P3A-LIM-01 |
 | P3A-R05 | Verify mono, stereo, custom-pair and internal routing | Existing behaviour | `testPhase3StripRouting`, `--test-io` groups | Verified |
@@ -124,8 +132,8 @@ Branch `audit/phase3-independent` from `dc3f2a7`. Report: [PHASE3_INDEPENDENT_AU
 
 | ID | Question | What the audit did meanwhile |
 | --- | --- | --- |
-| P3A-M01 | Maximum number of device inputs / outputs | 1024 addressable |
-| P3A-M02 | Policy for ambiguous legacy integer routes (P3A-LIM-01) | Read as instruments, as older builds did |
+| P3A-M01 | Maximum number of device inputs / outputs | 4096 physical inputs per device configuration |
+| P3A-M02 | Policy for ambiguous legacy integer routes (P3A-LIM-01) | Interactive project review per route, instrument fallback for headless reads |
 | P3A-M03 | Settings window: remember position / size, always-on-top, multi-monitor | Not remembered; normal window |
 | P3A-M04 | Scope and threshold of "hold before activation" | Main racks, Compensated mode, any latency that delays FOH |
 | P3A-M05 | PH2-01 acceptance criteria (buffer sizes, run length, allowed misses, whether late dry helper blocks count) | Both reported |

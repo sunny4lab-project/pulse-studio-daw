@@ -1,0 +1,530 @@
+dbc218ae330f02cdf4f5da54234251cc19fce003
+
+https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49443411058
+
+Selections from native logs with timestamps removed. PASS names deduplicated. The actual helper floor is 40%, despite the earlier log wording.
+
+build (ubuntu-24.04)
+https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49443411058/job/152198629919
+phase2 latency (simulated) at 16 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 32 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 64 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 128 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 256 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 512 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 workload (simulated, unpaced VM): 64 ch @32, Main + Broadcast + 4 monitor mixes + AI: mean 14.7% p99 16.4% p99.9 17.0% max 19.3%, misses 0 (cpu 0, preempted 0), allocating blocks 0
+phase2 workload (simulated, unpaced VM): 128 ch @32, Main + Broadcast + 4 monitor mixes: mean 26.2% p99 28.9% p99.9 38.0% max 41.6%, misses 0 (cpu 0, preempted 0), allocating blocks 0
+p3a source ids: hardware 0..4095, instruments 4096..4111, Broadcast shared -2, none -1; text hw:N / inst:K:L|R / main / none; legacy 256..271 -> instrument; presets v2 (legacy-safe) or v2t
+p3a large devices (simulated): 300 and 1100 inputs with an instrument loaded; hardware 257/258 and instrument 1 stay separate; lists unique; input 1025 isolated from instrument 1
+p3a instrument -> Broadcast (simulated): Broadcast-only channel on instrument 3 reaches Broadcast Out 3/4 only; Main independent (mute, Broadcast mute); unload keeps the id, reload plays; no feedback path
+p3a device changes (simulated): 32 -> 2 -> 300 -> 32 inputs, close / reopen, driver-disabled input: hardware, instrument and key ids unchanged; missing input silent and shown as not on this device
+p3a stage profile (16 ch, 128 smp, 1 insert, Broadcast mix, 2 IEM): mean us prelude 0.1, channels 60.6, mix 85.9, monitors 0.6, outputs 0.1; callback mean 5.55% with profile, 5.53% without
+p3a plug-in latency: assessed before publishing (64 samples); Compensated Main rack -> published bypassed, Main latency unchanged until accepted; Low latency / Broadcast / non-hold loads unchanged; last reported latency persisted per plug-in, rate and block
+p3a helper budget: 70% with no other work, 90% of the block minus the callback's own recent peak otherwise, never below 25%; nested budgets only shorten
+p3a project source ids: Main inputs, Broadcast inputs (counterpart, Main shared, Broadcast-only) and sidechain keys saved as typed ids + legacy integers; recalled exactly; integer-only legacy file loads instruments as instruments
+p3a settings window: detached, resizable (min 720x460), modeless; main window switched workspace meanwhile; 13 categories; dock and close; 187 audio blocks processed during the session, 0 gated, 0 device stops, worst block 49 us
+pdc crash-safe: before crash 104, after 104 smp (243 fallback blocks)
+crashing instrument: stopped after 99 blocks, worst callback 2.72 ms (helper wait 2.66 ms) (highest-priority thread; realtime not permitted)
+hung helper: block 5.33 ms, waits 2.68 0.00 0.00 0.00 0.01 ms, late 5
+two hung helpers in one callback: 3.73 0.00 0.00 0.00 0.00 ms (budget 3.73 ms)
+Pulse Studio benchmark: 32 channels, 256 samples @ 48 kHz, 1 plugin(s)/channel, 20 s audio, AI Auto Mix off, thread message
+callback % of deadline: mean 5.36  p50 5.35  p95 5.54  p99 6.10  p99.9 7.70  max 8.22
+process CPU: 7.10% of audio time;  RSS 18 MB -> 18 MB (growth 0.18 MB, peak 18 MB)
+deadline misses by cause: CPU-bound 0, preempted 0, mixed 0, unknown 0; blocks that allocated 0; max thread CPU 437 us
+PASS testStemSource
+PASS testOutputMixes
+PASS testBroadcastCopies
+PASS testOnlineUpdate
+PASS testProduction
+PASS testProjectRecall
+PASS testDynamicMixer
+PASS testDevicePolicy
+PASS testAudioDeviceChannels
+PASS testChannelCountMatrix
+PASS testOutputAssignment
+PASS testIndependentMixers
+PASS testPhase1Isolation
+PASS testPhase1BroadcastPath
+PASS testPhase1Transients
+PASS testPhase1RealtimeSafety
+PASS testPhase1Latency
+PASS testPhase1StructuralStall
+PASS testPhase1StructuralRecovery
+PASS testPhase2MainLatency
+PASS testPhase2MonitorLatency
+PASS testPhase2Isolation
+PASS testPhase2PdcIsolation
+PASS testPhase2SmallBuffers
+PASS testPhase2CallbackDeadline
+PASS testPhase2AllocationSafety
+PASS testPhase2Workload
+PASS testPhase2ChannelEdits
+PASS testPhase2DeviceRecovery
+PASS testPhase2LatencyReport
+PASS testPhase2MonitorPanel
+PASS testBroadcastInventory
+PASS testUniversalRouting
+PASS testHardwareAssignment
+PASS testConsolidated
+PASS testLiveAutomationEdit
+PASS testSendCompensation
+PASS testTrackUpgrade
+PASS testTimeline
+PASS testMusic
+PASS testProductionUpgrade
+PASS testMidiLatency
+PASS testArrangementControls
+PASS testMixerControls
+PASS testAiAutoMix
+PASS testProMix
+PASS testPluginScanning
+PASS testPluginScanHelper
+PASS testWorkspaceNavigation
+PASS testPhase3ChannelLayout
+PASS testPhase3DeviceMatrix
+PASS testPhase3StripRouting
+PASS testPhase3Outputs
+PASS testPhase3BusDefaults
+PASS testPhase3Settings
+PASS testP3ASourceIds
+PASS testP3ALargeDeviceInstruments
+PASS testP3AInstrumentBroadcast
+PASS testP3ADeviceChanges
+PASS testP3AStageProfile
+PASS testP3APluginLatency
+PASS testP3AHelperBudget
+PASS testP3AProjectSourceIds
+PASS testP3ASettingsWindow
+PASS testRecordingRoundTrip
+PASS testScenePersistence
+PASS testSessionMarkers
+PASS testCueLaunch
+PASS testTempoTransitions
+PASS testTempoBroadcastAutomation
+PASS testBroadcastAutomation
+PASS testBroadcastCompressor
+PASS testBroadcastProgramEngine
+PASS testControlRoom
+PASS testRoutingGraph
+PASS testBusRouting
+PASS testRoutingSends
+PASS testRoutingSidechain
+PASS testRoutingLatency
+PASS testRoutingFeedback
+PASS testRoutingIsolation
+PASS testRoutingPresets
+PASS testRoutingRecall
+PASS testBroadcastPdc
+PASS testPdcIsolation
+PASS testPdcSendsSidechain
+PASS testPdcCrashSafe
+PASS testHardwareInsert
+PASS testBroadcastAvSync
+PASS testEditStretch
+PASS testEditTransients
+PASS testEditClipOps
+PASS testEditTakes
+PASS testEditSpectral
+PASS testEditAudioToMidi
+PASS testEditWaveform
+PASS testEditPlaybackSync
+PASS testEditRecall
+PASS testEditUndo
+PASS testEditPerformance
+PASS testEditIsolation
+PASS testMidiPianoRoll
+PASS testMidiQuantize
+PASS testMidiChordsScales
+PASS testMidiEffects
+PASS testMidiEffectsLive
+PASS testStepSequencer
+PASS testMidiControllers
+PASS testMidiRouting
+PASS testMidiRecording
+PASS testMidiFileIO
+PASS testMidiUndo
+PASS testMidiRecall
+PASS testMidiStuckNotes
+PASS testMidiIsolation
+PASS testMidiPerformance
+PASS testNativePlayback
+PASS testNativePolyphony
+PASS testNativeExpression
+PASS testNativeOrgan
+PASS testSamplerImport
+PASS testSamplerMapping
+PASS testDrumSampler
+PASS testSoundLibrary
+PASS testPresetSwitching
+PASS testKeyboardLayering
+PASS testNativeRecall
+PASS testNativeCpuLoad
+PASS testNativeAudioSafety
+PASS testNativeIsolation
+PASS testMasterOutputIsolation
+PASS testMainStereoMaster
+PASS testUnifiedMixer
+PASS testBroadcastProgramMaster
+PASS testSandboxInstrument
+PASS testLiveInstrument
+PASS testArrangementContextMenus
+PASS testInstrumentRack
+PASS testAiSpectrum
+PASS testAiControlRoom
+PASS testAiEngineer
+PASS testPluginSafety
+PASS testBenchmarkSmoke
+PASS testPluginSandbox
+PASS testPluginAutomation
+PASS testSandboxTimeline
+PASS testSandboxProject
+
+build (windows-latest)
+https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49443411058/job/152198630271
+Pulse Studio benchmark: 32 channels, 256 samples @ 48 kHz, 1 plugin(s)/channel, 20 s audio, AI Auto Mix off, thread message
+callback % of deadline: mean 11.11  p50 9.46  p95 15.07  p99 19.25  p99.9 83.30  max 588.89
+process CPU: 12.89% of audio time;  RSS 19 MB -> 19 MB (growth 0.10 MB, peak 19 MB)
+deadline misses by cause: CPU-bound 0, preempted 4, mixed 0, unknown 0; blocks that allocated 0; max thread CPU 1342 us
+phase2 latency (simulated) at 16 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 32 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 64 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 128 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 256 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 512 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 workload (simulated, unpaced VM): 64 ch @32, Main + Broadcast + 4 monitor mixes + AI: mean 23.0% p99 36.2% p99.9 40.0% max 50.5%, misses 0 (cpu 0, preempted 0), allocating blocks 0
+phase2 workload (simulated, unpaced VM): 128 ch @32, Main + Broadcast + 4 monitor mixes: mean 42.4% p99 48.5% p99.9 77.1% max 108.8%, misses 1 (cpu 0, preempted 0), allocating blocks 0
+p3a source ids: hardware 0..4095, instruments 4096..4111, Broadcast shared -2, none -1; text hw:N / inst:K:L|R / main / none; legacy 256..271 -> instrument; presets v2 (legacy-safe) or v2t
+p3a large devices (simulated): 300 and 1100 inputs with an instrument loaded; hardware 257/258 and instrument 1 stay separate; lists unique; input 1025 isolated from instrument 1
+p3a instrument -> Broadcast (simulated): Broadcast-only channel on instrument 3 reaches Broadcast Out 3/4 only; Main independent (mute, Broadcast mute); unload keeps the id, reload plays; no feedback path
+p3a device changes (simulated): 32 -> 2 -> 300 -> 32 inputs, close / reopen, driver-disabled input: hardware, instrument and key ids unchanged; missing input silent and shown as not on this device
+p3a stage profile (16 ch, 128 smp, 1 insert, Broadcast mix, 2 IEM): mean us prelude 0.2, channels 93.5, mix 99.4, monitors 1.1, outputs 0.1; callback mean 7.32% with profile, 7.29% without
+p3a plug-in latency: assessed before publishing (64 samples); Compensated Main rack -> published bypassed, Main latency unchanged until accepted; Low latency / Broadcast / non-hold loads unchanged; last reported latency persisted per plug-in, rate and block
+p3a helper budget: 70% with no other work, 90% of the block minus the callback's own recent peak otherwise, never below 25%; nested budgets only shorten
+p3a project source ids: Main inputs, Broadcast inputs (counterpart, Main shared, Broadcast-only) and sidechain keys saved as typed ids + legacy integers; recalled exactly; integer-only legacy file loads instruments as instruments
+p3a settings window: detached, resizable (min 720x460), modeless; main window switched workspace meanwhile; 13 categories; dock and close; 101 audio blocks processed during the session, 0 gated, 0 device stops, worst block 1188.6 us
+pdc crash-safe: before crash 104, after 104 smp (239 fallback blocks)
+crashing instrument: stopped after 92 blocks, worst callback 2.73 ms (helper wait 2.65 ms) (realtime thread)
+hung helper: block 5.33 ms, waits 2.67 0.00 0.00 0.00 0.00 ms, late 5
+two hung helpers in one callback: 3.73 0.00 0.00 0.00 0.00 ms (budget 3.73 ms)
+PASS testStemSource
+PASS testOutputMixes
+PASS testBroadcastCopies
+PASS testOnlineUpdate
+PASS testProduction
+PASS testProjectRecall
+PASS testDynamicMixer
+PASS testDevicePolicy
+PASS testAudioDeviceChannels
+PASS testChannelCountMatrix
+PASS testOutputAssignment
+PASS testIndependentMixers
+PASS testPhase1Isolation
+PASS testPhase1BroadcastPath
+PASS testPhase1Transients
+PASS testPhase1RealtimeSafety
+PASS testPhase1Latency
+PASS testPhase1StructuralStall
+PASS testPhase1StructuralRecovery
+PASS testPhase2MainLatency
+PASS testPhase2MonitorLatency
+PASS testPhase2Isolation
+PASS testPhase2PdcIsolation
+PASS testPhase2SmallBuffers
+PASS testPhase2CallbackDeadline
+PASS testPhase2AllocationSafety
+PASS testPhase2Workload
+PASS testPhase2ChannelEdits
+PASS testPhase2DeviceRecovery
+PASS testPhase2LatencyReport
+PASS testPhase2MonitorPanel
+PASS testBroadcastInventory
+PASS testUniversalRouting
+PASS testHardwareAssignment
+PASS testConsolidated
+PASS testLiveAutomationEdit
+PASS testSendCompensation
+PASS testTrackUpgrade
+PASS testTimeline
+PASS testMusic
+PASS testProductionUpgrade
+PASS testMidiLatency
+PASS testArrangementControls
+PASS testMixerControls
+PASS testAiAutoMix
+PASS testProMix
+PASS testPluginScanning
+PASS testPluginScanHelper
+PASS testWorkspaceNavigation
+PASS testPhase3ChannelLayout
+PASS testPhase3DeviceMatrix
+PASS testPhase3StripRouting
+PASS testPhase3Outputs
+PASS testPhase3BusDefaults
+PASS testPhase3Settings
+PASS testP3ASourceIds
+PASS testP3ALargeDeviceInstruments
+PASS testP3AInstrumentBroadcast
+PASS testP3ADeviceChanges
+PASS testP3AStageProfile
+PASS testP3APluginLatency
+PASS testP3AHelperBudget
+PASS testP3AProjectSourceIds
+PASS testP3ASettingsWindow
+PASS testRecordingRoundTrip
+PASS testScenePersistence
+PASS testSessionMarkers
+PASS testCueLaunch
+PASS testTempoTransitions
+PASS testTempoBroadcastAutomation
+PASS testBroadcastAutomation
+PASS testBroadcastCompressor
+PASS testBroadcastProgramEngine
+PASS testControlRoom
+PASS testRoutingGraph
+PASS testBusRouting
+PASS testRoutingSends
+PASS testRoutingSidechain
+PASS testRoutingLatency
+PASS testRoutingFeedback
+PASS testRoutingIsolation
+PASS testRoutingPresets
+PASS testRoutingRecall
+PASS testBroadcastPdc
+PASS testPdcIsolation
+PASS testPdcSendsSidechain
+PASS testPdcCrashSafe
+PASS testHardwareInsert
+PASS testBroadcastAvSync
+PASS testEditStretch
+PASS testEditTransients
+PASS testEditClipOps
+PASS testEditTakes
+PASS testEditSpectral
+PASS testEditAudioToMidi
+PASS testEditWaveform
+PASS testEditPlaybackSync
+PASS testEditRecall
+PASS testEditUndo
+PASS testEditPerformance
+PASS testEditIsolation
+PASS testMidiPianoRoll
+PASS testMidiQuantize
+PASS testMidiChordsScales
+PASS testMidiEffects
+PASS testMidiEffectsLive
+PASS testStepSequencer
+PASS testMidiControllers
+PASS testMidiRouting
+PASS testMidiRecording
+PASS testMidiFileIO
+PASS testMidiUndo
+PASS testMidiRecall
+PASS testMidiStuckNotes
+PASS testMidiIsolation
+PASS testMidiPerformance
+PASS testNativePlayback
+PASS testNativePolyphony
+PASS testNativeExpression
+PASS testNativeOrgan
+PASS testSamplerImport
+PASS testSamplerMapping
+PASS testDrumSampler
+PASS testSoundLibrary
+PASS testPresetSwitching
+PASS testKeyboardLayering
+PASS testNativeRecall
+PASS testNativeCpuLoad
+PASS testNativeAudioSafety
+PASS testNativeIsolation
+PASS testMasterOutputIsolation
+PASS testMainStereoMaster
+PASS testUnifiedMixer
+PASS testBroadcastProgramMaster
+PASS testSandboxInstrument
+PASS testLiveInstrument
+PASS testArrangementContextMenus
+PASS testInstrumentRack
+PASS testAiSpectrum
+PASS testAiControlRoom
+PASS testAiEngineer
+PASS testPluginSafety
+PASS testBenchmarkSmoke
+PASS testPluginSandbox
+PASS testPluginAutomation
+PASS testSandboxTimeline
+PASS testSandboxProject
+
+build (macos-latest)
+https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49443411058/job/152198630394
+phase2 latency (simulated) at 16 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 32 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 64 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 128 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 256 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 512 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 workload (simulated, unpaced VM): 64 ch @32, Main + Broadcast + 4 monitor mixes + AI: mean 16.9% p99 58.8% p99.9 180.2% max 1138.5%, misses 12 (cpu 1, preempted 11), allocating blocks 0
+phase2 workload (simulated, unpaced VM): 128 ch @32, Main + Broadcast + 4 monitor mixes: mean 25.5% p99 80.7% p99.9 155.9% max 206.2%, misses 5 (cpu 3, preempted 2), allocating blocks 0
+p3a source ids: hardware 0..4095, instruments 4096..4111, Broadcast shared -2, none -1; text hw:N / inst:K:L|R / main / none; legacy 256..271 -> instrument; presets v2 (legacy-safe) or v2t
+p3a large devices (simulated): 300 and 1100 inputs with an instrument loaded; hardware 257/258 and instrument 1 stay separate; lists unique; input 1025 isolated from instrument 1
+p3a instrument -> Broadcast (simulated): Broadcast-only channel on instrument 3 reaches Broadcast Out 3/4 only; Main independent (mute, Broadcast mute); unload keeps the id, reload plays; no feedback path
+p3a device changes (simulated): 32 -> 2 -> 300 -> 32 inputs, close / reopen, driver-disabled input: hardware, instrument and key ids unchanged; missing input silent and shown as not on this device
+p3a stage profile (16 ch, 128 smp, 1 insert, Broadcast mix, 2 IEM): mean us prelude 0.5, channels 96.4, mix 80.3, monitors 1.4, outputs 0.2; callback mean 6.78% with profile, 5.88% without
+p3a plug-in latency: assessed before publishing (64 samples); Compensated Main rack -> published bypassed, Main latency unchanged until accepted; Low latency / Broadcast / non-hold loads unchanged; last reported latency persisted per plug-in, rate and block
+p3a helper budget: 70% with no other work, 90% of the block minus the callback's own recent peak otherwise, never below 25%; nested budgets only shorten
+p3a project source ids: Main inputs, Broadcast inputs (counterpart, Main shared, Broadcast-only) and sidechain keys saved as typed ids + legacy integers; recalled exactly; integer-only legacy file loads instruments as instruments
+p3a settings window: detached, resizable (min 720x460), modeless; main window switched workspace meanwhile; 13 categories; dock and close; 135 audio blocks processed during the session, 0 gated, 0 device stops, worst block 171.833 us
+pdc crash-safe: before crash 104, after 104 smp (201 fallback blocks)
+crashing instrument: stopped after 93 blocks, worst callback 2.77 ms (helper wait 2.65 ms) (realtime thread)
+hung helper: block 5.33 ms, waits 2.68 0.00 0.00 0.00 0.00 ms, late 5
+two hung helpers in one callback: 3.73 0.00 0.00 0.00 0.00 ms (budget 3.73 ms)
+Pulse Studio benchmark: 32 channels, 256 samples @ 48 kHz, 1 plugin(s)/channel, 20 s audio, AI Auto Mix off, thread message
+callback % of deadline: mean 8.28  p50 6.18  p95 19.52  p99 25.55  p99.9 66.40  max 235.96
+process CPU: 9.54% of audio time;  RSS 67 MB -> 67 MB (growth 0.09 MB, peak 67 MB)
+deadline misses by cause: CPU-bound 2, preempted 0, mixed 1, unknown 0; blocks that allocated 0; max thread CPU 10272 us
+PASS testStemSource
+PASS testOutputMixes
+PASS testBroadcastCopies
+PASS testOnlineUpdate
+PASS testProduction
+PASS testProjectRecall
+PASS testDynamicMixer
+PASS testDevicePolicy
+PASS testAudioDeviceChannels
+PASS testChannelCountMatrix
+PASS testOutputAssignment
+PASS testIndependentMixers
+PASS testPhase1Isolation
+PASS testPhase1BroadcastPath
+PASS testPhase1Transients
+PASS testPhase1RealtimeSafety
+PASS testPhase1Latency
+PASS testPhase1StructuralStall
+PASS testPhase1StructuralRecovery
+PASS testPhase2MainLatency
+PASS testPhase2MonitorLatency
+PASS testPhase2Isolation
+PASS testPhase2PdcIsolation
+PASS testPhase2SmallBuffers
+PASS testPhase2CallbackDeadline
+PASS testPhase2AllocationSafety
+PASS testPhase2Workload
+PASS testPhase2ChannelEdits
+PASS testPhase2DeviceRecovery
+PASS testPhase2LatencyReport
+PASS testPhase2MonitorPanel
+PASS testBroadcastInventory
+PASS testUniversalRouting
+PASS testHardwareAssignment
+PASS testConsolidated
+PASS testLiveAutomationEdit
+PASS testSendCompensation
+PASS testTrackUpgrade
+PASS testTimeline
+PASS testMusic
+PASS testProductionUpgrade
+PASS testMidiLatency
+PASS testArrangementControls
+PASS testMixerControls
+PASS testAiAutoMix
+PASS testProMix
+PASS testPluginScanning
+PASS testPluginScanHelper
+PASS testWorkspaceNavigation
+PASS testPhase3ChannelLayout
+PASS testPhase3DeviceMatrix
+PASS testPhase3StripRouting
+PASS testPhase3Outputs
+PASS testPhase3BusDefaults
+PASS testPhase3Settings
+PASS testP3ASourceIds
+PASS testP3ALargeDeviceInstruments
+PASS testP3AInstrumentBroadcast
+PASS testP3ADeviceChanges
+PASS testP3AStageProfile
+PASS testP3APluginLatency
+PASS testP3AHelperBudget
+PASS testP3AProjectSourceIds
+PASS testP3ASettingsWindow
+PASS testRecordingRoundTrip
+PASS testScenePersistence
+PASS testSessionMarkers
+PASS testCueLaunch
+PASS testTempoTransitions
+PASS testTempoBroadcastAutomation
+PASS testBroadcastAutomation
+PASS testBroadcastCompressor
+PASS testBroadcastProgramEngine
+PASS testControlRoom
+PASS testRoutingGraph
+PASS testBusRouting
+PASS testRoutingSends
+PASS testRoutingSidechain
+PASS testRoutingLatency
+PASS testRoutingFeedback
+PASS testRoutingIsolation
+PASS testRoutingPresets
+PASS testRoutingRecall
+PASS testBroadcastPdc
+PASS testPdcIsolation
+PASS testPdcSendsSidechain
+PASS testPdcCrashSafe
+PASS testHardwareInsert
+PASS testBroadcastAvSync
+PASS testEditStretch
+PASS testEditTransients
+PASS testEditClipOps
+PASS testEditTakes
+PASS testEditSpectral
+PASS testEditAudioToMidi
+PASS testEditWaveform
+PASS testEditPlaybackSync
+PASS testEditRecall
+PASS testEditUndo
+PASS testEditPerformance
+PASS testEditIsolation
+PASS testMidiPianoRoll
+PASS testMidiQuantize
+PASS testMidiChordsScales
+PASS testMidiEffects
+PASS testMidiEffectsLive
+PASS testStepSequencer
+PASS testMidiControllers
+PASS testMidiRouting
+PASS testMidiRecording
+PASS testMidiFileIO
+PASS testMidiUndo
+PASS testMidiRecall
+PASS testMidiStuckNotes
+PASS testMidiIsolation
+PASS testMidiPerformance
+PASS testNativePlayback
+PASS testNativePolyphony
+PASS testNativeExpression
+PASS testNativeOrgan
+PASS testSamplerImport
+PASS testSamplerMapping
+PASS testDrumSampler
+PASS testSoundLibrary
+PASS testPresetSwitching
+PASS testKeyboardLayering
+PASS testNativeRecall
+PASS testNativeCpuLoad
+PASS testNativeAudioSafety
+PASS testNativeIsolation
+PASS testMasterOutputIsolation
+PASS testMainStereoMaster
+PASS testUnifiedMixer
+PASS testBroadcastProgramMaster
+PASS testSandboxInstrument
+PASS testLiveInstrument
+PASS testArrangementContextMenus
+PASS testInstrumentRack
+PASS testAiSpectrum
+PASS testAiControlRoom
+PASS testAiEngineer
+PASS testPluginSafety
+PASS testBenchmarkSmoke
+PASS testPluginSandbox
+PASS testPluginAutomation
+PASS testSandboxTimeline
+PASS testSandboxProject

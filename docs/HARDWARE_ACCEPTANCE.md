@@ -1,5 +1,14 @@
 # Pulse Studio - hardware acceptance checklist
 
+**Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
+
+### Follow-up to §16 — pending on the show system
+
+- [ ] Record source SHA, OS, driver, device identity and channel order. On appropriate hardware check physical 257/258 and 1025/1026 alongside instruments 1 and 8. Include aliases, custom L/R, disabled right, reconnect and output conflict refusal. Verify Main, Broadcast and IEM fader and effect isolation.
+- [ ] Open an integer-only project with ambiguous routes. Cancel after one choice and check the current mix. Reopen, choose both origins on different channels, save a copy and check recall. Check sidechains, scenes and old presets separately.
+- [ ] Float, resize, dock and close Settings during a monitored stream. Log callback gaps and device resets. Confirm bypassed latency preview before activation.
+- [ ] Run matched paced sandbox and AI plus Broadcast cases. Record rate, buffer, duration, p99, p99.9, maximum, misses by cause, CPU, peak RSS, allocations, late blocks per helper and measured impulse offsets. Exercise delayed replies, hang, crash and restart using the built-in test helper. Record audible discontinuities separately.
+
 This checklist covers the device-dependent checks that CI cannot perform.
 Use a test project and a low monitor level. Do not make routing changes during
 a live service. A screenshot of the Figma prototype is **not** device evidence.
