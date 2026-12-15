@@ -1,5 +1,16 @@
 # Changelog
 
+## Phase 3 independent corrective audit (branch `audit/phase3-independent` from dc3f2a7, not merged)
+
+- Report: [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). All evidence simulated.
+- Typed stable source ids (hardware 0..1023, instruments 1024..1039, Main-shared): instruments no longer dropped or leaked above 256 inputs (P3A-01, closes UNI-IO-02); typed `*Id` attributes in projects, scenes and presets (`v2t`) with legacy integers kept (P3A-02).
+- Virtual instruments selectable as Broadcast sources (P3A-03).
+- Settings can be detached into a resizable, modeless window and docked again (P3A-08).
+- Per-stage callback profile with miss attribution, benchmark `--profile` (P3A-10).
+- Plug-in latency measured before activation; Main inserts that would delay FOH are published bypassed; latency cache shown in the browser (P3A-11).
+- Adaptive crash-safe helper budget, 40-70 % of the block (P3A-12).
+- 9 native groups `testP3A*` (147 in total); `--test-phase3-audit`, `--capture-phase3-audit`.
+
 ## Phase 3 · Universal audio routing and centralized Settings (branch `phase3-universal-routing-settings` from 11ad502, not merged)
 
 - Report: [PHASE3_ROUTING_SETTINGS.md](PHASE3_ROUTING_SETTINGS.md). All evidence simulated.

@@ -1,0 +1,82 @@
+{
+  "config": {
+    "channels": 48,
+    "block": 32,
+    "rate": 48000.0,
+    "seconds": 8.0,
+    "pluginsPerChannel": 0,
+    "sandboxed": false,
+    "aiAutoMix": false,
+    "broadcastMix": false,
+    "paced": false,
+    "realtimeRequested": false,
+    "probe": false,
+    "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "platform": "Linux",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.80GHz",
+  "logicalCores": 4,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-15T01:46:58.691Z",
+  "callbacks": 12000,
+  "audioSeconds": 8.0,
+  "wallSeconds": 1.844096554,
+  "realtimeFactor": 4.338167642386908,
+  "callbackPercentOfDeadline": {
+    "mean": 17.46688423749999,
+    "p50": 15.782999999999999,
+    "p95": 26.2272,
+    "p99": 32.700299999999999,
+    "p99_9": 103.533300000000011,
+    "max": 372.374850000000038,
+    "overDeadline": 15,
+    "overHalfDeadline": 51
+  },
+  "processCpuPercentOfAudioTime": 22.695824999999996,
+  "residentMemory": {
+    "afterWarmupKb": 16808,
+    "endKb": 17100,
+    "growthKb": 292,
+    "peakKb": 16916
+  },
+  "contextSwitches": {
+    "voluntary": 6,
+    "involuntary": 5
+  },
+  "worstCallbackAtSeconds": 3.736666666666666,
+  "overDeadlineAtSeconds": [
+    0.028666666666667,
+    0.030666666666667,
+    0.618666666666667,
+    0.62,
+    0.620666666666667,
+    2.998666666666666,
+    3.096666666666667,
+    3.123333333333333,
+    3.319333333333333,
+    3.688,
+    3.688666666666667,
+    3.698,
+    3.722666666666667,
+    3.736666666666666,
+    7.746
+  ],
+  "systemCpuPercentAllCores": 25.203252032520325,
+  "deadlineClassification": {
+    "cpuBound": 7,
+    "preempted": 6,
+    "mixed": 1,
+    "cpuUnknown": 0,
+    "withAllocation": 0,
+    "blocksWithAllocation": 0,
+    "lateStarts": 14,
+    "maxThreadCpuUs": 1885.0,
+    "gatedSilentBlocks": 0,
+    "gateWaits": 0
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+}

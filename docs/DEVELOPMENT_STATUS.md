@@ -3,6 +3,10 @@
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
 
 
+## Phase 3 independent corrective audit · 2026-12-15
+
+Branch `audit/phase3-independent` from `dc3f2a7` (with owner commit `6b9b571`). Defects P3A-01..12 and the corrections are in [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). Linux VM: baseline 138/138 at `dc3f2a7`; audit `913f9af` `--test-stems` **147/147**, `--test-phase3-audit` 9/9, CTest pass. CI run 49440463911 at `913f9af` green Windows / macOS / Ubuntu, 147/147 each (push run 49440450567: one intermittent Ubuntu `testControlRoom` failure). Evidence: [evidence/phase3-audit/](evidence/phase3-audit/). Software: GO to start Phase 4 development after owner review. Hardware and production: NO-GO (Phase 1-3 physical acceptance, PH2-01, signing open). Simulated only.
+
 ## Phase 3 · universal routing and Settings · 2026-12-14
 
 Branch `phase3-universal-routing-settings` from `11ad502`. Linux VM: baseline 132/132 at 11ad502; Phase 3 `--test-stems` 138/138, `--test-phase3` 6/6, CTest pass, `--capture-settings` 35 images. Benchmarks A/B in [evidence/phase3/ab.txt](evidence/phase3/ab.txt): no audio-thread change, differences within VM noise. CI run [49402064629](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49402064629) at `574296c`: Windows, macOS and Ubuntu green, 138/138 native groups on each (all six `testPhase3*` pass on all three). Earlier run [49398015972](https://github.com/sunny4lab-project/pulse-studio-daw/actions/runs/49398015972) at `3476194` also green. Windows test installer (unsigned) SHA256 `4D002956C2CB76FB89D7CCFF78B1155B9CBEE2393D33B735D4034AF8E351AFA8`, executable `0C2CA29F073715FFF1020F17707F760C731A2A359E77523734966520A4BE40B5`. This is a test build, not a release. Simulated only; no hardware.

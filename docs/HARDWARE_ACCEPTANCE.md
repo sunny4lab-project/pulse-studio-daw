@@ -560,6 +560,23 @@ show PC or another computer with a real interface, on Windows and on macOS where
    reverb / delay sends unchanged.
 7. **Projects.** Open an existing show project: every input and output assignment as before; save, reopen.
 
+## 16. Phase 3 independent audit corrections (P3A)
+
+Simulated evidence: `testP3A*` ([PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md)). Physical checks:
+
+1. **Large device.** On an interface or network device with more than 256 inputs (for example a Dante or MADI
+   stagebox), load an instrument: it plays on its channel; hardware inputs 257+ reach only their own channels.
+2. **Instrument to Broadcast.** Pick an instrument as a Broadcast channel source; it is heard on the Broadcast Master
+   only. Muting Main does not affect it.
+3. **Old projects.** Open a show project saved before this branch; every route is the same; save and reopen in this build
+   and in `dc3f2a7`.
+4. **Settings window.** On Windows and macOS, detach Settings, move it to a second monitor, resize it, dock it, and close
+   it while programme audio plays: no click, no dropout, the main window stays usable.
+5. **Latency hold.** In Compensated mode, insert a lookahead plug-in on a Main channel: it arrives bypassed with the
+   latency message; Activate then delays FOH by the reported amount.
+6. **Helper budget / PH2-01.** Run the PH2-01 matrix with crash-safe plug-ins and `--profile` on the show PC with this
+   build and `dc3f2a7`; record misses, late (dry) helper blocks and the dominant stage.
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition

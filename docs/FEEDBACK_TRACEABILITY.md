@@ -97,3 +97,37 @@ Branch `phase3-universal-routing-settings` from `11ad502`. Report: [PHASE3_ROUTI
 | P3-13 | Preserve safety: conflicts, feedback, recovery, isolation, recording, structural edit protection, latency measurement; no automatic assignment; no silent reroute | No audio-thread or safety code changed; lists never change routes | Full 138 groups | Simulated | Preserved |
 | P3-14 | Performance: no added buffering; Broadcast latency isolated; low CPU / RAM; tests not weakened | No callback change; A/B benchmark; UI cost measured | Benchmarks, `testPhase2*`, `testPhase3Settings` | Simulated | Preserved; Phase 2 limitations open |
 | P3-15 | Windows / macOS / Linux; 2-256 channels; keep 132 groups and add targeted tests | 138 groups; CI on three platforms | CI | Simulated | See report §8 |
+
+## Phase 3 independent corrective audit (owner, 2026-12-15)
+
+Branch `audit/phase3-independent` from `dc3f2a7`. Report: [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). All evidence is simulated; physical checks are in [HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §16.
+
+| ID | Owner requirement | Implementation | Test | Status |
+| --- | --- | --- | --- | --- |
+| P3A-R01 | Replace physical / virtual input indexing with stable, typed source identifiers | `SourceIdCore.h` / `SourceId.h`; engine resolves typed ids | `testP3ASourceIds` | Implemented (P3A-01) |
+| P3A-R02 | No collisions between multichannel hardware, instruments and internal sources | Disjoint ranges; 1024-input limit; lists capped | `testP3ALargeDeviceInstruments` | Implemented (P3A-01, P3A-05) |
+| P3A-R03 | Virtual instruments routable to the independent Broadcast mixer | Broadcast source filter removed | `testP3AInstrumentBroadcast` | Implemented (P3A-03) |
+| P3A-R04 | Preserve ids, assignments and compatibility across save, load and device changes | Legacy int + typed `*Id` attributes; presets `v2` / `v2t` | `testP3AProjectSourceIds`, `testP3ADeviceChanges` | Implemented (P3A-02); limitation P3A-LIM-01 |
+| P3A-R05 | Verify mono, stereo, custom-pair and internal routing | Existing behaviour | `testPhase3StripRouting`, `--test-io` groups | Verified |
+| P3A-R06 | Verify aliases, disabled channels, disconnected devices, reconnection | Existing behaviour | `testP3ADeviceChanges`, `testPhase3ChannelLayout` | Verified |
+| P3A-R07 | No unintended feedback, output conflicts or signal leakage | Leakage above 256 inputs fixed; pair overlap refused | `testP3ALargeDeviceInstruments`, `testP3AInstrumentBroadcast` | Corrected / verified |
+| P3A-R08 | Resizable, modeless Settings window without interrupting audio | Detach / Dock window | `testP3ASettingsWindow` | Implemented (P3A-08) |
+| P3A-R09 | All 138 groups pass; targeted tests for every correction | 9 `testP3A*` groups | `--test-stems` 147/147 | Verified |
+| P3A-R10 | Investigate PH2-01 and sandboxed plug-in deadline problems | Stage profile; adaptive helper budget | `testP3AStageProfile`, `testP3AHelperBudget` | Simulated root cause; open on show PC (P3A-10, P3A-12) |
+| P3A-R11 | Profile the real-time engine; root causes, not average CPU | Per-stage, per-miss attribution | `--benchmark --profile` | Implemented |
+| P3A-R12 | Better plug-in latency assessment before activation | Measured before publish; hold bypassed; cache | `testP3APluginLatency` | Implemented (P3A-11) |
+| P3A-R13 | Complete traceability register; missing requirements explicit | This section | — | Done |
+| P3A-R14 | Preserve Main, Broadcast and monitor independence | No change to the separation | `testP3AInstrumentBroadcast`, `testPhase2*` | Verified |
+| P3A-R15 | Preserve project files and rollback branches; no test weakening; no Phase 4 recording; no merge to main; no release; no paid compute | Constraints followed | — | Complied |
+
+### Missing or undefined owner requirements (not invented)
+
+| ID | Question | What the audit did meanwhile |
+| --- | --- | --- |
+| P3A-M01 | Maximum number of device inputs / outputs | 1024 addressable |
+| P3A-M02 | Policy for ambiguous legacy integer routes (P3A-LIM-01) | Read as instruments, as older builds did |
+| P3A-M03 | Settings window: remember position / size, always-on-top, multi-monitor | Not remembered; normal window |
+| P3A-M04 | Scope and threshold of "hold before activation" | Main racks, Compensated mode, any latency that delays FOH |
+| P3A-M05 | PH2-01 acceptance criteria (buffer sizes, run length, allowed misses, whether late dry helper blocks count) | Both reported |
+| P3A-M06 | Do Broadcast counterparts of instrument channels follow Main sync modes? | Unchanged behaviour |
+| P3A-M07 | Which "internal audio sources" beyond instruments and Main-shared | None added |
