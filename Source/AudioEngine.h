@@ -1912,7 +1912,7 @@ public:
   struct LogicalScope{Engine& e;int n;~LogicalScope(){e.finishLogicalOutputs(n);}} logicalScope{*this,n};
   // One budget for the whole callback: crash-safe effects and a crash-safe live instrument
   // share it, so several slow helpers can never add up past the device deadline.
-  pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load());
+  pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load(),callbackTiming.started);
   if(!anyInstrumentLoaded()||n>pulse::LiveInstrument::maxBlock||ni>pulse::LiveInstrument::inputIndex){processDevice(in,ni,out,no,n,context);renderMonitorMixes(in,ni,out,n);return;}
   const bool playing=transport.isPlaying();const double position=transport.getCurrentPosition();const bool hold=transportMayHold(n);
   for(int i=0;i<ni;++i)extendedInputs[(size_t)i]=in?in[i]:nullptr;

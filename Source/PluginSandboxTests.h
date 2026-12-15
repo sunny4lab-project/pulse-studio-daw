@@ -12,6 +12,21 @@ inline bool testPluginSandbox(){
  juce::AudioBuffer<float> buffer(2,n);auto fill=[&](float v){for(int c=0;c<2;++c)juce::FloatVectorOperations::fill(buffer.getWritePointer(c),c?-v:v,n);};
  auto processed=[&](SandboxedPlugin& p,float in){fill(in);p.processBlock(buffer,midi);return buffer.getSample(0,10);};
  juce::String error;
+ // Simulated stale wakes consume the original interval, even if the last ID matches.
+ {using C=sandbox::Clock;
+  const auto start=C::now();const auto end=start+C::duration(3);
+  auto t=start;std::uint32_t reply=4;bool shrinking=true;
+  auto pause=[&](std::uint32_t seen,C::duration left){
+   shrinking&=seen==reply&&left==end-t;++reply;t+=C::duration(1);return reply<=8;
+  };
+  if(sandbox::awaitReply(7,end,[&]{return reply;},[&]{return t;},pause)||!shrinking||t!=end)return fail(__LINE__);
+  t=start;reply=4;
+  if(!sandbox::awaitReply(6,end,[&]{return reply;},[&]{return t;},pause)||!shrinking)return fail(__LINE__);
+  sandbox::CallbackBudget expired(n,rate,start-std::chrono::seconds(1));
+  const auto limit=sandbox::callbackDeadline();
+  {sandbox::CallbackBudget inner(n,rate);if(sandbox::callbackDeadline()!=limit)return fail(__LINE__);}
+  if(sandbox::callbackDeadline()!=limit||limit>=start)return fail(__LINE__);
+ }
  // Audio round trip through the helper: default gain 0.25 (normalised) = x0.5.
  auto gain=SandboxedPlugin::create(TestSandboxEffect::description("gain"),rate,n,error);
  if(!gain||error.isNotEmpty())return fail(__LINE__);
@@ -63,6 +78,8 @@ inline bool testPluginSandbox(){
  {std::vector<double> times;bool dry=true;for(int i=0;i<5;++i){const auto t0=juce::Time::getMillisecondCounterHiRes();dry&=std::abs(processed(*hang,.4f)-.4f)<1e-6f;times.push_back(juce::Time::getMillisecondCounterHiRes()-t0);}
   testLogLine("  hung helper: block "+juce::String(blockMs,2)+" ms, waits "+juce::String(times[0],2)+" "+juce::String(times[1],2)+" "+juce::String(times[2],2)+" "+juce::String(times[3],2)+" "+juce::String(times[4],2)+" ms, late "+juce::String((int)hang->lateBlocks()));
   if(!dry||median(times)>blockMs*.8||hang->lateBlocks()!=5)return fail(__LINE__);}
+ // Four more blocks elapsed while the first request still owned both mailboxes.
+ if(hang->submittedForTest()!=1||hang->fallbackBlocks()!=5)return fail(__LINE__);
  // Shared budget: two hung effects in one audio callback still finish within the callback's 70% budget.
  {auto hang2=SandboxedPlugin::create(TestSandboxEffect::description("hang"),rate,n,error);if(!hang2)return fail(__LINE__);hang2->prepareToPlay(rate,n);
   juce::Thread::sleep(1100);                                                 // let the first helper finish its stalled block
@@ -71,6 +88,8 @@ inline bool testPluginSandbox(){
   testLogLine("  two hung helpers in one callback: "+juce::String(times[0],2)+" "+juce::String(times[1],2)+" "+juce::String(times[2],2)+" "+juce::String(times[3],2)+" "+juce::String(times[4],2)+" ms (budget "+juce::String(blockMs*.7,2)+" ms)");
   if(median(times)>blockMs*.8)return fail(__LINE__);
   if(std::abs(buffer.getSample(0,10)-.4f)>1e-6f)return fail(__LINE__);}
+ // The old response releases ownership without being mixed into a later block.
+ if(hang->submittedForTest()!=2)return fail(__LINE__);
  // Load failures are reported, not fatal.
  juce::PluginDescription missing;missing.name="Missing";missing.pluginFormatName="VST3";missing.fileOrIdentifier="/nonexistent/plugin.vst3";
  if(SandboxedPlugin::create(missing,rate,n,error)||error.isEmpty())return fail(__LINE__);

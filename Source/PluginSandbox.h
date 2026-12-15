@@ -45,10 +45,27 @@ static_assert(std::atomic<std::uint32_t>::is_always_lock_free,"shared counters m
 using Clock=std::chrono::steady_clock;
 inline Clock::time_point& callbackDeadline()noexcept{thread_local Clock::time_point t{};return t;}
 struct CallbackBudget {
- CallbackBudget(int frames,double rate)noexcept{if(frames>0&&rate>0)callbackDeadline()=Clock::now()+std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(.7*frames/rate));}
- ~CallbackBudget(){callbackDeadline()={};}
+ const Clock::time_point previous=callbackDeadline();
+ CallbackBudget(int frames,double rate,Clock::time_point start=Clock::now())noexcept{
+  if(frames<=0||rate<=0)return;
+  const auto end=start+std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(.7*frames/rate));
+  callbackDeadline()=previous==Clock::time_point{}?end:std::min(previous,end);
+ }
+ ~CallbackBudget(){callbackDeadline()=previous;}
  CallbackBudget(const CallbackBudget&)=delete;CallbackBudget& operator=(const CallbackBudget&)=delete;
 };
+
+// A wake is only a hint. Never accept a reply observed at or after the original limit.
+template<class Read,class Now,class Pause>
+inline bool awaitReply(std::uint32_t wanted,Clock::time_point end,Read read,Now now,Pause pause)noexcept{
+ for(;;){
+  const auto seen=read();
+  const auto t=now();
+  if(t>=end)return false;
+  if(seen==wanted)return true;
+  if(!pause(seen,end-t))return false;
+ }
+}
 
 // How long a sandboxed effect may wait for its helper on the calling thread.
 // RealTime (device callback, default): half the block, capped by CallbackBudget.
@@ -226,6 +243,7 @@ public:
  std::uint32_t lateBlocks()const noexcept{return late.load(std::memory_order_relaxed);}
  float lastWaitMs()const noexcept{return lastWait.load(std::memory_order_relaxed);}   // diagnostics: time the last block waited for the helper
  // Arrangement racks only: helper that ran out of time 8 times in a row on the render thread.
+ std::uint32_t submittedForTest()const noexcept{return sequence;} // process thread only
  void stallForTest()noexcept{stall=true;}
  bool showEditorWindow(){juce::XmlElement x("ShowEditor");auto r=call(x,3000);return r&&r->getBoolAttribute("ok");}
  bool remoteEditor()const noexcept{return editor;}
@@ -246,17 +264,26 @@ public:
  void processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer& midiIn)override{
   const int n=buffer.getNumSamples();
   if(n>maxFrames||buffer.getNumChannels()<2)return;                              // unusable block: dry
+  const auto entered=Clock::now();lastWait.store(0.f,std::memory_order_relaxed);
   const int historyStart=history.cursor;history.write(buffer,n);
-  auto fallback=[&]{fallbacks.fetch_add(1,std::memory_order_relaxed);history.readDelayed(buffer,n,historyStart,fallbackLatency());};
+  auto fallback=[&]{fallbacks.fetch_add(1,std::memory_order_relaxed);if(instrument)buffer.clear();else history.readDelayed(buffer,n,historyStart,fallbackLatency());};
   if(stopped()||!shared){fallback();return;}                                    // latency-preserving pass-through
   const auto policy=waitPolicy();
-  double budget=policy==WaitPolicy::Offline?2.0:(policy==WaitPolicy::ReadAhead?2.0:.5)*n/sampleRate;
-  if(const auto deadline=callbackDeadline();deadline!=Clock::time_point{}){
-   const double left=std::chrono::duration<double>(deadline-Clock::now()).count();
-   if(left<=0){late.fetch_add(1,std::memory_order_relaxed);fallback();return;}   // callback budget used up: pass through, don't wait
-   budget=std::min(budget,left);
-  }
-  std::uint32_t count=0;for(auto* p:proxies)if(p->dirty.exchange(false,std::memory_order_acq_rel)&&count<(std::uint32_t)mailbox){shared->paramIndex[count]=p->index;shared->paramValue[count]=p->current.load(std::memory_order_relaxed);++count;}
+  const double seconds=policy==WaitPolicy::Offline?2.0:(policy==WaitPolicy::ReadAhead?2.0:.5)*n/sampleRate;
+  auto end=entered+std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(seconds));
+  const auto limit=callbackDeadline();
+  if(limit!=Clock::time_point{})end=std::min(end,limit);
+  auto missed=[&]{
+   late.fetch_add(1,std::memory_order_relaxed);checkAlive();
+   if(policy==WaitPolicy::ReadAhead&&++lateRun>=stallAfterLateBlocks)stall=true;
+   fallback();
+  };
+  // The two parity slots share frames and the parameter mailbox. Timeout does
+  // not transfer ownership. Discard late audio only after the helper releases it.
+  auto response=[&]{return shared->response.load(std::memory_order_acquire);};
+  if(response()!=sequence){missed();return;}
+  if(Clock::now()>=end){late.fetch_add(1,std::memory_order_relaxed);fallback();return;}
+  std::uint32_t count=0;for(auto* p:proxies)if(count<(std::uint32_t)mailbox&&p->dirty.exchange(false,std::memory_order_acq_rel)){shared->paramIndex[count]=p->index;shared->paramValue[count]=p->current.load(std::memory_order_relaxed);++count;}
   shared->paramCount.store(count,std::memory_order_release);
   const std::uint32_t req=++sequence;auto& slot=shared->audio[req&1u];
   for(int c=0;c<2;++c)std::memcpy(slot[c],buffer.getReadPointer(c),sizeof(float)*(size_t)n);
@@ -264,12 +291,18 @@ public:
     auto& ev=shared->midi[req&1u][events++];ev.offset=meta.samplePosition;ev.size=(std::uint8_t)size;std::memcpy(ev.data,meta.data,(size_t)size);}
    shared->midiCount[req&1u]=events;}
   shared->frames.store(n,std::memory_order_relaxed);shared->request.store(req,std::memory_order_release);requestBell.ring(shared->request);
-  std::uint32_t got=shared->response.load(std::memory_order_acquire);const auto waitStart=Clock::now();
-  while(got!=req){if(!responseBell.waitChange(shared->response,got,budget)||crashed())break;got=shared->response.load(std::memory_order_acquire);}
+  const auto waitStart=Clock::now();
+  const bool replied=awaitReply(req,end,response,[]{return Clock::now();},
+   [&](std::uint32_t seen,Clock::duration left){
+    if(crashed())return false;
+    if(policy!=WaitPolicy::RealTime&&limit==Clock::time_point{})
+     return responseBell.waitChange(shared->response,seen,std::chrono::duration<double>(left).count(),false);
+    // No kernel sleep, scheduler yield or lock on the device thread.
+    for(int i=0;i<16&&response()==seen;++i)std::atomic_signal_fence(std::memory_order_acq_rel);
+    return true;
+   });
   lastWait.store(std::chrono::duration<float,std::milli>(Clock::now()-waitStart).count(),std::memory_order_relaxed);
-  if(got!=req){late.fetch_add(1,std::memory_order_relaxed);checkAlive();for(std::uint32_t i=0;i<count;++i)if(auto* p=proxies[shared->paramIndex[i]])p->dirty=true;   // late: keep dry, resend parameters
-   if(policy==WaitPolicy::ReadAhead&&++lateRun>=stallAfterLateBlocks)stall=true;
-   fallback();return;}
+  if(!replied){missed();return;}
   lateRun=0;
   for(int c=0;c<2;++c)std::memcpy(buffer.getWritePointer(c),slot[c],sizeof(float)*(size_t)n);
  }
