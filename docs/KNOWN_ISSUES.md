@@ -1,5 +1,7 @@
 # Corrective issue and feature register
 
+[PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — PH2-01 remains P0. Synthetic callbacks can exceed a period and helpers can fall back to dry output. The two rejected experiments do not establish a safe operating point.
+
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open. The earlier Ubuntu recording-length assertion remains unexplained. Preserve both WAV files and writer diagnostics on recurrence. The native migration prompt and large-device menus need operator testing.
 
 The table records the current review. The single list of what is still open is [OUTSTANDING.md](OUTSTANDING.md). Grouped rows cover inspected entry points. Individual control runtime coverage is incomplete.

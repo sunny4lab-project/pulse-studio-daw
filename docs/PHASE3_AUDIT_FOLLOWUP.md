@@ -1,5 +1,7 @@
 # Phase 3 corrective audit follow-up
 
+[PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — This earlier report describes the baseline. The newer performance report records the retained revisions and rejected experiments.
+
 **Phase 4 recommendation — NO-GO pending performance qualification.** Recording development has not started. This is a stricter recommendation than the earlier software-only GO at `913f9af`. The crash-safe workload still misses audio deadlines, and its late responses increased substantially. No physical driver, console, IEM or broadcast chain has been certified.
 
 ## Source and scope

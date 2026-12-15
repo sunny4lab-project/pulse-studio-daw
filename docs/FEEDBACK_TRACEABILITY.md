@@ -1,5 +1,7 @@
 # Feedback requirement traceability register
 
+[PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — PH2-01 and P3A-R09 are covered by testP3AHelperBudget, testPluginSandbox, testSandboxInstrument, the DSP cascade comparison and the paired runs. Functional coverage passes locally. Physical timing acceptance is pending.
+
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
 
 | Follow-up | Implementation | Regression coverage |

@@ -1,0 +1,563 @@
+RUN testStemSource
+PASS testStemSource
+RUN testOutputMixes
+broadcast limiter: 16.8 dB reduction reported, output after the broadcast master fader peaks at -13.29 dBFS
+PASS testOutputMixes
+RUN testBroadcastCopies
+PASS testBroadcastCopies
+RUN testOnlineUpdate
+online update: channels, checksum, tampering, missing package and live guard checked against a local feed
+PASS testOnlineUpdate
+RUN testProduction
+PASS testProduction
+RUN testProjectRecall
+PASS testProjectRecall
+RUN testDynamicMixer
+PASS testDynamicMixer
+RUN testDevicePolicy
+PASS testDevicePolicy
+RUN testAudioDeviceChannels
+device channels: helpers: physical map, channel lists, validation, stereo-partner note
+device channels: Full duplex: Test Separate Endpoints in 'Stage Box' 1-2, out 'Stage Box' 1-2
+device channels: Playback only: Test Separate Endpoints in '' none, out 'Stage Box' 1-8
+device channels: Recording only: Test Separate Endpoints in 'Stage Box' 1-8, out '' none
+device channels: Recording only: Test Separate Endpoints in 'Stage Box' 6, out 'Stage Box' none
+device channels: Playback only: Test Separate Endpoints in '' none, out 'Stage Box' 7
+device channels: Full duplex: Test Separate Endpoints in 'Stage Box' 2, 4, 7, out 'Stage Box' 3-4, 7-8
+device channels: Full duplex: Test Separate Endpoints in 'Mic Box' 1, 3, out 'Speaker Box' 1-2, 5-6
+device channels: Recording only: Test Separate Endpoints in 'Mic Box' 1-4, out '' none
+device channels: Playback only: Test Separate Endpoints in '' none, out 'Speaker Box' 5-6
+device channels: Playback only: Test ASIO-style Driver in 'Driver A' none, out 'Driver A' 1-2
+device channels: Recording only: Test ASIO-style Driver in 'Driver A' 9-10, out 'Driver A' none
+device channels: Full duplex: Test ASIO-style Driver in '' 1, 4, 16, out 'Driver A' 3-4, 15-16
+device channels: application checks: only empty selections are refused; zero inputs, zero outputs and one output are accepted
+device channels: driver limitations: clamped outputs reported; refusal reported verbatim and previous selection reopened with LIVE off
+device channels: routing: Main/AUX pairs and strip inputs keep their physical channels through 5 reconfigurations; disabled channels are silent, never re-pointed; LIVE and arming stay off
+device channels: preferences: per-device channels, rate and buffer restored after switching devices and after restart
+device channels: UI: backend limits explained, zero-channel sides, Channels... picker within one ASIO-style driver, Hardware channel assignment names and counts
+PASS testAudioDeviceChannels
+RUN testChannelCountMatrix
+channel counts: labels Input channels / Output channels; both lists start at 0; lists follow the interface (8/8, 4/0, 16/16), remembered per device
+channel counts: Test Separate Endpoints 'Stage Box' 0 in / 2 out: Playback only, Main stereo
+channel counts: Test Separate Endpoints 'Stage Box' 2 in / 0 out: Recording only, Main internal only, no physical output (silent), Main meter 0.177
+channel counts: Test Separate Endpoints 'Stage Box' 1 in / 0 out: Recording only, Main internal only, no physical output (silent), Main meter 0.177
+channel counts: Test Separate Endpoints 'Stage Box' 0 in / 1 out: Playback only, Main mono fold (partner channel disabled)
+channel counts: Test Separate Endpoints 'Stage Box' 2 in / 2 out: Full duplex, Main stereo, Main meter 0.177
+channel counts: Test Separate Endpoints 'Stage Box' 1 in / 1 out: Full duplex, Main mono fold (partner channel disabled), Main meter 0.177
+channel counts: Test Separate Endpoints 'Stage Box' 3 in / 5 out: Full duplex, Main stereo, Main meter 0.177
+channel counts: Test Separate Endpoints 'Stage Box' 8 in / 8 out: Full duplex, Main stereo, Main meter 0.177
+channel counts: Test ASIO-style Driver 'Driver A' 0 in / 2 out: Playback only, Main stereo
+channel counts: Test ASIO-style Driver 'Driver A' 2 in / 0 out: Recording only, Main internal only, no physical output (silent), Main meter 0.177
+channel counts: Test ASIO-style Driver 'Driver A' 1 in / 0 out: Recording only, Main internal only, no physical output (silent), Main meter 0.177
+channel counts: Test ASIO-style Driver 'Driver A' 0 in / 1 out: Playback only, Main mono fold (partner channel disabled)
+channel counts: Test ASIO-style Driver 'Driver A' 2 in / 2 out: Full duplex, Main stereo, Main meter 0.177
+channel counts: Test ASIO-style Driver 'Driver A' 16 in / 16 out: Full duplex, Main stereo, Main meter 0.177
+channel counts: Test ASIO-style Driver 'Focusrite-like' 2 in / 2 out: Full duplex, Main stereo, Main meter 0.177
+channel counts: Test ASIO-style Driver 'Focusrite-like' 0 in / 2 out: Playback only, Main stereo
+channel counts: recording-only setup: Main and Broadcast Master mixed and metered internally with 0 outputs; independent Main/Broadcast; conflict protection unchanged
+channel counts: driver kept 8 outputs open for a 2-output request: reported; outputs 3-8 silent, only Main 1/2 plays, and only with LIVE on
+channel counts: 1-output interface: Main assigned to Out 1/2, plays as a mono fold on output 1
+channel counts: probe guard: a driver call past its time limit is reported as HUNG and skipped
+PASS testChannelCountMatrix
+RUN testOutputAssignment
+output assignment: Main on No output: mixed and metered internally, all 8 physical outputs silent; back on 1/2 it plays
+output assignment: 2x2 driver: Main on No output, Broadcast Master plays on Out 1/2, Main still metered; Main refused on 1/2 naming Broadcast Master
+output assignment: refusals name the holder (AUX 2, Broadcast Master, Main, Control Room speaker A), the device limit and the routing lock
+output assignment: pair labels: 3 outputs -> 'Out 1 / Out 2', 'Out 3 (mono)'; routing snapshot keeps Main on No output
+PASS testOutputAssignment
+RUN testIndependentMixers
+independent mixers: Console 16: 16 Main channels, 16 Auto Sync counterparts unmuted at -12 dB on their own inputs; Main-only, Broadcast-only, simultaneous and No output/No output all correct (simulated)
+independent mixers: Console 32: 32 Main channels, 32 Auto Sync counterparts unmuted at -12 dB on their own inputs; Main-only, Broadcast-only, simultaneous and No output/No output all correct (simulated)
+independent mixers: Console 48: 48 Main channels, 48 Auto Sync counterparts unmuted at -12 dB on their own inputs; Main-only, Broadcast-only, simultaneous and No output/No output all correct (simulated)
+independent mixers: Console 64: 64 Main channels, 64 Auto Sync counterparts unmuted at -12 dB on their own inputs; Main-only, Broadcast-only, simultaneous and No output/No output all correct (simulated)
+independent mixers: WING-like ASIO: 48 Main channels, 48 Auto Sync counterparts unmuted at -12 dB on their own inputs; Main-only, Broadcast-only, simultaneous and No output/No output all correct (simulated)
+independent mixers: isolation: 160 blocks of Main changes (fader, mute, pan, EQ, solo, bus, trim, Main Master fader/mute/limiter): Broadcast output samples bit-identical
+independent mixers: isolation: 160 blocks of Broadcast changes (fader, mute, pan, solo, source, bus, Broadcast Master fader/mute): Main output samples bit-identical
+independent mixers: master mutes independent; Broadcast Master pair conflicts refused with the holder named; a missing pair is reported as unavailable and kept
+independent mixers: mono/stereo counterparts keep their width; adding and deleting Broadcast channels leaves Main unchanged; no duplicates
+independent mixers: reconnect keeps the explicit assignments and resumes them; a new engine on a 64-output console writes only Main
+independent mixers: legacy project: AUX 1 on Out 3/4 at -6 dB became the Broadcast Master (same pair and level), unused AUX 2 default released, AUX 3 with sends kept, 2 notes; new layout round trip exact; Main/Broadcast collision dropped with a note; routing snapshot v1 migrates to v2
+PASS testIndependentMixers
+RUN testPhase1Isolation
+audit isolation: 208 blocks of Main changes (26 kinds incl. Main plug-ins, bus / master racks, FX and AUX sends, DCA, AI gain, Main output) + a Main channel added live: Broadcast Master and copy samples bit-identical; Main PDC change refused while a Broadcast copy is on air; a Main alignment fault silences Main only
+audit isolation: 208 blocks of Broadcast changes (26 kinds incl. own sources, Program Master EQ / dynamics / ceiling / input gain, A/V delay, Quality mode with latency plug-ins on track / bus / master racks, Broadcast-only channel added and removed live, Broadcast Master output moves, copies): Main and AUX samples bit-identical
+PASS testPhase1Isolation
+RUN testPhase1BroadcastPath
+audit broadcast path: 48 x 48 ASIO-style, channel added then patched to input 5: Main and Broadcast both carry it with no arming / feed / AUX 1; Main muted or No output leaves Broadcast samples identical; status matches samples (muted, unavailable)
+PASS testPhase1BroadcastPath
+RUN testPhase1Transients
+audit transients: Broadcast Master assigned live, first 4 samples at 1.4% of the already-assigned programme
+audit transients: Broadcast copy assigned live, first 4 samples at 1.6% of the already-assigned copy
+PASS testPhase1Transients
+RUN testPhase1RealtimeSafety
+audit realtime: 0 audio-thread allocations/frees in 64 steady blocks; 0 during 121 blocks with 6 live Main channel add/remove and Broadcast channel add/remove cycles from another thread; Main bit-identical
+PASS testPhase1RealtimeSafety
+RUN testPhase1Latency
+audit latency (simulated, samples after the impulse at 40): Main 40 / 40, Control Room (Main) 40 / 40, Broadcast 556 low latency / 3084 with 2528 samples of Broadcast plug-in latency
+PASS testPhase1Latency
+RUN testPhase1StructuralStall
+audit P1-AUD-06 stall (audio started, 400 ms hand-off path): callback stuck 700 ms; addChannel applied after 700.688 ms, channel list inside the stuck callback 6 -> 6; removeChannel applied after 763.143 ms, 7 -> 7; edits overlapping a callback: 0
+audit P1-AUD-06 stall (device reported stopped, last callback still running): callback stuck 700 ms; addChannel applied after 700.003 ms, channel list inside the stuck callback 6 -> 6; removeChannel applied after 702.63 ms, 7 -> 7; edits overlapping a callback: 0
+PASS testPhase1StructuralStall
+RUN testPhase1StructuralRecovery
+audit P1-AUD-06 give-up: callback stuck 2400 ms; addChannel refused after 2000.48 ms ("The audio driver is not responding (the audio callback has been busy for over 2 seconds). Nothing was changed; try again when audio is running normally."); removeChannel refused, counterpart kept; reorderInsert refused, rack back in path
+audit P1-AUD-06 gate: callback during an edit -> silent block, 0 allocations, gate left with the editor, next blocks Main and Broadcast audible
+audit P1-AUD-06 recovery: 12 driver stops resumed at 380..875 ms during Main add/delete; 12/12 applied, 6/6 Auto Sync counterparts unmuted at -12 dB, 12 Broadcast-only channels, edits overlapping a callback: 0, gated blocks 1, audio-thread allocations 0, Main audible, Broadcast audible, callback never restarted
+PASS testPhase1StructuralRecovery
+RUN testPhase2MainLatency
+phase2 latency (simulated) at 16 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 32 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 64 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 128 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 256 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+phase2 latency (simulated) at 512 samples: Main 0, monitor 0, Broadcast 516 (reported 516)
+PASS testPhase2MainLatency
+RUN testPhase2MonitorLatency
+phase2 monitor (simulated): monitor 0 samples with Main delayed 1024; 0 samples with 2528 samples of Broadcast effects
+PASS testPhase2MonitorLatency
+RUN testPhase2Isolation
+PASS testPhase2Isolation
+RUN testPhase2PdcIsolation
+PASS testPhase2PdcIsolation
+RUN testPhase2SmallBuffers
+phase2 small buffers (simulated): 256 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 128 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 64 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 32 vs 512 samples, largest difference 0.00000000
+phase2 small buffers (simulated): 16 vs 512 samples, largest difference 0.00000000
+PASS testPhase2SmallBuffers
+RUN testPhase2CallbackDeadline
+PASS testPhase2CallbackDeadline
+RUN testPhase2AllocationSafety
+PASS testPhase2AllocationSafety
+RUN testPhase2Workload
+phase2 workload (simulated, unpaced VM): 64 ch @32, Main + Broadcast + 4 monitor mixes + AI: mean 15.4% p99 46.0% p99.9 137.1% max 336.8%, misses 5 (cpu 5, preempted 0), allocating blocks 0
+phase2 workload (simulated, unpaced VM): 128 ch @32, Main + Broadcast + 4 monitor mixes: mean 25.4% p99 48.2% p99.9 64.9% max 68.2%, misses 0 (cpu 0, preempted 0), allocating blocks 0
+PASS testPhase2Workload
+RUN testPhase2ChannelEdits
+PASS testPhase2ChannelEdits
+RUN testPhase2DeviceRecovery
+PASS testPhase2DeviceRecovery
+RUN testPhase2LatencyReport
+phase2 round trip (simulated 300-sample loopback): Measured round trip: 300 samples (6.25 ms), confidence 20.3.
+PASS testPhase2LatencyReport
+RUN testPhase2MonitorPanel
+PASS testPhase2MonitorPanel
+RUN testBroadcastInventory
+broadcast inventory: 16 Main channels: 16 Broadcast channels, repeated sync/import created 0
+broadcast inventory: 32 Main channels: 32 Broadcast channels, repeated sync/import created 0
+broadcast inventory: 64 Main channels: 64 Broadcast channels, repeated sync/import created 0
+broadcast inventory: live edits during processing: 21 structural edits over 1500 blocks; Main and Broadcast outputs sample-identical to the reference (768000 samples each); block p50 116.1 us, p99 233.5 us, max 2145.3 us, budget 5333.33 us
+broadcast inventory: audible Broadcast channel removed live: peak before 0.087, largest sample step 0.0353, peak at the end 0.00000
+broadcast inventory: CPU per 256-sample block, 64 Main channels: Main only p50 156.4 us / p99 574.4 us; with 64 Broadcast counterparts (armed, on air) + 32 Broadcast-only p50 311.7 us / p99 2352.0 us (budget 5333 us)
+broadcast inventory: memory: BroadcastChannel 144 bytes, Channel 1568 bytes; Broadcast-only pool reserves 256 slots of pointers, channels are allocated on demand
+PASS testBroadcastInventory
+RUN testUniversalRouting
+universal routing (simulated): kinds (virtual / network / physical) and stereo, nonconsecutive and mono targets
+universal routing (simulated): 1, 2, 4, 8, 16, 32, 64, 128 and 256 channels, separate and single-driver backends: full duplex, input-only and output-only
+universal routing (simulated): Main on Out 3 + 10 (nonconsecutive) equals Out 3/4 sample for sample; true mono on Out 5 is (L+R)/2 exactly; AUX 2 alone on Out 6
+universal routing (simulated): Main on Out 3 + 6 refuses Out 3/4, Out 5/6 and mono Out 6 for others; reversed and in-between targets accepted; missing channels refused
+universal routing (simulated): 16 custom output targets: identical targets share a slot, unreferenced slots are reused, exhaustion is explained
+universal routing (simulated): custom targets saved and recalled; on a 4-output device Main on Out 12 + 15 stays mixed internally, silent and reported
+universal routing (simulated): aliases replace driver names in every channel list, persist per device, and can be cleared; device kind can be overridden
+universal routing (simulated): loopbacks from Out 10 (custom target) back to a channel feeding Main are refused
+universal routing (simulated): one Device selector (no disabled input box) on single-driver backends with a [NETWORK] tag; aliases and device type in Channels...; custom output picker refuses Out 4 (AUX 1), accepts disabled Out 13 with a note, and sets Main to mono Out 7
+universal routing (simulated): callback incl. test-driver packing, 32 strips, 256 samples: 2x2 120.8 us, 256x256 815.9 us (deadline 5333 us)
+PASS testUniversalRouting
+RUN testHardwareAssignment
+device channels: Hardware channel assignment lists enabled inputs without mixer channels, assignments, and strips on disabled inputs
+PASS testHardwareAssignment
+RUN testConsolidated
+PASS testConsolidated
+RUN testLiveAutomationEdit
+live automation glide: before 0.5000 first 0.5000 largest step 0.0008 end 0.12500
+plugin glide: 0.1250 0.0583 0.0083 param 0.0333
+live automation stress: 2000 edits during 12345 render blocks
+PASS testLiveAutomationEdit
+RUN testSendCompensation
+compensated bus sends: 20:0.2121 140:0.2121
+low-latency bus sends: 0:0.2121 120:0.2121
+compensated track sends: 4864:0.2500 4984:0.2500
+low-latency track sends: 4800:0.2500 4920:0.2500
+PASS testSendCompensation
+RUN testTrackUpgrade
+PASS testTrackUpgrade
+RUN testTimeline
+PASS testTimeline
+RUN testMusic
+PASS testMusic
+RUN testProductionUpgrade
+PASS testProductionUpgrade
+RUN testMidiLatency
+midi latency: median 3.54 ms, jitter 0.89 ms with a 3 ms simulated cable
+PASS testMidiLatency
+RUN testArrangementControls
+PASS testArrangementControls
+RUN testMixerControls
+mixer controls: base output 0.1414
+PASS testMixerControls
+RUN testAiAutoMix
+ai mix: impulse at sample 17 with and without an AI offset (no added latency)
+ai mix: broadcast keys -7.27 dB after 30 s (Instrument 18.7 dB above its profile target (voice leading)), FOH untouched
+ai mix: channel +6 dB on a bus at +6 dB applied as 6.00 dB in total
+ai mix: host tick 17.1 us for 11 channels x 2 mixers + 2 x 10 buses
+PASS testAiAutoMix
+RUN testProMix
+promix: Broadcast keys offset -1.27 dB within the 2 dB limit, fastest step 0.50 dB/s (limit 0.5)
+promix: quality 64 (clarity 0.61) with the vocal ahead, 40 (clarity 0.33) with the keys on top (synthetic sines)
+promix: tick 42.1 us mean, 234.5 us max for 11 Main + 11 Broadcast channels (message thread)
+PASS testProMix
+RUN testPluginScanning
+plugin scan: 2 found, 2 skipped, failures: /tmp/pulse-scan-library/Bad Crash.pulse-crash | Plugin failed, crashed, or returned no supported types ; /tmp/pulse-scan-library/Bad Hang.pulse-hang | Timed out
+PASS testPluginScanning
+RUN testPluginScanHelper
+scan helper crash: ended yes after 10 ms, exit code 134
+PASS testPluginScanHelper
+RUN testWorkspaceNavigation
+PASS testWorkspaceNavigation
+RUN testPhase3ChannelLayout
+phase 3 layout: default mono + stereo lists, hidden sources, current custom / disabled kept, names, persistence, settings search
+PASS testPhase3ChannelLayout
+RUN testPhase3DeviceMatrix
+phase 3 device matrix (simulated): 2, 4, 8, 16, 32, 48, 64, 128, 256 channels on separate and single-driver backends; layout per device kept across reconnection; input-only, output-only; 2 ch list 0.02 ms, 256 ch list 0.20 ms
+PASS testPhase3DeviceMatrix
+RUN testPhase3StripRouting
+phase 3 strip routing (simulated): mono / stereo from one list, refusal keeps both sides, custom pair kept as Current, input patch Source list, no device restart
+PASS testPhase3StripRouting
+RUN testPhase3Outputs
+phase 3 outputs (simulated): stereo and mono output lists, hidden current kept, Main mono out 6 = (L+R)/2 only there, Broadcast conflict refused, Main / Broadcast No output internal
+PASS testPhase3Outputs
+RUN testPhase3BusDefaults
+phase 3 buses: all buses to their Master by default, simple bus view, advanced on demand or when in use, legacy project buses on Main
+PASS testPhase3BusDefaults
+RUN testPhase3Settings
+phase 3 UI cost: 0.03 ms per category switch (130 switches), resident memory 37516 -> 37516 kB; timer tick Mixer 0.007 ms, Input Configuration 0.004 ms, Performance 0.005 ms
+phase 3 settings window: 13 categories at 864 / 1360 / 1700, search, Esc and Ctrl+, , rail entry, close, strip shortcut, project save / recall and legacy load keep routes, no device restart
+PASS testPhase3Settings
+RUN testP3ASourceIds
+p3a source ids: hardware 0..4095, instruments 4096..4111, Broadcast shared -2, none -1; text hw:N / inst:K:L|R / main / none; legacy 256..271 -> instrument; presets v2 (legacy-safe) or v2t
+PASS testP3ASourceIds
+RUN testP3ALargeDeviceInstruments
+p3a large devices (simulated): 300 and 1100 inputs with an instrument loaded; hardware 257/258 and instrument 1 stay separate; lists unique; input 1025 isolated from instrument 1
+PASS testP3ALargeDeviceInstruments
+RUN testP3AInstrumentBroadcast
+p3a instrument -> Broadcast (simulated): Broadcast-only channel on instrument 3 reaches Broadcast Out 3/4 only; Main independent (mute, Broadcast mute); unload keeps the id, reload plays; no feedback path
+PASS testP3AInstrumentBroadcast
+RUN testP3ADeviceChanges
+p3a device changes (simulated): 32 -> 2 -> 300 -> 32 inputs, close / reopen, driver-disabled input: hardware, instrument and key ids unchanged; missing input silent and shown as not on this device
+PASS testP3ADeviceChanges
+RUN testP3AStageProfile
+p3a stage profile (16 ch, 128 smp, 1 insert, Broadcast mix, 2 IEM): mean us prelude 0.2, channels 68.6, mix 62.5, monitors 0.5, outputs 0.1; callback mean 4.97% with profile, 4.92% without
+PASS testP3AStageProfile
+RUN testP3APluginLatency
+p3a plug-in latency: assessed before publishing (64 samples); Compensated Main rack -> published bypassed, Main latency unchanged until accepted; Low latency / Broadcast / non-hold loads unchanged; last reported latency persisted per plug-in, rate and block
+PASS testP3APluginLatency
+RUN testP3AHelperBudget
+p3a helper budget: 70% with no other work, 90% of the block minus the callback's own recent peak otherwise, never below 40%; nested budgets only shorten
+PASS testP3AHelperBudget
+RUN testP3AProjectSourceIds
+p3a project source ids: Main inputs, Broadcast inputs (counterpart, Main shared, Broadcast-only) and sidechain keys saved as typed ids + legacy integers; recalled exactly; integer-only legacy file loads instruments as instruments
+PASS testP3AProjectSourceIds
+RUN testP3ASettingsWindow
+p3a settings window: detached, resizable (min 720x460), modeless; main window switched workspace meanwhile; 13 categories; dock and close; 241 audio blocks processed during the session, 0 gated, 0 device stops, worst block 259 us
+PASS testP3ASettingsWindow
+RUN testRecordingRoundTrip
+recorded: dropped 0 frames 51200 active 1 multitrack missed 0
+recording round trip: 51200 frames x 2 takes + 4-channel raw file, bit-exact at 24-bit after save and reopen
+PASS testRecordingRoundTrip
+RUN testScenePersistence
+PASS testScenePersistence
+RUN testSessionMarkers
+PASS testSessionMarkers
+RUN testCueLaunch
+cue jump at 3.9961 s: landed 20.000000 s, audio resumed after 1 block(s)
+PASS testCueLaunch
+RUN testTempoTransitions
+tempo map click: peak at 4.5 s 0.000000, at 5.0 s 0.022148
+PASS testTempoTransitions
+RUN testTempoBroadcastAutomation
+PASS testTempoBroadcastAutomation
+RUN testBroadcastAutomation
+PASS testBroadcastAutomation
+RUN testBroadcastCompressor
+broadcast compressor: low band 18.2 dB, glue 3.5 dB reduction reported
+PASS testBroadcastCompressor
+RUN testBroadcastProgramEngine
+broadcast control room: 64 monitor settings, all transmitted and FOH outputs bit-identical
+broadcast control room: PFL 0.200, AFL 0.050, programme 0.050
+broadcast program master: ceiling -1.0 dBTP, +12 dB input, sample peak -1.25 dBFS
+broadcast program master: ceiling -3.0 dBTP, +12 dB input, sample peak -3.25 dBFS
+broadcast callback, 256 samples, 1 channel, 3 destinations: monitoring off 107.6 us, monitor + AFL cue 109.6 us per block (5333 us deadline)
+PASS testBroadcastProgramEngine
+RUN testControlRoom
+control room: 384 settings (6 sources, speakers A/B/C/off, headphones, 5 cue targets PFL/AFL, dim depth, mono, mute, presets, reference, solo clear): Main, Broadcast 1-3 and the recorded programme bit-identical; arming and LIVE unchanged
+control room PFL: audible 0.064, muted 0.064, fader -inf 0.064, no broadcast feed 0.064, unrouted 0.064 (broadcast cue 0.064), trimmed input 0.283; muted Main bus 0.064, muted Broadcast bus 0.064; Main, Broadcast 1-3 and recorded programme bit-identical; inserts 153 blocks in both engines
+control room PFL cost, 256 samples, muted channel: no cue 28.5 us, PFL fallback 36.0 us per block (5333 us deadline); missed deadlines 0 in 6300 blocks
+control room: Main post 0.100, Main pre 0.200
+control room: Main channel PFL 0.200 AFL 0.050 (fader 0.25); Main bus PFL 0.200 AFL 0.100 (fader 0.5)
+control room correlation: anti-phase return -1.00, mono -60.0 dB
+control room project recall: pairs, speakers, headphones, reference, presets restored; colliding pairs dropped; safe startup (no cue, no mute carried, level <= reference, disarmed)
+control room cost, 256 samples: off 105.0 us, speakers + headphones + AFL cue + correlation 110.2 us per block (5333 us deadline)
+PASS testControlRoom
+RUN testRoutingGraph
+PASS testRoutingGraph
+RUN testBusRouting
+PASS testBusRouting
+RUN testRoutingSends
+PASS testRoutingSends
+RUN testRoutingSidechain
+PASS testRoutingSidechain
+RUN testRoutingLatency
+PASS testRoutingLatency
+RUN testRoutingFeedback
+PASS testRoutingFeedback
+RUN testRoutingIsolation
+PASS testRoutingIsolation
+RUN testRoutingPresets
+PASS testRoutingPresets
+RUN testRoutingRecall
+PASS testRoutingRecall
+RUN testBroadcastPdc
+low latency arrivals: foh 556 main 40 trackA 556 trackB 556
+broadcast pdc: base 556 smp, compensated 720 smp, alignment 164 smp = 3.417 ms, processing 680 smp
+PASS testBroadcastPdc
+RUN testPdcIsolation
+pdc cpu: callback 117.1 us/block without Broadcast PDC, 151.8 us/block with Broadcast Compensated (3 delay effects, 310 smp alignment); block budget 5333.33 us
+PASS testPdcIsolation
+RUN testPdcSendsSidechain
+pdc sends (post-fader): Main 104, AUX 104 smp
+pdc sends (pre-fader): Main 104, AUX 104 smp
+PASS testPdcSendsSidechain
+RUN testPdcCrashSafe
+pdc crash-safe: before crash 104, after 104 smp (243 fallback blocks)
+PASS testPdcCrashSafe
+RUN testHardwareInsert
+hardware insert: measured 300 smp (6.250 ms), confidence 20.3, return -0.0 dB
+PASS testHardwareInsert
+RUN testBroadcastAvSync
+a/v sync: video 100.00 ms, audio path 14.083 ms, A/V delay 4124 smp, residual 0 smp
+PASS testBroadcastAvSync
+RUN testEditStretch
+stretch 150 % pitch 0.0 st: length 144000 (expect 144000), 440.00 / 440.00 Hz (expect 440.00), level -0.00 dB, image 6.02 dB (expect 6.02), residual -59.0 dB
+stretch 75 % pitch 0.0 st: length 72000 (expect 72000), 440.00 / 440.00 Hz (expect 440.00), level -0.00 dB, image 6.02 dB (expect 6.02), residual -59.0 dB
+stretch 100 % pitch 3.0 st: length 96000 (expect 96000), 523.25 / 523.25 Hz (expect 523.25), level 0.00 dB, image 6.02 dB (expect 6.02), residual -49.8 dB
+stretch 125 % pitch -5.0 st: length 120000 (expect 120000), 329.63 / 329.63 Hz (expect 329.63), level -0.00 dB, image 6.02 dB (expect 6.02), residual -50.9 dB
+stretch 200 % pitch 7.0 st: length 192000 (expect 192000), 659.26 / 659.26 Hz (expect 659.26), level 0.00 dB, image 6.02 dB (expect 6.02), residual -47.6 dB
+warp markers: 8 of 8 hits, worst placement 1 frames; found 14400 43200 67200 86400 108001 132000 156000 180000
+tempo sync 120 -> 100/140 BPM: 16 warp markers, length 394971, worst beat placement 1 frames; found 0 28801 57600 86400 115201 144000 172800 201600 230400 250971 271543 292114 312686 333257 353829 374401 ; expected 0 28800 57600 86400 115200 144000 172800 201600 230400 250971 271542 292114 312685 333257 353828 374400
+PASS testEditStretch
+RUN testEditTransients
+transients: 10 of 10, worst error 1 frames; found 4000 17000 29500 44100 52001 71000 90001 101234 130000 151111
+quantise 1/16 at 120 BPM: worst 0 frames after, up to 1000 before
+PASS testEditTransients
+RUN testEditClipOps
+automatic crossfade: level deviation over the overlap 0.15 dB
+normalise: clip gain 3.5650, peak -1.000 dBFS
+PASS testEditClipOps
+RUN testEditTakes
+comp: 700.0 / 300.0 / 700.0 / 500.0 Hz (expect 700 / 300 / 700 / 500)
+comp seams: largest sample step 0.0443 (tone slope limit 0.0586)
+PASS testEditTakes
+RUN testEditSpectral
+spectral reconstruction error -136.5 dBFS
+spectral cut: 3 kHz -40.0 dB inside, -0.00 dB outside; 500 Hz -0.00 dB
+noise reduction (profiled profile, 20 dB): noise -19.4 dB, tone -0.21 dB
+noise reduction (automatic profile, 20 dB): noise -19.0 dB, tone -0.22 dB
+PASS testEditSpectral
+RUN testEditAudioToMidi
+audio to MIDI (melody): 69@1.003+0.501 72@1.514+0.490 76@2.014+0.505 67@3.002+0.612
+PASS testEditAudioToMidi
+RUN testEditWaveform
+waveform columns (forward): worst difference to the rendered audio 0.0000
+waveform columns (forward, envelope): worst difference to the rendered audio 0.0028
+waveform columns (reversed): worst difference to the rendered audio 0.0000
+waveform columns (reversed, envelope): worst difference to the rendered audio 0.0028
+editor waveform pixels: 2174 near the clip start, 0 near the end (reversed clip, loud start)
+Audio edit menu: Reverse | Normalise to -1 dBFS | Remove silence... | Clip gain envelope | Add gain point at playhead... | Clear gain envelope | Fades and crossfades | Linear | Equal power | S-curve | Crossfade with next clip (100 ms) | Automatic crossfades on this track | Time & pitch... | Sync to project tempo... | Detect transients | Split at transients | Quantise transients to 1/16 | *Remove processing (back to original) | Noise reduction... | Spectral edit (cut a band)... | Add recording as take... | Cycle recording to takes... | *Comp: use take for range... | Audio to MIDI (melody) | Audio to MIDI (drums)
+waveform: peak cache of 10 min 122.8 ms, 2000 columns 0.10 ms, cache 878 KB
+PASS testEditWaveform
+RUN testEditPlaybackSync
+playback sync: synced clip vs grid reference, 12 beats, worst 48 frames (1.00 ms)
+PASS testEditPlaybackSync
+RUN testEditRecall
+recall: arrangement identical, renders re-created, max sample difference 0.000000000
+recall with a missing original: Missing original audio: missing.wav
+PASS testEditRecall
+RUN testEditUndo
+undo test: 15 edits: Reverse, Clip gain point, Fade curve, Automatic crossfades on, Crossfade with next clip, Detect transients, Time & pitch, Normalise, Noise reduction, Spectral edit, Remove processing, Split at transients, Audio to MIDI (melody), Add take, Remove silence
+history limits: 4 entries, 32264 KB (limit 100 entries / 32 MB)
+PASS testEditUndo
+RUN testEditPerformance
+render 60 s stereo (stretch 110 %, +2 st): 6.86 s wall, 6.90 s CPU = 8.7x realtime; RSS 52 -> 52 MB, highest during render +95 MB
+repeat renders: RSS 52 -> 96 -> 96 MB
+playback (read-ahead) 8 tracks: 38.0 us/block plain, 104.2 us/block with reverse + envelopes + crossfades; block 10667 us
+PASS testEditPerformance
+RUN testEditIsolation
+isolation: 11735 running-engine blocks while rendering, outputs (Main, Broadcast, Control Room) bit-identical; result:
+job courtesy while live: 10 pauses in 41.2 ms of 20 ms work
+PASS testEditIsolation
+RUN testMidiPianoRoll
+piano roll: click / drag / resize / band / keys / lanes / triplet / scale lock / zoom verified, 9 notes
+PASS testMidiPianoRoll
+RUN testMidiQuantize
+quantize: straight, triplet, swing, groove, strength, window, ends, tempo map and non-destructive playback verified
+PASS testMidiQuantize
+RUN testMidiChordsScales
+voice leading: largest move 2 semitones
+chords and scales: 13 scales, chords, inversions, diatonic chords, progression, transpose, octave, humanize verified
+PASS testMidiChordsScales
+RUN testMidiEffects
+effects: realtime blocks match offline (28 notes), flush leaves none sounding
+PASS testMidiEffects
+RUN testMidiEffectsLive
+live effects: transpose, chord, arpeggiator on the transport grid, chain change, stop, bypass, panic, preview verified
+PASS testMidiEffectsLive
+RUN testStepSequencer
+pattern: 8 kicks, 4 snares, 10 of 16 hats at 50 %
+step sequencer: lanes, accents, probability, variation, tempo map, Arrangement playback verified
+PASS testStepSequencer
+RUN testMidiControllers
+controllers: lanes, ramps, sustain, pitch bend, pressure, automation to CC, channel playback and reset verified
+PASS testMidiControllers
+RUN testMidiRouting
+routing: output channel, MPE allocation and configuration, layers, per-channel tracking verified
+PASS testMidiRouting
+RUN testMidiRecording
+cycle playback: 3 wraps, max position 1.4987 s, 2 recorded passes, note 72 played 3 times
+recording: cycle passes, channels, overdub / replace / takes, take choice with undo, engine cycle verified
+PASS testMidiRecording
+RUN testMidiFileIO
+MIDI files: notes, channels, CC / bend / pressure, tempo and meter map round trip; import / export commands verified
+PASS testMidiFileIO
+RUN testMidiUndo
+undo: 9 MIDI commands undone and redone in order with labels; refused while LIVE
+PASS testMidiUndo
+RUN testMidiRecall
+midi recall: every Phase 8 field identical, playback max difference 0.000000000
+malformed MIDI data: Invalid MIDI effect.
+PASS testMidiRecall
+RUN testMidiStuckNotes
+stuck notes: overlaps, channels, jumps, stop, re-apply, chain + panic, random chain input: no note left on
+PASS testMidiStuckNotes
+RUN testMidiIsolation
+MIDI isolation: 400 running-engine blocks with live effects, audition, panic, edits refused (0): Main, Broadcast, Control Room bit-identical; synth heard 11 notes
+PASS testMidiIsolation
+RUN testMidiPerformance
+MIDI effect chain: 0.06 us per 256-sample block with 16 held keys (6827 events)
+playback pipeline: 20000 notes in 5.0 ms, 20000 out
+instrument slot: 0.75 us per block with 50000 notes
+PASS testMidiPerformance
+RUN testNativePlayback
+Native Acoustic Piano: peak -7.8 dBFS, rms -23.9 dBFS, silent 5.87 s after release
+Native Electric Piano: peak -7.4 dBFS, rms -17.9 dBFS, silent 6.08 s after release
+Native Tonewheel Organ: peak -4.9 dBFS, rms -16.4 dBFS, silent 6.21 s after release
+Native Poly Synth: peak -9.9 dBFS, rms -21.7 dBFS, silent 5.82 s after release
+Native Bass Synth: peak -24.4 dBFS, rms -27.9 dBFS, silent 3.14 s after release
+Native Drum Sampler: peak -1.8 dBFS, rms -18.1 dBFS, silent 5.63 s after release
+Native Multisample Player: peak -3.5 dBFS, rms -19.2 dBFS, silent 6.11 s after release
+Native Strings & Pads: peak -11.3 dBFS, rms -22.4 dBFS, silent 9.48 s after release
+PASS testNativePlayback
+RUN testNativePolyphony
+Native polyphony: 8-voice limit with 4 stolen notes, largest step 0.0224 (held chord 0.0093)
+Native mono bass: A2 110.0 Hz, glide passes 119.0 Hz, A3 220.0 Hz, back to 110.0 Hz
+PASS testNativePolyphony
+RUN testNativeExpression
+Native pitch bend (2 st): 493.88 Hz up, 392.00 Hz down (A4 = 440)
+Native mod wheel vibrato: 0.00 Hz spread at 0, 24.89 Hz at 127
+Native aftertouch brightness: none 0.020, channel 0.037, poly 0.037
+PASS testNativeExpression
+RUN testNativeOrgan
+Native organ percussion: attack 0.02221 vs 1.5 s 0.00003; legato key 0.00160 vs fresh 0.02203
+Native key click: 0.00126 vs 0.00047
+Native rotary: horn 0.80 Hz slow, 0.93 Hz just after the switch, 6.80 Hz fast
+PASS testNativeOrgan
+RUN testSamplerImport
+Sampler import: 44.1 kHz WAV A4 plays 440.00 Hz at its root, 220.00 Hz an octave down; AIFF / FLAC velocity layers rms 0.038 / 0.175
+PASS testSamplerImport
+RUN testSamplerMapping
+PASS testSamplerMapping
+RUN testDrumSampler
+Drum choke: open hat 0.0012 rms ringing, 0.0000 after a closed hat
+PASS testDrumSampler
+RUN testSoundLibrary
+PASS testSoundLibrary
+RUN testPresetSwitching
+Preset switch while holding a piano note: block rms 0.0131 before, 0.0145 after
+PASS testPresetSwitching
+RUN testKeyboardLayering
+Native slot volume: full 0.0060, half 0.0032, largest step at the change 0.0005
+PASS testKeyboardLayering
+RUN testNativeRecall
+PASS testNativeRecall
+RUN testNativeCpuLoad
+Native instrument CPU (one core, 48 kHz, 256-sample blocks): Acoustic Piano 7.1% (64 voices), Electric Piano 7.4% (32 voices), Tonewheel Organ 1.3% (32 voices), Poly Synth 0.5% (32 voices), Bass Synth 0.2% (1 voices), Drum Sampler 1.5% (32 voices), Multisample Player 1.6% (32 voices), Strings & Pads 6.0% (32 voices)
+PASS testNativeCpuLoad
+RUN testNativeAudioSafety
+Native audio safety: 0 allocations / frees in 2400 fuzzed processBlock calls across all instruments; no stuck notes
+PASS testNativeAudioSafety
+RUN testNativeIsolation
+Native isolation: 400 LIVE blocks with two native instruments playing, preset switch, preview, split change, template recall, panic: Main, Broadcast, Control Room bit-identical
+PASS testNativeIsolation
+RUN testMasterOutputIsolation
+isolation: Main Master fader/mute/limiter changes, broadcast own patch: Broadcast 1-3 bit-identical over 96 blocks
+isolation: Main Master fader/mute/limiter changes, broadcast following FOH: Broadcast 1-3 bit-identical over 96 blocks
+isolation: Broadcast Master gain/input/ceiling/quality/dynamics/EQ/A-V delay/destination changes, broadcast own patch: Main output bit-identical over 128 blocks
+isolation: Broadcast Master gain/input/ceiling/quality/dynamics/EQ/A-V delay/destination changes, broadcast following FOH: Main output bit-identical over 128 blocks
+isolation: Main impulse onset sample 2065 with Broadcast off / live / quality+120 ms A/V delay; Broadcast 1 onset +516 samples (reported latency 516 = 10.75 ms)
+isolation: AI Mix FOH offset -> Broadcast unchanged; broadcast AI offset -> Main unchanged (own patch)
+isolation: AI Mix FOH offset -> Broadcast unchanged; broadcast AI offset -> Main unchanged (following FOH)
+isolation: Broadcast copy and AUX pairs on the Main pair rejected at render, duplicate copy pair rejected, colliding monitor pair dropped on load
+isolation: destination trims x8 / inf with +12 dB input: worst sample peak -1.25 dBFS at a -1 dBTP ceiling
+PASS testMasterOutputIsolation
+RUN testMainStereoMaster
+main stereo master: 1360x800 section 1005 3 232 622, master strip 861 3 140 622
+main stereo master: 1700x1000 section 1345 3 232 822, master strip 1201 3 140 822
+main stereo master (layout 1): 1360x800 section 1039 3 166 622
+main stereo master (layout 1): 1700x1000 section 1379 3 166 822
+main stereo master: update() 5.8 us per refresh (message thread), section size 9680 bytes
+PASS testMainStereoMaster
+RUN testUnifiedMixer
+unified Compact: strip 80 px, Main fader 650 px, Broadcast fader 597 px, visible Main 17 / Broadcast 18
+unified Standard: strip 106 px, Main fader 650 px, Broadcast fader 597 px, visible Main 13 / Broadcast 13
+unified Expanded: strip 136 px, Main fader 650 px, Broadcast fader 597 px, visible Main 10 / Broadcast 10
+PASS testUnifiedMixer
+RUN testBroadcastProgramMaster
+ai mix broadcast loudness: raises when under target, holds when the output gain explains the level or the limiter is working
+PASS testBroadcastProgramMaster
+RUN testSandboxInstrument
+sandboxed instrument: note on/off through the helper, worst callback 0.30 ms (block 5.33 ms)
+crashing instrument: stopped after 99 blocks, worst callback 3.19 ms (helper wait 2.67 ms) (highest-priority thread; realtime not permitted)
+PASS testSandboxInstrument
+RUN testLiveInstrument
+live events: on 67@6333 off 67@31101 expected 6333/31101
+overdub note 2.0053-2.2605 s (pressed by 2.0053, released by 2.2613)
+controller playback: 0/64/127 1/0/12000 0/64/0 0/64/0 1/0/8192
+PASS testLiveInstrument
+RUN testArrangementContextMenus
+PASS testArrangementContextMenus
+RUN testInstrumentRack
+instrument rack: slot 4 helper stopped after 99 blocks; slot 1 kept playing
+PASS testInstrumentRack
+RUN testAiSpectrum
+AI spectrum: ch0 1.000 in 80-160 Hz, ch1 1.000 in 5-10 kHz, analysed 2
+PASS testAiSpectrum
+RUN testAiControlRoom
+PASS testAiControlRoom
+RUN testAiEngineer
+PASS testAiEngineer
+RUN testPluginSafety
+PASS testPluginSafety
+RUN testBenchmarkSmoke
+PASS testBenchmarkSmoke
+RUN testPluginSandbox
+  first block after Prepare: 0 of 40 dry, late 0
+  hung helper: block 5.33 ms, waits 2.67 0.00 0.00 0.00 0.00 ms, late 5
+  two hung helpers in one callback: 3.73 0.00 0.00 0.00 0.00 ms (budget 3.73 ms)
+PASS testPluginSandbox
+RUN testPluginAutomation
+PASS testPluginAutomation
+RUN testSandboxTimeline
+hung track effect: 12 blocks in 21.7 ms, late 8, stalled yes
+PASS testSandboxTimeline
+RUN testSandboxProject
+PASS testSandboxProject

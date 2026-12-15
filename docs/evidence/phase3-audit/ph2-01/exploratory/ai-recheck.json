@@ -1,0 +1,1081 @@
+{
+ "ai-second-3": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 25,
+   "prelude": {
+    "meanUs": 0.195774355555556,
+    "maxUs": 124.515,
+    "meanUsOnMiss": 0.65568,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.11
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 130.8309907111111,
+    "maxUs": 8392.657,
+    "meanUsOnMiss": 2348.5866800000003,
+    "dominantOnMiss": 13,
+    "worstCallbackUs": 8392.657
+   },
+   "mix": {
+    "meanUs": 75.57669133333333,
+    "maxUs": 5906.401,
+    "meanUsOnMiss": 1741.6141599999999,
+    "dominantOnMiss": 12,
+    "worstCallbackUs": 295.63
+   },
+   "monitors": {
+    "meanUs": 0.055927111111111,
+    "maxUs": 1.142,
+    "meanUsOnMiss": 0.437,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.25
+   },
+   "outputs": {
+    "meanUs": 0.081174533333333,
+    "maxUs": 283.101,
+    "meanUsOnMiss": 0.20432,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.14
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 8688.787
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:45.734-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 5.942089559,
+  "realtimeFactor": 10.097458041359015,
+  "callbackPercentOfDeadline": {
+   "mean": 7.784406178333332,
+   "p50": 6.816375,
+   "p95": 10.225725,
+   "p99": 17.2272375,
+   "p99_9": 118.3437375,
+   "max": 325.93769999999995,
+   "overDeadline": 25,
+   "overHalfDeadline": 65
+  },
+  "processCpuPercentOfAudioTime": 9.943851666666665,
+  "residentMemory": {
+   "afterWarmupKb": 14660,
+   "endKb": 15104,
+   "growthKb": 444,
+   "peakKb": 14812
+  },
+  "contextSwitches": {
+   "voluntary": 114,
+   "involuntary": 87
+  },
+  "worstCallbackAtSeconds": 56.744,
+  "overDeadlineAtSeconds": [
+   0.821333333333333,
+   3.461333333333333,
+   20.845333333333333,
+   32.266666666666666,
+   42.472,
+   44.410666666666664,
+   44.46133333333333,
+   44.48266666666667,
+   44.72533333333333,
+   44.74666666666666,
+   44.976,
+   44.99733333333333,
+   45.248,
+   45.51733333333333,
+   45.538666666666664,
+   45.778666666666666,
+   45.8,
+   48.97866666666666,
+   49.0,
+   49.02133333333333
+  ],
+  "systemCpuPercentAllCores": 20.141461771640284,
+  "deadlineClassification": {
+   "cpuBound": 23,
+   "preempted": 2,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 9,
+   "maxThreadCpuUs": 8690.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 92,
+   "meanUs": 376.3495434782609,
+   "maxUs": 983.462
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ },
+ "ai-second-1": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 11,
+   "prelude": {
+    "meanUs": 0.180326977777778,
+    "maxUs": 119.047,
+    "meanUsOnMiss": 0.172181818181818,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.121
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 127.05785844444445,
+    "maxUs": 3277.122,
+    "meanUsOnMiss": 2358.0093636363636,
+    "dominantOnMiss": 8,
+    "worstCallbackUs": 114.47
+   },
+   "mix": {
+    "meanUs": 72.9347956,
+    "maxUs": 4161.597,
+    "meanUsOnMiss": 959.734909090909,
+    "dominantOnMiss": 3,
+    "worstCallbackUs": 4161.597
+   },
+   "monitors": {
+    "meanUs": 0.067321777777778,
+    "maxUs": 155.811,
+    "meanUsOnMiss": 0.236909090909091,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.581
+   },
+   "outputs": {
+    "meanUs": 0.075480933333333,
+    "maxUs": 82.273,
+    "meanUsOnMiss": 0.250454545454545,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.151
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 4276.92
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:15.102-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 5.784874596,
+  "realtimeFactor": 10.371875656818473,
+  "callbackPercentOfDeadline": {
+   "mean": 7.549410201666677,
+   "p50": 6.812625,
+   "p95": 9.952687500000001,
+   "p99": 15.829425000000002,
+   "p99_9": 78.9690375,
+   "max": 160.4712375,
+   "overDeadline": 11,
+   "overHalfDeadline": 33
+  },
+  "processCpuPercentOfAudioTime": 9.672911666666668,
+  "residentMemory": {
+   "afterWarmupKb": 14872,
+   "endKb": 15324,
+   "growthKb": 452,
+   "peakKb": 15088
+  },
+  "contextSwitches": {
+   "voluntary": 110,
+   "involuntary": 181
+  },
+  "worstCallbackAtSeconds": 0.834666666666667,
+  "overDeadlineAtSeconds": [
+   0.834666666666667,
+   0.856,
+   18.24533333333333,
+   18.311999999999998,
+   18.333333333333332,
+   18.354666666666667,
+   18.375999999999998,
+   18.397333333333332,
+   18.439999999999998,
+   18.482666666666667,
+   46.86933333333333
+  ],
+  "systemCpuPercentAllCores": 20.173010380622838,
+  "deadlineClassification": {
+   "cpuBound": 11,
+   "preempted": 0,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 2,
+   "maxThreadCpuUs": 4278.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 89,
+   "meanUs": 340.1487078651686,
+   "maxUs": 683.155
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ },
+ "ai-second-2": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 11,
+   "prelude": {
+    "meanUs": 0.200169822222222,
+    "maxUs": 52.448,
+    "meanUsOnMiss": 0.238454545454545,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.181
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 130.89482146666666,
+    "maxUs": 15191.235,
+    "meanUsOnMiss": 4487.935909090909,
+    "dominantOnMiss": 5,
+    "worstCallbackUs": 5839.972
+   },
+   "mix": {
+    "meanUs": 75.13432848888888,
+    "maxUs": 11006.644,
+    "meanUsOnMiss": 3330.995,
+    "dominantOnMiss": 6,
+    "worstCallbackUs": 11006.644
+   },
+   "monitors": {
+    "meanUs": 0.057507911111111,
+    "maxUs": 35.412,
+    "meanUsOnMiss": 1.762727272727273,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.691
+   },
+   "outputs": {
+    "meanUs": 0.073289955555556,
+    "maxUs": 14.481,
+    "meanUsOnMiss": 0.279363636363636,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.281
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 16847.769
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:33.482-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 5.934589008,
+  "realtimeFactor": 10.110219919040434,
+  "callbackPercentOfDeadline": {
+   "mean": 7.775264771666629,
+   "p50": 6.857699999999999,
+   "p95": 10.493100000000002,
+   "p99": 16.631962500000004,
+   "p99_9": 62.07795,
+   "max": 631.881075,
+   "overDeadline": 11,
+   "overHalfDeadline": 32
+  },
+  "processCpuPercentOfAudioTime": 9.943743333333334,
+  "residentMemory": {
+   "afterWarmupKb": 14800,
+   "endKb": 15244,
+   "growthKb": 444,
+   "peakKb": 14956
+  },
+  "contextSwitches": {
+   "voluntary": 114,
+   "involuntary": 68
+  },
+  "worstCallbackAtSeconds": 16.453333333333333,
+  "overDeadlineAtSeconds": [
+   5.184,
+   5.517333333333333,
+   5.538666666666667,
+   5.56,
+   11.728,
+   11.749333333333333,
+   11.770666666666667,
+   16.448,
+   16.453333333333333,
+   23.773333333333333,
+   39.58933333333333
+  ],
+  "systemCpuPercentAllCores": 20.686175580222,
+  "deadlineClassification": {
+   "cpuBound": 10,
+   "preempted": 1,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 8,
+   "maxThreadCpuUs": 16849.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 92,
+   "meanUs": 363.6331413043479,
+   "maxUs": 664.217
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ },
+ "ai-before-4": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 8,
+   "prelude": {
+    "meanUs": 0.1928448,
+    "maxUs": 60.921,
+    "meanUsOnMiss": 0.19275,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.26
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 126.66101497777778,
+    "maxUs": 6330.259,
+    "meanUsOnMiss": 3278.357,
+    "dominantOnMiss": 6,
+    "worstCallbackUs": 129.362
+   },
+   "mix": {
+    "meanUs": 84.7008952,
+    "maxUs": 10148.559,
+    "meanUsOnMiss": 1353.457375,
+    "dominantOnMiss": 1,
+    "worstCallbackUs": 10148.559
+   },
+   "monitors": {
+    "meanUs": 0.061271377777778,
+    "maxUs": 1.792,
+    "meanUsOnMiss": 0.361625,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.711
+   },
+   "outputs": {
+    "meanUs": 0.237532933333333,
+    "maxUs": 3044.3,
+    "meanUsOnMiss": 380.76425,
+    "dominantOnMiss": 1,
+    "worstCallbackUs": 0.351
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 10279.243
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:57.933-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 6.087688735,
+  "realtimeFactor": 9.855957262571835,
+  "callbackPercentOfDeadline": {
+   "mean": 7.979436078333205,
+   "p50": 7.013925,
+   "p95": 11.2772625,
+   "p99": 17.2298625,
+   "p99_9": 67.6368,
+   "max": 385.591425,
+   "overDeadline": 8,
+   "overHalfDeadline": 36
+  },
+  "processCpuPercentOfAudioTime": 10.20037,
+  "residentMemory": {
+   "afterWarmupKb": 14740,
+   "endKb": 15184,
+   "growthKb": 444,
+   "peakKb": 14804
+  },
+  "contextSwitches": {
+   "voluntary": 116,
+   "involuntary": 42
+  },
+  "worstCallbackAtSeconds": 37.586666666666666,
+  "overDeadlineAtSeconds": [
+   1.474666666666667,
+   33.03733333333333,
+   35.026666666666664,
+   37.437333333333335,
+   37.528,
+   37.586666666666666,
+   42.368,
+   49.024
+  ],
+  "systemCpuPercentAllCores": 20.360655737704917,
+  "deadlineClassification": {
+   "cpuBound": 7,
+   "preempted": 1,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 6,
+   "maxThreadCpuUs": 10281.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 94,
+   "meanUs": 370.0976914893618,
+   "maxUs": 678.668
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ },
+ "ai-second-4": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 6,
+   "prelude": {
+    "meanUs": 0.177209822222222,
+    "maxUs": 57.606,
+    "meanUsOnMiss": 0.157,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.081
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 125.25657471111111,
+    "maxUs": 2985.218,
+    "meanUsOnMiss": 1904.9968333333331,
+    "dominantOnMiss": 4,
+    "worstCallbackUs": 115.191
+   },
+   "mix": {
+    "meanUs": 71.65999106666666,
+    "maxUs": 5149.654,
+    "meanUsOnMiss": 1719.148,
+    "dominantOnMiss": 2,
+    "worstCallbackUs": 5149.654
+   },
+   "monitors": {
+    "meanUs": 0.049311466666667,
+    "maxUs": 47.821,
+    "meanUsOnMiss": 0.9295,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 1.142
+   },
+   "outputs": {
+    "meanUs": 0.065391244444444,
+    "maxUs": 14.011,
+    "meanUsOnMiss": 0.388833333333333,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.23
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 5266.298
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:51.630-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 5.675365342,
+  "realtimeFactor": 10.572006625895204,
+  "callbackPercentOfDeadline": {
+   "mean": 7.435072146666679,
+   "p50": 6.82725,
+   "p95": 9.3877875,
+   "p99": 14.860800000000001,
+   "p99_9": 68.82015,
+   "max": 197.6037375,
+   "overDeadline": 6,
+   "overHalfDeadline": 31
+  },
+  "processCpuPercentOfAudioTime": 9.496726666666667,
+  "residentMemory": {
+   "afterWarmupKb": 14804,
+   "endKb": 15252,
+   "growthKb": 448,
+   "peakKb": 15088
+  },
+  "contextSwitches": {
+   "voluntary": 109,
+   "involuntary": 78
+  },
+  "worstCallbackAtSeconds": 0.088,
+  "overDeadlineAtSeconds": [
+   0.088,
+   2.762666666666667,
+   12.970666666666666,
+   18.013333333333332,
+   54.6,
+   59.808
+  ],
+  "systemCpuPercentAllCores": 20.16214310891787,
+  "deadlineClassification": {
+   "cpuBound": 6,
+   "preempted": 0,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 2,
+   "maxThreadCpuUs": 5268.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 88,
+   "meanUs": 357.14265909090915,
+   "maxUs": 718.849
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ },
+ "ai-before-1": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 5,
+   "prelude": {
+    "meanUs": 0.195578177777778,
+    "maxUs": 198.546,
+    "meanUsOnMiss": 0.132,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.14
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 124.06127746666667,
+    "maxUs": 2995.554,
+    "meanUsOnMiss": 1791.2938000000001,
+    "dominantOnMiss": 3,
+    "worstCallbackUs": 110.665
+   },
+   "mix": {
+    "meanUs": 82.7343184,
+    "maxUs": 5029.178,
+    "meanUsOnMiss": 1688.128,
+    "dominantOnMiss": 2,
+    "worstCallbackUs": 5029.178
+   },
+   "monitors": {
+    "meanUs": 0.056661244444444,
+    "maxUs": 115.071,
+    "meanUsOnMiss": 0.4166,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.411
+   },
+   "outputs": {
+    "meanUs": 0.077881555555556,
+    "maxUs": 146.438,
+    "meanUsOnMiss": 0.1524,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.15
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 5140.544
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:21.292-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 5.95164997,
+  "realtimeFactor": 10.081238026839136,
+  "callbackPercentOfDeadline": {
+   "mean": 7.797854550000006,
+   "p50": 6.969225000000002,
+   "p95": 10.2722625,
+   "p99": 18.159,
+   "p99_9": 80.942625,
+   "max": 192.8473875,
+   "overDeadline": 5,
+   "overHalfDeadline": 39
+  },
+  "processCpuPercentOfAudioTime": 9.955183333333334,
+  "residentMemory": {
+   "afterWarmupKb": 14712,
+   "endKb": 15160,
+   "growthKb": 448,
+   "peakKb": 14744
+  },
+  "contextSwitches": {
+   "voluntary": 115,
+   "involuntary": 85
+  },
+  "worstCallbackAtSeconds": 5.872,
+  "overDeadlineAtSeconds": [
+   5.872,
+   5.917333333333334,
+   5.962666666666666,
+   42.552,
+   48.59733333333333
+  ],
+  "systemCpuPercentAllCores": 20.840336134453782,
+  "deadlineClassification": {
+   "cpuBound": 4,
+   "preempted": 1,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 2,
+   "maxThreadCpuUs": 5141.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 92,
+   "meanUs": 360.4508586956522,
+   "maxUs": 1183.078
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ },
+ "ai-before-2": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 2,
+   "prelude": {
+    "meanUs": 0.196756488888889,
+    "maxUs": 172.206,
+    "meanUsOnMiss": 0.2605,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.23
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 121.595322,
+    "maxUs": 4094.124,
+    "meanUsOnMiss": 3549.6765,
+    "dominantOnMiss": 2,
+    "worstCallbackUs": 4094.124
+   },
+   "mix": {
+    "meanUs": 82.00790804444443,
+    "maxUs": 2393.578,
+    "meanUsOnMiss": 128.7315,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 173.919
+   },
+   "monitors": {
+    "meanUs": 0.053341777777778,
+    "maxUs": 76.714,
+    "meanUsOnMiss": 0.135,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.13
+   },
+   "outputs": {
+    "meanUs": 0.067993866666667,
+    "maxUs": 19.999,
+    "meanUsOnMiss": 0.1505,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.151
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 4268.554
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:27.321-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 5.849427481,
+  "realtimeFactor": 10.257414113584769,
+  "callbackPercentOfDeadline": {
+   "mean": 7.687367516666714,
+   "p50": 6.964387500000001,
+   "p95": 10.097625,
+   "p99": 16.428037500000002,
+   "p99_9": 70.16028750000001,
+   "max": 160.20296249999998,
+   "overDeadline": 2,
+   "overHalfDeadline": 31
+  },
+  "processCpuPercentOfAudioTime": 9.782671666666667,
+  "residentMemory": {
+   "afterWarmupKb": 14512,
+   "endKb": 14960,
+   "growthKb": 448,
+   "peakKb": 14688
+  },
+  "contextSwitches": {
+   "voluntary": 110,
+   "involuntary": 87
+  },
+  "worstCallbackAtSeconds": 40.906666666666666,
+  "overDeadlineAtSeconds": [
+   10.405333333333333,
+   40.906666666666666
+  ],
+  "systemCpuPercentAllCores": 20.184741703729046,
+  "deadlineClassification": {
+   "cpuBound": 1,
+   "preempted": 1,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 1,
+   "maxThreadCpuUs": 3092.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 90,
+   "meanUs": 371.9443555555556,
+   "maxUs": 1250.699
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ },
+ "ai-before-3": {
+  "config": {
+   "channels": 32,
+   "block": 128,
+   "rate": 48000.0,
+   "seconds": 60.0,
+   "pluginsPerChannel": 0,
+   "sandboxed": false,
+   "aiAutoMix": true,
+   "broadcastMix": true,
+   "paced": false,
+   "realtimeRequested": false,
+   "probe": false,
+   "monitorMixes": 0
+  },
+  "callbackThread": "message",
+  "sandboxLateBlocks": 0,
+  "stageProfile": {
+   "blocks": 22500,
+   "misses": 8,
+   "prelude": {
+    "meanUs": 0.193003022222222,
+    "maxUs": 226.547,
+    "meanUsOnMiss": 0.249,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.331
+   },
+   "instruments": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.0
+   },
+   "channels": {
+    "meanUs": 123.94912657777778,
+    "maxUs": 5126.431,
+    "meanUsOnMiss": 3415.595,
+    "dominantOnMiss": 8,
+    "worstCallbackUs": 5126.431
+   },
+   "mix": {
+    "meanUs": 82.41921520000001,
+    "maxUs": 2290.346,
+    "meanUsOnMiss": 92.6165,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 88.281
+   },
+   "monitors": {
+    "meanUs": 0.057900355555556,
+    "maxUs": 47.751,
+    "meanUsOnMiss": 0.431875,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.481
+   },
+   "outputs": {
+    "meanUs": 0.070908222222222,
+    "maxUs": 42.724,
+    "meanUsOnMiss": 0.190375,
+    "dominantOnMiss": 0,
+    "worstCallbackUs": 0.361
+   },
+   "sandboxWait": {
+    "meanUs": 0.0,
+    "maxUs": 0.0,
+    "meanUsOnMiss": 0.0,
+    "missesWithWait": 0,
+    "worstCallbackUs": 0.0
+   },
+   "worstCallbackUs": 5215.885
+  },
+  "platform": "Linux",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logicalCores": 5,
+  "juce": "JUCE v8.0.11",
+  "timestamp": "2026-12-14T22:27:39.574-06:00",
+  "callbacks": 22500,
+  "audioSeconds": 60.0,
+  "wallSeconds": 5.929089834,
+  "realtimeFactor": 10.119597051124728,
+  "callbackPercentOfDeadline": {
+   "mean": 7.784350773333331,
+   "p50": 6.975262499999999,
+   "p95": 10.553550000000001,
+   "p99": 16.9726125,
+   "p99_9": 60.315450000000006,
+   "max": 195.76541250000002,
+   "overDeadline": 8,
+   "overHalfDeadline": 28
+  },
+  "processCpuPercentOfAudioTime": 9.925478333333333,
+  "residentMemory": {
+   "afterWarmupKb": 14808,
+   "endKb": 15252,
+   "growthKb": 444,
+   "peakKb": 14896
+  },
+  "contextSwitches": {
+   "voluntary": 114,
+   "involuntary": 70
+  },
+  "worstCallbackAtSeconds": 20.0,
+  "overDeadlineAtSeconds": [
+   14.16,
+   20.0,
+   20.261333333333333,
+   20.525333333333332,
+   35.67733333333333,
+   36.29866666666666,
+   39.76,
+   44.872
+  ],
+  "systemCpuPercentAllCores": 20.68036375884136,
+  "deadlineClassification": {
+   "cpuBound": 6,
+   "preempted": 2,
+   "mixed": 0,
+   "cpuUnknown": 0,
+   "withAllocation": 0,
+   "blocksWithAllocation": 0,
+   "lateStarts": 4,
+   "maxThreadCpuUs": 3429.0,
+   "gatedSilentBlocks": 0,
+   "gateWaits": 0
+  },
+  "aiSideThread": {
+   "ticks": 91,
+   "meanUs": 401.17042857142854,
+   "maxUs": 832.507
+  },
+  "outputFinite": true,
+  "gateFailures": [],
+  "note": "Device-free callback timing; hardware acceptance (drivers, real plugins, dropouts) is measured separately."
+ }
+}

@@ -1,5 +1,7 @@
 # Changelog
 
+[PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Reset stale helper timing estimates on period changes, corrected the shutdown doorbell and added tests covering dry delay wrap, wait policy and all EQ masks. Restored the original steady-state signal processing and IPC handoff after A/B comparisons.
+
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open. The callback shares one absolute deadline. A timed-out helper retains its payload until acknowledgment. Physical routing again covers 4096 inputs. Large source menus, old presets, sidechain validation and ambiguous project loading have dedicated checks.
 
 ## Phase 3 independent corrective audit (branch `audit/phase3-independent` from dc3f2a7, not merged)
