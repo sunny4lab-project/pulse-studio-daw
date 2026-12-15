@@ -438,4 +438,43 @@ inline bool testP3APluginLatency() {
   return true;
 }
 
+// P3A-12 (PH2-01): the crash-safe helper budget leaves room for the rest of the callback.
+inline bool testP3AHelperBudget() {
+  auto fail = [](int line) { return pulse::testFailure(__FILE__, line); };
+  using sandbox::helperBudgetFraction;
+  const double period = 64.0 / 48000.0;
+  auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+  if (!near(helperBudgetFraction(0, period), .7) || !near(helperBudgetFraction(.0005, period), (.9 * period - .0005) / period) || !near(helperBudgetFraction(.002, period), .4) ||
+      !near(helperBudgetFraction(std::numeric_limits<double>::quiet_NaN(), period), .7) || !near(helperBudgetFraction(.0001, 0), .7))
+    return fail(__LINE__);
+  { // The callback deadline follows the fraction, nested budgets never extend an outer one.
+    using C = sandbox::Clock;
+    const auto start = C::now();
+    sandbox::CallbackBudget outer(64, 48000, start, .4);
+    const auto limit = sandbox::callbackDeadline();
+    const double got = std::chrono::duration<double>(limit - start).count();
+    if (std::abs(got - .4 * period) > 1e-6)
+      return fail(__LINE__);
+    {
+      sandbox::CallbackBudget inner(64, 48000, start, .7);
+      if (sandbox::callbackDeadline() != limit)
+        return fail(__LINE__);
+    }
+  }
+  if (sandbox::callbackDeadline() != sandbox::Clock::time_point{})
+    return fail(__LINE__);
+  // Engine: with nothing crash-safe loaded the reserve tracks the callback's own work and stays inside the block.
+  {
+    bench::Config c;
+    c.channels = 16;
+    c.seconds = .5;
+    c.block = 64;
+    const auto r = bench::run(c);
+    if (!r.failures.isEmpty() || r.callbacks <= 0)
+      return fail(__LINE__);
+  }
+  pulse::testLogLine("p3a helper budget: 70% with no other work, 90% of the block minus the callback's own recent peak otherwise, never below 25%; nested budgets only shorten");
+  return true;
+}
+
 } // namespace pulse

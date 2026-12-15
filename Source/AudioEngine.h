@@ -899,6 +899,7 @@ public:
  bool channelEnabled(bool input,int physical){auto* d=devices.getCurrentAudioDevice();if(!d||physical<0)return false;return (input?d->getActiveInputChannels():d->getActiveOutputChannels())[physical];}
  // Physical-order expansion of the driver's packed channel arrays (see AudioChannelConfig.h).
  pulse::prof::StageProfile stageProfile;   // P3A-10
+ double ownWorkPeak=0.0;   // P3A-12: audio thread only; recent peak of callback work excluding helper waits (s)
  pulse::devcfg::ChannelMap inputMap,outputMap;std::vector<const float*> physicalIn;std::vector<float*> physicalOut;const float* const* deviceIn=nullptr;int deviceInputs=0;
  void configureChannelMaps(const BigInteger& inputs,const BigInteger& outputs){
   inputMap.configure(inputs);outputMap.configure(outputs,pulse::io::physicalOutputLimit);
@@ -1924,7 +1925,12 @@ public:
   struct LogicalScope{Engine& e;int n;~LogicalScope(){e.finishLogicalOutputs(n);}} logicalScope{*this,n};
   // One budget for the whole callback: crash-safe effects and a crash-safe live instrument
   // share it, so several slow helpers can never add up past the device deadline.
-  pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load(),callbackTiming.started);
+  // P3A-12: helpers get what the rest of this callback leaves (recent peak of the callback's own work), not a fixed 70 %.
+  const double period=n/std::max(1.0,rate.load());
+  pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load(),callbackTiming.started,pulse::sandbox::helperBudgetFraction(ownWorkPeak,period));
+  struct OwnWork{Engine& e;std::chrono::steady_clock::time_point t0;std::int64_t wait0;double period;
+   ~OwnWork(){const double own=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count()-1e-9*(double)(pulse::prof::sandboxWaitNs()-wait0);
+    e.ownWorkPeak=std::isfinite(own)?std::max(std::clamp(own,0.0,.5*period),e.ownWorkPeak*.995):e.ownWorkPeak;}} ownWork{*this,callbackTiming.started,pulse::prof::sandboxWaitNs(),period};
   pulse::prof::mark(pulse::prof::prelude);
   if(!anyInstrumentLoaded()||n>pulse::LiveInstrument::maxBlock){   /* P3A-01: no longer dropped when the device has more than 256 inputs */processDevice(in,ni,out,no,n,context);renderMonitorMixes(in,ni,out,n);pulse::prof::mark(pulse::prof::monitors);return;}
   const bool playing=transport.isPlaying();const double position=transport.getCurrentPosition();const bool hold=transportMayHold(n);

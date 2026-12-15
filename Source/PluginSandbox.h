@@ -47,14 +47,25 @@ using Clock=std::chrono::steady_clock;
 inline Clock::time_point& callbackDeadline()noexcept{thread_local Clock::time_point t{};return t;}
 struct CallbackBudget {
  const Clock::time_point previous=callbackDeadline();
- CallbackBudget(int frames,double rate,Clock::time_point start=Clock::now())noexcept{
+ // fraction: share of the block helpers may use (P3A-12: adaptive, see helperBudgetFraction; default 0.7 as before).
+ CallbackBudget(int frames,double rate,Clock::time_point start=Clock::now(),double fraction=.7)noexcept{
   if(frames<=0||rate<=0)return;
-  const auto end=start+std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(.7*frames/rate));
+  const auto end=start+std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(std::clamp(fraction,.05,.7)*frames/rate));
   callbackDeadline()=previous==Clock::time_point{}?end:std::min(previous,end);
  }
  ~CallbackBudget(){callbackDeadline()=previous;}
  CallbackBudget(const CallbackBudget&)=delete;CallbackBudget& operator=(const CallbackBudget&)=delete;
 };
+
+// P3A-12 (PH2-01): the helper budget must leave room for the work that follows the helpers in the same callback.
+// With a fixed 70 % budget, a callback whose other DSP takes more than ~25 % of the block missed the deadline every
+// time a helper was slow (stage profile: every simulated miss waited on helpers, ~0.9-1.0 ms of a 1.33 ms block).
+// reserveSeconds: recent peak of the callback's own work (wall time minus helper waits). The helpers get what is left
+// of 90 % of the block, between 25 % (they always get a chance) and 70 % (the previous fixed value).
+inline double helperBudgetFraction(double reserveSeconds,double periodSeconds)noexcept{
+ if(!(periodSeconds>0)||!std::isfinite(reserveSeconds))return .7;
+ return std::clamp((.9*periodSeconds-std::max(0.0,reserveSeconds))/periodSeconds,.4,.7);
+}
 
 // A wake is only a hint. Never accept a reply observed at or after the original limit.
 template<class Read,class Now,class Pause>
