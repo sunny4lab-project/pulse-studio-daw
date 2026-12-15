@@ -3,6 +3,9 @@
 ; ISCC defines:
 ;   /DAppExe=<path>   verified "Pulse Studio.exe" to package (required)
 ;   /DAppVersion=x.y.z  optional; defaults to the executable's version resource
+;   /DSourceSha=<sha> optional; full commit id the executable was built from, shown
+;                     in Programs and Features and the installer file properties
+;   /DBuildInfo=<path> optional; build-info.json to install as {app}\docs\BUILD_INFO.json
 ;   /DSign            sign the installer and uninstaller with the "pulsesign"
 ;                     tool, which the caller supplies with /Spulsesign=...
 ;
@@ -32,6 +35,10 @@ AppVerName=Pulse Studio {#AppVersion}
 AppPublisher=Pulse Studio
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName=Pulse Studio
+#ifdef SourceSha
+VersionInfoDescription=Pulse Studio setup, source {#SourceSha}
+AppComments=Built from source revision {#SourceSha}
+#endif
 DefaultDirName={autopf}\Pulse Studio
 DefaultGroupName=Pulse Studio
 UsePreviousAppDir=yes
@@ -62,6 +69,9 @@ Source: "..\tools\showpc-check.ps1"; DestDir: "{app}\tools"; Flags: ignoreversio
 Source: "..\docs\SHOW_PC_RUNBOOK.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\HARDWARE_ACCEPTANCE.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\OUTSTANDING.md"; DestDir: "{app}\docs"; DestName: "KNOWN_LIMITATIONS.md"; Flags: ignoreversion
+#ifdef BuildInfo
+Source: "{#BuildInfo}"; DestDir: "{app}\docs"; DestName: "BUILD_INFO.json"; Flags: ignoreversion
+#endif
 
 [InstallDelete]
 ; Reports written by earlier runs of the check script inside {app}\tools.

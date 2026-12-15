@@ -15,6 +15,20 @@ FetchContent_MakeAvailable(JUCE)
 juce_add_gui_app(PulseStudio PRODUCT_NAME "Pulse Studio")
 target_sources(PulseStudio PRIVATE Source/Main.cpp Source/Platform.cpp)
 target_compile_definitions(PulseStudio PRIVATE JUCE_WEB_BROWSER=0 JUCE_PLUGINHOST_VST3=1 PULSE_VERSION="${PULSE_VERSION_STRING}")
+# Build identification (Source/BuildInfo.h): the executable reports the exact commit,
+# branch and build time it came from. Regenerated before every build, so a rebuild after
+# a checkout or commit never keeps a stale revision; only this small file recompiles.
+find_package(Git QUIET)
+set(PULSE_BUILD_INFO_CPP "${CMAKE_BINARY_DIR}/generated/PulseBuildInfo.cpp")
+set(PULSE_BUILD_INFO_ARGS -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -DOUTPUT=${PULSE_BUILD_INFO_CPP} -DGIT_EXECUTABLE=${GIT_EXECUTABLE})
+execute_process(COMMAND "${CMAKE_COMMAND}" ${PULSE_BUILD_INFO_ARGS} -P "${CMAKE_SOURCE_DIR}/cmake/PulseBuildInfo.cmake")
+add_custom_target(PulseBuildInfo
+ COMMAND "${CMAKE_COMMAND}" ${PULSE_BUILD_INFO_ARGS} -P "${CMAKE_SOURCE_DIR}/cmake/PulseBuildInfo.cmake"
+ BYPRODUCTS "${PULSE_BUILD_INFO_CPP}"
+ COMMENT "Recording source revision for Pulse Studio"
+ VERBATIM)
+target_sources(PulseStudio PRIVATE "${PULSE_BUILD_INFO_CPP}")
+add_dependencies(PulseStudio PulseBuildInfo)
 # Online update needs HTTPS. Windows and macOS use the system stack; on Linux JUCE uses libcurl,
 # loaded at run time (libcurl4), so the app still starts on systems without it (no updates then).
 if(UNIX AND NOT APPLE)

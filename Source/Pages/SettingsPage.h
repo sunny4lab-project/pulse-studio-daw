@@ -1,6 +1,7 @@
 #pragma once
 #include "../UI/WorkspaceCards.h"
 #include "../OnlineUpdate.h"
+#include "../BuildInfo.h"
 
 // Native workspace preferences. Callbacks delegate to the existing Main
 // controls rather than maintaining a second source of truth.
@@ -40,7 +41,7 @@ public:
  void refreshUpdate(){
   using S=pulse::update::Updater::State;const auto u=updater.snapshot();
   juce::String text=u.message;if(u.state==S::Downloading)text<<" "<<juce::String(juce::roundToInt(u.progress*100))<<"%";
-  updateStatus.setText(text.isEmpty()?"Installed: Pulse Studio "+pulse::update::currentVersion()+". Updates are checked only when you ask.":text,juce::dontSendNotification);
+  updateStatus.setText(text.isEmpty()?"Installed: Pulse Studio "+pulse::update::currentVersion()+" (source "+pulse::buildinfo::shortSha()+(pulse::buildinfo::sourceModified()?", modified":"")+"). Updates are checked only when you ask.":text,juce::dontSendNotification);
   updateStatus.setTooltip(u.notes.isNotEmpty()?u.notes:u.page);
   updateAction.setVisible(u.state==S::Available||u.state==S::Downloading||u.state==S::Ready);
   updateAction.setButtonText(u.state==S::Downloading?"Cancel":u.state==S::Ready?"Install...":"Download");

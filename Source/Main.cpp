@@ -2742,6 +2742,8 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
    setApplicationReturnValue(ok?0:1);quit();});return;}
  if(args.contains("--capture-phase3-audit")){MessageManager::callAsync([this]{auto preview=std::make_unique<Main>(false);const bool ok=preview->capturePhase3Audit();setApplicationReturnValue(ok?0:1);quit();});return;}if(args.contains("--capture-settings")){MessageManager::callAsync([this]{auto preview=std::make_unique<Main>(false);const bool ok=preview->captureSettingsForPreview();setApplicationReturnValue(ok?0:1);quit();});return;}
  if(args.contains("--capture-io")){MessageManager::callAsync([this]{const bool ok=pulse::captureUniversalRouting();setApplicationReturnValue(ok?0:1);quit();});return;}
+ /* --build-info [file]: writes the source revision, build date and version as JSON (default PulseStudio-build-info.json) and prints it. No window, no audio device. */
+ if(args.contains("--build-info")){MessageManager::callAsync([this]{auto a=getCommandLineParameterArray();const int at=a.indexOf("--build-info");const File out=at>=0&&at+1<a.size()&&!a[at+1].startsWith("--")?File::getCurrentWorkingDirectory().getChildFile(a[at+1].unquoted()):File::getCurrentWorkingDirectory().getChildFile("PulseStudio-build-info.json");const auto json=pulse::buildinfo::toJson();std::cout<<json<<std::endl;setApplicationReturnValue(out.replaceWithText(json+"\n")?0:1);quit();});return;}
  if(args.contains("--capture-ui-sizes")){MessageManager::callAsync([this,args]{
    // PH12 GUI acceptance: capture every workspace at operator screen sizes. The content area is the screen less a
    // 40 px taskbar and a 31 px native title bar (maximized window), e.g. --capture-ui-sizes 800x600,1366x768

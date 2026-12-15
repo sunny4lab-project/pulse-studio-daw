@@ -40,6 +40,26 @@ jobs:
       - name: Run CTest and preserve results
         shell: pwsh
         run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --output-junit (Join-Path $env:GITHUB_WORKSPACE 'verification/ctest.xml')
+      - name: Verify embedded build identification
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          exe="$(find build/PulseStudio_artefacts/Release -type f \( -name 'Pulse Studio' -o -name 'Pulse Studio.exe' \) -print -quit)"
+          if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "$exe" --build-info verification/build-info.json; else "$exe" --build-info verification/build-info.json; fi
+          test -s verification/build-info.json || { echo 'Executable wrote no build identification'; exit 1; }
+          cat verification/build-info.json
+      - name: Check build identification against the checkout
+        shell: pwsh
+        run: |
+          $info = Get-Content verification/build-info.json -Raw | ConvertFrom-Json
+          if ($info.source_sha -ne $env:GITHUB_SHA) { throw "Executable reports source $($info.source_sha), expected $env:GITHUB_SHA" }
+          if ($info.source_modified) { throw 'Executable was built from a modified checkout' }
+          $manifest = Get-Content verification/build.json -Raw | ConvertFrom-Json -AsHashtable
+          $manifest.embedded_source_sha = $info.source_sha
+          $manifest.build_date = $info.build_date
+          $manifest.compiler = $info.compiler
+          $manifest.regression_tests = [ordered]@{ ctest = 'passed' }
+          $manifest | ConvertTo-Json -Depth 4 | Set-Content verification/build.json
       - name: Run native application regressions on macOS and Linux
         timeout-minutes: 8
         if: runner.os != 'Windows'
@@ -126,7 +146,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           New-Item -ItemType Directory -Force installer-output | Out-Null
-          & $iscc "/DAppExe=$($exe.FullName)" "/O$($PWD.Path)\installer-output" @signArgs packaging/windows.iss
+          & $iscc "/DAppExe=$($exe.FullName)" "/DSourceSha=$env:GITHUB_SHA" "/DBuildInfo=$($PWD.Path)\verification\build-info.json" "/O$($PWD.Path)\installer-output" @signArgs packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
           if ($pfx) { Remove-Item -LiteralPath $pfx -Force }
           $installer = Get-Item installer-output/PulseStudio-Setup.exe
@@ -149,6 +169,8 @@ jobs:
             }
             if (!(Test-Path -LiteralPath (Join-Path $installDir 'tools\showpc-check.ps1'))) { throw 'Show-PC check script missing from install' }
             if (!(Test-Path -LiteralPath (Join-Path $installDir 'docs\KNOWN_LIMITATIONS.md'))) { throw 'Known limitations missing from install' }
+            $installedInfo = Get-Content -LiteralPath (Join-Path $installDir 'docs\BUILD_INFO.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+            if ($installedInfo.source_sha -ne $env:GITHUB_SHA) { throw "Installed BUILD_INFO.json names $($installedInfo.source_sha)" }
             # Upgrade in place: run the installer again while the installed app is
             # running. It must close the app, keep the folder and leave one uninstall entry.
             $running = Start-Process -FilePath $installedExe -PassThru
@@ -198,7 +220,17 @@ jobs:
           $manifest.upgrade_in_place = 'passed'
           $manifest.rollback_to_release = 'passed'
           $manifest.code_signed = $signed
-          $manifest | ConvertTo-Json | Set-Content verification/build.json
+          $nativeLog = @(Get-Content verification/PulseStudio-native-tests.log)
+          $manifest.regression_tests = [ordered]@{
+            ctest = 'passed'
+            native_suite = 'passed'
+            native_groups_passed = @($nativeLog | Where-Object { $_ -match '^PASS ' }).Count
+            native_groups_failed = @($nativeLog | Where-Object { $_ -match '^FAIL ' }).Count
+            native_report_build = [string]($nativeLog | Where-Object { $_ -match '^BUILD ' } | Select-Object -First 1)
+            asio_backend = 'passed'
+          }
+          if ($manifest.regression_tests.native_report_build -notmatch [regex]::Escape($env:GITHUB_SHA)) { throw 'Native test report does not name this source revision' }
+          $manifest | ConvertTo-Json -Depth 4 | Set-Content verification/build.json
           Copy-Item verification/build.json installer-output/build.json
           Get-Content installer-output/build.json
       - name: Show-PC check script (report only)
@@ -243,6 +275,10 @@ jobs:
           m=json.load(open('verification/build.json', encoding='utf-8-sig'))
           m.update(product_version=sys.argv[4], package=os.path.basename(sys.argv[1]), package_sha256=sys.argv[2].upper(), executable_sha256=sys.argv[3].upper(),
                    install_upgrade_rollback_uninstall='passed', code_signed=False)
+          log=open('verification/PulseStudio-native-tests.log', encoding='utf-8', errors='replace').read().splitlines()
+          m.setdefault('regression_tests', {}).update(native_suite='passed',
+                   native_groups_passed=sum(l.startswith('PASS ') for l in log), native_groups_failed=sum(l.startswith('FAIL ') for l in log),
+                   native_report_build=next((l for l in log if l.startswith('BUILD ')), ''))
           json.dump(m, open('verification/build.json','w'), indent=2)
           PY
           cp verification/build.json package-output/build.json
