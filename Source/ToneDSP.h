@@ -29,6 +29,7 @@ struct PeakFilter {
 };
 struct ToneDSP {
  std::array<PeakFilter,eqBandCount> eq;
+ std::array<int,eqBandCount> order{};int activeBands=0;
  float gateEnvelope=0,gateGain=1,low=0,essEnvelope=0,essGain=1;
  float gateThreshold=0,essThreshold=0,fast=0,slow=0,crossover=0;
  float lp=0,transFast=0,transSlow=0,lpCoeff=0,transA=0,transB=0,drive=1,ceiling=1;
@@ -37,7 +38,11 @@ struct ToneDSP {
  void prepare(const ToneSettings& s,double rate){
   rate=std::max(8000.0,rate);
   if(rate!=lastRate||s.frequency!=last.frequency||s.gain!=last.gain||s.q!=last.q){
-   for(int i=0;i<eqBandCount;++i)eq[i].configure(s.frequency[i],s.gain[i],s.q[i],rate);
+   activeBands=0;
+   for(int i=0;i<eqBandCount;++i){
+    eq[i].configure(s.frequency[i],s.gain[i],s.q[i],rate);
+    if(eq[i].active)order[activeBands++]=i;
+   }
   }
   if(rate!=lastRate){fast=1.f-std::exp(-1.f/(.003f*(float)rate));slow=1.f-std::exp(-1.f/(.080f*(float)rate));crossover=1.f-std::exp(-6.2831853f*std::min(6000.f,(float)rate*.4f)/(float)rate);}
   bool newGate=s.gate>-79.99f,newEss=s.deess>-79.99f;
@@ -57,7 +62,7 @@ struct ToneDSP {
   if(bypassed)return x;
   if(gateOn){float a=std::abs(x);gateEnvelope+=(a>gateEnvelope?fast:slow)*(a-gateEnvelope);
    float target=gateEnvelope>=gateThreshold?1.f:.0316228f;gateGain+=(target>gateGain?fast:slow)*(target-gateGain);x*=gateGain;}
-  for(auto& f:eq)x=f.process(x);
+  for(int i=0;i<activeBands;++i)x=eq[order[i]].process(x);
   if(essOn){low+=crossover*(x-low);float high=x-low,a=std::abs(high);essEnvelope+=(a>essEnvelope?fast:slow)*(a-essEnvelope);
    float target=essEnvelope>essThreshold?std::max(.5f,essThreshold/essEnvelope):1.f;
    essGain+=(target<essGain?fast:slow)*(target-essGain);x=low+high*essGain;}

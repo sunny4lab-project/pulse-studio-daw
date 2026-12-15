@@ -27,6 +27,26 @@ inline bool testPluginSandbox(){
   {sandbox::CallbackBudget inner(n,rate);if(sandbox::callbackDeadline()!=limit)return fail(__LINE__);}
   if(sandbox::callbackDeadline()!=limit||limit>=start)return fail(__LINE__);
  }
+ // Real-time callers poll. A nested callback deadline also forbids a kernel wait.
+ {using P=sandbox::WaitPolicy;
+  if(sandbox::needsReplyWake(P::RealTime,{})||sandbox::needsReplyWake(P::Offline,sandbox::Clock::now())||
+     !sandbox::needsReplyWake(P::Offline,{})||!sandbox::needsReplyWake(P::ReadAhead,{}))return fail(__LINE__);
+ }
+ // Exhaust the callback before publication. Check both channels across the
+ // preallocated history wrap, including the boundary inside a 256-frame block.
+ {auto delayed=SandboxedPlugin::create(TestSandboxEffect::description("delay64"),rate,n,error);
+  if(!delayed)return fail(__LINE__);
+  delayed->prepareToPlay(rate,n);
+  sandbox::CallbackBudget expired(n,rate,sandbox::Clock::now()-std::chrono::seconds(1));
+  for(int k=1;k<=40;++k){
+   fill(k*.01f);delayed->processBlock(buffer,midi);
+   for(int i=0;i<n;++i){
+    const float want=(i<64?k-1:k)*.01f;
+    if(buffer.getSample(0,i)!=want||buffer.getSample(1,i)!=-want)return fail(__LINE__);
+   }
+  }
+  if(delayed->submittedForTest()!=0||delayed->fallbackBlocks()!=40)return fail(__LINE__);
+ }
  // Audio round trip through the helper: default gain 0.25 (normalised) = x0.5.
  auto gain=SandboxedPlugin::create(TestSandboxEffect::description("gain"),rate,n,error);
  if(!gain||error.isNotEmpty())return fail(__LINE__);

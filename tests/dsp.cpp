@@ -26,6 +26,29 @@
 #include <cassert>
 #include <iostream>
 static void testTone(){
+ // Compare the active filter list with the full cascade across all masks.
+ // Reconfiguration must retain the histories of bands that remain active.
+ {
+  pulse::ToneDSP fast; pulse::ToneSettings settings;
+  std::array<pulse::PeakFilter,pulse::eqBandCount> reference{};
+  for(int mask=0;mask<(1<<pulse::eqBandCount);++mask){
+   const double fs=mask<128?48000.:44100.;
+   for(int i=0;i<pulse::eqBandCount;++i){
+    settings.gain[i]=(mask&(1<<i))?(i%2?3.f:-2.f):0.f;
+    reference[i].configure(settings.frequency[i],settings.gain[i],settings.q[i],fs);
+   }
+   fast.prepare(settings,fs);
+   auto copy=fast;
+   for(int i=0;i<64;++i){
+    const float input=float((i*13+mask)%41-20)*.02f;
+    float expected=input;
+    for(auto& filter:reference)expected=filter.process(expected);
+    assert(fast.process(input)==expected);
+    assert(copy.process(input)==expected);
+   }
+  }
+ }
+
  pulse::ToneDSP dsp;pulse::ToneSettings t;constexpr double rate=48000;
  dsp.prepare(t,rate);assert(dsp.process(.37f)==.37f);assert(dsp.process(INFINITY)==0.f);
  auto measure=[&](float frequency,float amplitude){double power=0;for(int i=0;i<48000;++i){float y=dsp.process(amplitude*std::sin(6.28318530718*frequency*i/rate));assert(std::isfinite(y));if(i>=24000)power+=y*y;}return std::sqrt(power/24000);};

@@ -461,6 +461,18 @@ inline bool testP3AHelperBudget() {
   if (!near(helperBudgetFraction(0, period), .7) || !near(helperBudgetFraction(.0005, period), (.9 * period - .0005) / period) || !near(helperBudgetFraction(.002, period), .4) ||
       !near(helperBudgetFraction(std::numeric_limits<double>::quiet_NaN(), period), .7) || !near(helperBudgetFraction(.0001, 0), .7))
     return fail(__LINE__);
+  {
+    sandbox::WorkReserve reserve;
+    reserve.observe(period,period);
+    if(!near(reserve.fraction(period),.4))return fail(__LINE__);
+    reserve.observe(.1*period,period);
+    if(!near(reserve.fraction(period),.7))return fail(__LINE__);
+    for(int i=0;i<2;++i)reserve.observe(period,period);
+    reserve.observe(.1*period,period);
+    if(!near(reserve.fraction(period),.4025)||!near(reserve.fraction(period*2),.7))return fail(__LINE__);
+    reserve.observe(.1*period,period*2);
+    if(!near(reserve.fraction(period*2),.7))return fail(__LINE__);
+  }
   { // The callback deadline follows the fraction, nested budgets never extend an outer one.
     using C = sandbox::Clock;
     const auto start = C::now();
@@ -487,7 +499,7 @@ inline bool testP3AHelperBudget() {
     if (!r.failures.isEmpty() || r.callbacks <= 0)
       return fail(__LINE__);
   }
-  pulse::testLogLine("p3a helper budget: 70% with no other work, 90% of the block minus the callback's own recent peak otherwise, never below 25%; nested budgets only shorten");
+  pulse::testLogLine("p3a helper budget: 70% with no other work, 90% of the block minus the callback's own recent peak otherwise, never below 40%; nested budgets only shorten");
   return true;
 }
 

@@ -37,6 +37,8 @@ struct Shared {
  // MIDI for instruments, per request parity like the audio (short messages only).
  struct MidiEvent{std::int32_t offset;std::uint8_t size;std::uint8_t data[3];};
  std::int32_t midiCount[2];MidiEvent midi[2][maxMidiEvents];
+ // Part of the request payload, protected by the same release/acquire handoff.
+ bool wakeHost=false;
 };
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free,"shared counters must be lock-free");
 
@@ -61,11 +63,28 @@ struct CallbackBudget {
 // With a fixed 70 % budget, a callback whose other DSP takes more than ~25 % of the block missed the deadline every
 // time a helper was slow (stage profile: every simulated miss waited on helpers, ~0.9-1.0 ms of a 1.33 ms block).
 // reserveSeconds: recent peak of the callback's own work (wall time minus helper waits). The helpers get what is left
-// of 90 % of the block, between 25 % (they always get a chance) and 70 % (the previous fixed value).
+// of 90 % of the block, between 40 % (they always get a chance) and 70 % (the previous fixed value).
 inline double helperBudgetFraction(double reserveSeconds,double periodSeconds)noexcept{
  if(!(periodSeconds>0)||!std::isfinite(reserveSeconds))return .7;
  return std::clamp((.9*periodSeconds-std::max(0.0,reserveSeconds))/periodSeconds,.4,.7);
 }
+
+// A single scheduling stall must reserve headroom on the next block, but
+// should not starve the tail of the rack for hundreds of subsequent blocks.
+// Two consecutive expensive blocks retain the original slow peak decay.
+struct WorkReserve {
+ double previous=0, sustained=0, period=0;
+ double fraction(double seconds)const noexcept{
+  return helperBudgetFraction(seconds==period?std::max(previous,sustained):0.0,seconds);
+ }
+ void observe(double own,double seconds)noexcept{
+  if(!(seconds>0)||!std::isfinite(own))return;
+  if(period!=seconds){previous=sustained=0;period=seconds;}
+  const double current=std::clamp(own,0.0,.5*period);
+  sustained=std::max(std::min(previous,current),sustained*.995);
+  previous=current;
+ }
+};
 
 // A wake is only a hint. Never accept a reply observed at or after the original limit.
 template<class Read,class Now,class Pause>
@@ -85,6 +104,9 @@ inline bool awaitReply(std::uint32_t wanted,Clock::time_point end,Read read,Now 
 //   blocks in a row the effect is treated as stalled and passes audio through until restarted.
 // Offline (export): up to 2 s per block; late blocks are counted so the export can fail.
 enum class WaitPolicy{RealTime,ReadAhead,Offline};
+inline bool needsReplyWake(WaitPolicy policy,Clock::time_point limit)noexcept{
+ return policy!=WaitPolicy::RealTime&&limit==Clock::time_point{};
+}
 inline WaitPolicy& waitPolicy()noexcept{thread_local WaitPolicy policy=WaitPolicy::RealTime;return policy;}
 struct WaitPolicyScope{
  explicit WaitPolicyScope(WaitPolicy p)noexcept:previous(waitPolicy()){waitPolicy()=p;}
@@ -193,7 +215,7 @@ private:
   shared->helperAlive.store(1,std::memory_order_release);startHeartbeat();startAudio();
  }
  void startAudio(){if(shared&&plugin&&!isThreadRunning()&&!startRealtimeThread(juce::Thread::RealtimeOptions{}.withPriority(9)))startThread(juce::Thread::Priority::highest);} // realtime may need privileges
- void stopAudio(){signalThreadShouldExit();if(shared)responseBell.ring(shared->request);stopThread(2000);}
+ void stopAudio(){signalThreadShouldExit();if(shared)requestBell.ring(shared->request);stopThread(2000);}
  void run()override{
   // PH2-01: start from the last answered request, not the current one. The host may ring for
   // its first block between Prepare's reply and this line (thread start-up); sampling `request`
@@ -216,7 +238,10 @@ private:
      else{juce::AudioBuffer<float> b(wide.getArrayOfWritePointers(),wide.getNumChannels(),n);b.clear();for(int c=0;c<2;++c)b.copyFrom(c,0,slot[c],n);plugin->processBlock(b,midi);
       const bool stereo=plugin->getTotalNumOutputChannels()>1;std::memcpy(slot[0],b.getReadPointer(0),sizeof(float)*(size_t)n);std::memcpy(slot[1],b.getReadPointer(stereo?1:0),sizeof(float)*(size_t)n);}
     }catch(...){}}
-   shared->response.store(req,std::memory_order_release);responseBell.ring(shared->response);
+   // Snapshot before returning ownership. A polling host may publish again immediately.
+   const bool notify=shared->wakeHost;
+   shared->response.store(req,std::memory_order_release);
+   if(notify)responseBell.ring(shared->response);
   }
  }
  void showEditor(){
@@ -277,7 +302,8 @@ public:
   const int n=buffer.getNumSamples();
   if(n>maxFrames||buffer.getNumChannels()<2)return;                              // unusable block: dry
   const auto entered=Clock::now();lastWait.store(0.f,std::memory_order_relaxed);
-  const int historyStart=history.cursor;history.write(buffer,n);
+  const int historyStart=history.cursor;
+  if(!instrument)history.write(buffer,n);
   auto fallback=[&]{fallbacks.fetch_add(1,std::memory_order_relaxed);if(instrument)buffer.clear();else history.readDelayed(buffer,n,historyStart,fallbackLatency());};
   if(stopped()||!shared){fallback();return;}                                    // latency-preserving pass-through
   const auto policy=waitPolicy();
@@ -302,12 +328,14 @@ public:
   {int events=0;if(instrument)for(const auto meta:midiIn){if(events>=maxMidiEvents)break;const int size=meta.numBytes;if(size<1||size>3)continue;   // short messages only (no SysEx)
     auto& ev=shared->midi[req&1u][events++];ev.offset=meta.samplePosition;ev.size=(std::uint8_t)size;std::memcpy(ev.data,meta.data,(size_t)size);}
    shared->midiCount[req&1u]=events;}
+  const bool useDoorbell=needsReplyWake(policy,limit);
+  shared->wakeHost=useDoorbell;
   shared->frames.store(n,std::memory_order_relaxed);shared->request.store(req,std::memory_order_release);requestBell.ring(shared->request);
   const auto waitStart=Clock::now();
   const bool replied=awaitReply(req,end,response,[]{return Clock::now();},
    [&](std::uint32_t seen,Clock::duration left){
     if(crashed())return false;
-    if(policy!=WaitPolicy::RealTime&&limit==Clock::time_point{})
+    if(useDoorbell)
      return responseBell.waitChange(shared->response,seen,std::chrono::duration<double>(left).count(),false);
     // No kernel sleep, scheduler yield or lock on the device thread.
     for(int i=0;i<16&&response()==seen;++i)std::atomic_signal_fence(std::memory_order_acq_rel);
@@ -391,7 +419,15 @@ private:
  juce::PluginDescription description;std::unique_ptr<Coordinator> coordinator;SharedMemory memory;Shared* shared=nullptr;Doorbell requestBell,responseBell;
  struct History {   // input history for the latency-preserving fallback (audio thread only after construction)
   static constexpr int size=maxFrames+maxFallbackLatency+1;std::array<std::vector<float>,2> ring{{std::vector<float>((size_t)size,0.f),std::vector<float>((size_t)size,0.f)}};int cursor=0;
-  void write(const juce::AudioBuffer<float>& b,int n)noexcept{for(int c=0;c<2;++c){const float* x=b.getReadPointer(c);auto& r=ring[(size_t)c];int w=cursor;for(int i=0;i<n;++i){r[(size_t)w]=x[i];if(++w==size)w=0;}}cursor=(cursor+n)%size;}
+  void write(const juce::AudioBuffer<float>& b,int n)noexcept{
+   const int first=std::min(n,size-cursor);
+   for(int c=0;c<2;++c){
+    const float* x=b.getReadPointer(c);auto* r=ring[(size_t)c].data();
+    std::memcpy(r+cursor,x,sizeof(float)*(size_t)first);
+    if(first<n)std::memcpy(r,x+first,sizeof(float)*(size_t)(n-first));
+   }
+   cursor=(cursor+n)%size;
+  }
   void readDelayed(juce::AudioBuffer<float>& b,int n,int start,int latency)const noexcept{if(latency<=0)return;
    for(int c=0;c<2;++c){float* y=b.getWritePointer(c);const auto& r=ring[(size_t)c];int k=((start-latency)%size+size)%size;for(int i=0;i<n;++i){y[i]=r[(size_t)k];if(++k==size)k=0;}}}
  } history;
