@@ -7,6 +7,12 @@
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
 
 
+## Build identification and Git sync · 2026-12-15
+
+Branch `claude/project-thread-l8qvjo` from the audited checkpoint `1f423ad` (no product behaviour change). Sync check: all remote branches and tags fetched; every development line is an ancestor of `1f423ad` or integrated under another id (phase 9, universal routing, UI probe, channel-count fix); the only Codex-authored commit (`de1705a`) and the owner commits through `97d0918` are in `1f423ad`; `copilot-source-export-v0.9.2` is a v0.9.2 text export, not a correction. Local uncommitted Phase 11 / 12 show-PC reports in the main clone (`docs/PHASE11_QUALIFICATION.md`, `docs/acceptance/`) were left in place, not pushed.
+
+Local Windows build of `ef348c0` (DESKTOP-12KUPVM, VS 2022 MSVC 19.44, `/MT`, JUCE 8.0.11, `tools/build-windows.ps1`): CTest passed; `--test-asio` passed; `--test-stems` 146/147, failed `testUnifiedMixer` (TEST-ISO-01, also fails at `1f423ad` on this PC); `--build-info` reported `ef348c0c29f64aed55bc47a2dca06b9b9b61effb`, not modified, built 2026-12-15T16:57:49Z, 0.29.0-rc2. Executable SHA-256 `C666F67935F13A697B962B352748B3E4DB96D0A4A2268E173CE621FAF0794089`. Installer not built locally (no Inno Setup on this PC); installer SHA-256 comes from CI. Hardware: not exercised. CI: pending for the pushed SHA.
+
 ## Phase 3 independent corrective audit · 2026-12-15
 
 Branch `audit/phase3-independent` from `dc3f2a7` (with owner commit `6b9b571`). Defects P3A-01..12 and the corrections are in [PHASE3_INDEPENDENT_AUDIT.md](PHASE3_INDEPENDENT_AUDIT.md). Linux VM: baseline 138/138 at `dc3f2a7`; audit `913f9af` `--test-stems` **147/147**, `--test-phase3-audit` 9/9, CTest pass. CI run 49440463911 at `913f9af` green Windows / macOS / Ubuntu, 147/147 each (push run 49440450567: one intermittent Ubuntu `testControlRoom` failure). Evidence: [evidence/phase3-audit/](evidence/phase3-audit/). The earlier software GO has been superseded by the follow-up. Hardware and production: NO-GO (Phase 1-3 physical acceptance, PH2-01, signing open). Simulated only.
