@@ -56,6 +56,8 @@ class SettingsNavigator : public juce::Component {
   juce::Label title;
   juce::TextEditor search;
   juce::TextButton close{juce::String::fromUTF8("\xc3\x97")};
+  juce::TextButton detach{"Window"}; // P3A-08: open Settings in its own resizable, modeless window (or dock it back)
+  bool detached = false;
   std::array<juce::TextButton, pulse::settings::categoryCount> rows;
   std::vector<int> visible;
   int active = 0;
@@ -71,7 +73,7 @@ class SettingsNavigator : public juce::Component {
 
 public:
   std::function<void(int)> onSelect;
-  std::function<void()> onClose;
+  std::function<void()> onClose, onDetach;
   SettingsNavigator() {
     title.setText("Settings", juce::dontSendNotification);
     PulseTheme::style(title, 15, true);
@@ -100,6 +102,12 @@ public:
         onClose();
     };
     addAndMakeVisible(close);
+    detach.onClick = [this] {
+      if (onDetach)
+        onDetach();
+    };
+    setDetached(false);
+    addAndMakeVisible(detach);
     for (int c = 0; c < pulse::settings::categoryCount; ++c) {
       auto &b = rows[(size_t)c];
       b.setButtonText(pulse::settings::name(c));
@@ -124,6 +132,14 @@ public:
       rows[(size_t)k].setToggleState(k == c, juce::dontSendNotification);
   }
   int activeCategory() const { return active; }
+  void setDetached(bool d) {
+    detached = d;
+    detach.setButtonText(d ? "Dock" : "Window");
+    detach.setTooltip(d ? "Put Settings back inside the main window." : "Open Settings in its own resizable window. The main window stays usable and audio keeps running.");
+    close.setTooltip(d ? "Close the Settings window. Audio keeps running." : "Close Settings (Esc) and return to the workspace. Audio keeps running.");
+  }
+  bool isDetached() const { return detached; }
+  juce::Button &detachForTest() { return detach; }
   // Test hooks
   void setSearchForTest(const juce::String &s) {
     search.setText(s, false);
@@ -150,6 +166,7 @@ public:
     auto r = getLocalBounds().reduced(8);
     auto top = r.removeFromTop(28);
     close.setBounds(top.removeFromRight(28).reduced(1));
+    detach.setBounds(top.removeFromRight(64).reduced(1));
     title.setBounds(top);
     r.removeFromTop(4);
     search.setBounds(r.removeFromTop(26));

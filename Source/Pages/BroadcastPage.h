@@ -134,17 +134,18 @@ class BroadcastPage : public juce::Component {
   juce::String routeText()const{return sourceText()+juce::String::fromUTF8(" \xe2\x86\x92 ")+busTitle(engine.broadcastChannel(index).broadcastBus.load());}
   juce::Rectangle<int> sourceChip;
   // Source, mono / stereo and bus in one compact menu; each choice goes through the existing selector logic.
-  // Phase 3: Mono / Stereo source list for the Broadcast channel (physical inputs; Main's shared signal stays first).
+  // Phase 3: Mono / Stereo source list for the Broadcast channel (Main's shared signal stays first).
+  // P3A-03: instruments are offered too. They are typed sources (SourceId.h) that never collide with hardware, and the
+  // Broadcast path reads them from its own tap in the resolved input table, before any Main processing.
   std::vector<pulse::layout::Choice> bcChoices;
-  void buildBroadcastChoices(){auto& c=engine.broadcastChannel(index);bcChoices=engine.inputSourceChoices(c.broadcastSource.load(),c.broadcastRightSource.load());
-   bcChoices.erase(std::remove_if(bcChoices.begin(),bcChoices.end(),[](const pulse::layout::Choice& x){return x.section==pulse::layout::Section::instrument;}),bcChoices.end());}
+  void buildBroadcastChoices(){auto& c=engine.broadcastChannel(index);bcChoices=engine.inputSourceChoices(c.broadcastSource.load(),c.broadcastRightSource.load());}
   void addBroadcastSources(juce::PopupMenu& m,juce::PopupMenu* advL,juce::PopupMenu* advR,bool idle){auto& c=engine.broadcastChannel(index);buildBroadcastChoices();
    if(!engine.isIndependentBroadcast(index))m.addItem(40999,"Shared: Main processed",idle,c.broadcastSource.load()==-2);
    pulse::srcui::addChoices(m,bcChoices,40000,c.broadcastSource.load(),c.broadcastRightSource.load(),idle);
    if(advL&&advR){juce::PopupMenu adv;adv.addSubMenu("Left / mono input",*advL,idle);adv.addSubMenu("Right input",*advR,idle&&c.broadcastSource.load()>=0);m.addSubMenu("Advanced (custom pair)",adv,idle);}}
   bool applyBroadcastChoice(int id){if(id==40999){if(engine.canEditInserts()&&!engine.isIndependentBroadcast(index)){engine.broadcastChannel(index).broadcastSource=-2;if(onChange)onChange("CH "+juce::String(index+1)+" input: Shared");}return true;}
    if(id<40000||id>=40999)return false;const int k=id-40000;if(!engine.canEditInserts()||k>=(int)bcChoices.size())return true;auto& c=engine.broadcastChannel(index);const auto& ch=bcChoices[(size_t)k];
-   if(ch.right<0){c.broadcastRightSource=-1;c.broadcastSource=ch.left;}else{c.broadcastSource=ch.left;c.broadcastRightSource=ch.right;}
+   if(ch.right<0){c.broadcastRightSource=-1;c.broadcastSource=ch.left;}else{c.broadcastRightSource=-1;c.broadcastSource=ch.left;c.broadcastRightSource=ch.right;}   /* never a stereo pair made of the old left and the new right */
    if(onChange)onChange("CH "+juce::String(index+1)+" input: "+ch.label);return true;}
   void showRouteMenu(){juce::PopupMenu m,src,right,bus;
    for(int k=0;k<input.getNumItems();++k){const int id=input.getItemId(k);src.addItem(1000+id,input.getItemText(k),input.isEnabled()&&input.isItemEnabled(id),input.getSelectedId()==id);}
@@ -281,8 +282,8 @@ class BroadcastPage : public juce::Component {
   void refresh(){auto& c=engine.broadcastChannel(index);title.setColour(juce::Label::textColourId,PulseTheme::text);destination.setSelectedId(c.broadcastBus.load()+1,juce::dontSendNotification);destination.setEnabled(engine.canEditInserts());solo.setToggleState(c.broadcastSolo.load(),juce::dontSendNotification);if(!level.isMouseButtonDown())level.setValue(juce::Decibels::gainToDecibels(c.broadcastGain.load(),-60.f),juce::dontSendNotification);
    if(!pan.isMouseButtonDown())pan.setValue(c.broadcastPan.load(),juce::dontSendNotification);const int source=c.broadcastSource.load(),right=c.broadcastRightSource.load();const auto names=engine.activeChannelNames(true);
    if(!input.isPopupActive()&&!rightInput.isPopupActive()){
-    if(inputNames!=names||input.getNumItems()==0){inputNames=names;input.clear(juce::dontSendNotification);rightInput.clear(juce::dontSendNotification);input.addItem("Shared: Main processed",1);input.addItem("No input",2);rightInput.addItem("Mono",1);for(int i=0;i<names.size();++i){input.addItem("IN "+juce::String(i+1),i+3);rightInput.addItem("R: IN "+juce::String(i+1),i+2);}}
-    if(source>=0&&input.indexOfItemId(source+3)<0)input.addItem("IN "+juce::String(source+1)+" (off)",source+3);if(right>=0&&rightInput.indexOfItemId(right+2)<0)rightInput.addItem("IN "+juce::String(right+1)+" (off)",right+2);
+    if(inputNames!=names||input.getNumItems()==0){inputNames=names;input.clear(juce::dontSendNotification);rightInput.clear(juce::dontSendNotification);input.addItem("Shared: Main processed",1);input.addItem("No input",2);rightInput.addItem("Mono",1);for(int i=0;i<names.size()&&i<pulse::src::hardwareLimit;++i){input.addItem("IN "+juce::String(i+1),i+3);rightInput.addItem("R: IN "+juce::String(i+1),i+2);}}
+    if(source>=0&&input.indexOfItemId(source+3)<0)input.addItem(pulse::src::isInstrument(source)?inputName(source)+(pulse::src::instrumentSideOf(source)?" R":" L"):"IN "+juce::String(source+1)+" (off)",source+3);if(right>=0&&rightInput.indexOfItemId(right+2)<0)rightInput.addItem(pulse::src::isInstrument(right)?"R: "+inputName(right)+(pulse::src::instrumentSideOf(right)?" R":" L"):"IN "+juce::String(right+1)+" (off)",right+2);
     input.setItemEnabled(1,!engine.isIndependentBroadcast(index));if(input.getItemText(0)!=(c.source.load()<0?"Patch input":"Shared: Main processed"))input.changeItemText(1,c.source.load()<0?"Patch input":"Shared: Main processed");
     input.setSelectedId(source+3,juce::dontSendNotification);rightInput.setSelectedId(right+2,juce::dontSendNotification);
    }
@@ -512,8 +513,8 @@ private:
     if(c.reverb>=0.f)node->setAttribute("reverbSend",(double)c.reverb);
     if(c.delay>=0.f)node->setAttribute("delaySend",(double)c.delay);
     node->setAttribute("mute",(int)c.mute);node->setAttribute("lock",(int)c.lock);node->setAttribute("solo",c.solo);
-    node->setAttribute("source",c.source);node->setAttribute("rightSource",c.rightSource);
-    node->setAttribute("broadcastSource",c.broadcastSource);node->setAttribute("broadcastRightSource",c.broadcastRightSource);
+    pulse::src::writeAttribute(*node,"source",c.source,0);pulse::src::writeAttribute(*node,"rightSource",c.rightSource,0);   /* P3A-01 */
+    pulse::src::writeAttribute(*node,"broadcastSource",c.broadcastSource,0);pulse::src::writeAttribute(*node,"broadcastRightSource",c.broadcastRightSource,0);
     node->setAttribute("broadcastBus",c.broadcastBus);node->setAttribute("name",c.name);
    }
   }
@@ -569,6 +570,9 @@ private:
     c.source=channel->getIntAttribute("source",-9999);c.rightSource=channel->getIntAttribute("rightSource",-9999);
     c.broadcastSource=channel->getIntAttribute("broadcastSource",-9999);
     c.broadcastRightSource=channel->getIntAttribute("broadcastRightSource",-9999);
+    {const bool present=c.source>=-1&&c.rightSource>=-1&&c.broadcastSource>=-2&&c.broadcastRightSource>=-1;   /* P3A-01: typed ids win; legacy 256..271 = instrument */
+     if(present){c.source=pulse::src::readAttribute(*channel,"source",0,-1);c.rightSource=pulse::src::readAttribute(*channel,"rightSource",0,-1);
+      c.broadcastSource=pulse::src::readAttribute(*channel,"broadcastSource",0,-2,true);c.broadcastRightSource=pulse::src::readAttribute(*channel,"broadcastRightSource",0,-1);}}
     c.broadcastBus=channel->getIntAttribute("broadcastBus",-9999);
     if(c.source< -1||c.rightSource< -1||c.broadcastSource< -2||c.broadcastRightSource< -1||
        c.source>4096||c.rightSource>4096||c.broadcastSource>4096||c.broadcastRightSource>4096||

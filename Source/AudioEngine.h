@@ -1490,7 +1490,7 @@ public:
   if(sendAlignFault.load())w.add("A subgroup AUX / FX send could not be aligned.");
   if(!d||deviceFault.load())w.add("No running audio device: hardware inputs and outputs are unavailable.");
   const auto ins=d?d->getActiveInputChannels():BigInteger(),outs=d?d->getActiveOutputChannels():BigInteger();
-  auto inputOk=[&](int i){return i<0||(i>=pulse::LiveInstrument::inputIndex)||(d&&ins[i]);};
+  auto inputOk=[&](int i){return i<0||pulse::src::isInstrument(i)||(pulse::src::isHardware(i)&&d&&ins[i]);};
   auto outputOk=[&](int o){return d&&o>=0&&outs[o];};
   for(int c=0;c<channelCount();++c){const auto& x=ch[c];
    if(!inputOk(x.source.load()))w.add("Channel "+String(c+1)+": input "+String(x.source.load()+1)+" is unavailable.");
@@ -1896,6 +1896,7 @@ public:
   if(!inputMap.identity&&ni==inputMap.active&&(int)physicalIn.size()>=inputMap.span){for(int p=0;p<inputMap.span;++p){const int c=inputMap.compactOf[(size_t)p];physicalIn[(size_t)p]=in&&c>=0?in[c]:nullptr;}in=physicalIn.data();ni=inputMap.span;}
   if(out&&!outputMap.identity&&no==outputMap.active&&(int)physicalOut.size()>=outputMap.span){for(int p=0;p<outputMap.span;++p){const int c=outputMap.compactOf[(size_t)p];physicalOut[(size_t)p]=c>=0?out[c]:nullptr;}out=physicalOut.data();no=outputMap.span;}
   hardwareIn=in;hardwareInputs=ni;
+  if(ni>pulse::src::hardwareLimit)ni=pulse::src::hardwareLimit;   /* P3A-01: routes address hardware 0..hardwareLimit-1 only; instruments live above, never shared */
   // Exclusive calibration uses physical pointers before logical output substitution.
   // No mixer, cue, insert, recorder or send can relay the return to a listener.
   if(roundTrip.busy()||loopMeasure.busy()){
@@ -1913,17 +1914,17 @@ public:
   // One budget for the whole callback: crash-safe effects and a crash-safe live instrument
   // share it, so several slow helpers can never add up past the device deadline.
   pulse::sandbox::CallbackBudget sandboxBudget(n,rate.load(),callbackTiming.started);
-  if(!anyInstrumentLoaded()||n>pulse::LiveInstrument::maxBlock||ni>pulse::LiveInstrument::inputIndex){processDevice(in,ni,out,no,n,context);renderMonitorMixes(in,ni,out,n);return;}
+  if(!anyInstrumentLoaded()||n>pulse::LiveInstrument::maxBlock){   /* P3A-01: no longer dropped when the device has more than 256 inputs */processDevice(in,ni,out,no,n,context);renderMonitorMixes(in,ni,out,n);return;}
   const bool playing=transport.isPlaying();const double position=transport.getCurrentPosition();const bool hold=transportMayHold(n);
   for(int i=0;i<ni;++i)extendedInputs[(size_t)i]=in?in[i]:nullptr;
-  for(int i=ni;i<pulse::LiveInstrument::inputIndex;++i)extendedInputs[(size_t)i]=nullptr;
+  if(ni<extendedFilled)std::fill(extendedInputs.begin()+ni,extendedInputs.begin()+extendedFilled,nullptr);extendedFilled=ni;   /* gaps up to the instruments stay null (cleared once) */
   for(int k=0;k<pulse::instrumentSlots;++k){auto& slot=*instruments[(size_t)k];const auto at=(size_t)pulse::LiveInstrument::inputFor(k);
    if(!slot.loaded()){extendedInputs[at]=extendedInputs[at+1]=nullptr;continue;}
    slot.render(n,playing,position,hold);extendedInputs[at]=slot.leftChannel();extendedInputs[at+1]=slot.rightChannel();}
   processDevice(extendedInputs.data(),pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs,out,no,n,context);
   renderMonitorMixes(extendedInputs.data(),pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs,out,n);
  }
- std::array<const float*,pulse::LiveInstrument::inputIndex+pulse::LiveInstrument::virtualInputs> extendedInputs{};const float* const* hardwareIn=nullptr;int hardwareInputs=0;
+ std::array<const float*,pulse::src::resolvedInputs> extendedInputs{};int extendedFilled=pulse::src::hardwareLimit;   /* P3A-01: resolved input table indexed by packed SourceId */const float* const* hardwareIn=nullptr;int hardwareInputs=0;
  void processDevice(const float* const* in,int ni,float* const* out,int no,int n,const AudioIODeviceCallbackContext&){
   ScopedNoDenormals noDenormals;runPendingBlockOp();AudioPoolScope poolScope(*this);   // Broadcast-only channels: one published view per block
 

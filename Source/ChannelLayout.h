@@ -14,6 +14,7 @@
 #include <juce_core/juce_core.h>
 #include <vector>
 #include "UniversalRouting.h"
+#include "SourceId.h"
 
 namespace pulse::layout {
 
@@ -109,10 +110,10 @@ struct Instruments {
 inline std::vector<Choice> inputChoices(const Device &d, const Instruments &inst, int curL, int curR) {
   std::vector<Choice> r;
   r.push_back({-1, -1, Section::none, io::Kind::physical, "No input", "The channel receives no audio."});
-  for (int c = d.enabled.findNextSetBit(0); c >= 0 && c < 4096; c = d.enabled.findNextSetBit(c + 1))
+  for (int c = d.enabled.findNextSetBit(0); c >= 0 && c < src::hardwareLimit; c = d.enabled.findNextSetBit(c + 1))
     if (d.layout.mono(c))
       r.push_back({c, -1, Section::mono, d.kind, monoLabel(true, c, d.aliases), driverDetail(d, c)});
-  for (int c = d.enabled.findNextSetBit(0); c >= 0 && c < 4096; c = d.enabled.findNextSetBit(c + 1))
+  for (int c = d.enabled.findNextSetBit(0); c >= 0 && c < src::hardwareLimit; c = d.enabled.findNextSetBit(c + 1))
     if (c % 2 == 0 && pairOffered(d, c / 2)) {
       const int p = c / 2;
       r.push_back({c, c + 1, Section::stereo, d.kind, pairLabel(true, p, d.aliases, p < d.pairAliases.size() ? d.pairAliases[p] : juce::String()),

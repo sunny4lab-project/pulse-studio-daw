@@ -1,4 +1,5 @@
 #pragma once
+#include "SourceId.h"
 #include "AudioEngine.h"
 
 namespace pulse {
@@ -31,8 +32,8 @@ public:
   for(const auto& track:engine.independentBroadcast){
    auto* xml=list->createNewChildElement("Track");
    xml->setAttribute("name",track.broadcastName);
-   xml->setAttribute("input",track.broadcastSource.load());
-   xml->setAttribute("rightInput",track.broadcastRightSource.load());
+   src::writeAttribute(*xml,"input",track.broadcastSource.load(),0);   // P3A-01: typed id + legacy integer
+   src::writeAttribute(*xml,"rightInput",track.broadcastRightSource.load(),0);
    xml->setAttribute("bus",track.broadcastBus.load());
    xml->setAttribute("gain",(double)track.broadcastGain.load());
    xml->setAttribute("pan",(double)track.broadcastPan.load());
@@ -107,7 +108,7 @@ public:
     auto& track=next.append();
     track.inserts=std::make_shared<InsertRack>();
     track.broadcastName=xml->getStringAttribute("name","BC "+juce::String(next.size())).substring(0,100);
-    track.broadcastSource=input;track.broadcastRightSource=right;track.broadcastBus=bus;
+    track.broadcastSource=src::readAttribute(*xml,"input",0,-1);track.broadcastRightSource=src::readAttribute(*xml,"rightInput",0,-1);track.broadcastBus=bus;   // P3A-01
     track.bus=bus;
     track.broadcastGain=(float)gain;track.broadcastPan=(float)pan;
     track.broadcastReverbSend=(float)reverbSend;

@@ -111,7 +111,7 @@ public:
  bool inputsInitialised=false;
  void refreshInputs(const StringArray& names,bool force=false){
   if(!force&&inputsInitialised&&names==displayedInputs)return;
-  inputsInitialised=true;displayedInputs=names;int count=names.size(),l=c.source.load(),r=c.rightSource.load();
+  inputsInitialised=true;displayedInputs=names;int count=std::min(names.size(),pulse::src::hardwareLimit),   /* P3A-01: item ids never reach the instrument range */l=c.source.load(),r=c.rightSource.load();
   input.clear(dontSendNotification);rightInput.clear(dontSendNotification);
   input.addItem("None",1);rightInput.addItem("Mono",1);
   for(int j=0;j<count;++j){input.addItem(names[j],j+2);rightInput.addItem("R: "+names[j],j+2);}

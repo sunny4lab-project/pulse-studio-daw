@@ -38,7 +38,7 @@ private:
   auto* s=current();bool allowed=s&&e.canEditChannelRoutes();left.setEnabled(allowed);right.setEnabled(allowed);bus.setEnabled(allowed);source.setEnabled(allowed);editing=true;
   if(s){shown=e.inputSourceChoices(s->c.source.load(),s->c.rightSource.load());pulse::srcui::fillBox(source,shown,s->c.source.load(),s->c.rightSource.load());}else{shown.clear();source.clear(juce::dontSendNotification);}
   selected.setText(s?"PATCH: "+s->name.getText():"Select a mixer channel",juce::dontSendNotification);
-  if(s){auto addMissing=[](juce::ComboBox& box,int i){if(i>=0&&box.indexOfItemId(i+2)<0)box.addItem("Slot "+juce::String(i+1)+" (inactive)",i+2);};addMissing(left,s->c.source.load());addMissing(right,s->c.rightSource.load());left.setSelectedId(s->c.source.load()+2,juce::dontSendNotification);right.setSelectedId(s->c.rightSource.load()+2,juce::dontSendNotification);bus.setSelectedId(s->c.bus.load()+1,juce::dontSendNotification);}
+  if(s){auto addMissing=[](juce::ComboBox& box,int i){if(i>=0&&box.indexOfItemId(i+2)<0)box.addItem(pulse::src::isInstrument(i)?pulse::src::instrumentLabel(i)+(pulse::src::instrumentSideOf(i)?" R":" L"):"Slot "+juce::String(i+1)+" (inactive)",i+2);};addMissing(left,s->c.source.load());addMissing(right,s->c.rightSource.load());left.setSelectedId(s->c.source.load()+2,juce::dontSendNotification);right.setSelectedId(s->c.rightSource.load()+2,juce::dontSendNotification);bus.setSelectedId(s->c.bus.load()+1,juce::dontSendNotification);}
   else{left.setSelectedId(0,juce::dontSendNotification);right.setSelectedId(0,juce::dontSendNotification);bus.setSelectedId(0,juce::dontSendNotification);}editing=false;
  }
  void autoMapUnassigned(){
@@ -79,7 +79,7 @@ public:
  ~InputPatchPage()override{list.setModel(nullptr);}
  void refresh(){
   auto now=e.activeChannelNames(true);if(shownSerial!=e.layoutSerial.load()){shownSerial=e.layoutSerial.load();left.clear(juce::dontSendNotification);}
-  if(now!=inputs||left.getNumItems()==0){aliases=e.layoutDevice(true).aliases;inputs=now;left.clear(juce::dontSendNotification);right.clear(juce::dontSendNotification);left.addItem("Unassigned",1);right.addItem("Mono",1);for(int i=0;i<inputs.size();++i){left.addItem(inputs[i],i+2);right.addItem(inputs[i],i+2);}}
+  if(now!=inputs||left.getNumItems()==0){aliases=e.layoutDevice(true).aliases;inputs=now;left.clear(juce::dontSendNotification);right.clear(juce::dontSendNotification);left.addItem("Unassigned",1);right.addItem("Mono",1);for(int i=0;i<inputs.size()&&i<pulse::src::hardwareLimit;++i){left.addItem(inputs[i],i+2);right.addItem(inputs[i],i+2);}}   /* P3A-01: hardware ids only; instruments are typed ids above */
   if(bus.getNumItems()!=B){bus.clear(juce::dontSendNotification);for(int b=0;b<B;++b)bus.addItem(names[b].isEmpty()?busName(b):names[b],b+1);}else for(int b=0;b<B;++b)if(names[b].isNotEmpty()&&bus.getItemText(b)!=names[b])bus.changeItemText(b+1,names[b]);
   if(lastCount!=strips.size()){lastCount=strips.size();list.updateContent();if(lastCount>0&&list.getSelectedRow()<0)list.selectRow(0);}
   bool canMap=false;if(e.canEditInserts()&&!inputs.isEmpty())for(auto* s:strips)if(s->c.source.load()<0&&s->c.rightSource.load()<0){canMap=true;break;}

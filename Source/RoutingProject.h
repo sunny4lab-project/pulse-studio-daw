@@ -1,4 +1,5 @@
 #pragma once
+#include "SourceId.h"
 // Phase 4 advanced routing in the project file. Plain attributes on <PulseProject> (the project's child-element count is
 // validated on load); the project version is unchanged, so older builds ignore them, and a project without them loads with
 // the pre-Phase-4 routing (every bus to Main, no direct outputs, post-fader sends, no sidechain keys, no loopbacks, no
@@ -13,9 +14,9 @@ struct RoutingProject {
    if(d.first.load()>=0){root.setAttribute("rtDirect"+k,d.first.load());root.setAttribute("rtDirectMono"+k,d.mono.load());}
    int pre=0;for(int a=0;a<auxMixCount;++a)if(e.auxSendPre[(size_t)(b*auxMixCount+a)].load())pre|=1<<a;
    if(pre)root.setAttribute("rtAuxPre"+k,pre);if(e.fxSendPre[(size_t)b].load())root.setAttribute("rtFxPre"+k,true);}
-  for(int c=0;c<e.channelCount();++c)if(e.ch[c].keySource.load()>=0)root.setAttribute("rtKey"+juce::String(c),e.ch[c].keySource.load());
+  for(int c=0;c<e.channelCount();++c)if(e.ch[c].keySource.load()>=0)src::writeAttribute(root,"rtKey"+juce::String(c),e.ch[c].keySource.load(),0);   /* P3A-01 */
   for(int r=0;r<e.rackCount();++r)for(int s=0;s<insertsPerRack;++s){const auto& slot=e.rackAt(r).slots[(size_t)s];
-   if(slot.plugin&&slot.keyChannels>0&&slot.keySource.load()>=0)root.setAttribute("rtInsKey"+juce::String(r)+"_"+juce::String(s),slot.keySource.load());}
+   if(slot.plugin&&slot.keyChannels>0&&slot.keySource.load()>=0)src::writeAttribute(root,"rtInsKey"+juce::String(r)+"_"+juce::String(s),slot.keySource.load(),0);}
   if(!e.loopbacks.empty()){juce::StringArray l;for(auto& [in,out]:e.loopbacks)l.add(juce::String(in)+":"+juce::String(out));root.setAttribute("rtLoopbacks",l.joinIntoString(","));}
   if(e.routingLock.load())root.setAttribute("rtLock",true);
   for(int i=0;i<routing::presetCount;++i){const auto& p=e.routingPresets[(size_t)i];if(!p.used)continue;
@@ -35,9 +36,9 @@ struct RoutingProject {
   for(int b=0;b<B;++b){auto& d=e.busDirect[(size_t)b];const int f=root.getIntAttribute("rtDirect"+juce::String(b),-1);
    if(f<0||f+(d.mono.load()?0:1)>=maxOutputChannels)continue;bool clash=false;for(int k=0;k<(d.mono.load()?1:2);++k)clash|=e.outputChannelTaken(f+k,b);
    if(clash){notes.add(busName(b)+" direct output collided with another destination and was cleared.");continue;}d.first=f;}
-  for(int c=0;c<e.channelCount();++c){const int k=root.getIntAttribute("rtKey"+juce::String(c),-1);e.ch[c].keySource=k>=-1&&k<maxOutputChannels?k:-1;}
+  for(int c=0;c<e.channelCount();++c){e.ch[c].keySource=src::readAttribute(root,"rtKey"+juce::String(c),0,-1);}
   for(int r=0;r<e.rackCount();++r)for(int s=0;s<insertsPerRack;++s){const auto name="rtInsKey"+juce::String(r)+"_"+juce::String(s);if(!root.hasAttribute(name))continue;
-   const int k=root.getIntAttribute(name,-1);if(k<0||k>=maxOutputChannels)continue;if(auto error=e.setInsertKey(r,s,k);error.isNotEmpty())notes.add("Sidechain key not restored: "+error);}
+   const int k=src::readAttribute(root,name,0,-1);if(k<0)continue;if(auto error=e.setInsertKey(r,s,k);error.isNotEmpty())notes.add("Sidechain key not restored: "+error);}
   e.loopbacks.clear();
   for(auto& item:juce::StringArray::fromTokens(root.getStringAttribute("rtLoopbacks"),",","")){const int in=item.upToFirstOccurrenceOf(":",false,false).getIntValue(),out=item.fromFirstOccurrenceOf(":",false,false).getIntValue();
    if(!item.containsChar(':')||in<0||out<0||in>=maxOutputChannels||out>=maxOutputChannels)continue;e.loopbacks.push_back({in,out});

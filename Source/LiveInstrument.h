@@ -20,6 +20,7 @@
 #include <memory>
 #include <vector>
 #include "TimelineMusic.h"
+#include "SourceId.h"
 #include "PluginSafety.h"
 #include "InsertRack.h"
 #include "PluginSandbox.h"
@@ -84,9 +85,12 @@ struct SlotPerformance {
 
 class LiveInstrument {
  public:
-  static constexpr int inputIndex = 256;  // slot 0 virtual input L; R is inputIndex + 1
+  // P3A-01: instruments live above every hardware channel (typed source ids, SourceId.h); was 256, which collided
+  // with physical inputs on devices with more than 256 inputs.
+  static constexpr int inputIndex = pulse::src::instrumentBase;  // slot 0 virtual input L; R is inputIndex + 1
   static constexpr int inputFor(int slot) { return inputIndex + 2 * slot; }
   static constexpr int virtualInputs = 2 * instrumentSlots;
+  static_assert(instrumentSlots == pulse::src::maxInstrumentSlots && virtualInputs == pulse::src::instrumentChannels, "SourceId.h must match the rack");
   static constexpr int maxBlock = 8192;
   static constexpr double clock = 48000.0;  // timeline frames per second
 

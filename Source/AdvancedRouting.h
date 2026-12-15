@@ -12,6 +12,7 @@
 #include <cmath>
 #include <string>
 #include "MixerTopology.h"
+#include "SourceIdCore.h"
 
 namespace pulse::routing {
 constexpr int toMain=-1,toNone=-2;
@@ -134,8 +135,15 @@ struct Snapshot {
 };
 // Compact text form: "v2|m,a0,a1,a2,c0,c1,b|bus;bus;...|ch;ch;..." with comma-separated integers per item (b = Broadcast
 // Master pair). "v1" (no b) is the pre-Phase-1 form, where AUX 1 carried the Broadcast output: decode migrates it.
+// P3A-01: "v2t" (v2 layout) carries packed typed source ids (SourceIdCore.h). A snapshot is still written as "v2" (legacy integers,
+// readable by older builds) whenever every source has an unambiguous legacy form, i.e. no hardware input 256..271.
+inline bool legacySourcesSafe(const Snapshot& s){
+ auto ok=[](int v){return !(v>=src::legacyInstrumentBase&&v<src::legacyInstrumentEnd);};
+ for(const auto& c:s.channels)if(!ok(c.source)||!ok(c.rightSource)||!ok(c.broadcastSource)||!ok(c.broadcastRightSource)||!ok(c.key))return false;
+ return true;}
 inline std::string encode(const Snapshot& s,int auxCount,int copyCount){
- std::string t="v2|"+std::to_string(s.masterPair);
+ const bool legacy=legacySourcesSafe(s);auto out=[legacy](int v){return std::to_string(legacy?src::packedToLegacy(v):v);};
+ std::string t=std::string(legacy?"v2|":"v2t|")+std::to_string(s.masterPair);
  for(int a=0;a<auxCount;++a)t+=","+std::to_string(s.auxPair[(std::size_t)a]);
  for(int c=0;c<copyCount;++c)t+=","+std::to_string(s.copyPair[(std::size_t)c]);
  t+=","+std::to_string(s.broadcastPair);
@@ -145,7 +153,7 @@ inline std::string encode(const Snapshot& s,int auxCount,int copyCount){
   t+=std::to_string(x.output)+","+std::to_string(x.directFirst)+","+std::to_string((int)x.directMono)+","+std::to_string((int)x.fxPre)+","+std::to_string(pre);}
  t+="|";
  for(std::size_t i=0;i<s.channels.size();++i){const auto& c=s.channels[i];if(i)t+=";";
-  t+=std::to_string(c.source)+","+std::to_string(c.rightSource)+","+std::to_string(c.bus)+","+std::to_string(c.broadcastSource)+","+std::to_string(c.broadcastRightSource)+","+std::to_string(c.broadcastBus)+","+std::to_string(c.key);}
+  t+=out(c.source)+","+out(c.rightSource)+","+std::to_string(c.bus)+","+out(c.broadcastSource)+","+out(c.broadcastRightSource)+","+std::to_string(c.broadcastBus)+","+out(c.key);}
  return t;
 }
 inline std::vector<long long> numbers(const std::string& text,char sep=','){
@@ -159,7 +167,7 @@ inline std::vector<long long> numbers(const std::string& text,char sep=','){
 inline std::vector<std::string> split(const std::string& text,char sep){std::vector<std::string> v;std::size_t i=0;while(true){const auto j=text.find(sep,i);v.push_back(text.substr(i,j==std::string::npos?std::string::npos:j-i));if(j==std::string::npos)break;i=j+1;}return v;}
 // Strict decode: any malformed or out-of-range value rejects the whole snapshot (false).
 inline bool decode(const std::string& text,int auxCount,int copyCount,int maxChannels,Snapshot& out){
- if(text.size()>1<<20)return false;const auto part=split(text,'|');if(part.size()!=4||(part[0]!="v1"&&part[0]!="v2"))return false;const bool v1=part[0]=="v1";
+ if(text.size()>1<<20)return false;const auto part=split(text,'|');if(part.size()!=4||(part[0]!="v1"&&part[0]!="v2"&&part[0]!="v2t"))return false;const bool v1=part[0]=="v1",typed=part[0]=="v2t";
  Snapshot s;const int pairLimit=4096/2;
  auto inRange=[](long long v,long long lo,long long hi){return v>=lo&&v<=hi;};
  {const auto p=numbers(part[1]);if((int)p.size()!=1+auxCount+copyCount+(v1?0:1)||!inRange(p[0],-1,pairLimit-1))return false;s.masterPair=(int)p[0];
@@ -173,7 +181,10 @@ inline bool decode(const std::string& text,int auxCount,int copyCount,int maxCha
  if(!part[3].empty()){const auto c=split(part[3],';');if((int)c.size()>maxChannels)return false;
   for(const auto& item:c){const auto v=numbers(item);if(v.size()!=7)return false;ChannelRoute r;
    if(!inRange(v[0],-1,4095)||!inRange(v[1],-1,4095)||!inRange(v[2],0,busCount-1)||!inRange(v[3],-2,4095)||!inRange(v[4],-1,4095)||!inRange(v[5],0,busCount-1)||!inRange(v[6],-1,4095))return false;
-   r.source=(int)v[0];r.rightSource=(int)v[1];r.bus=(int)v[2];r.broadcastSource=(int)v[3];r.broadcastRightSource=(int)v[4];r.broadcastBus=(int)v[5];r.key=(int)v[6];s.channels.push_back(r);}}
+   r.source=(int)v[0];r.rightSource=(int)v[1];r.bus=(int)v[2];r.broadcastSource=(int)v[3];r.broadcastRightSource=(int)v[4];r.broadcastBus=(int)v[5];r.key=(int)v[6];
+   if(typed){if(!src::packedValid(r.source)||!src::packedValid(r.rightSource)||!src::packedValid(r.broadcastSource,true)||!src::packedValid(r.broadcastRightSource)||!src::packedValid(r.key))return false;}
+   else{r.source=src::legacyToPacked(r.source);r.rightSource=src::legacyToPacked(r.rightSource);r.broadcastSource=src::legacyToPacked(r.broadcastSource,true);r.broadcastRightSource=src::legacyToPacked(r.broadcastRightSource);r.key=src::legacyToPacked(r.key);}
+   s.channels.push_back(r);}}
  {std::array<int,busCount> t{};for(std::size_t i=0;i<t.size();++i)t[i]=s.buses[i].output;std::array<int,busCount> o{};if(!busOrder(t,o))return false;}
  out=std::move(s);return true;
 }
