@@ -1,5 +1,7 @@
 # Development status
 
+**2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
+
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Requalification retained the period-change and shutdown fixes and added deadline, fallback and EQ tests. Both performance experiments were withdrawn. PH2-01 remains open.
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
@@ -7,7 +9,7 @@
 [Independent Phase 2 audit](PHASE2_INDEPENDENT_AUDIT.md) · `audit/phase2-independent` at `119d46b`. **Software NO-GO for unrestricted use.** The original Phase 2 report and CI describe the earlier checkpoint. PH2-01, show hardware, cross-platform requalification and the missing owner register remain open. Preserve both rollback branches and hold Phase 3.
 
 
-## Phase 4A · unified Mixer and Arrangement tracks · 2026-12-15
+## Earlier Phase 4A · unified Mixer and Arrangement tracks · 2026-12-15
 
 Branch `phase4-recording-arrangement-integration` from `1f423ad`, report [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md). Windows show PC, synthetic devices: `--test-phase4a` 16/16; `--test-stems` 162/163 (TEST-ISO-01 only, same as `1f423ad` 146/147); intermittent once each in four full runs: `testMidiRecording`, `testSandboxProject` (both 5/5 isolated on this build and on `1f423ad`). Benchmarks: no change without arrangement playback; linked playback costs more than Arrangement-only playback (128 tracks: mean 33.6 % vs 26.4 % of the deadline). Evidence: [evidence/phase4a](evidence/phase4a). Software only; PH2-01 open; hardware NO-GO.
 

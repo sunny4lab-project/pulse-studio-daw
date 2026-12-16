@@ -1,6 +1,14 @@
 # Feedback requirement traceability register
 
-**Phase 4A unified Mixer and Arrangement tracks (2026-12-15)** — [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md) on `phase4-recording-arrangement-integration`. One track identity (the Main channel uid) shared by both views; linked Arrangement audio is processed once through its channel strip. Local Windows evidence only: 16/16 Phase 4A groups, 162/163 native groups (TEST-ISO-01 only). Waiting for independent review; no Phase 4B. PH2-01 and physical qualification remain open; no production approval.
+**2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
+
+| Requirement | Evidence at 94d562f | Status |
+|---|---|---|
+| P4A-TRACKS-01 | testP4AMainToArrangement, testP4AReorderIdentity, testP4AArmSync and testP4ANoDuplicateProcessing | Implemented and verified locally |
+| P4A-LIM-02 and Broadcast | testP4ARackHistory, testP4ADeleteUndo and testP4ABroadcastIndependence | Verified with synthetic effects |
+| TEST-ISO-01 and CI-FLAKE-P4A | testUnifiedMixerSynced, testMidiRecording and testSandboxProjectSynced | Passed locally, monitor recurrence |
+| P4A-LIM-01 and PH2-01 | testP4AScale, Phase 2 impulses, CPU, memory and deadline measurements | Timing gate open, requires physical hardware testing |
+| CI-MAC-P4A and packaging | Windows payload compared byte for byte. macOS prior timeout lacks group evidence. | Cross-platform retest pending |
 
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — PH2-01 and P3A-R09 are covered by testP3AHelperBudget, testPluginSandbox, testSandboxInstrument, the DSP cascade comparison and the paired runs. Functional coverage passes locally. Physical timing acceptance is pending.
 

@@ -1,5 +1,7 @@
 # Phase 4A: unified Mixer and Arrangement tracks
 
+**2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
+
 Branch `phase4-recording-arrangement-integration`, started at the audited checkpoint `1f423ad` (previously tested
 source `97d0918`, baseline 147/147 native groups). This document covers only Phase 4A. Phase 4B (placing new
 recordings on the Arrangement) has not been started and waits for the Phase 4A review.
@@ -171,7 +173,7 @@ Memory growth during every run was 0.09 to 0.11 MB, and no block allocated on th
 The scene has 28 named Main channels and 28 linked tracks, with clips on 7 tracks, one Arrangement-only guide track,
 Snare armed and Kick muted.
 
-## 9. Limitations and open items
+## 9. Historical limitations before independent correction
 
 - **Phase 4B is not started.** New recordings do not yet land on their channel's track.
 - **Linked-playback CPU cost** is higher (see §7). It needs a show-PC measurement with the real channel count and

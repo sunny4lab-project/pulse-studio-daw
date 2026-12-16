@@ -1,6 +1,8 @@
 # Changelog
 
-**Phase 4A unified Mixer and Arrangement tracks (2026-12-15)** — [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md) on `phase4-recording-arrangement-integration`. One track identity (the Main channel uid) shared by both views; linked Arrangement audio is processed once through its channel strip. Local Windows evidence only: 16/16 Phase 4A groups, 162/163 native groups (TEST-ISO-01 only). Waiting for independent review; no Phase 4B. PH2-01 and physical qualification remain open; no production approval.
+**2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
+
+Retained deleted insert racks, cloned effect state on both duplicate paths, suppressed extra Broadcast counterparts, isolated preview preferences and preserved short MIDI passes. Linked playback now uses a preallocated read-ahead ring. Tightened local packaging, Git checks and diagnostic privacy.
 
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Reset stale helper timing estimates on period changes, corrected the shutdown doorbell and added tests covering dry delay wrap, wait policy and all EQ masks. Restored the original steady-state signal processing and IPC handoff after A/B comparisons.
 

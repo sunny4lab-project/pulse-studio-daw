@@ -83,6 +83,15 @@ jobs:
           cp PulseStudio-native-tests.log verification/
           cat verification/PulseStudio-native-tests.log
           exit "$result"
+      - name: Preserve partial native progress after a timeout
+        if: always() && runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [[ -s PulseStudio-native-tests.log && ! -s verification/PulseStudio-native-tests.log ]]; then
+            mkdir -p verification
+            grep -E '^(BUILD |RUN |PASS |FAIL |Assertion failed: )' PulseStudio-native-tests.log > verification/native-progress.log
+            tail -n 12 verification/native-progress.log
+          fi
       - name: Online update check against published releases (report only)
         timeout-minutes: 3
         continue-on-error: true
@@ -243,10 +252,10 @@ jobs:
           # and writes its report; its pass/fail verdict is not used here.
           $exe = Get-ChildItem build/PulseStudio_artefacts/Release -Filter 'Pulse Studio.exe' -Recurse | Select-Object -First 1
           & ./tools/showpc-check.ps1 -Exe $exe.FullName -Seconds 10 -Channels 16 -Buffers 256
-          $report = Get-ChildItem tools -Directory -Filter 'showpc-report-*' | Sort-Object Name | Select-Object -Last 1
+          $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PulseStudio\Diagnostics'
+          $report = Get-ChildItem -LiteralPath $root -Directory -Filter 'showpc-report-*' | Sort-Object Name | Select-Object -Last 1
           if (!$report -or !(Test-Path (Join-Path $report.FullName 'report.md'))) { throw 'Show-PC report was not written' }
-          Get-Content (Join-Path $report.FullName 'report.md')
-          Copy-Item (Join-Path $report.FullName 'report.md') verification/showpc-report-ci.md
+          Write-Host 'Show-PC report created. Raw diagnostics remain on the runner.'
           $global:LASTEXITCODE = 0
       - name: Package and verify install, upgrade, rollback and uninstall (macOS, Ubuntu)
         if: runner.os != 'Windows'

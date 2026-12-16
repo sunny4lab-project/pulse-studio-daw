@@ -604,6 +604,7 @@ Simulated evidence: `testP4A*` ([PHASE4A_TRACKS.md](PHASE4A_TRACKS.md)). Physica
    audio plays on other channels: no dropout and no device restart; the channel comes back with its input and settings.
 5. **Load.** Run the PH2-01 matrix and the show channel count with every track playing a clip at the show buffer
    size; record misses, CPU and RSS against `1f423ad`.
+6. **Still pending after 94d562f.** Test 16, 28, 32, 48, 64 and 128 channels. Log linked underruns, late helpers and driver dropouts separately. Confirm FOH and IEM timing by physical loopback. Duplicate and restore licensed inserts with Broadcast retention on and off. Check independent settings, one counterpart, disarmed input and unconfirmed external ports after restore. Keep raw device reports private.
 
 ## Evidence to attach to the acceptance result
 

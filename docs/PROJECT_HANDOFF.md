@@ -1,6 +1,6 @@
 # Project handoff
 
-**Phase 4A unified Mixer and Arrangement tracks (2026-12-15)** — [Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md) on `phase4-recording-arrangement-integration`. One track identity (the Main channel uid) shared by both views; linked Arrangement audio is processed once through its channel strip. Local Windows evidence only: 16/16 Phase 4A groups, 162/163 native groups (TEST-ISO-01 only). Waiting for independent review; no Phase 4B. PH2-01 and physical qualification remain open; no production approval.
+**2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
 
 ## Current state (keep this table current at every checkpoint)
 
@@ -9,12 +9,12 @@ Run `tools\git-sync-check.ps1` before starting and `tools\build-windows.ps1` aft
 
 | Item | State (2026-12-15) |
 | --- | --- |
-| Current development branch | `phase4-recording-arrangement-integration` (from `1f423ad`): Phase 4A unified Mixer / Arrangement tracks, implemented and waiting for independent review ([Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md)). The build identification branch `claude/project-thread-l8qvjo` (`16f9263`) is merged into it. No Phase 4B before the review. |
-| Latest verified commit | Development: `8b9e49c49bbe8de178815d1e2b8045c1543dfcbf` (Phase 4A, local Windows evidence only, [RESULTS.md](evidence/phase4a/RESULTS.md); no hosted CI). Audited checkpoint: `1f423ad660261cefef0e0d26ae54ba57c79b959e` (`audit/phase3-independent`, contains `97d0918`), an ancestor of the development branch. |
+| Current development branch | Independent audit on `audit/phase4a-independent`, based on `ced7e3c`. Claude's integration branch remains separate. |
+| Latest verified commit | Windows `94d562f0ac4091f31af0148cf1f7e37f431486a3`. Later evidence and workflow changes are outside the packaged source. |
 | Completed work | Phases 1-3 corrective work and audits, PH2-01 requalification (`97d0918`), universal routing, build identification (`--build-info`, test-log header, installer and CI manifest, `tools/build-windows.ps1`) and the sync check (`tools/git-sync-check.ps1`).; Phase 4A unified tracks (software, simulated evidence). |
-| Outstanding defects | PH2-01 (P0, callback timing) open; TEST-ISO-01 (`testUnifiedMixer` reads the user's saved Inspector preference and fails on a PC where it is open: Main.cpp:696, same result at `1f423ad` and `ef348c0`); P12-PLUG-1 duplicate Waves shells; Phase 1-3 physical checks. Full list: [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [OUTSTANDING.md](OUTSTANDING.md). |
-| Next development task | Independent review of Phase 4A ([Phase 4A unified Mixer and Arrangement tracks](PHASE4A_TRACKS.md)). Phase 4B (recordings placed on their channel's track) waits for that review. Show-PC measurement of linked playback with the show channel count (HARDWARE_ACCEPTANCE.md §17). |
-| Local compilation status | `8b9e49c` built on the show PC with `tools/build-windows.ps1` (MSVC 19.44, CI flags): CTest passed, `--test-asio` passed, `--test-stems` 162/163 (TEST-ISO-01 only), `--test-phase4a` 16/16. Exe SHA-256 `EDB19214C6D52781F8BD05DFB2C275EA884821DD995BB55842E64C78600F721A`. No installer (no Inno Setup on this PC). |
+| Outstanding defects | PH2-01, macOS timeout, licensed effect recall, P12-PLUG-1, and physical checks. See [issue register](KNOWN_ISSUES.md). |
+| Next development task | Remain in corrective mode. Investigate CPU-bound 128-channel misses, measure the real show chain and requalify macOS before release review. |
+| Local compilation status | MSVC 19.44 Release x64, native 166/166 and focused 19/19. See [hashes and limitations](PHASE4A_INDEPENDENT_AUDIT.md). |
 | Hardware acceptance status | Not passed. Phase 1, 2 and 3 physical procedures ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13-§17) and the Phase 12 GUI steps remain pending; no hardware evidence was recorded for this checkpoint. |
 
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Use the retained revision for show-computer trials. Keep Phase 4 on hold. The two experimental revisions in the timing report are superseded.
