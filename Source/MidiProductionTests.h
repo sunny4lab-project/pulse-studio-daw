@@ -558,6 +558,19 @@ inline bool testMidiRecording() {
           return x.m.isNoteOn() && x.m.getNoteNumber() == 72;
         }) != 1 || !slot.synth->balanced()) return fail(__LINE__);
   }
+  // Offsets can coincide or go backwards inside a held transport block.
+  // Neither pass may vanish, and each recorded note has positive duration.
+  {
+    CycleRecorder r; r.begin(24000,72000,true);
+    for (int pass=0;pass<2;++pass) {
+      r.add(ev(24128,60+pass,true));r.add(ev(24128-pass*64,60+pass,false));
+      r.add(ev(71000,60+pass,false));
+    }
+    auto takes=r.finish(72000);
+    if(takes.size()!=2)return fail(__LINE__);
+    for(int pass=0;pass<2;++pass)
+      if(takes[pass].notes.size()!=1||takes[pass].notes[0].length!=1||takes[pass].notes[0].pitch!=60+pass)return fail(__LINE__);
+  }
   // cycle recorder: three passes of a 2-beat loop, split where the stream jumps back
   CycleRecorder rec; const Frame a = beatF(4), b = beatF(6); rec.begin(a, b, true);
   for (int pass = 0; pass < 3; ++pass) { rec.add(ev(a + 1000, 60 + pass, true)); rec.add(ev(a + 20000, 60 + pass, false)); rec.add(ev(b - 2000, 70, true)); }   // the last note is held across the wrap

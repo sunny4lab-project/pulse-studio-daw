@@ -11,6 +11,7 @@
 #include "BroadcastEq.h"
 #include "StemSource.h"
 #include "TimelineSource.h"
+#include "LinkedReadAhead.h"
 #include "ProductionTracks.h"
 #include "AudioEditing.h"
 #include "MixIntelligence.h"
@@ -182,17 +183,25 @@ public:
  /* The transport's read-ahead is owned here (same size and thread JUCE would use) so the audio
    callback can tell, before the live instrument renders, whether the transport will advance
    this block: on a read-ahead miss the transport holds its position and the instrument must too. */
+ std::unique_ptr<pulse::LinkedReadAhead> linkedReader; pulse::LinkedReadAhead* linkedLive=nullptr;
  std::unique_ptr<BufferingAudioSource> readAhead;std::atomic<BufferingAudioSource*> readAheadLive{nullptr};SpinLock readAheadLock;
  void setTransportSource(PositionableAudioSource* s,double sourceRate=0,int channels=2){
-  transport.setSource(nullptr);{const SpinLock::ScopedLockType l(readAheadLock);readAheadLive=nullptr;}readAhead.reset();
+  transport.setSource(nullptr);{const SpinLock::ScopedLockType l(readAheadLock);readAheadLive=nullptr;linkedLive=nullptr;}readAhead.reset();linkedReader.reset();
   if(!s)return;
+  if(s==timeline.get()&&timeline->laneCount()>0&&!s->isLooping()){
+   linkedReader=std::make_unique<pulse::LinkedReadAhead>(*s,stemDisk,channels);
+   transport.setSource(linkedReader.get(),0,nullptr,sourceRate,channels);
+   const SpinLock::ScopedLockType lock(readAheadLock);linkedLive=linkedReader.get();return;
+  }
   readAhead=std::make_unique<BufferingAudioSource>(s,stemDisk,false,16384,channels);
   transport.setSource(readAhead.get(),0,nullptr,sourceRate,channels);
   const SpinLock::ScopedLockType l(readAheadLock);readAheadLive=readAhead.get();}
  /* True when playing and the next n device samples are not fully in the read-ahead yet. */
  bool transportMayHold(int n){
   if(!transport.isPlaying())return false;
-  const SpinLock::ScopedTryLockType l(readAheadLock);auto* b=readAheadLive.load();if(!l.isLocked()||!b||b->getTotalLength()<=0)return false;
+  const SpinLock::ScopedTryLockType l(readAheadLock);
+  if(l.isLocked()&&linkedLive)return !linkedLive->ready(n);
+  auto* b=readAheadLive.load();if(!l.isLocked()||!b||b->getTotalLength()<=0)return false;
   /* The transport holds only on a total miss (nothing buffered at the play position);
      a partial miss still advances, so ask about the first sample only. */
   ignoreUnused(n);AudioBuffer<float> none;AudioSourceChannelInfo info(&none,0,1);return !b->waitForNextAudioBlockReady(info,0);}

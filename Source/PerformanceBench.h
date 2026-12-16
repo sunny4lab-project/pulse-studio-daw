@@ -43,7 +43,7 @@ struct Config {int channels=32,block=256,pluginsPerChannel=0,monitors=0;double r
 struct Result {
  Config config;long long callbacks=0;double wallSeconds=0,audioSeconds=0;
  double p50=0,p95=0,p99=0,p999=0,max=0,mean=0;  // percent of the buffer deadline
- long long overBudget=0,overHalf=0;
+ long long overBudget=0,overHalf=0; unsigned linkedMisses=0;
  double cpuSeconds=0;                           // process user+system time during the run
  long long rssWarmKb=-1,rssEndKb=-1,rssPeakKb=-1;
  bool outputFinite=true;
@@ -193,6 +193,7 @@ inline Result run(const Config& requested){
  long long sandboxLate0=0;
  auto measure=[&]{
   for(long long k=0;k<warm;++k){fillInput();e.audioDeviceIOCallbackWithContext(in.data(),ins,out.data(),outs,c.block,{});}
+  if(e.linkedReader)e.linkedReader->misses=0;
   e.callbackDeadline.reset();e.stageProfile.reset();e.gatedBlocks=0;e.gateWaits=0;r.rssWarmKb=residentKb();cpu0=processCpuSeconds();sandboxLate0=lateBefore();wall0=std::chrono::steady_clock::now();measuring=true;
   switches(v0,i0);sys=systemTicks(sb0,st0);
   for(long long k=0;k<total;++k){
@@ -204,6 +205,7 @@ inline Result run(const Config& requested){
    starts.push_back(std::chrono::duration<double>(t0-wall0).count());times.push_back(std::chrono::duration<double>(t1-t0).count());
    if((k&255)==0)for(int o=0;o<2;++o)if(!std::isfinite(output.getSample(o,0)))r.outputFinite=false;
   }
+  if(e.linkedReader)r.linkedMisses=e.linkedReader->misses.load();
   r.wallSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-wall0).count();measuring=false;
  };
  // --probe: 1 ms sleeps on a thread of the same priority; a late wake-up is a stall the OS imposed.
@@ -244,6 +246,7 @@ inline Result run(const Config& requested){
  r.mean=pct(sum/(double)times.size());r.max=pct(*std::max_element(times.begin(),times.end()));
  r.p50=pct(percentile(times,.5));r.p95=pct(percentile(times,.95));r.p99=pct(percentile(times,.99));r.p999=pct(percentile(times,.999));
  if(c.gate){
+  if(r.linkedMisses)r.failures.add("Linked read-ahead underrun");
   if(r.p99>50)r.failures.add("p99 callback "+juce::String(r.p99,1)+"% of deadline (limit 50%)");
   if(r.overBudget>0)r.failures.add(juce::String(r.overBudget)+" callbacks exceeded the deadline");
   if(r.rssWarmKb>0&&r.rssEndKb-r.rssWarmKb>4096)r.failures.add("Resident memory grew "+juce::String((r.rssEndKb-r.rssWarmKb)/1024.0,1)+" MB during the run (limit 4 MB)");
@@ -256,6 +259,7 @@ inline juce::String toJson(const Result& r){
  auto* o=new juce::DynamicObject();juce::var root(o);
  auto* cfg=new juce::DynamicObject();cfg->setProperty("channels",r.config.channels);cfg->setProperty("block",r.config.block);cfg->setProperty("rate",r.config.rate);
  cfg->setProperty("seconds",r.config.seconds);cfg->setProperty("pluginsPerChannel",r.config.pluginsPerChannel);cfg->setProperty("sandboxed",r.config.sandbox);cfg->setProperty("aiAutoMix",r.config.ai);cfg->setProperty("broadcastMix",r.config.broadcastMix);cfg->setProperty("paced",r.config.paced);cfg->setProperty("realtimeRequested",r.config.realtime);cfg->setProperty("probe",r.config.probe);cfg->setProperty("monitorMixes",r.config.monitors);o->setProperty("config",juce::var(cfg));
+ o->setProperty("linkedReadMisses",(int)r.linkedMisses);o->setProperty("linked",r.config.arrangement);o->setProperty("arrangementOnly",r.config.arrangementOnly);
  o->setProperty("callbackThread",r.thread);o->setProperty("sandboxLateBlocks",(juce::int64)r.sandboxLateBlocks);
  if(r.config.probe){auto* p=new juce::DynamicObject();p->setProperty("wakes",(juce::int64)r.probeWakes);p->setProperty("late1ms",(juce::int64)r.probeLate1ms);p->setProperty("late5ms",(juce::int64)r.probeLate5ms);
   p->setProperty("maxLateUs",r.probeMaxLateUs);p->setProperty("overDeadlineDuringStall",(juce::int64)r.overDeadlineWithStall);o->setProperty("schedulingProbe",juce::var(p));}

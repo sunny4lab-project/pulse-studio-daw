@@ -592,7 +592,10 @@ class MidiOverdub {
     if (e.pitch < 0 || e.pitch > 127) return;
     const int ch = storedChannel(e.channel);
     auto& h = held[(std::size_t)(ch * 128 + e.pitch)];
-    if (h.start >= 0 && e.frame > h.start) take.push_back({h.start, e.frame - h.start, e.pitch, h.velocity, ch});
+    // During a read-ahead hold two successive device blocks can have the
+    // same timeline position. Keep a tap even when its off event maps to
+    // the same or an earlier sample within that held block.
+    if (h.start >= 0) take.push_back({h.start, std::max<Frame>(1, e.frame - h.start), e.pitch, h.velocity, ch});
     h = {};
     if (e.on && e.velocity > 0.f) h = {e.frame, e.velocity};
   }

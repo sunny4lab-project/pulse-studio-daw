@@ -385,6 +385,29 @@
  // Scale: 2 to 128 production tracks reconcile once, stay aligned, and play through their channels. Logs the sync time
  // and the callback cost with every track playing a clip, linked (through the channel) and Arrangement-only.
  bool testP4AScale(){
+  // An empty ring must return silence without consuming time. Exercise wrap,
+  // a non-aligned seek and stereo output with an untouched destination margin.
+  {
+   TimeSliceThread diskReader("linked ring test");
+   AudioBuffer<float> ramp(2,64000),out(2,515);
+   for(int i=0;i<64000;++i){ramp.setSample(0,i,(float)i);ramp.setSample(1,i,-(float)i);}
+   MemoryAudioSource source(ramp,false,false);
+   pulse::LinkedReadAhead reader(source,diskReader,2);reader.prepareToPlay(513,48000);
+   out.clear();out.setSample(0,1,1.f);
+   reader.getNextAudioBlock({&out,1,513});
+   if(reader.misses!=1||reader.getNextReadPosition()!=0||out.getSample(0,1)!=0.f)return p4aFail(__LINE__);
+   diskReader.startThread();int pos=0;
+   for(int k=0;k<80;++k){
+    if(k==40){pos=711;reader.setNextReadPosition(pos);}
+    for(int wait=0;wait<1000&&!reader.ready(513);++wait)Thread::sleep(1);
+    out.setSample(0,0,3.f);out.setSample(1,514,5.f);
+    {pulse::allocprobe::Scope scope;reader.getNextAudioBlock({&out,1,513});if(scope.count())return p4aFail(__LINE__);}
+    for(int i=0;i<513;++i)if(out.getSample(0,i+1)!=pos+i||out.getSample(1,i+1)!=-(pos+i))return p4aFail(__LINE__);
+    pos+=513;
+    if(reader.getNextReadPosition()!=pos||out.getSample(0,0)!=3.f||out.getSample(1,514)!=5.f)return p4aFail(__LINE__);
+   }
+   reader.releaseResources();diskReader.stopThread(1000);
+  }
   const auto clip=p4aWav("scale",0.f,48000,-1);
   for(int n:{2,8,16,32,48,64,128}){
    const auto t0=Time::getMillisecondCounterHiRes();if(!p4aSetup(n))return p4aFail(__LINE__);const double syncMs=Time::getMillisecondCounterHiRes()-t0;
