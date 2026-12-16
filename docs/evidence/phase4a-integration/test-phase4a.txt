@@ -1,0 +1,20 @@
+BUILD Pulse Studio 0.29.0-rc2, source 16e6f9185b, built 2026-12-16T04:30:49Z sha 16e6f9185b6d83f9c6bdc81c0b6ce9a055c000e4 platform Windows
+PASS testP4AMainToArrangement
+PASS testP4AArrangementToMain
+PASS testP4AInstrumentTracks
+PASS testP4ANameColour
+PASS testP4AReorderIdentity
+PASS testP4AArmSync
+PASS testP4AMixConsistency
+PASS testP4APluginAutomation
+PASS testP4ADeleteUndo
+PASS testP4ARackHistory
+PASS testUnifiedMixerSynced
+PASS testSandboxProjectSynced
+PASS testP4ASaveRecall
+PASS testP4ALegacyMigration
+PASS testP4ABroadcastIndependence
+PASS testP4ABusMasterExclusion
+PASS testP4ANoDuplicateProcessing
+PASS testP4AAudioContinuity
+PASS testP4AScale

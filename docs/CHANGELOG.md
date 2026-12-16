@@ -1,5 +1,7 @@
 # Changelog
 
+**2026-12-16** [Phase 4A integration](PHASE4A_INTEGRATION.md): `phase4-recording-arrangement-integration` fast-forwarded to `16e6f91`; clean Windows build 166/166 native, 19/19 Phase 4A, CTest and ASIO. [Phase 4B plan](PHASE4B_PLAN.md) written, not implemented. PH2-01 and physical acceptance remain open.
+
 **2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
 
 Retained deleted insert racks, cloned effect state on both duplicate paths, suppressed extra Broadcast counterparts, isolated preview preferences and preserved short MIDI passes. Linked playback now uses a preallocated read-ahead ring. Tightened local packaging, Git checks and diagnostic privacy.

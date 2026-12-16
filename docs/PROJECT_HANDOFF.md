@@ -1,5 +1,7 @@
 # Project handoff
 
+**2026-12-16** [Phase 4A integration](PHASE4A_INTEGRATION.md): `phase4-recording-arrangement-integration` fast-forwarded to `16e6f91`; clean Windows build 166/166 native, 19/19 Phase 4A, CTest and ASIO. [Phase 4B plan](PHASE4B_PLAN.md) written, not implemented. PH2-01 and physical acceptance remain open.
+
 **2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
 
 ## Current state (keep this table current at every checkpoint)
@@ -7,14 +9,14 @@
 Workflow, agent coordination and build identification rules: [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
 Run `tools\git-sync-check.ps1` before starting and `tools\build-windows.ps1` after each checkpoint.
 
-| Item | State (2026-12-15) |
+| Item | State (2026-12-16) |
 | --- | --- |
-| Current development branch | Independent audit on `audit/phase4a-independent`, based on `ced7e3c`. Claude's integration branch remains separate. |
-| Latest verified commit | Windows `94d562f0ac4091f31af0148cf1f7e37f431486a3`. Later evidence and workflow changes are outside the packaged source. |
+| Current development branch | `phase4-recording-arrangement-integration`, fast-forwarded to the audited checkpoint `16e6f91` (contains `audit/phase4a-independent` and the build-ID branch). Codex's audit worktree is separate and unchanged. [Integration results](PHASE4A_INTEGRATION.md). |
+| Latest verified commit | `16e6f9185b6d83f9c6bdc81c0b6ce9a055c000e4` (build inputs identical to Codex's verified executable source `94d562f`). Local Windows only; no hosted CI for this SHA. |
 | Completed work | Phases 1-3 corrective work and audits, PH2-01 requalification (`97d0918`), universal routing, build identification (`--build-info`, test-log header, installer and CI manifest, `tools/build-windows.ps1`) and the sync check (`tools/git-sync-check.ps1`).; Phase 4A unified tracks (software, simulated evidence). |
 | Outstanding defects | PH2-01, macOS timeout, licensed effect recall, P12-PLUG-1, and physical checks. See [issue register](KNOWN_ISSUES.md). |
-| Next development task | Remain in corrective mode. Investigate CPU-bound 128-channel misses, measure the real show chain and requalify macOS before release review. |
-| Local compilation status | MSVC 19.44 Release x64, native 166/166 and focused 19/19. See [hashes and limitations](PHASE4A_INDEPENDENT_AUDIT.md). |
+| Next development task | Owner review of the integration and of the [Phase 4B plan](PHASE4B_PLAN.md) (decisions D1-D6). Phase 4B is not implemented until then. Keep investigating the CPU-bound 128-channel misses. |
+| Local compilation status | `16e6f91` clean build with `tools/build-windows.ps1` (MSVC 19.44, CI flags): CTest passed, `--test-asio` passed, `--test-stems` 166/166, `--test-phase4a` 19/19. Exe SHA-256 `B18896DF520B9209D23FC444B4821EEFD99687745A39857FDD761F31D2B0E9B6`; no installer (no Inno Setup on this PC). Codex binaries for `94d562f`: [audit](PHASE4A_INDEPENDENT_AUDIT.md). |
 | Hardware acceptance status | Not passed. Phase 1, 2 and 3 physical procedures ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13-§17) and the Phase 12 GUI steps remain pending; no hardware evidence was recorded for this checkpoint. |
 
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Use the retained revision for show-computer trials. Keep Phase 4 on hold. The two experimental revisions in the timing report are superseded.
