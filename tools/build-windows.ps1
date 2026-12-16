@@ -53,10 +53,16 @@ function Invoke-App([string]$Exe, [string[]]$Arguments, [string]$WorkDir, [int]$
 $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $sha = (& git -C $Source rev-parse HEAD).Trim()
 $branch = (& git -C $Source rev-parse --abbrev-ref HEAD).Trim()
-$modified = @(& git -C $Source status --porcelain --untracked-files=no)
+function Get-SourceChanges {
+  & git -C $Source status --porcelain --untracked-files=no
+  if ($LASTEXITCODE) { throw 'Cannot verify tracked files' }
+  & git -C $Source ls-files --others --exclude-standard -- Source Resources tests cmake packaging tools
+  if ($LASTEXITCODE) { throw 'Cannot verify untracked build inputs' }
+}
+$modified = @(Get-SourceChanges)
 $ErrorActionPreference = $old
 if (-not ($sha -match '^[0-9a-f]{40}$')) { throw "Not a git checkout: $Source" }
-if ($modified.Count -and -not $AllowModified) { throw "Tracked files differ from $sha; commit first or pass -AllowModified:`n$($modified -join "`n")" }
+if ($modified.Count -and -not $AllowModified) { throw "Source files differ from $sha; commit first or pass -AllowModified:`n$($modified -join "`n")" }
 
 $run = Join-Path $OutDir ($sha.Substring(0, 10) + $(if ($modified.Count) { '-modified' } else { '' }))
 $build = Join-Path $run 'build'
@@ -77,8 +83,10 @@ Copy-Item -LiteralPath $exe.FullName -Destination $dist -Force
 $distExe = Join-Path $dist $exe.Name
 
 $infoFile = Join-Path $dist 'build-info.json'
+if (Test-Path -LiteralPath $infoFile) { Move-Item -LiteralPath $infoFile -Destination "$infoFile.bak" -Force }
 if ((Invoke-App $distExe @('--build-info', $infoFile) $dist 60) -ne 0 -or -not (Test-Path -LiteralPath $infoFile)) { throw '--build-info failed' }
 $info = Get-Content -LiteralPath $infoFile -Raw | ConvertFrom-Json
+if ($info.source_branch -ne $branch -and $branch -ne 'HEAD') { throw 'Executable branch mismatch' }
 if ($info.source_sha -ne $sha) { throw "Executable reports $($info.source_sha), checkout is $sha" }
 if ([bool]$info.source_modified -ne [bool]$modified.Count) { throw 'Executable and checkout disagree about local modifications' }
 
@@ -90,13 +98,19 @@ if ($SkipTests) { $tests.status = 'skipped (-SkipTests)' } else {
   $ErrorActionPreference = $old
   $code = Invoke-App $distExe @('--test-asio') $dist 120
   $tests.asio_backend = if ($code -eq 0) { 'passed' } else { "failed (exit $code)" }
-  $code = Invoke-App $distExe @('--test-stems') $dist $TestTimeout
   $nativeLog = Join-Path $dist 'PulseStudio-native-tests.log'
+  if (Test-Path -LiteralPath $nativeLog) { Move-Item -LiteralPath $nativeLog -Destination "$nativeLog.bak" -Force }
+  $code = Invoke-App $distExe @('--test-stems') $dist $TestTimeout
   $lines = if (Test-Path -LiteralPath $nativeLog) { @(Get-Content -LiteralPath $nativeLog) } else { @() }
   $tests.native_suite = if ($code -eq 0) { 'passed' } elseif ($code -eq -1) { "timed out after $TestTimeout s" } else { "failed (exit $code)" }
   $tests.native_groups_passed = @($lines | Where-Object { $_ -match '^PASS ' }).Count
   $tests.native_groups_failed = @($lines | Where-Object { $_ -match '^FAIL ' } | ForEach-Object { $_.Substring(5) })
-  $tests.native_report_build = [string]($lines | Where-Object { $_ -match '^BUILD ' } | Select-Object -First 1)
+  $tests.native_report_build = [string]($lines | Select-Object -First 1)
+  $passed = @($lines | Where-Object { $_ -match '^PASS ' } | Sort-Object -Unique)
+  if ($tests.native_report_build -notmatch "^BUILD .* sha $sha platform Windows" -or
+      $passed.Count -lt 166 -or $tests.native_groups_failed.Count -or $passed.Count -ne $tests.native_groups_passed) {
+    $tests.native_suite = 'failed (incomplete, inconsistent or stale native report)'
+  }
 }
 
 $manifest = [ordered]@{
@@ -116,7 +130,11 @@ $manifest = [ordered]@{
   installer = $null
   installer_sha256 = $null
 }
+if ((& git -C $Source rev-parse HEAD) -ne $sha -or (!$modified.Count -and @(Get-SourceChanges).Count)) { throw 'Source changed during build' }
 if ($Installer) {
+  if ($SkipTests -or $modified.Count -or $tests.ctest -ne 'passed' -or $tests.asio_backend -ne 'passed' -or $tests.native_suite -ne 'passed') {
+    throw 'Installer requires a clean checkout and complete passing tests'
+  }
   if (-not (Test-Path -LiteralPath $ISCC)) { throw "Inno Setup not found at $ISCC" }
   Invoke-Native $ISCC @("/DAppExe=$distExe", "/DSourceSha=$sha", "/DBuildInfo=$infoFile", "/O$dist", (Join-Path $Source 'packaging\windows.iss')) $log
   $setup = Join-Path $dist 'PulseStudio-Setup.exe'

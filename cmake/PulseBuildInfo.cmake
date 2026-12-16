@@ -20,10 +20,12 @@ if(GIT_EXECUTABLE AND EXISTS "${GIT_EXECUTABLE}")
    OUTPUT_VARIABLE commit_date OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
   execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_DIR}" rev-parse --abbrev-ref HEAD
    OUTPUT_VARIABLE branch OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  # Tracked changes only: untracked evidence files do not change the binary.
+  # Include untracked build inputs without treating CI reports as source.
   execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_DIR}" status --porcelain --untracked-files=no
    OUTPUT_VARIABLE changes RESULT_VARIABLE r2 OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(NOT r2 EQUAL 0 OR NOT changes STREQUAL "")
+  execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${SOURCE_DIR}" ls-files --others --exclude-standard -- Source Resources tests cmake packaging tools
+   OUTPUT_VARIABLE extra RESULT_VARIABLE r3 OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(NOT r2 EQUAL 0 OR NOT r3 EQUAL 0 OR NOT extra STREQUAL "" OR NOT changes STREQUAL "")
    set(modified "true")
   endif()
  else()

@@ -429,3 +429,33 @@
     auto f=dir.getChildFile("PulseStudio-P4A-"+String(w==(int)Workspace::Mixer?"Mixer":"Arrangement")+"-"+String(size.x)+"x"+String(size.y)+".png");f.deleteFile();
     FileOutputStream out(f);ok=out.openedOk()&&png.writeImageToStream(img,out)&&ok;}}
   return ok;}
+
+ bool testP4ARackHistory(){
+  e.broadcastSync.managed=true;e.broadcastSync.mode=pulse::bcinv::Mode::AutoSync;
+  e.broadcastSync.keepOnMainDelete=true;
+  if(!p4aSetup(2))return p4aFail(__LINE__);
+  const auto desc=pulse::sandbox::TestSandboxEffect::description("gain");
+  if(e.changeInsertDescription(0,1,&desc,true).isNotEmpty())return p4aFail(__LINE__);
+  auto& original=e.rackAt(0);original.visibleSlots=5;original.slots[1].bypass=true;
+  auto* fx=original.slots[1].plugin.get();if(!fx)return p4aFail(__LINE__);
+  fx->getParameters()[0]->setValue(.73f); // save before any audio block
+  auto check=[&](int n){
+   auto& r=e.rackAt(n);auto& slot=r.slots[1];
+   if(!slot.plugin||slot.plugin.get()==fx||!slot.bypass.load()||r.visibleSlots!=5||e.ch[n].recordArm.load())return false;
+   if(slot.plugin->getParameters().size()!=1||std::abs(slot.plugin->getParameters()[0]->getValue()-.73f)>1e-6f)return false;
+   MemoryBlock state;slot.plugin->getStateInformation(state);float v=0;
+   if(state.getSize()!=sizeof v)return false;std::memcpy(&v,state.getData(),sizeof v);
+   return std::abs(v-.73f)<1e-6f&&p4aAligned();};
+  if(!duplicateProductionTrack(0)||!check(1))return p4aFail(__LINE__);
+  const auto uid=e.ch[1].uid;
+  for(int k=0;k<3;++k){
+   if(!timelineArrangement.perform(16,-1,-1,0)||e.channelIndexOf(uid)>=0)return p4aFail(__LINE__);
+   if(!timelineArrangement.perform(17,-1,-1,0)||e.channelIndexOf(uid)!=1||!check(1))return p4aFail(__LINE__);
+   int rows=e.broadcastVisible(1)?1:0;
+   for(auto& row:e.independentBroadcast)if(row.originUid==uid)++rows;
+   if(rows!=1||e.importFromMixer({1},true)!=0)return p4aFail(__LINE__);
+  }
+  duplicateSettings(*strips[0]);
+  if(e.channelCount()!=4||!check(3))return p4aFail(__LINE__);
+  return true;
+ }

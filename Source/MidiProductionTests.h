@@ -545,6 +545,19 @@ inline bool testMidiRouting() {
 inline bool testMidiRecording() {
   using namespace miditest; auto fail = [](int line) { return testFailure(__FILE__, line); };
   auto ev = [](Frame f, int pitch, bool on, int ch = 1) { RecordedMidiEvent e; e.frame = f; e.pitch = pitch; e.on = on; e.velocity = on ? .7f : 0.f; e.channel = ch; return e; };
+  // The read-ahead completes after the hold prediction on the first block
+  // following a wrap. The next block must deliver the skipped note once.
+  {
+    Slot slot; slot.live.catchUpJumps = true;
+    slot.live.setNotes({{24096, 64, 72, .5f}}, {}, {}, {});
+    slot.live.render(256, true, 1.49);
+    slot.live.render(256, true, 24128 / fs, true);
+    slot.live.render(256, true, 24384 / fs);
+    slot.live.render(256, true, 24640 / fs);
+    if (std::count_if(slot.synth->log.begin(), slot.synth->log.end(), [](auto& x) {
+          return x.m.isNoteOn() && x.m.getNoteNumber() == 72;
+        }) != 1 || !slot.synth->balanced()) return fail(__LINE__);
+  }
   // cycle recorder: three passes of a 2-beat loop, split where the stream jumps back
   CycleRecorder rec; const Frame a = beatF(4), b = beatF(6); rec.begin(a, b, true);
   for (int pass = 0; pass < 3; ++pass) { rec.add(ev(a + 1000, 60 + pass, true)); rec.add(ev(a + 20000, 60 + pass, false)); rec.add(ev(b - 2000, 70, true)); }   // the last note is held across the wrap

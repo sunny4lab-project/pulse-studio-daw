@@ -18,6 +18,45 @@ class PluginProject {
   ~Detached(){if(attached)engine.devices.addAudioCallback(&engine);}
  };
 public:
+ // Prepare an independent rack before publishing a duplicate. Only the source rack is gated
+ // briefly during state capture. Device ports always need fresh approval.
+ static juce::String cloneChannel(Engine& e,int channel,std::unique_ptr<InsertRack>& copy){
+  if(!e.canEditInserts()||channel<0||channel>=e.channelCount())return "Channel is unavailable.";
+  auto& src=e.rackAt(channel);
+  auto result=std::make_unique<InsertRack>();result->visibleSlots=src.visibleSlots;
+  const auto prep=e.pluginPreparation();
+  int latency=0;
+  try{
+   for(int i=0;i<insertsPerRack;++i){
+    auto& from=src.slots[i];if(!from.plugin)continue;
+    auto& to=result->slots[i];auto desc=from.plugin->getPluginDescription();
+    juce::MemoryBlock state;
+    bool captured=false;
+    if(!e.editInsertGraph(channel,[&]{
+     try{from.plugin->getStateInformation(state);captured=true;}catch(...){}
+    })||!captured)return "Could not read effect state.";
+    if(state.getSize()>maxStateBytes)return "Effect state exceeds project size limit.";
+    juce::String error;
+    if(desc.pluginFormatName==hwinsert::ExternalInsert::formatName()){
+     int send=0,ret=0,delay=0;
+     if(!hwinsert::ExternalInsert::parse(desc.fileOrIdentifier,send,ret,delay))return "Invalid external insert.";
+     to.plugin=std::make_unique<hwinsert::ExternalInsert>(e.deviceIo,send,ret,delay);
+    }else if(dynamic_cast<sandbox::SandboxedPlugin*>(from.plugin.get()))
+     to.plugin=sandbox::SandboxedPlugin::create(desc,prep.sampleRate,prep.blockSize,error);
+    else{pluginsafety::LoadGuard guard(desc);to.plugin=e.pluginFormats.createPluginInstance(desc,prep.sampleRate,prep.blockSize,error);}
+    if(!to.plugin)return "Cannot duplicate "+desc.name+": "+error;
+    to.keyChannels=configureInsertLayout(*to.plugin,from.keyChannels>0);
+    if(to.keyChannels!=from.keyChannels)return "Incompatible effect layout for "+desc.name;
+    to.keySource=from.keySource.load();to.bypass=from.bypass.load();
+    to.plugin->prepareToPlay(prep.sampleRate,prep.blockSize);
+    to.plugin->setStateInformation(state.getData(),(int)state.getSize());
+    const int n=to.plugin->getLatencySamples();to.plugin->releaseResources();
+    if(n<0||n>maxRackLatency-latency)return "Effect exceeds rack latency budget.";
+    latency+=n;
+   }
+  }catch(...){return "Could not copy effect state.";}
+  copy=std::move(result);return {};
+ }
  static bool hasPlugins(const Engine& e){
   for(int r=0;r<=e.lastBroadcastRackIndex();++r)for(const auto& slot:e.rackAt(r).slots)if(slot.plugin)return true;
   return false;

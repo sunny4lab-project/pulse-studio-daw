@@ -58,7 +58,7 @@ The script does not open an audio device, arm LIVE or change routing. It:
 4. renders a synthetic 64-channel load at 128, 256 and 512 samples, once with
    effects in-process and once with crash-safe (separate process) hosting.
 
-It writes `showpc-report-<date>\report.md` plus the raw logs. The verdict at
+Keep the raw diagnostics private. The check writes `%LOCALAPPDATA%\PulseStudio\Diagnostics\showpc-report-<date>\report.md` plus the raw logs. The verdict at
 the top is:
 
 | Verdict | Meaning | What to do |

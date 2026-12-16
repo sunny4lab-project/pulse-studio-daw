@@ -396,7 +396,16 @@ class LiveInstrument {
     const bool jumped = playing && wasPlaying && !stalled && !lagging && std::llabs(behind) > 2;
     // Cycle playback (Phase 8): after the jump back to the cycle start, notes that began in the part of the block
     // played after the jump are not lost; they start at the beginning of this block.
-    const Frame from = lagging ? expectedStart : (jumped && catchUpJumps.load(std::memory_order_relaxed) ? std::max<Frame>(0, start - (end - start)) : start);
+    // A predicted hold immediately after wrap can still advance if read-ahead
+    // finishes during that callback. Remember the first post-seek window so
+    // the next render does not skip notes at the loop head.
+    const bool cycle = catchUpJumps.load(std::memory_order_relaxed);
+    if (cycle && stalled && behind > end - start && heldJump < 0)
+      heldJump = start;
+    const Frame jumpStart = heldJump >= 0 && start >= heldJump && start - heldJump <= heldFrames
+                            ? heldJump : start;
+    const Frame from = lagging ? expectedStart : (jumped && cycle ? std::max<Frame>(0, jumpStart - (end - start)) : start);
+    if (!cycle || !stalled) heldJump = -1;
     if (resetPlayback || (wasPlaying && !playing) || jumped) {
       for (int c = 0; c < 16; ++c) {
         if (sounding[(std::size_t)c].none()) continue;
@@ -560,7 +569,7 @@ class LiveInstrument {
   juce::AudioBuffer<float> work;
   juce::MidiBuffer midi;
   std::array<std::bitset<128>, 16> sounding{};   // Arrangement notes sounding, per MIDI channel
-  Frame expectedStart = 0, lastStart = -1;
+  Frame expectedStart = 0, lastStart = -1, heldJump = -1;
   bool heldLast = false;
   Frame heldFrames = 0;
   bool wasPlaying = false, resetPlayback = true;

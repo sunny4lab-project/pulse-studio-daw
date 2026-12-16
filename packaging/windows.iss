@@ -73,9 +73,7 @@ Source: "..\docs\OUTSTANDING.md"; DestDir: "{app}\docs"; DestName: "KNOWN_LIMITA
 Source: "{#BuildInfo}"; DestDir: "{app}\docs"; DestName: "BUILD_INFO.json"; Flags: ignoreversion
 #endif
 
-[InstallDelete]
-; Reports written by earlier runs of the check script inside {app}\tools.
-Type: filesandordirs; Name: "{app}\tools\showpc-report-*"
+; Preserve operator reports from earlier installations.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked

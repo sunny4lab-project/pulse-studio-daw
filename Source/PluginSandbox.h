@@ -179,8 +179,16 @@ public:
   juce::XmlElement reply("Reply");reply.setAttribute("id",x->getIntAttribute("id"));
   if(cmd=="Load")load(*x,reply);
   else if(cmd=="Prepare"){stopAudio();if(plugin){plugin->releaseResources();rate=x->getDoubleAttribute("rate",48000);block=x->getIntAttribute("block",512);plugin->prepareToPlay(rate,block);reply.setAttribute("latency",plugin->getLatencySamples());}startAudio();reply.setAttribute("ok",plugin!=nullptr);}
-  else if(cmd=="GetState"){juce::MemoryBlock s;if(plugin){const juce::ScopedLock l(lock);plugin->getStateInformation(s);}reply.setAttribute("state",s.toBase64Encoding());reply.setAttribute("ok",plugin!=nullptr);}
-  else if(cmd=="SetState"){juce::MemoryBlock s;bool ok=plugin&&s.fromBase64Encoding(x->getStringAttribute("state"));if(ok){const juce::ScopedLock l(lock);plugin->setStateInformation(s.getData(),(int)s.getSize());reply.setAttribute("latency",plugin->getLatencySamples());}reply.setAttribute("ok",ok);}
+  else if(cmd=="GetState"){juce::MemoryBlock s;if(plugin){const juce::ScopedLock l(lock);
+    const auto& params=plugin->getParameters();
+    for(auto* v:x->getChildWithTagNameIterator("Pending")){
+     const int i=v->getIntAttribute("index",-1);
+     if(juce::isPositiveAndBelow(i,params.size()))params[i]->setValue(juce::jlimit(0.f,1.f,(float)v->getDoubleAttribute("value")));
+    }
+    plugin->getStateInformation(s);}reply.setAttribute("state",s.toBase64Encoding());reply.setAttribute("ok",plugin!=nullptr);}
+  else if(cmd=="SetState"){juce::MemoryBlock s;bool ok=plugin&&s.fromBase64Encoding(x->getStringAttribute("state"));if(ok){const juce::ScopedLock l(lock);plugin->setStateInformation(s.getData(),(int)s.getSize());reply.setAttribute("latency",plugin->getLatencySamples());
+    auto* values=reply.createNewChildElement("Values");
+    for(auto* p:plugin->getParameters())values->createNewChildElement("P")->setAttribute("value",(double)p->getValue());}reply.setAttribute("ok",ok);}
   else if(cmd=="Quit"){reply.setAttribute("ok",true);sendMessageToCoordinator(pack(reply));stopAudio();juce::MessageManager::callAsync([]{if(auto* app=juce::JUCEApplicationBase::getInstance())app->systemRequestedQuit();});return;}
   else if(cmd=="ShowEditor"){juce::MessageManager::callAsync([this]{showEditor();});reply.setAttribute("ok",plugin!=nullptr&&plugin->hasEditor());}
   else return;
@@ -347,10 +355,26 @@ public:
  const juce::String getProgramName(int)override{return "Default";}
  void changeProgramName(int,const juce::String&)override{}
  void getStateInformation(juce::MemoryBlock& m)override{
-  juce::XmlElement x("GetState");if(auto r=call(x,5000);r&&r->getBoolAttribute("ok"))lastState.fromBase64Encoding(r->getStringAttribute("state"));m=lastState;}
+  // State capture runs off the audio thread with the rack quiesced. A timed-out
+  // audio request may still own the mailbox. Include unsent edits as well.
+  const auto until=std::chrono::steady_clock::now()+std::chrono::milliseconds(250);
+  while(shared&&shared->response.load(std::memory_order_acquire)!=shared->request.load(std::memory_order_acquire)&&std::chrono::steady_clock::now()<until)juce::Thread::sleep(1);
+  juce::XmlElement x("GetState");
+  for(auto* p:proxies)if(p->dirty.load(std::memory_order_acquire)){
+   auto* v=x.createNewChildElement("Pending");v->setAttribute("index",p->index);v->setAttribute("value",(double)p->current.load());
+  }
+  if(auto r=call(x,5000);r&&r->getBoolAttribute("ok"))lastState.fromBase64Encoding(r->getStringAttribute("state"));m=lastState;}
  void setStateInformation(const void* d,int n)override{
   lastState.replaceAll(d,(size_t)std::max(0,n));juce::XmlElement x("SetState");x.setAttribute("state",lastState.toBase64Encoding());
-  if(auto r=call(x,5000))setLatencySamples(r->getIntAttribute("latency",getLatencySamples()));}
+  if(auto r=call(x,5000);r&&r->getBoolAttribute("ok")){
+   setLatencySamples(r->getIntAttribute("latency",getLatencySamples()));
+   if(auto* values=r->getChildByName("Values")){
+    int i=0;for(auto* v:values->getChildIterator()){
+     if(i>=proxies.size())break;
+     auto* p=proxies[i++];p->current.store((float)v->getDoubleAttribute("value"));p->dirty.store(false);
+    }
+   }
+  }}
  void fillInPluginDescription(juce::PluginDescription& d)const override{d=description;}
 private:
  struct Proxy final : HostedParameter {

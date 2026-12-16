@@ -6,10 +6,10 @@
   Runs everything that can be checked without touching the live signal path:
     1. System facts (Windows build, CPU, RAM, power plan, audio services).
     2. Driver discovery   (Pulse Studio --list-devices, ASIO backend present).
-    3. Native self-tests  (Pulse Studio --test-stems, 20 groups).
+    3. Native self-tests  (Pulse Studio --test-stems, 166 groups).
     4. Performance runs   (Pulse Studio --benchmark at the show buffer sizes,
                            in-process and with crash-safe plugin hosting).
-  Results go to a timestamped folder next to this script, with a summary
+  Results go to a timestamped folder under the current user's local application data, with a summary
   report (report.md) you can attach to the hardware acceptance sign-off.
 
   Nothing here opens an audio device, arms LIVE or changes routing. The
@@ -67,7 +67,7 @@ if (-not $Exe -or -not (Test-Path -LiteralPath $Exe)) {
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$out = Join-Path $PSScriptRoot "showpc-report-$stamp"
+$out = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "PulseStudio\Diagnostics\showpc-report-$stamp"
 New-Item -ItemType Directory -Path $out | Out-Null
 $results = [System.Collections.Generic.List[object]]::new()
 
@@ -173,14 +173,16 @@ if ($dev.Code -eq 0 -and (Test-Path -LiteralPath $devJson)) {
 # ---------------------------------------------------------------- 3. Self-tests
 $tests = Invoke-Pulse @('--test-stems') 900 'test-stems.log'
 $testLog = Join-Path $out 'PulseStudio-native-tests.log'
+$passed = 0
+$failed = @()
 $detail = "exit $($tests.Code)"
 if (Test-Path -LiteralPath $testLog) {
   $lines = Get-Content -LiteralPath $testLog
-  $passed = @($lines | Where-Object { $_ -match '\bPASS\b' }).Count
+  $passed = @($lines | Where-Object { $_ -match '^PASS ' } | Sort-Object -Unique).Count
   $failed = @($lines | Where-Object { $_ -match '\bFAIL\b' })
   $detail = "$passed groups passed" + $(if ($failed) { "; failed: " + (($failed | ForEach-Object { $_.Trim() }) -join ', ') } else { '' })
 }
-Add-Result 'Native self-tests' ($(if ($tests.Code -eq 0) { 'PASS' } else { 'FAIL' })) $detail
+Add-Result 'Native self-tests' ($(if ($tests.Code -eq 0 -and $passed -ge 166 -and !$failed) { 'PASS' } else { 'FAIL' })) $detail
 
 # ---------------------------------------------------------------- 4. Performance
 $perf = [System.Collections.Generic.List[object]]::new()

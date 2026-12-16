@@ -24,7 +24,7 @@ GitHub is the shared source of truth; a local working tree is never the only cop
    (read-only: fetches every branch and tag, reports ahead/behind, uncommitted files, worktrees,
    checkpoint ancestry and remote commits missing from HEAD, with their authors).
 2. Check the missing commits for Codex or owner corrections. Commits that exist in HEAD under another id
-   (rebased or cherry-picked with the same subject) are reported as already integrated.
+   (patch-equivalent according to git cherry) are reported as already integrated.
 3. Integrate approved corrections (merge or cherry-pick, resolving conflicts without removing
    functionality) before modifying any file they touch.
 4. Confirm the branch contains the latest accepted architecture: the checkpoint check passes and the

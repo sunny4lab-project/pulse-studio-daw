@@ -9,7 +9,7 @@
       (another agent may be working there: never edit, reset or check it out)
     - whether the audited checkpoint is an ancestor of HEAD
     - remote branches holding commits HEAD lacks, split into commits whose change
-      is already in HEAD (cherry-picked or rebased under the same subject) and
+      is already in HEAD (patch-equivalent per git cherry) and
       commits that are genuinely missing (candidate corrections, e.g. from Codex)
   It never checks out, merges, resets, commits or pushes.
 
@@ -35,7 +35,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Repo) { $Repo = Split-Path -Parent $PSScriptRoot }
-function Invoke-GitText { $ErrorActionPreference = 'Continue'; $out = & git -C $Repo @args 2>$null; if ($LASTEXITCODE -ne 0) { return $null }; return $out }
+function Invoke-GitText { $ErrorActionPreference = 'Continue'; $out = & git -C $Repo @args 2>$null; if ($LASTEXITCODE -ne 0) {
+  if ($args[0] -eq 'rev-parse' -and ($args -contains '@{u}' -or $args -contains '--quiet')) { return $null }
+  throw "Git query failed ($($args[0]), exit $LASTEXITCODE)"
+ }; return $out }
 $lines = [System.Collections.Generic.List[string]]::new()
 function Say([string]$s) { $lines.Add($s); Write-Host $s }
 
@@ -52,7 +55,7 @@ Say "# Git sync check"
 Say ""
 Say "- Time: $((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))"
 Say "- Repository: $Repo"
-Say "- Remote: $(Invoke-GitText remote get-url $Remote)"
+Say "- Remote: $Remote"
 Say "- Branch: $branch at $head"
 $upstream = Invoke-GitText rev-parse --abbrev-ref --symbolic-full-name '@{u}'
 if ($upstream) {
@@ -79,9 +82,10 @@ $entry = @{}
 foreach ($l in ($wt + '')) {
   if ($l -eq '') {
     if ($entry.path) {
-      $d = @(& git -C $entry.path status --porcelain --untracked-files=no 2>$null).Count
+      $d = @(& git --no-optional-locks -C $entry.path status --porcelain 2>$null).Count
+      if ($LASTEXITCODE -ne 0) { throw "Cannot inspect worktree $($entry.path)" }
       $b = if ($entry.branch) { $entry.branch -replace '^refs/heads/', '' } else { '(detached)' }
-      Say "- $($entry.path): $b at $($entry.head.Substring(0,10)), $d modified tracked file(s)"
+      Say "- $($entry.path): $b at $($entry.head.Substring(0,10)), $d uncommitted entry/entries"
     }
     $entry = @{}
   } elseif ($l -match '^worktree (.+)$') { $entry.path = $Matches[1] }
@@ -91,8 +95,7 @@ foreach ($l in ($wt + '')) {
 
 Say ""
 Say "## Remote branches with commits HEAD does not contain"
-$headSubjects = @{}
-foreach ($s in @(Invoke-GitText log HEAD --format=%s)) { $headSubjects[$s] = $true }
+
 $cutoff = if ($SinceDays -gt 0) { (Get-Date).AddDays(-$SinceDays) } else { [datetime]::MinValue }
 $missingTotal = 0
 foreach ($ref in @(Invoke-GitText for-each-ref --format='%(refname:short)|%(committerdate:iso-strict)' "refs/remotes/$Remote")) {
@@ -106,7 +109,7 @@ foreach ($ref in @(Invoke-GitText for-each-ref --format='%(refname:short)|%(comm
   foreach ($c in $cherry) {
     if ($c -match '^- ') { $equivalent++; continue }
     $sha = ($c -split ' ')[1]; $subject = ($c -split ' ', 3)[2]
-    if ($headSubjects.ContainsKey($subject)) { $equivalent++; continue }
+
     $author = Invoke-GitText log -1 --format=%an $sha
     $missing += "    - $($sha.Substring(0,10)) [$author] $subject"
   }

@@ -66,4 +66,9 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
-tools/showpc-report-*/
+showpc-report-*/
+PulseStudio-Hardware-Report*.txt
+PulseStudio-diagnostic*.*
+PulseStudio-benchmark*.json
+sync-report*.md
+private-diagnostics/

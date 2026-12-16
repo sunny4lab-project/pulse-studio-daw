@@ -241,6 +241,7 @@ public:
   if(lane<0||first+1>=playback.getNumChannels()||n>laneInput.getNumSamples()||n>playback.getNumSamples())return x!=nullptr;
   const float* a=playback.getReadPointer(first);const float* b=playback.getReadPointer(first+1);laneOn=true;
   if(!enabled.load(std::memory_order_relaxed)){x=nullptr;xr=nullptr;}
+  if(!x){x=a;xr=b;if(rs<0)rs=0;return true;} // lane already has stereo storage
   auto* l=laneInput.getWritePointer(0);auto* r=laneInput.getWritePointer(1);
   if(x&&rs<0){for(int i=0;i<n;++i)l[i]=x[i]+.5f*(a[i]+b[i]);x=l;xr=nullptr;return true;}
   for(int i=0;i<n;++i){l[i]=(x?x[i]:0.f)+a[i];r[i]=(xr?xr[i]:0.f)+b[i];}
@@ -525,7 +526,8 @@ public:
  bool canEditStructure(){const ScopedLock lock(recordLock);return !transport.isPlaying()&&!writer&&!multitrack.active()&&!trackRecorder.active();}
  // Adds Main channels while audio runs: built and prepared here, published at a block boundary. Main is unaffected
  // until the operator patches the new channel (it starts with no input).
- bool addChannels(const std::vector<int>& sources){
+ bool addChannels(const std::vector<int>& sources,std::unique_ptr<pulse::InsertRack>* supplied=nullptr){
+  if(supplied&&sources.size()!=1)return false;
   if(sources.empty()||!canEditInserts())return false;
   const int old=channelCount(),count=(int)sources.size();
   std::vector<std::unique_ptr<Channel>> made;std::vector<std::unique_ptr<pulse::InsertRack>> racks;
@@ -533,17 +535,25 @@ public:
    reserveMixerCapacity();
    if(!ch.hasRoomFor(count)||!channelInserts.hasRoomFor(count))return false;
    const bool on=compensated.load();
-   for(int source:sources){auto c=std::make_unique<Channel>();c->source=source;made.push_back(std::move(c));auto r=std::make_unique<pulse::InsertRack>();r->prepareAlignment(on);if(const auto prep=pluginPreparation();prep.connected)r->prepareBuffers(prep.sampleRate,prep.blockSize);else r->prepareKeyAlignment();racks.push_back(std::move(r));}
-  }catch(const std::bad_alloc&){return false;}
+   made.reserve(sources.size());racks.reserve(sources.size());
+   for(int source:sources){auto c=std::make_unique<Channel>();c->source=source;made.push_back(std::move(c));auto fresh=supplied&&*supplied?nullptr:std::make_unique<pulse::InsertRack>();
+    auto& r=fresh?fresh:*supplied;
+    r->prepareAlignment(on);
+    for(auto& slot:r->slots)if(auto* hw=dynamic_cast<pulse::hwinsert::ExternalInsert*>(slot.plugin.get()))hw->portsConfirmed=false;
+    if(const auto prep=pluginPreparation();prep.connected)r->prepare(prep.sampleRate,prep.blockSize);else r->prepareKeyAlignment();
+    racks.push_back(std::move(r));}
+  }catch(...){return false;}
   if(!runAtBlockBoundary([&]{for(size_t k=0;k<made.size();++k){ch.adopt(std::move(made[k]));channelInserts.adopt(std::move(racks[k]));}
-   if(compensated.load()){channelDelay.resize((size_t)channelCount(),0);channelGroup.resize((size_t)channelCount(),0);}}))return false;   // refused: the prepared channels are freed here
+   if(compensated.load()){channelDelay.resize((size_t)channelCount(),0);channelGroup.resize((size_t)channelCount(),0);}})){
+    if(supplied){racks.front()->release();*supplied=std::move(racks.front());}
+    return false;}
   mainChannelsAdded(old);
   return true;
  }
  bool addChannel(){return addChannels(std::vector<int>{-1});}
  // Removes a Main channel while audio runs: its output fades (about 30 ms), then it leaves the graph at a block
  // boundary and is freed here. Its Broadcast counterpart follows the inventory rules (BroadcastInventory.h).
- bool removeChannel(int i){
+ bool removeChannel(int i,std::unique_ptr<pulse::InsertRack>* retained=nullptr){
   if(i<0||i>=channelCount()||!canEditInserts())return false;
   if(!runAtBlockBoundary([]{}))return false;   // P1-AUD-06: confirm the callback is not stuck before changing anything
   const bool hadCounterpart=broadcastVisible(i),keptCounterpart=hadCounterpart&&broadcastSync.keepOnMainDelete;
@@ -557,6 +567,7 @@ public:
    for(auto& lane:channelLanePlusOne)lane.store(0,std::memory_order_relaxed);});
   if(!applied){ch[i].removing=false;structuralEditError=String("The audio driver stopped responding while the channel was being deleted (the audio callback has been busy for over 2 seconds). The Main channel was kept")+(keptCounterpart?"; its Broadcast channel now stands on its own.":hadCounterpart?"; its Broadcast channel was taken out of Broadcast.":".")+" Try again when audio is running normally.";return false;}
   if(goneRack)goneRack->release();
+  if(retained)*retained=std::move(goneRack);
   relinkLanes();
   return true;}
  // Phase 4A: moves Main channel `from` to position `to` (Mixer and Arrangement order are one order). The channel keeps
