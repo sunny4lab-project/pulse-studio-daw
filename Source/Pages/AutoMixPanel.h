@@ -44,7 +44,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     restore.setTooltip("Glide back to the mix before Start"); undoButton.setTooltip("Undo the last Apply or Start"); applyButton.setTooltip("Apply the recommended levels (Suggest only), at most 3 dB each");
     for (auto* c : std::initializer_list<juce::Component*>{&mode, &profile, &strength, &loudness, &holdLoudness, &allowFoh, &learn, &start, &holdButton, &stop, &restore, &undoButton, &applyButton, &settingsButton}) addAndMakeVisible(c);
     for (auto* b : {&learn, &start, &holdButton, &stop, &restore, &undoButton, &applyButton, &settingsButton}) b->setColour(juce::TextButton::buttonColourId, PulseTheme::header);
-    start.setColour(juce::TextButton::buttonColourId, PulseTheme::accent); start.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff15181c));
+    start.setColour(juce::TextButton::buttonColourId, PulseTheme::accent); start.setColour(juce::TextButton::textColourOffId, pulse::look::c(0xff15181c));
     syncControls();
     startTimerHz(8);
   }
@@ -59,7 +59,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
     bypass.setClickingTogglesState(true); bypass.onClick = [this] { if (pro) pro->setBypass(mix(), bypass.getToggleState()); };
     bypass.setTooltip("Bypass the AI on this mix: unity AI gains and processing back to before the AI. Release to return.");
     for (auto* c : std::initializer_list<juce::Component*>{&aiMode, &proposals, &bypass}) addAndMakeVisible(c);
-    proposals.setColour(juce::TextButton::buttonColourId, PulseTheme::header); bypass.setColour(juce::TextButton::buttonColourId, PulseTheme::header); bypass.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffefb379));
+    proposals.setColour(juce::TextButton::buttonColourId, PulseTheme::header); bypass.setColour(juce::TextButton::buttonColourId, PulseTheme::header); bypass.setColour(juce::TextButton::buttonOnColourId, pulse::look::c(0xffefb379));
     syncControls(); resized();
   }
   pulse::promix::Mix mix() const { return pulse::promix::mixOf(current()); }
@@ -98,10 +98,10 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
       auto cell = [&](int w) { return w ? row.removeFromLeft(w) : row.removeFromLeft(std::max(60, row.getWidth() - 398)); };
       auto box = [&](juce::Rectangle<int> b, bool on, juce::Colour c) { auto q = b.withSizeKeepingCentre(12, 12).toFloat(); g.setColour(PulseTheme::border); g.drawRoundedRectangle(q, 2.f, 1.f); if (on) { g.setColour(c); g.fillRoundedRectangle(q.reduced(2.5f), 1.5f); } };
       box(cell(28), hybridColumn() ? pro->isManaged(mix(), k) : !cfg.excluded, PulseTheme::accent);
-      box(cell(28), cfg.locked, juce::Colour(0xffefb379));
+      box(cell(28), cfg.locked, pulse::look::c(0xffefb379));
       g.setColour(PulseTheme::text); g.drawText(k < (int)in.size() ? juce::String(in[(size_t)k].name) : juce::String(k + 1), cell(0).reduced(2, 0), juce::Justification::centredLeft, true);
       const auto conf = juce::String(pulse::aimix::contentName(s.content)) + " " + juce::String(juce::roundToInt(s.confidence * 100)) + "%";
-      g.setColour(s.needsClassification ? juce::Colour(0xffefb379) : PulseTheme::muted); g.drawText(s.needsClassification ? "Classify?" : conf, cell(92).reduced(2, 0), juce::Justification::centredLeft, true);
+      g.setColour(s.needsClassification ? pulse::look::c(0xffefb379) : PulseTheme::muted); g.drawText(s.needsClassification ? "Classify?" : conf, cell(92).reduced(2, 0), juce::Justification::centredLeft, true);
       const float fader = k < (int)in.size() ? in[(size_t)k].faderDb : 0.f;
       auto level = [](float v) { return v <= -60.f ? juce::String("off") : juce::String(v, 1); };
       g.setColour(PulseTheme::text); g.drawText(level(fader + s.offsetDb) + " > " + level(fader + s.recommendedDb), cell(96).reduced(2, 0), juce::Justification::centredLeft, true);
@@ -117,7 +117,7 @@ class AutoMixPanel final : public juce::Component, private juce::Timer {
       if (q.valid) text = juce::String::formatted("Quality %.0f", q.score) + (q.clarity >= 0 ? juce::String::formatted(" | clarity %.2f", q.clarity) : juce::String()) + (q.notes.empty() ? juce::String() : " | " + juce::String(q.notes.front())) + " | " + text;
     }
     const auto note = message.isNotEmpty() ? message : host.restoredNoteText();
-    if (note.isNotEmpty()) { g.setColour(juce::Colour(0xffefb379)); text = note; }
+    if (note.isNotEmpty()) { g.setColour(pulse::look::c(0xffefb379)); text = note; }
     g.drawFittedText(text, foot, juce::Justification::centredLeft, 1, .85f);
   }
   void resized() override {

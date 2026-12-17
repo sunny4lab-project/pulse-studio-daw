@@ -68,20 +68,20 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
   void paint(juce::Graphics& g) override {
     g.fillAll(PulseTheme::bgPrimary);
     auto r = graph();
-    g.setColour(juce::Colour(0xff15181c)); g.fillRect(r);
+    g.setColour(pulse::look::c(0xff15181c)); g.fillRect(r);
     g.setColour(PulseTheme::border); g.drawRect(r);
     g.setFont(10.f);
     const double span = timeSpan();
     for (int k = 0; k <= 10; ++k) {
       const double t = span * k / 10.0; const int x = xAt(t);
-      g.setColour(juce::Colour(0xff262b31)); g.drawVerticalLine(x, (float)r.getY(), (float)r.getBottom());
+      g.setColour(pulse::look::c(0xff262b31)); g.drawVerticalLine(x, (float)r.getY(), (float)r.getBottom());
       juce::String label = juce::String(t, 1) + " s";
       if (followTempo.getToggleState()) { int bar = 1, beat = 1; e.tempo().barBeatAt(t, bar, beat); label = "bar " + juce::String(bar) + "." + juce::String(beat); }
       g.setColour(PulseTheme::muted); g.drawText(label, x + 2, r.getBottom() + 2, 60, 12, juce::Justification::centredLeft);
     }
     for (float v : panLane() ? std::vector<float>{-1.f, 0.f, 1.f} : std::vector<float>{0.f, -12.f, -24.f, -48.f}) {
       const int y = yAt(v);
-      g.setColour(juce::Colour(0xff262b31)); g.drawHorizontalLine(y, (float)r.getX(), (float)r.getRight());
+      g.setColour(pulse::look::c(0xff262b31)); g.drawHorizontalLine(y, (float)r.getX(), (float)r.getRight());
       g.setColour(PulseTheme::muted);
       g.drawText(panLane() ? (v < 0 ? "L" : v > 0 ? "R" : "C") : juce::String((int)v) + " dB", r.getX() + 3, y - 12, 50, 12, juce::Justification::centredLeft);
     }
@@ -95,13 +95,13 @@ class AutomationLaneEditor : public juce::Component, private juce::Timer {
       for (int i = 0; i < (int)l->points.size(); ++i) {
         const auto& q = l->points[(std::size_t)i];
         auto dot = juce::Rectangle<float>(7, 7).withCentre({(float)xAt(L->secondsOf(*l, q.t)), (float)yAt(value(q))});
-        g.setColour(q.mute ? juce::Colour(0xffd65b5b) : i == selected ? PulseTheme::accent : PulseTheme::text);
+        g.setColour(q.mute ? pulse::look::c(0xffd65b5b) : i == selected ? PulseTheme::accent : PulseTheme::text);
         g.fillEllipse(dot);
       }
     } else {
       g.setColour(PulseTheme::muted); g.drawText("Empty lane", r, juce::Justification::centred);
     }
-    if (L && L->writing(lane())) { g.setColour(juce::Colour(0xffd65b5b)); g.drawText("Recording - editing is paused", r.reduced(6), juce::Justification::topRight); }
+    if (L && L->writing(lane())) { g.setColour(pulse::look::c(0xffd65b5b)); g.drawText("Recording - editing is paused", r.reduced(6), juce::Justification::topRight); }
     const double now = e.transport.getCurrentPosition();
     if (now <= span) { g.setColour(PulseTheme::playhead); g.drawVerticalLine(xAt(now), (float)r.getY(), (float)r.getBottom()); }
   }

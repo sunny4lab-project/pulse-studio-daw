@@ -83,9 +83,9 @@ class StepSequencerPanel final : public juce::Component {
           const auto& st = lane.steps[(std::size_t)s];
           auto cell = juce::Rectangle<float>(nameWidth + s * w, y, w, h).reduced(1.5f);
           const bool beat = s % std::max(1, p.division) == 0;
-          g.setColour(beat ? juce::Colour(0xff26333f) : juce::Colour(0xff1c2731)); g.fillRoundedRectangle(cell, 2);
+          g.setColour(beat ? pulse::look::c(0xff26333f) : pulse::look::c(0xff1c2731)); g.fillRoundedRectangle(cell, 2);
           if (st.on) {
-            auto c = (st.accent ? juce::Colour(0xffff9f43) : PulseTheme::cyan).withMultipliedBrightness(.45f + .55f * st.velocity / 127.f);
+            auto c = (st.accent ? pulse::look::c(0xffff9f43) : PulseTheme::cyan).withMultipliedBrightness(.45f + .55f * st.velocity / 127.f);
             g.setColour(c.withAlpha(st.probability < 100 ? .45f + .55f * st.probability / 100.f : 1.f)); g.fillRoundedRectangle(cell.reduced(1), 2);
             if (st.probability < 100 && cell.getWidth() > 18) { g.setColour(juce::Colours::black); g.setFont(9.f); g.drawText(juce::String((int)st.probability) + "%", cell.toNearestInt(), juce::Justification::centred); }
           }

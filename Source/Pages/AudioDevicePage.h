@@ -146,7 +146,7 @@ public:
   auto* d=e.devices.getCurrentAudioDevice();bool active=d&&d->isPlaying()&&!e.deviceFault.load();live=e.enabled.load();bool idle=e.canChangeLatencyMode(),review=monitor.requiresReview();
   auto ins=e.enabledChannelNames(true),outs=e.enabledChannelNames(false);
   deviceName.setText(d?d->getName():"No audio interface connected",juce::dontSendNotification);
-  connection.setText(active?"CONNECTED":"NOT CONNECTED",juce::dontSendNotification);connection.setColour(juce::Label::textColourId,active?PulseTheme::cyan:juce::Colour(0xfff59e0b));
+  connection.setText(active?"CONNECTED":"NOT CONNECTED",juce::dontSendNotification);connection.setColour(juce::Label::textColourId,active?PulseTheme::cyan:pulse::look::c(0xfff59e0b));
   format.setText(d?d->getTypeName()+"  |  "+juce::String(d->getCurrentSampleRate(),0)+" Hz  |  "+juce::String(d->getCurrentBufferSizeSamples())+" samples  |  "+juce::String(ins.size())+" IN / "+juce::String(outs.size())+" OUT  |  "+pulse::devcfg::operationMode(ins.size(),outs.size()):"Select Configure device to choose a driver and interface.",juce::dontSendNotification);
   state.setText(!idle?(e.onAir()?"Broadcast Output Active — unassign Broadcast outputs and copies to change device settings.":"Stop playback or recording to change device settings."):review?"Device needs verification — open Configure device, check and reconnect.":active?(live?"Audio Engine Connected — ready to patch inputs and outputs.":"Device running — starting the audio engine."):"Choose and connect an audio device.",juce::dontSendNotification);
   disconnect.setEnabled(idle&&active);configure.setEnabled(idle);scan.setEnabled(idle);save.setEnabled(idle&&active&&!review);bulk.setEnabled(idle&&active&&!ins.isEmpty()&&!review);

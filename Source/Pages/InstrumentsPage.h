@@ -224,7 +224,7 @@ public:
   const bool loaded=live().loaded();liveName.setText(loaded?live().name():juce::String("No live instrument"),juce::dontSendNotification);
   editorLive.setEnabled(loaded);unloadLive.setEnabled(loaded);mixerChannel.setEnabled(loaded);
   routingHint.setText(loaded?"Mixer input: "+inputName(slot)+" L / R":juce::String("Load an instrument to route it to the mixer"),juce::dontSendNotification);undoOverdub.setEnabled(undoState.has_value()&&e.canEditInserts());
-  overdub.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xffb23b3b));}
+  overdub.setColour(juce::TextButton::buttonOnColourId,pulse::look::c(0xffb23b3b));}
  void timerCallback()override{
   refreshTargets();incoming.clear();e.instrumentSlot(recordSlot).drain(incoming);for(auto& ev:incoming){if(usingCycleRec)cycleRec.add(ev);else recorder.add(ev);}
   if(usingCycleRec&&e.cyclePasses!=lastPasses){lastPasses=e.cyclePasses;if(incoming.empty())cycleRec.wrapped();}

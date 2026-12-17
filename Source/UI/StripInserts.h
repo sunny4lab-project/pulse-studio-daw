@@ -55,7 +55,7 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
     const int listed = (int)shownSlots().size();
     return rowHeight + (open ? std::min(listed, 4) * rowHeight : 0) + 1;
   }
-  static juce::Colour stateColour(int st) { return st == 1 ? juce::Colour(0xffc4f58a) : st == 2 ? juce::Colour(0xff5d6670) : st == 3 ? juce::Colour(0xffefb379) : juce::Colour(0x00000000); }
+  static juce::Colour stateColour(int st) { return st == 1 ? pulse::look::c(0xffc4f58a) : st == 2 ? pulse::look::c(0xff5d6670) : st == 3 ? pulse::look::c(0xffefb379) : pulse::look::c(0x00000000); }
 
   void paint(juce::Graphics& g) override {
     auto r = getLocalBounds();
@@ -63,7 +63,7 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
     g.setFont(font);
     if (collapsible()) {
       auto head = r.removeFromTop(rowHeight);
-      g.setColour(juce::Colour(0xff1a1e23)); g.fillRoundedRectangle(head.toFloat().reduced(1.f, .5f), 3.f);
+      g.setColour(pulse::look::c(0xff1a1e23)); g.fillRoundedRectangle(head.toFloat().reduced(1.f, .5f), 3.f);
       g.setColour(PulseTheme::muted);
       const juce::String chevron = juce::String::fromUTF8(open ? "\xe2\x96\xbe" : "\xe2\x96\xb8");
       g.drawText(chevron, head.removeFromLeft(12), juce::Justification::centred, false);
@@ -86,9 +86,9 @@ struct InsertList final : juce::Component, public juce::TooltipClient {
     auto box = row.toFloat().reduced(1.f, .75f);
     if (style == 3) {
       if (x.state == 0) { g.setColour(PulseTheme::border.withAlpha(.7f)); g.drawRoundedRectangle(box, box.getHeight() * .5f, 1.f); }
-      else { g.setColour(juce::Colour(0xff252b31)); g.fillRoundedRectangle(box, box.getHeight() * .5f); }
+      else { g.setColour(pulse::look::c(0xff252b31)); g.fillRoundedRectangle(box, box.getHeight() * .5f); }
     } else {
-      g.setColour(x.state == 0 ? juce::Colour(0xff181b1f) : juce::Colour(0xff22272d)); g.fillRoundedRectangle(box, 2.5f);
+      g.setColour(x.state == 0 ? pulse::look::c(0xff181b1f) : pulse::look::c(0xff22272d)); g.fillRoundedRectangle(box, 2.5f);
       g.setColour(PulseTheme::border.withAlpha(x.state == 0 ? .45f : .8f)); g.drawRoundedRectangle(box, 2.5f, .8f);
     }
     auto inner = row.reduced(3, 0);

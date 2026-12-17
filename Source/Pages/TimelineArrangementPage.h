@@ -5,6 +5,8 @@
 #include "../CueLauncher.h"
 #include "../UI/EnterpriseTheme.h"
 #include "../UI/RepaintGate.h"
+#include "../UI/StripParts.h"
+#include "../UI/SectionsPanel.h"
 
 // Native arrangement: real session data and background-built waveform thumbnails.
 // All layout, thumbnail management and painting happen on the message thread.
@@ -30,6 +32,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  juce::Rectangle<int> lanes;
  struct TrackActions {
   juce::TextButton mute{"M"},solo{"S"},arm{"R"};   // arm: Phase 4A, linked tracks only (the channel's record arm)
+  juce::Slider pan{juce::Slider::RotaryHorizontalVerticalDrag,juce::Slider::NoTextBox};   // approved header: the track's timeline pan
   int track=-1;
   std::size_t revision=0;
  };
@@ -46,17 +49,19 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
     auto entry=std::make_unique<TrackActions>();
     auto* action=entry.get();
     for(auto* button:{&action->mute,&action->solo,&action->arm}){
-     button->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff292d34));
-     button->setColour(juce::TextButton::textColourOffId,juce::Colour(0xff919aa7));
+     button->setColour(juce::TextButton::buttonColourId,pulse::look::c(0xff292d34));
+     button->setColour(juce::TextButton::textColourOffId,pulse::look::c(0xff919aa7));
      button->setWantsKeyboardFocus(true);
      button->getProperties().set("timelineHeaderAction",true);
-     button->setColour(juce::TextButton::buttonOnColourId,button==&action->mute?juce::Colour(0xffa83240):button==&action->arm?juce::Colour(0xffc2323f):juce::Colour(0xff967322));// same colours as mixer strips
+     button->setColour(juce::TextButton::buttonOnColourId,button==&action->mute?pulse::look::c(0xffa83240):button==&action->arm?pulse::look::c(0xffc2323f):pulse::look::c(0xff967322));// same colours as mixer strips
      button->setColour(juce::TextButton::textColourOnId,juce::Colours::white);
      addChildComponent(*button);
     }
     action->mute.onClick=[this,action]{toggleHeaderMix(*action,true);};
     action->solo.onClick=[this,action]{toggleHeaderMix(*action,false);};
     action->arm.onClick=[this,action]{toggleHeaderArm(*action);};
+    action->pan.setRange(-1.0,1.0,.01);action->pan.setDoubleClickReturnValue(true,0.0);action->pan.getProperties().set("pulseApproved",true);addChildComponent(action->pan);
+    action->pan.onValueChange=[this,action]{if(action->revision!=modelRevision||lastSource!=e.timeline.get())return;const float v=(float)action->pan.getValue();updateTrackMix(lastSource,action->track,[v](auto& mix){mix.pan=v;});};
     trackActions.push_back(std::move(entry));
    }
    auto& entry=*trackActions[used++];
@@ -77,17 +82,22 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
    const int y=row.getY()+std::min(16,std::max(0,(row.getHeight()-actionHeight)/2));
    entry.mute.setBounds(x,y,actionWidth,actionHeight);
    entry.solo.setBounds(x+actionWidth+actionSpacing,y,actionWidth,actionHeight);
+   entry.pan.setVisible(approved);if(!entry.pan.isMouseButtonDown())entry.pan.setValue(track.pan,juce::dontSendNotification);entry.pan.setTooltip("Pan "+track.name+" (timeline track)");
+   if(approved){const auto parts=approvedHeader(row);entry.mute.setBounds(parts.m);entry.solo.setBounds(parts.s);entry.arm.setBounds(parts.r);entry.pan.setBounds(parts.knob);
+    for(auto* b:{&entry.mute,&entry.solo,&entry.arm})b->getProperties().set("pulseApproved",true);}
+   else for(auto* b:{&entry.mute,&entry.solo,&entry.arm})b->getProperties().remove("pulseApproved");
    for(auto* button:{&entry.mute,&entry.solo}){
     button->setVisible(true);
     button->setEnabled(e.timeline!=nullptr);
    }
    {const int c=channelOf(i);entry.arm.setVisible(c>=0);entry.arm.setBounds(x-actionWidth-actionSpacing,y,actionWidth,actionHeight);
-    entry.arm.setEnabled(c>=0&&e.canEditInserts());entry.arm.setToggleState(c>=0&&e.ch[c].recordArm.load(),juce::dontSendNotification);}
+    entry.arm.setEnabled(c>=0&&e.canEditInserts());entry.arm.setToggleState(c>=0&&e.ch[c].recordArm.load(),juce::dontSendNotification);
+    if(approved)entry.arm.setBounds(approvedHeader(row).r);}
   }
   for(;used<trackActions.size();++used){trackActions[used]->arm.setVisible(false);
    trackActions[used]->track=-1;
    trackActions[used]->mute.setVisible(false);
-   trackActions[used]->solo.setVisible(false);
+   trackActions[used]->solo.setVisible(false);trackActions[used]->pan.setVisible(false);
   }
  }
  void toggleHeaderArm(const TrackActions& entry){
@@ -102,8 +112,67 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
   });
   refresh();
  }
- const std::array<juce::Colour,8> palette{{juce::Colour(0xffb3ce9b),juce::Colour(0xffe5bd88),juce::Colour(0xffd8ce88),juce::Colour(0xffb7a9e5),juce::Colour(0xff9acdd2),juce::Colour(0xffc5a2bb),juce::Colour(0xff9fc4a9),juce::Colour(0xff9daebd)}};
- int headingWidth()const{return std::min(getWidth()/3,getWidth()>950?230:getWidth()>560?170:126);}
+ const std::array<juce::Colour,8> palette{{pulse::look::c(0xffb3ce9b),pulse::look::c(0xffe5bd88),pulse::look::c(0xffd8ce88),pulse::look::c(0xffb7a9e5),pulse::look::c(0xff9acdd2),pulse::look::c(0xffc5a2bb),pulse::look::c(0xff9fc4a9),pulse::look::c(0xff9daebd)}};
+ int headingWidth()const{if(approved)return juce::jlimit(250,372,getWidth()*24/100);return std::min(getWidth()/3,getWidth()>950?230:getWidth()>560?170:126);}
+ // ---- Approved UI (design/approved-ui/arrangement.png) ----
+ // Toolbar: Pointer (the selection / move mode, always active) and Split (splits the selected clip at the playhead),
+ // Snap Bar menu, zoom out / slider / zoom in. Add clip, Delete, Open editor, Track height and the marker buttons are in
+ // Sections > View options and the existing right-click menus. Track headers: colour bar, name, M S R, gain, pan.
+ // The design's marquee (range) tool has no engine function yet, so it is not drawn (README: do not fake).
+ public:
+ bool approved=false;
+ struct ToolIcon final:juce::Button{int kind;ToolIcon(int k,const juce::String& n):Button(n),kind(k){setTooltip(n);setTitle(n);setWantsKeyboardFocus(true);}
+  void paintButton(juce::Graphics& g,bool hover,bool down)override{auto b=getLocalBounds().toFloat();
+   if(getToggleState()||hover||down){g.setColour(PulseTheme::selection.withAlpha(getToggleState()?1.f:.55f));g.fillRoundedRectangle(b.reduced(1.f),6.f);}
+   if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(b.reduced(1.5f),6.f,1.2f);}
+   g.setColour(PulseTheme::icon);const auto c=b.getCentre();juce::Path p;const juce::PathStrokeType st(1.6f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded);
+   if(kind==0){p.startNewSubPath(c.x-5.f,c.y-9.f);p.lineTo(c.x-5.f,c.y+6.f);p.lineTo(c.x-1.f,c.y+2.5f);p.lineTo(c.x+2.f,c.y+9.f);p.lineTo(c.x+4.5f,c.y+8.f);p.lineTo(c.x+1.5f,c.y+1.5f);p.lineTo(c.x+6.f,c.y+1.5f);p.closeSubPath();g.strokePath(p,st);}
+   else if(kind==1){g.drawEllipse(c.x-9.f,c.y+1.f,7.f,7.f,1.6f);g.drawEllipse(c.x+2.f,c.y+1.f,7.f,7.f,1.6f);g.drawLine(c.x-3.f,c.y+2.f,c.x+6.f,c.y-9.f,1.6f);g.drawLine(c.x+3.f,c.y+2.f,c.x-6.f,c.y-9.f,1.6f);}
+   else{g.drawEllipse(c.x-9.f,c.y-9.f,15.f,15.f,1.6f);g.drawLine(c.x+3.5f,c.y+3.5f,c.x+9.f,c.y+9.f,1.8f);g.drawLine(c.x-5.f,c.y-1.5f,c.x+2.f,c.y-1.5f,1.6f);if(kind==3)g.drawLine(c.x-1.5f,c.y-5.f,c.x-1.5f,c.y+2.f,1.6f);}}};
+ ToolIcon pointerTool{0,"Pointer: select and move clips (the arrangement's edit mode)"},splitTool{1,"Split the selected clip at the playhead"},zoomOutIcon{2,"Zoom out"},zoomInIcon{3,"Zoom in"};
+ struct MenuChip final:juce::Button{juce::String caption;explicit MenuChip(const juce::String& n):Button(n){setTooltip(n);setWantsKeyboardFocus(true);}
+  void paintButton(juce::Graphics& g,bool hover,bool)override{auto r=getLocalBounds().toFloat();if(hover){g.setColour(PulseTheme::selection.withAlpha(.5f));g.fillRoundedRectangle(r,6.f);}
+   auto t=r.reduced(8.f,0.f);auto a=t.removeFromRight(14.f).getCentre();g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawFittedText(caption,t.toNearestInt(),juce::Justification::centredLeft,1);
+   juce::Path v;v.startNewSubPath(a.x-5.f,a.y-2.5f);v.lineTo(a.x,a.y+2.5f);v.lineTo(a.x+5.f,a.y-2.5f);g.setColour(PulseTheme::icon);g.strokePath(v,juce::PathStrokeType(1.6f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}};
+ MenuChip snapMenu{"Snap: bar grid or off"};juce::Slider zoomSlider{juce::Slider::LinearHorizontal,juce::Slider::NoTextBox};juce::Rectangle<int> snapCaption;int toolDivider=-1;
+ struct HeaderParts{juce::Rectangle<int> bar,name,m,s,r,db,knob;};
+ HeaderParts approvedHeader(juce::Rectangle<int> row)const{HeaderParts p;auto h=row.withWidth(headingWidth()).reduced(16,0);
+  p.bar=h.removeFromLeft(5).withSizeKeepingCentre(5,std::min(30,std::max(8,row.getHeight()-14)));h.removeFromLeft(14);
+  const int cy=row.getCentreY();auto sq=[cy](int x,int s){return juce::Rectangle<int>(x,cy-s/2,s,s);};const int bs=juce::jlimit(18,26,row.getHeight()-14);
+  auto right=h.removeFromRight(std::min(h.getWidth()*2/3,3*bs+2*5+10+62+8+34));p.knob=sq(right.getRight()-34,34);
+  p.db=juce::Rectangle<int>(p.knob.getX()-8-62,cy-10,62,20);const int x0=p.db.getX()-10-3*bs-2*5;p.m=sq(x0,bs);p.s=sq(x0+bs+5,bs);p.r=sq(x0+2*(bs+5),bs);p.name=h.withY(row.getY()).withHeight(row.getHeight());return p;}
+ int approvedBarInterval(int rulerWidth,int bars)const{for(int n:{1,2,4,8,16,32,64})if(rulerWidth*(double)n/std::max(1,bars)>=70.0)return n;return 128;}
+ void setApproved(bool a){if(approved==a)return;approved=a;if(a&&rowPixels==55)rowPixels=46;else if(!a&&rowPixels==46)rowPixels=55;
+  for(auto* c:std::array<juce::Component*,6>{&pointerTool,&splitTool,&zoomOutIcon,&zoomInIcon,&snapMenu,&zoomSlider})c->setVisible(a);
+  for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize,&markerAdd,&markerPrev,&markerNext})b->setVisible(!a);resized();repaint();}
+ void setupApprovedTools(){for(auto* c:std::array<juce::Component*,6>{&pointerTool,&splitTool,&zoomOutIcon,&zoomInIcon,&snapMenu,&zoomSlider})addChildComponent(c);
+  pointerTool.setToggleState(true,juce::dontSendNotification);pointerTool.onClick=[this]{pointerTool.setToggleState(true,juce::dontSendNotification);};splitTool.onClick=[this]{split.onClick();};
+  zoomInIcon.onClick=[this]{zoomIn.onClick();zoomSlider.setValue(std::log2((double)zoom),juce::dontSendNotification);};zoomOutIcon.onClick=[this]{zoomOut.onClick();zoomSlider.setValue(std::log2((double)zoom),juce::dontSendNotification);};
+  zoomSlider.setRange(0.0,3.0,1.0);zoomSlider.setTooltip("Zoom: whole arrangement to 8x");zoomSlider.getProperties().set("pulseApproved",true);
+  zoomSlider.onValueChange=[this]{zoom=1<<juce::jlimit(0,3,(int)std::lround(zoomSlider.getValue()));seconds=extent()/zoom;repaint();};
+  snapMenu.onClick=[this]{juce::PopupMenu m;m.addItem(1,"Bar",true,snap);m.addItem(2,"Off",true,!snap);juce::Component::SafePointer<TimelineArrangementPage> safe(this);
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&snapMenu),[safe](int id){if(safe==nullptr||id<=0)return;if((id==1)!=safe->snap)safe->snapButton.onClick();safe->snapMenu.caption=safe->snap?"Bar":"Off";safe->snapMenu.repaint();});};
+  snapMenu.caption="Bar";}
+ void resizedApproved(){auto bounds=getLocalBounds();auto top=bounds.removeFromTop(52);
+  auto t=top.reduced(16,7);pointerTool.setBounds(t.removeFromLeft(58));t.removeFromLeft(4);splitTool.setBounds(t.removeFromLeft(58));t.removeFromLeft(14);toolDivider=t.getX();t.removeFromLeft(16);
+  snapCaption=t.removeFromLeft(50);snapMenu.setBounds(t.removeFromLeft(92));snapMenu.caption=snap?"Bar":"Off";
+  auto z=top.reduced(14,7);zoomInIcon.setBounds(z.removeFromRight(40));z.removeFromRight(4);zoomSlider.setBounds(z.removeFromRight(160));z.removeFromRight(4);zoomOutIcon.setBounds(z.removeFromRight(40));
+  zoomSlider.setValue(std::log2((double)std::max(1,zoom)),juce::dontSendNotification);
+  lanes=bounds;clampScroll();updateTrackActions();}
+ // Capture only (--capture-approved): loads the visible waveforms before the snapshot (thumbnails load on JUCE's thread).
+ bool loadWaveformsForCapture(int timeoutMs){const auto until=juce::Time::getMillisecondCounter()+(juce::uint32)timeoutMs;
+  refresh(true);while(juce::Time::getMillisecondCounter()<until){refresh();prepareVisibleWaveforms();bool all=!waves.empty();for(const auto& w:waves)all=all&&w.thumbnail->isFullyLoaded();
+   int wanted=0;for(int i=firstVisibleTrack;i<std::min((int)model.tracks.size(),firstVisibleTrack+visibleRows());++i)wanted+=(int)!model.tracks[(size_t)i].clips.empty();
+   if(all&&(int)waves.size()>=std::min(wanted,maxVisibleWaveFiles)){repaint();return true;}juce::Thread::sleep(20);}return false;}
+ // View actions the toolbar no longer shows; Main lists them under Sections > View options.
+ std::vector<pulse::ui::SectionAction> sectionActions(){using A=pulse::ui::SectionAction;std::vector<A> a;
+  a.push_back(A{"Add clip / Open editor",[this]{add.onClick();},{},"Timeline editor: add audio clips and MIDI parts"});
+  a.push_back(A{"Delete selected clip",[this]{erase.onClick();},{},""});
+  a.push_back(A{"Track height...",[this]{chooseTrackHeight();},{},"Compact, standard, expanded, large or fit"});
+  a.push_back(A{"Add marker at playhead",[this]{markerAdd.onClick();},{},""});
+  a.push_back(A{"Previous marker",[this]{markerPrev.onClick();},{},""});
+  a.push_back(A{"Next marker",[this]{markerNext.onClick();},{},""});
+  return a;}
  juce::Rectangle<int> clipRegion()const{return lanes.withTrimmedTop(rulerHeight).withTrimmedLeft(headingWidth());}
  int laneHeight()const{return rowPixels>0?rowPixels:juce::jlimit(30,130,clipRegion().getHeight()/std::max(1,(int)model.tracks.size()));}
  int heightFor(int index)const{return index>=0&&index<(int)individualHeights.size()&&individualHeights[(size_t)index]>0?individualHeights[(size_t)index]:laneHeight();}
@@ -563,7 +632,7 @@ public:
   return true;
  }
  explicit TimelineArrangementPage(Engine& engine):e(engine){setOpaque(true);
-  for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize,&markerAdd,&markerPrev,&markerNext})addAndMakeVisible(b);
+  for(auto* b:{&add,&split,&erase,&edit,&snapButton,&zoomIn,&zoomOut,&rowSize,&markerAdd,&markerPrev,&markerNext})addAndMakeVisible(b);setupApprovedTools();
   markerPrev.setButtonText(juce::String::fromUTF8("\xe2\x97\x80"));markerNext.setButtonText(juce::String::fromUTF8("\xe2\x96\xb6"));
   markerAdd.setTooltip("Add a session marker at the playhead (M). Double-click the ruler to add one there; drag a marker to move it; right-click to rename or delete.");
   markerPrev.setTooltip("Go to the previous marker ([)");markerNext.setTooltip("Go to the next marker (])");
@@ -604,6 +673,7 @@ public:
  }
  pulse::RepaintGate contentGate;int lastPlayhead=-1;
  void resized()override{
+  if(approved){resizedApproved();return;}
   auto bounds=getLocalBounds().reduced(3);bool narrow=bounds.getWidth()<540;auto top=bounds.removeFromTop(30);
   auto place=[](juce::TextButton& b,juce::Rectangle<int>& r,int width){b.setBounds(r.removeFromLeft(std::min(width,r.getWidth())).reduced(1));};
   place(add,top,82);place(split,top,52);place(erase,top,57);place(edit,top,94);
@@ -611,41 +681,8 @@ public:
   place(rowSize,options,88);place(snapButton,options,83);place(zoomOut,options,27);place(zoomIn,options,27);options.removeFromLeft(8);place(markerAdd,options,82);place(markerPrev,options,27);place(markerNext,options,27);
   bounds.removeFromTop(2);lanes=bounds;clampScroll();updateTrackActions();
  }
- void paint(juce::Graphics& g)override{
-  g.fillAll(juce::Colour(0xff191b1f));auto body=lanes;if(body.isEmpty())return;
-  g.setColour(PulseTheme::arrangementToolbar);g.fillRect(0,0,getWidth(),lanes.getY());
-  auto ruler=body.removeFromTop(rulerHeight);auto label=ruler.removeFromLeft(headingWidth());
-  g.setColour(PulseTheme::trackHeading);g.fillRect(label);g.setColour(juce::Colour(0xff373e46));g.drawRect(label);
-  g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText(juce::String(model.tracks.size())+" AUDIO / MIDI TRACKS",label.reduced(7,0),juce::Justification::centredLeft,1);
-  g.setColour(PulseTheme::trackHeading);g.fillRect(ruler);
-  /* Bar lines follow the tempo map (tempo and meter changes); with no changes they are evenly spaced as before. */
-  const auto tempoMap=e.tempo();const double barSeconds=tempoMap.segment(0).beats*60.0/tempoMap.segment(0).bpm;
-  const int bars=std::max(1,(int)std::ceil(tempoMap.barPosition(seconds)-1e-9));const int interval=std::max(1,bars/23);
-  std::vector<double> barStart;barStart.reserve((size_t)bars+2);for(int i=0;i<=bars+1;++i)barStart.push_back(tempoMap.secondsAtBar(i+1));
-  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*barStart[(size_t)i]/seconds);if(x>ruler.getRight())break;g.setColour(juce::Colour(0xff373e46));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(i+1),x+3,ruler.getY()+12,40,15,juce::Justification::centredLeft);}
-  for(int k=0;k<tempoMap.count;++k){const auto& c=tempoMap.changes[k];const double at=tempoMap.secondsAtBar(c.bar);if(at>seconds)break;   /* tempo change flags under the bar numbers */
-   const int x=ruler.getX()+(int)std::lround(ruler.getWidth()*at/seconds);g.setColour(juce::Colour(0xffe0a84a));g.fillRect(x,ruler.getBottom()-4,2,4);g.setFont(9.f);g.drawText(juce::String(c.bpm,c.bpm==std::floor(c.bpm)?0:1)+" | "+juce::String(c.beatsPerBar)+"/4",x+3,ruler.getBottom()-13,70,11,juce::Justification::centredLeft);}
-  const int visible=visibleRows();
-  for(int slot=0;slot<visible;++slot){int index=slot+firstVisibleTrack;const int rowHeight=heightFor(index);auto row=body.removeFromTop(rowHeight);if(row.isEmpty())break;
-   auto head=row.removeFromLeft(headingWidth());g.setColour(selectedTrack==index?PulseTheme::selectedTrack:PulseTheme::trackSurface);g.fillRect(head);g.setColour(juce::Colour(0xff373e46));g.drawRect(head);
-   g.setColour(index<(int)model.tracks.size()?trackColour(index):PulseTheme::border);g.fillRect(head.removeFromLeft(3));
-   if(index<(int)model.tracks.size()){
-    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(9,1).withTrimmedRight((headingWidth()>=220?66:40)+(channelOf(index)>=0?actionWidth+actionSpacing:0));
-    auto number=content.removeFromLeft(27);
-    auto title=content.removeFromTop(std::min(content.getHeight(),std::max(14,rowHeight/2)));
-    g.setFont(9.f);g.setColour(PulseTheme::railCaption);
-    g.drawFittedText(juce::String(index+1).paddedLeft('0',2),number.withHeight(title.getHeight()),juce::Justification::centredLeft,1);
-    g.setFont(11.f);g.setColour(PulseTheme::text);
-    g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),title,juce::Justification::centredLeft,1);
-    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText((t.mute?"MUTED ":t.solo?"SOLO ":"")+trackKind(t)+(production.active()&&!t.linked()?juce::String(" | Arrangement only"):juce::String())+" | "+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft,1);
-   }
-   g.setColour(index%2?juce::Colour(0xff1a1d21):juce::Colour(0xff181a1e));g.fillRect(row);
-   // Draw the beat grid after filling each lane, before painting any clips.
-   const bool showBeats=row.getWidth()*barSeconds/seconds>=40;
-   for(int i=0;i<=bars;i+=interval){const double a=barStart[(size_t)i],b=barStart[(size_t)std::min(i+1,bars+1)];const int subdivisions=showBeats?std::max(1,tempoMap.beatsAt(a+1e-9)):1;
-    for(int beat=0;beat<subdivisions;++beat){double at=a+(b-a)*beat/subdivisions;if(at>=seconds)break;int x=row.getX()+(int)std::lround(row.getWidth()*at/seconds);g.setColour(juce::Colour(beat==0?0xff30353b:0xff23272c));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
-   g.setColour(juce::Colour(0xff373e46));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
-   if(index>=(int)model.tracks.size())continue;
+ // Clips (waveforms) and MIDI parts of one lane; shared by the approved and the previous layouts.
+ void paintLaneContent(juce::Graphics& g,int index,juce::Rectangle<int> row,double barSeconds){
    const auto& t=model.tracks[(size_t)index];auto colour=trackColour(index);
    for(int c=0;c<(int)t.clips.size();++c){const auto& clip=t.clips[(size_t)c];int left=(int)xAt(clip.start,row),right=(int)xAt(clip.start+clip.length,row);if(right<=row.getX()||left>=row.getRight())continue;
     auto box=juce::Rectangle<int>(left,row.getY()+4,std::max(4,right-left-2),std::max(1,row.getHeight()-8)).getIntersection(row);
@@ -685,13 +722,63 @@ public:
      const int noteY=content.getY()+(part.high-note.pitch)*std::max(1,content.getHeight()-3)/span;
      g.setColour(colour.brighter(.25f));g.fillRoundedRectangle(juce::Rectangle<float>((float)nl,(float)noteY,(float)std::max(3,nr-nl-1),3.f).getIntersection(content.toFloat()),1);}
    }
+ }
+ void paint(juce::Graphics& g)override{
+  g.fillAll(approved?PulseTheme::bgPrimary:pulse::look::c(0xff191b1f));auto body=lanes;if(body.isEmpty())return;
+  if(approved){g.setColour(PulseTheme::border);if(toolDivider>=0)g.drawVerticalLine(toolDivider,12.f,(float)lanes.getY()-12.f);g.drawHorizontalLine(lanes.getY()-1,0.f,(float)getWidth());
+   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawText("Snap",snapCaption,juce::Justification::centredLeft,false);}
+  else{g.setColour(PulseTheme::arrangementToolbar);g.fillRect(0,0,getWidth(),lanes.getY());}
+  auto ruler=body.removeFromTop(rulerHeight);auto label=ruler.removeFromLeft(headingWidth());
+  if(!approved){g.setColour(PulseTheme::trackHeading);g.fillRect(label);g.setColour(pulse::look::c(0xff373e46));g.drawRect(label);
+  g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText(juce::String(model.tracks.size())+" AUDIO / MIDI TRACKS",label.reduced(7,0),juce::Justification::centredLeft,1);
+  g.setColour(PulseTheme::trackHeading);g.fillRect(ruler);}
+  /* Bar lines follow the tempo map (tempo and meter changes); with no changes they are evenly spaced as before. */
+  const auto tempoMap=e.tempo();const double barSeconds=tempoMap.segment(0).beats*60.0/tempoMap.segment(0).bpm;
+  const int bars=std::max(1,(int)std::ceil(tempoMap.barPosition(seconds)-1e-9));const int interval=approved?approvedBarInterval(ruler.getWidth(),bars):std::max(1,bars/23);
+  std::vector<double> barStart;barStart.reserve((size_t)bars+2);for(int i=0;i<=bars+1;++i)barStart.push_back(tempoMap.secondsAtBar(i+1));
+  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*barStart[(size_t)i]/seconds);if(x>ruler.getRight())break;if(approved){g.setColour(PulseTheme::text.withAlpha(.85f));g.setFont(PulseTheme::font(14.5f));g.drawText(juce::String(i+1),x-20,ruler.getY()+8,40,20,juce::Justification::centred);g.setColour(PulseTheme::border);g.drawVerticalLine(x,(float)ruler.getBottom()-6,(float)ruler.getBottom());continue;}
+   g.setColour(pulse::look::c(0xff373e46));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(i+1),x+3,ruler.getY()+12,40,15,juce::Justification::centredLeft);}
+  for(int k=0;k<tempoMap.count;++k){const auto& c=tempoMap.changes[k];const double at=tempoMap.secondsAtBar(c.bar);if(at>seconds)break;   /* tempo change flags under the bar numbers */
+   const int x=ruler.getX()+(int)std::lround(ruler.getWidth()*at/seconds);g.setColour(pulse::look::c(0xffe0a84a));g.fillRect(x,ruler.getBottom()-4,2,4);g.setFont(9.f);g.drawText(juce::String(c.bpm,c.bpm==std::floor(c.bpm)?0:1)+" | "+juce::String(c.beatsPerBar)+"/4",x+3,ruler.getBottom()-13,70,11,juce::Justification::centredLeft);}
+  const int visible=visibleRows();
+  for(int slot=0;slot<visible;++slot){int index=slot+firstVisibleTrack;const int rowHeight=heightFor(index);auto row=body.removeFromTop(rowHeight);if(row.isEmpty())break;
+   if(approved){const auto parts=approvedHeader(row);auto head=row.removeFromLeft(headingWidth());g.setColour(selectedTrack==index?PulseTheme::selection.withAlpha(.6f):PulseTheme::bgPrimary);g.fillRect(head);
+    g.setColour(PulseTheme::border.withAlpha(.6f));g.drawHorizontalLine(head.getBottom()-1,(float)head.getX(),(float)head.getRight());g.drawVerticalLine(head.getRight()-1,(float)head.getY(),(float)head.getBottom());
+    if(index<(int)model.tracks.size()){const auto& t=model.tracks[(size_t)index];g.setColour(trackColour(index));g.fillRoundedRectangle(parts.bar.toFloat(),2.5f);
+     g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(17.f));g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),parts.name.withRight(parts.m.getX()-6),juce::Justification::centredLeft,1,.8f);
+     g.setColour(PulseTheme::text.withAlpha(.82f));g.setFont(PulseTheme::font(15.5f));g.drawText(pulse::strip::approvedDb(juce::Decibels::gainToDecibels(t.gain,-60.f),-60.0),parts.db,juce::Justification::centredRight,false);}
+    g.setColour(index%2?PulseTheme::bgPrimary.brighter(.03f):PulseTheme::bgPrimary);g.fillRect(row);
+    {const bool showBeats=false;juce::ignoreUnused(showBeats);for(int i=0;i<=bars;i+=interval){const int x=row.getX()+(int)std::lround(row.getWidth()*barStart[(size_t)i]/seconds);if(x>row.getRight())break;g.setColour(PulseTheme::border.withAlpha(.35f));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
+    g.setColour(PulseTheme::border.withAlpha(.5f));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
+    if(index>=(int)model.tracks.size())continue;
+    paintLaneContent(g,index,row,barSeconds);continue;}
+   auto head=row.removeFromLeft(headingWidth());g.setColour(selectedTrack==index?PulseTheme::selectedTrack:PulseTheme::trackSurface);g.fillRect(head);g.setColour(pulse::look::c(0xff373e46));g.drawRect(head);
+   g.setColour(index<(int)model.tracks.size()?trackColour(index):PulseTheme::border);g.fillRect(head.removeFromLeft(3));
+   if(index<(int)model.tracks.size()){
+    const auto& t=model.tracks[(size_t)index];auto content=head.reduced(9,1).withTrimmedRight((headingWidth()>=220?66:40)+(channelOf(index)>=0?actionWidth+actionSpacing:0));
+    auto number=content.removeFromLeft(27);
+    auto title=content.removeFromTop(std::min(content.getHeight(),std::max(14,rowHeight/2)));
+    g.setFont(9.f);g.setColour(PulseTheme::railCaption);
+    g.drawFittedText(juce::String(index+1).paddedLeft('0',2),number.withHeight(title.getHeight()),juce::Justification::centredLeft,1);
+    g.setFont(11.f);g.setColour(PulseTheme::text);
+    g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),title,juce::Justification::centredLeft,1);
+    g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawFittedText((t.mute?"MUTED ":t.solo?"SOLO ":"")+trackKind(t)+(production.active()&&!t.linked()?juce::String(" | Arrangement only"):juce::String())+" | "+juce::String(juce::Decibels::gainToDecibels(t.gain,-60.f),1)+" dB",content,juce::Justification::centredLeft,1);
+   }
+   g.setColour(index%2?pulse::look::c(0xff1a1d21):pulse::look::c(0xff181a1e));g.fillRect(row);
+   // Draw the beat grid after filling each lane, before painting any clips.
+   const bool showBeats=row.getWidth()*barSeconds/seconds>=40;
+   for(int i=0;i<=bars;i+=interval){const double a=barStart[(size_t)i],b=barStart[(size_t)std::min(i+1,bars+1)];const int subdivisions=showBeats?std::max(1,tempoMap.beatsAt(a+1e-9)):1;
+    for(int beat=0;beat<subdivisions;++beat){double at=a+(b-a)*beat/subdivisions;if(at>=seconds)break;int x=row.getX()+(int)std::lround(row.getWidth()*at/seconds);g.setColour(juce::Colour(beat==0?0xff30353b:0xff23272c));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
+   g.setColour(pulse::look::c(0xff373e46));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
+   if(index>=(int)model.tracks.size())continue;
+   paintLaneContent(g,index,row,barSeconds);
   }
   for(int i=0;i<e.markers.size();++i){// session markers: flag in the ruler, faint line through the lanes
    const int x=xAtSeconds(e.markers.at(i)->seconds);if(x<ruler.getX()||x>ruler.getRight())continue;
    const bool active=i==dragMarker;const auto colour=juce::Colour(active?0xfff6c98d:0xffefb379);
    g.setColour(colour.withAlpha(.30f));g.drawVerticalLine(x,(float)ruler.getBottom(),(float)lanes.getBottom());
    auto flag=markerFlag(i).getIntersection(ruler);if(flag.isEmpty())continue;
-   g.setColour(juce::Colour(0xff2a2318));g.fillRect(flag);g.setColour(colour);g.fillRect(flag.removeFromLeft(2));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());
+   g.setColour(pulse::look::c(0xff2a2318));g.fillRect(flag);g.setColour(colour);g.fillRect(flag.removeFromLeft(2));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());
    g.setFont(juce::Font(10.f,juce::Font::bold));g.drawFittedText(e.markers.at(i)->name,flag.reduced(3,0),juce::Justification::centredLeft,1);
   }
   if(launcher&&launcher->isPending()){// queued jump: dashed line at the boundary where it will happen
@@ -699,7 +786,8 @@ public:
    if(x>=ruler.getX()&&x<=ruler.getRight()){g.setColour(PulseTheme::cyan);const float dash[]={4.f,3.f};
     g.drawDashedLine(juce::Line<float>((float)x,(float)ruler.getY(),(float)x,(float)lanes.getBottom()),dash,2,1.5f);}}
   const int playhead=ruler.getX()+(int)std::lround(ruler.getWidth()*e.transport.getCurrentPosition()/seconds);
-  if(playhead>=ruler.getX()&&playhead<=ruler.getRight()){g.setColour(PulseTheme::playhead);g.drawVerticalLine(playhead,(float)lanes.getY(),(float)lanes.getBottom());}
+  if(playhead>=ruler.getX()&&playhead<=ruler.getRight()){g.setColour(approved?PulseTheme::text:PulseTheme::playhead);g.drawVerticalLine(playhead,(float)(approved?ruler.getBottom()-10:lanes.getY()),(float)lanes.getBottom());
+   if(approved){juce::Path tri;const float y=(float)ruler.getBottom()-12.f;tri.addTriangle((float)playhead-8.f,y,(float)playhead+8.f,y,(float)playhead,y+12.f);g.fillPath(tri);}}
   if(model.tracks.empty()){g.setColour(PulseTheme::muted);g.setFont(12.f);g.drawFittedText("No arrangement tracks yet. Open the editor to add audio clips or MIDI parts.",clipRegion().reduced(12),juce::Justification::centred,2);}
  }
  void mouseDown(const juce::MouseEvent& ev)override{

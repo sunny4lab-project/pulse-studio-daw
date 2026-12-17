@@ -53,7 +53,7 @@ public:
    if (height < 0.5f)
     continue;
    const float x = area.getX() + band * slot + (slot - bar) * 0.5f;
-   g.setColour(juce::Colour(0xffc4f58a).withAlpha(0.45f + 0.55f * level));
+   g.setColour(pulse::look::c(0xffc4f58a).withAlpha(0.45f + 0.55f * level));
    g.fillRoundedRectangle(x, area.getBottom() - height, bar, height, std::min(1.2f, bar * 0.5f));
   }
  }

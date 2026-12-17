@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Appearance.h"
 #include <cstdint>
 #include <list>
 #include <map>
@@ -178,7 +179,7 @@ inline void panel(juce::Graphics& g, juce::Rectangle<int> r, juce::Colour top, j
 }
 
 // Recessed well (fader beds, meter wells, text fields): dark interior with an inner top shadow.
-inline void well(juce::Graphics& g, juce::Rectangle<int> r, juce::Colour fill = juce::Colour(0xff0b0e11), float radius = 3.f) {
+inline void well(juce::Graphics& g, juce::Rectangle<int> r, juce::Colour fill = pulse::look::c(0xff0b0e11), float radius = 3.f) {
  const int cap = (int)std::ceil(radius) + 3;
  nine(g, r, {kWell9, fill.getARGB(), 0, 0, (int)(radius * 10), 0, 0}, cap, [&](juce::Graphics& ig, juce::Rectangle<float> b) {
   ig.setColour(fill); ig.fillRoundedRectangle(b, radius);
@@ -199,7 +200,7 @@ inline void card(juce::Graphics& g, juce::Rectangle<int> r, juce::Colour fill, j
   ig.setColour(edge); ig.drawRoundedRectangle(body, 5.f, 1.f);
  });
  if (r.getHeight() > headerHeight + 6)
-  panel(g, r.withHeight(headerHeight).reduced(1, 1), juce::Colour(0xff283442), juce::Colour(0xff151d27), juce::Colour(0x00000000), 4.f);
+  panel(g, r.withHeight(headerHeight).reduced(1, 1), pulse::look::c(0xff283442), pulse::look::c(0xff151d27), pulse::look::c(0x00000000), 4.f);
 }
 
 // Rotary knob body (shadow, radial shading, rim, highlight ring). The pointer is drawn live.
@@ -212,9 +213,9 @@ inline void knob(juce::Graphics& g, juce::Rectangle<float> b) {
   ig.addTransform(juce::AffineTransform::scale(s));
   const auto k = juce::Rectangle<float>((float)pad, (float)pad, (float)d, (float)d);
   ig.setColour(juce::Colours::black.withAlpha(.55f)); ig.fillEllipse(k.translated(0.f, 1.5f).expanded(.8f));
-  ig.setGradientFill(juce::ColourGradient(juce::Colour(0xff4a5a6a), k.getX() + d * .3f, k.getY() + d * .22f, juce::Colour(0xff080c10), k.getRight(), k.getBottom(), true));
+  ig.setGradientFill(juce::ColourGradient(pulse::look::c(0xff4a5a6a), k.getX() + d * .3f, k.getY() + d * .22f, pulse::look::c(0xff080c10), k.getRight(), k.getBottom(), true));
   ig.fillEllipse(k);
-  ig.setColour(juce::Colour(0xff32475e)); ig.drawEllipse(k, 1.4f);
+  ig.setColour(pulse::look::c(0xff32475e)); ig.drawEllipse(k, 1.4f);
   ig.setColour(juce::Colours::white.withAlpha(.16f)); ig.drawEllipse(k.reduced(2.f), .7f);
  });
  const auto dest = b.withSizeKeepingCentre((float)t, (float)t).toNearestInt();
@@ -231,12 +232,12 @@ inline void faderCap(juce::Graphics& g, juce::Rectangle<float> cap, bool grips) 
   ig.addTransform(juce::AffineTransform::scale(s));
   const auto c = juce::Rectangle<float>((float)pad, (float)pad, (float)w, (float)h);
   ig.setColour(juce::Colours::black.withAlpha(.6f)); ig.fillRoundedRectangle(c.translated(0.f, 2.f), 3.f);
-  ig.setGradientFill(juce::ColourGradient(juce::Colour(0xfff8fafc), 0.f, c.getY(), juce::Colour(0xff4a5563), 0.f, c.getBottom(), false));
+  ig.setGradientFill(juce::ColourGradient(pulse::look::c(0xfff8fafc), 0.f, c.getY(), pulse::look::c(0xff4a5563), 0.f, c.getBottom(), false));
   ig.fillRoundedRectangle(c, 3.f);
-  ig.setColour(juce::Colour(0xff2d343c)); ig.drawRoundedRectangle(c, 3.f, 1.f);
+  ig.setColour(pulse::look::c(0xff2d343c)); ig.drawRoundedRectangle(c, 3.f, 1.f);
   ig.setColour(juce::Colours::white.withAlpha(.45f)); ig.fillRect(c.getX() + 3.f, c.getY() + 1.5f, c.getWidth() - 6.f, 1.f);
-  if (grips) for (int i = -2; i <= 2; ++i) { ig.setColour(juce::Colour(0xff56616a)); ig.fillRect(c.getX() + 4.f, c.getCentreY() + (float)i * 2.f, c.getWidth() - 8.f, 1.f); }
-  ig.setColour(juce::Colour(0xfff6f8fa)); ig.fillRect(c.getX() + 2.f, c.getCentreY(), c.getWidth() - 4.f, 1.f);
+  if (grips) for (int i = -2; i <= 2; ++i) { ig.setColour(pulse::look::c(0xff56616a)); ig.fillRect(c.getX() + 4.f, c.getCentreY() + (float)i * 2.f, c.getWidth() - 8.f, 1.f); }
+  ig.setColour(pulse::look::c(0xfff6f8fa)); ig.fillRect(c.getX() + 2.f, c.getCentreY(), c.getWidth() - 4.f, 1.f);
  });
  const auto dest = juce::Rectangle<int>(juce::roundToInt(cap.getX()) - pad, juce::roundToInt(cap.getY()) - pad, tw, th);
  if (g.getClipBounds().intersects(dest)) g.drawImage(img.image, dest.toFloat(), juce::RectanglePlacement::stretchToFit);

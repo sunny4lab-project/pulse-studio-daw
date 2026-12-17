@@ -42,7 +42,7 @@ public:
   input.setTooltip("Program input gain, before EQ, dynamics and the limiter");
   input.onValueChange=[this]{e.broadcastInputGainDb=(float)input.getValue();};
   PulseTheme::style(inputCaption,10,false,PulseTheme::muted);inputCaption.setText("INPUT",juce::dontSendNotification);inputCaption.setJustificationType(juce::Justification::centred);
-  mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff8a2430));
+  mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,pulse::look::c(0xff8a2430));
   mute.setTooltip("Mute the Broadcast Master (every Broadcast destination). Main is never affected. Ramped, so it does not click.");
   mute.onClick=[this]{e.broadcastMasterMute=mute.getToggleState();update();};
   rack.setTooltip("Open the Program Master plug-in rack");rack.onClick=[this]{if(onRack)onRack();};
@@ -82,7 +82,7 @@ public:
   // switch, no arming); the output part says where the programme goes.
   const bool running=e.enabled.load()&&!e.deviceFault.load(),assigned=e.broadcastPair.load()>=0,muted=e.broadcastMasterMute.load();
   const juce::String st=!running?"OFFLINE":assigned&&!e.broadcastAvailable.load()?"OUT N/A":muted?"MUTED":assigned?"ON AIR":"INTERNAL";
-  state.setText(st,juce::dontSendNotification);state.setColour(juce::Label::textColourId,st=="ON AIR"?juce::Colour(0xffff6b6b):st=="OUT N/A"||st=="MUTED"?juce::Colour(0xfff59e0b):PulseTheme::muted);
+  state.setText(st,juce::dontSendNotification);state.setColour(juce::Label::textColourId,st=="ON AIR"?pulse::look::c(0xffff6b6b):st=="OUT N/A"||st=="MUTED"?pulse::look::c(0xfff59e0b):PulseTheme::muted);
   state.setTooltip(!running?"Audio engine disconnected: connect an audio device.":st=="OUT N/A"?"The Broadcast Master output is not on the device or is used by another destination. Broadcast is still processed internally.":
                    muted?"Broadcast Master muted. Main is not affected.":assigned?"Broadcast is processed and playing on its output.":"No output selected: Broadcast is processed, metered and recordable internally.");
   const bool active=running;   // meters and loudness show whenever Broadcast processes, with or without a physical output
@@ -91,7 +91,7 @@ public:
   auto v=[active](float x,int places=1){return active&&x>-99.f?juce::String(x,places):juce::String("--");};
   shortTerm.setText(v(s),juce::dontSendNotification);
   const float off=active&&s>-99.f?s-tgt:0.f;
-  shortTerm.setColour(juce::Label::textColourId,!active||s<=-99.f?PulseTheme::muted:std::abs(off)<=2.f?PulseTheme::accent:off>2.f?juce::Colour(0xfff59e0b):juce::Colour(0xff7cc4ff));
+  shortTerm.setColour(juce::Label::textColourId,!active||s<=-99.f?PulseTheme::muted:std::abs(off)<=2.f?PulseTheme::accent:off>2.f?pulse::look::c(0xfff59e0b):pulse::look::c(0xff7cc4ff));
   if(collapsedLayout())details.setText(juce::String(layoutStyle==2?"S LUFS":"S LUFS   ")+(layoutStyle==2?"":"tgt "+juce::String((int)tgt))+"\nTP "+(active&&tp>-99.f?juce::String(tp,1):juce::String("--"))+" dBTP   I "+v(i),juce::dontSendNotification);
   else details.setText("S LUFS   target "+juce::String((int)tgt)+(active&&s>-99.f?"   "+juce::String(off>=0?"+":"")+juce::String(off,1)+" LU":juce::String())
    +"\nM "+v(m)+"   I "+v(i)+"   LRA "+(active&&lra>=0?juce::String(lra,1):juce::String("--"))+"\nTP "+(active&&tp>-99.f?juce::String(tp,1):juce::String("--"))+" dBTP",juce::dontSendNotification);
@@ -114,13 +114,45 @@ public:
    +"\n"+(ai.isEmpty()?juce::String("AI Mix off"):ai)
    +"\nA/V delay "+juce::String(e.broadcastDelayMs.load())+" ms   total "+juce::String(1000.0*lat.total()/fs,1)+" ms"
    +(e.broadcastQualityMode.load()?"\nQuality mode: rack "+juce::String(1000.0*lat.rack/fs,1)+" ms":juce::String()),juce::dontSendNotification);
-  const bool rec=e.broadcastRecorder.active();record.setButtonText(rec?"Stop":"Rec");record.setColour(juce::TextButton::buttonColourId,rec?juce::Colour(0xff8a2430):PulseTheme::button);
+  const bool rec=e.broadcastRecorder.active();record.setButtonText(rec?"Stop":"Rec");record.setColour(juce::TextButton::buttonColourId,rec?pulse::look::c(0xff8a2430):PulseTheme::button);
   {int on=0;for(const auto& x:e.destinations)if(x.active.load()&&!x.mute.load())++on;outputs.setButtonText("Outputs "+juce::String(on)+"/"+juce::String(Engine::destinationCount));}
   const float pl=e.broadcastLeftPeak.load(),pr=e.broadcastRightPeak.load();hold.update(pl,pr);
-  pulse::DisplaySignature sig;PulseMeter::sign(sig,meter,pl,pr,hold);sig.integer((int)std::lround(grHold*4)).integer((int)std::lround(dynHold*4)).flag(active).integer((int)std::lround(tgt));
+  pulse::DisplaySignature sig;if(approvedLayout())sig.integer(PulseMeter::litSegments(meter,pl,20)).integer(PulseMeter::litSegments(meter,pr,20));else PulseMeter::sign(sig,meter,pl,pr,hold);sig.integer((int)std::lround(grHold*4)).integer((int)std::lround(dynHold*4)).flag(active).integer((int)std::lround(tgt));
+  if(approvedLayout()){const bool warn=st!="ON AIR"&&st!="INTERNAL";if(state.isVisible()!=warn)state.setVisible(warn);title.setTooltip("Program Master: "+st+". "+state.getTooltip());updateApprovedReadout();}
   gate.repaintIfChanged(*this,sig);
  }
+ // Approved UI Program Master (layout 4, design/approved-ui/broadcast-mixer.png): channel-width card, "Program Master",
+ // grey bar, input-gain knob in the pan position (the Program Master has no pan; the knob is the real input gain, so it
+ // is not labelled L / R), fader, one stereo meter, readout, M and More. Loudness, true peak, ceiling, routing and
+ // recording are behind More (owner amendment: hidden by default). A fault state (offline, output unavailable, muted)
+ // is always shown on the card.
+ bool approvedFaders=true,approvedMeters=true;juce::Rectangle<int> approvedBar;juce::Label approvedReadout;
+ void setApprovedSections(bool faders,bool meters){approvedFaders=faders;approvedMeters=meters;if(layoutStyle==4){resized();repaint();}}
+ bool approvedLayout()const{return layoutStyle==4&&!layoutExpanded;}
+ void updateApprovedReadout(){if(!approvedLayout()||approvedReadout.isBeingEdited())return;const auto t=pulse::strip::approvedDb(output.getValue(),output.getMinimum());if(approvedReadout.getText()!=t)approvedReadout.setText(t,juce::dontSendNotification);}
+ void paintApproved(juce::Graphics& g){auto b=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(b,6.f);g.setColour(PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(b,6.f,1.f);
+  g.setColour(pulse::look::c(0xff9c9c9e));g.fillRoundedRectangle(approvedBar.toFloat(),2.f);
+  if(approvedMeters&&!meter.isEmpty()){PulseMeter::drawStereo(g,meter,e.broadcastLeftPeak.load(),e.broadcastRightPeak.load(),20);
+   if(grHold>=.05f){const int h=(int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*grBar.getHeight());g.setColour(pulse::look::c(0xfff59e0b));g.fillRect(grBar.withHeight(std::max(2,h)));}}}
+ void resizedApproved(){
+  for(auto* c:std::array<juce::Component*,14>{&shortTerm,&details,&target,&reset,&inputCaption,&rack,&processing,&ceiling,&info,&record,&outputs,&route,&railIn,&railEq})c->setVisible(false);
+  for(auto* c:{&railFx,&railAi,&railOut})c->setVisible(false);
+  if(approvedReadout.getParentComponent()==nullptr){addChildComponent(approvedReadout);approvedReadout.setJustificationType(juce::Justification::centred);approvedReadout.setEditable(false,true,false);approvedReadout.setTooltip("Program output gain. Double-click to type a value.");
+   approvedReadout.onTextChange=[this]{const auto t=approvedReadout.getText();output.setValue(t.trim().startsWithIgnoreCase("-inf")?output.getMinimum():juce::jmin(0.0,t.retainCharacters("+-0123456789.").getDoubleValue()),juce::sendNotificationSync);updateApprovedReadout();};}
+  title.setText("Program\nMaster",juce::dontSendNotification);title.setFont(PulseTheme::font(16.5f,true));title.setColour(juce::Label::textColourId,PulseTheme::text);title.setJustificationType(juce::Justification::centred);
+  approvedReadout.setFont(PulseTheme::font(15.5f));approvedReadout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));approvedReadout.setVisible(approvedFaders);
+  for(auto* b:{&mute,&more})b->getProperties().set("pulseApproved",true);output.getProperties().set("pulseApproved",true);input.getProperties().set("pulseApproved",true);
+  mute.setButtonText("M");more.setButtonText(juce::String::fromUTF8("\xe2\x8b\xaf"));more.setTooltip("More: loudness, true peak, target, limiter ceiling, processing, rack, output and recording");more.setVisible(true);
+  output.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);input.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);output.setVisible(approvedFaders);input.setVisible(true);
+  auto a=pulse::strip::approvedLayout(getLocalBounds(),false,0,false,approvedFaders,approvedMeters,0,true);
+  // Two-line title: the name row grows upwards into the top padding, as in the design.
+  title.setBounds(a.name.withTop(2).withHeight(a.name.getBottom()-2));approvedBar=a.bar;
+  const bool warn=state.getText()!="ON AIR"&&state.getText()!="INTERNAL";state.setVisible(warn);state.setJustificationType(juce::Justification::centred);state.setBounds(a.panLabels.expanded(10,0));
+  input.setBounds(a.pan);input.setTooltip("Program input gain, before EQ, dynamics and the limiter (the Program Master has no pan)");
+  pulse::strip::placeApprovedButtons(a.buttons,{&mute,&more});approvedReadout.setBounds(a.readout);output.setBounds(a.fader);meter=a.meter;
+  grBar=juce::Rectangle<int>(meter.getRight()+2,meter.getY(),3,meter.getHeight());dynBar={};scale={};updateApprovedReadout();}
  void paint(juce::Graphics& g)override{
+  if(approvedLayout()){paintApproved(g);return;}
   g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5,1);
   if(meter.isEmpty())return;
   // dB scale beside the meters.
@@ -131,18 +163,20 @@ public:
    g.setColour(PulseTheme::muted);g.drawText(juce::String(db),scale.withY(y-6).withHeight(12).withTrimmedRight(4),juce::Justification::centredRight);}
   PulseMeter::drawStereoHold(g,meter,e.broadcastLeftPeak.load(),e.broadcastRightPeak.load(),hold);
   // Limiter gain reduction, drawn down from the top (0 to 12 dB).
-  auto gr=grBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(juce::Colour(0xff070b0f));g.fillRect(gr);
-  const int h=(int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*gr.getHeight());g.setColour(juce::Colour(0xfff59e0b));g.fillRect(gr.withHeight(h));
+  auto gr=grBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(pulse::look::c(0xff070b0f));g.fillRect(gr);
+  const int h=(int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*gr.getHeight());g.setColour(pulse::look::c(0xfff59e0b));g.fillRect(gr.withHeight(h));
   g.setColour(PulseTheme::muted);g.drawText(collapsedLayout()?"L":"LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
   // Bus compressor gain reduction beside it (0 to 12 dB).
-  auto dr=dynBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(juce::Colour(0xff070b0f));g.fillRect(dr);
-  g.setColour(juce::Colour(0xff7cc4ff));g.fillRect(dr.withHeight((int)std::lround(juce::jlimit(0.f,1.f,dynHold/12.f)*dr.getHeight())));
+  auto dr=dynBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(pulse::look::c(0xff070b0f));g.fillRect(dr);
+  g.setColour(pulse::look::c(0xff7cc4ff));g.fillRect(dr.withHeight((int)std::lround(juce::jlimit(0.f,1.f,dynHold/12.f)*dr.getHeight())));
   g.setColour(PulseTheme::muted);g.drawText("C",dynBar.withHeight(10).translated(0,-11),juce::Justification::centred);
   // Target line on the meter scale (short-term LUFS shares the dB axis only as a visual reference).
  }
  void resized()override{
+  if(approvedLayout()){resizedApproved();return;}
+  approvedReadout.setVisible(false);input.setTextBoxStyle(juce::Slider::TextBoxBelow,false,52,16);title.setFont(PulseTheme::font(11,true));title.setColour(juce::Label::textColourId,PulseTheme::muted);title.setJustificationType(juce::Justification::centredLeft);state.setVisible(true);for(auto* c:std::array<juce::Component*,3>{&shortTerm,&details,&route})c->setVisible(true);mute.setButtonText("Mute");
   const bool collapsed=collapsedLayout();
-  more.setVisible(layoutStyle!=0&&layoutStyle!=3);for(auto* b:{&railIn,&railEq,&railFx,&railAi,&railOut})b->setVisible(collapsed&&layoutStyle==3);
+  more.setVisible(layoutStyle!=0&&layoutStyle!=3);if(layoutStyle==4)more.setButtonText("Less");for(auto* b:{&railIn,&railEq,&railFx,&railAi,&railOut})b->setVisible(collapsed&&layoutStyle==3);
   for(auto* c:std::array<juce::Component*,10>{&target,&reset,&input,&inputCaption,&rack,&processing,&ceiling,&info,&record,&outputs})c->setVisible(!collapsed);
   if(collapsed){resizedProposal();return;}
   if(layoutStyle==3)railIn.setVisible(true);

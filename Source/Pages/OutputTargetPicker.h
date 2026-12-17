@@ -132,7 +132,7 @@ class Picker final : public juce::Component {
           notes.add("Output " + juce::String(c + 1) + " is not enabled on the device: the destination is processed but silent there until you enable it (Channels...).");
     }
     hint.setText(notes.joinIntoString("\n"), juce::dontSendNotification);
-    hint.setColour(juce::Label::textColourId, why.isNotEmpty() ? juce::Colour(0xfff59e0b) : PulseTheme::muted);
+    hint.setColour(juce::Label::textColourId, why.isNotEmpty() ? pulse::look::c(0xfff59e0b) : PulseTheme::muted);
     ok.setEnabled(why.isEmpty());
   }
 
@@ -165,7 +165,7 @@ public:
     right.setTitle("Right output channel, or Mono");
     for (auto *b : {&left, &right})
       b->onChange = [this] { update(); };
-    ok.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2f4227));
+    ok.setColour(juce::TextButton::buttonColourId, pulse::look::c(0xff2f4227));
     ok.onClick = [this] {
       juce::String why;
       const int pair = e.outputTargetPair(target(), &why);

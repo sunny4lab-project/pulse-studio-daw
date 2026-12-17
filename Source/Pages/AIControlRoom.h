@@ -25,14 +25,14 @@ class AIControlRoom final : public juce::Component {
   int heightFor()const{return 4+(int)owner.plan.changes.size()*rowHeight+(int)owner.plan.notes.size()*noteHeight+(owner.plan.error.empty()?0:noteHeight*2);}
   void paint(juce::Graphics& g)override{
    g.fillAll(PulseTheme::panel);auto a=getLocalBounds().reduced(4,2);
-   if(!owner.plan.error.empty()){g.setColour(juce::Colour(0xffefb379));g.setFont(PulseTheme::font(11.f));g.drawFittedText(owner.plan.error,a.removeFromTop(noteHeight*2),juce::Justification::topLeft,2);}
+   if(!owner.plan.error.empty()){g.setColour(pulse::look::c(0xffefb379));g.setFont(PulseTheme::font(11.f));g.drawFittedText(owner.plan.error,a.removeFromTop(noteHeight*2),juce::Justification::topLeft,2);}
    for(auto& c:owner.plan.changes){auto row=a.removeFromTop(rowHeight);
     auto box=row.removeFromLeft(18).withSizeKeepingCentre(12,12).toFloat();g.setColour(PulseTheme::border);g.drawRoundedRectangle(box,2.f,1.f);
     if(c.accepted){g.setColour(PulseTheme::cyan);g.fillRoundedRectangle(box.reduced(2.5f),1.5f);}
     row.removeFromLeft(4);
     g.setColour(c.accepted?PulseTheme::text:PulseTheme::muted);g.setFont(PulseTheme::font(11.5f,true));
     g.drawFittedText(juce::String(c.target)+": "+juce::String(c.label),row.removeFromTop(17),juce::Justification::bottomLeft,1);
-    g.setColour(juce::Colour(0xffa3aeb8));g.setFont(PulseTheme::font(10.5f));
+    g.setColour(pulse::look::c(0xffa3aeb8));g.setFont(PulseTheme::font(10.5f));
     g.drawFittedText(juce::String(c.reason)+"  (now "+owner.valueText(c.param,c.previous)+")",row,juce::Justification::topLeft,1,.85f);
     g.setColour(PulseTheme::border.withAlpha(.5f));g.drawHorizontalLine(row.getBottom(),(float)a.getX(),(float)a.getRight());}
    g.setFont(PulseTheme::font(10.5f));
@@ -81,7 +81,7 @@ public:
   send.setTooltip("Plan this request (same as Preview changes)");send.onClick=[this]{previewCommand(command.getText());};addAndMakeVisible(send);
   keep.setTooltip("Discard the proposed changes and keep the current mix");keep.onClick=[this]{plan={};status.setText("Kept the current mix. Nothing was changed.",juce::dontSendNotification);refreshButtons();};
   listHeading.setFont(PulseTheme::font(10.f,true));listHeading.setColour(juce::Label::textColourId,PulseTheme::muted);addAndMakeVisible(listHeading);
-  preview.setColour(juce::TextButton::buttonColourId,PulseTheme::accent);preview.setColour(juce::TextButton::textColourOffId,juce::Colour(0xff15181c));
+  preview.setColour(juce::TextButton::buttonColourId,PulseTheme::accent);preview.setColour(juce::TextButton::textColourOffId,pulse::look::c(0xff15181c));
   int id=1;for(auto* q:{"Vocal processing","Balance the instruments","Fix muddy or harsh EQ","Control dynamics","Prepare the broadcast mix","Master to -16 LUFS"})quick.addItem(q,id++);
   quick.setTextWhenNothingSelected("Quick request");quick.setTooltip("Fill in a common request");
   quick.onChange=[this]{static const char* text[]={"vocal processing","balance the instruments","fix the muddy and harsh EQ","compress and control dynamics","prepare the broadcast mix","master to -16 LUFS"};

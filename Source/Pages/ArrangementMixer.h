@@ -9,7 +9,12 @@
 class ArrangementMixer final : public juce::Component {
  class Strip final : public juce::Component {
  public:
-  juce::TextButton name, mute{"M"}, solo{"S"}, send{"Snd"}, effects, secondInsert;
+  juce::TextButton name, mute{"M"}, solo{"S"}, send{"Snd"}, effects, secondInsert, arm{"R"};   // arm: approved layout, linked tracks (the channel's record arm)
+  bool approved=false;juce::Rectangle<int> colourBar,panLabels,readoutArea;std::function<void()> onMenu;juce::String readoutText;
+  void setApproved(bool a){if(approved==a)return;approved=a;for(auto* b:{&mute,&solo,&arm}){if(a)b->getProperties().set("pulseApproved",true);else b->getProperties().remove("pulseApproved");}
+   for(auto* s:{&gain,&pan}){if(a)s->getProperties().set("pulseApproved",true);else s->getProperties().remove("pulseApproved");}
+   gain.setTextBoxStyle(a?juce::Slider::NoTextBox:juce::Slider::TextBoxBelow,true,50,pulse::strip::readoutHeight);name.setAlpha(a?0.f:1.f);   /* approved: the name is drawn as plain centred text; the button still selects */
+   effects.setVisible(!a);send.setVisible(!a);if(a)secondInsert.setVisible(false);if(!a)arm.setVisible(false);resized();repaint();}
   juce::Rectangle<int> faderBed,meterBounds;
   juce::Slider gain, pan;
   std::array<float,2> peak{};
@@ -22,6 +27,7 @@ class ArrangementMixer final : public juce::Component {
   Strip(){
    for(auto* child:std::array<juce::Component*,8>{&name,&mute,&solo,&send,&effects,&secondInsert,&gain,&pan})
     addAndMakeVisible(child);
+   addChildComponent(arm);arm.setTooltip("Record arm (the Mixer channel's record arm)");
    gain.setSliderStyle(juce::Slider::LinearVertical);
    gain.setRange(-60,juce::Decibels::gainToDecibels(4.0),.01);
    gain.setSkewFactorFromMidPoint(-12);
@@ -38,6 +44,8 @@ class ArrangementMixer final : public juce::Component {
    send.setTooltip("Open this track's reverb and delay sends");
   }
   void resized()override{
+   if(approved){const auto a=pulse::strip::approvedLayout(getLocalBounds(),false,0,false,true,true,0,true);name.setBounds(a.name);colourBar=a.bar;pan.setBounds(a.pan);panLabels=a.panLabels;gain.setBounds(a.fader);meterBounds=a.meter;readoutArea=a.readout;faderBed={};
+    pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo,arm.isVisible()?&arm:nullptr});return;}
    auto area=getLocalBounds().reduced(4);
    const bool full=getWidth()>=120&&getHeight()>=270;
    auto title=area.removeFromTop(full?39:23);
@@ -68,10 +76,16 @@ class ArrangementMixer final : public juce::Component {
   }
   void paint(juce::Graphics& g)override{
    const auto bounds=getLocalBounds().toFloat().reduced(.5f);
+   if(approved){g.setColour(PulseTheme::strip);g.fillRoundedRectangle(bounds,6.f);g.setColour(selected?PulseTheme::text.withAlpha(.85f):PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(bounds,6.f,selected?1.6f:1.f);
+    g.setColour(trackColour);g.fillRoundedRectangle(colourBar.toFloat(),2.f);
+    g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.5f,true));g.drawFittedText(name.getButtonText(),name.getBounds(),juce::Justification::centred,1);
+    if(!panLabels.isEmpty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(12.5f));g.drawText("L",panLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",panLabels.withTrimmedLeft(panLabels.getWidth()-16),juce::Justification::centredRight,false);}
+    g.setColour(PulseTheme::text.withAlpha(.82f));g.setFont(PulseTheme::font(15.5f));g.drawText(pulse::strip::approvedDb(gain.getValue(),gain.getMinimum()),readoutArea,juce::Justification::centred,false);
+    PulseMeter::drawStereoHold(g,meterBounds,peak[0],peak[1],hold,20);return;}
    const bool depth=!PulseTheme::lowGraphics;
-   if(depth)pulse::chrome::panel(g,getLocalBounds(),selected?juce::Colour(0xff343c40):juce::Colour(0xff2d3238),juce::Colour(0xff1d2025),selected?PulseTheme::cyan:juce::Colour(0xff0f1113),5.f);
+   if(depth)pulse::chrome::panel(g,getLocalBounds(),selected?pulse::look::c(0xff343c40):pulse::look::c(0xff2d3238),pulse::look::c(0xff1d2025),selected?PulseTheme::cyan:pulse::look::c(0xff0f1113),5.f);
    else{
-    g.setColour(selected?PulseTheme::active:juce::Colour(0xff2b3036));g.fillRoundedRectangle(bounds,5.f);
+    g.setColour(selected?PulseTheme::active:pulse::look::c(0xff2b3036));g.fillRoundedRectangle(bounds,5.f);
     g.setColour(selected?PulseTheme::cyan:PulseTheme::border);
     g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),4.f,1.f);
    }
@@ -79,18 +93,18 @@ class ArrangementMixer final : public juce::Component {
    const bool full=!faderBed.isEmpty();
    auto accent=getLocalBounds().reduced(full?9:5,1).withTrimmedTop(full?7:0);
    g.fillRect(accent.removeFromTop(full?3:2));
-   if(full&&depth)pulse::chrome::well(g,faderBed,juce::Colour(0xff14171b),5.f);
+   if(full&&depth)pulse::chrome::well(g,faderBed,pulse::look::c(0xff14171b),5.f);
    else if(full){
-    g.setColour(juce::Colour(0xff171b20));
+    g.setColour(pulse::look::c(0xff171b20));
     g.fillRoundedRectangle(faderBed.toFloat(),5.f);
-    g.setColour(juce::Colour(0xff3d454e));
+    g.setColour(pulse::look::c(0xff3d454e));
     g.drawRoundedRectangle(faderBed.toFloat().reduced(.5f),5.f,1.f);
    }
-   if(selected){g.setColour(juce::Colour(0x30c4f58a));g.fillRoundedRectangle(bounds.withHeight((float)name.getBottom()+2.f).reduced(2.f),4.f);
-    g.setColour(juce::Colour(0xffc4f58a));g.drawRoundedRectangle(bounds.reduced(.5f),5.f,1.6f);}
+   if(selected){g.setColour(pulse::look::c(0x30c4f58a));g.fillRoundedRectangle(bounds.withHeight((float)name.getBottom()+2.f).reduced(2.f),4.f);
+    g.setColour(pulse::look::c(0xffc4f58a));g.drawRoundedRectangle(bounds.reduced(.5f),5.f,1.6f);}
    PulseMeter::drawStereoHold(g,meterBounds,peak[0],peak[1],hold);
   }
-  void mouseDown(const juce::MouseEvent& ev)override{if(hold.clip&&meterBounds.expanded(2).contains(ev.getPosition())){hold.clip=false;repaint(meterBounds);}}
+  void mouseDown(const juce::MouseEvent& ev)override{if(approved&&ev.mods.isPopupMenu()&&onMenu){onMenu();return;}if(hold.clip&&meterBounds.expanded(2).contains(ev.getPosition())){hold.clip=false;repaint(meterBounds);}}
  };
 
  class SendControls final : public juce::Component {
@@ -205,10 +219,16 @@ class ArrangementMixer final : public juce::Component {
    }
   };
   strip->secondInsert.onClick=strip->effects.onClick;
+  strip->arm.onClick=[this,track,strip]{arrangement.setTrackArm(track,!strip->arm.getToggleState());refresh();};
+  // Approved layout: inserts and sends are on the strip's right-click menu (and the Inspector), as the design shows none.
+  strip->onMenu=[this,track,strip]{juce::PopupMenu m;m.addItem(1,"Track FX / inserts...");m.addItem(2,"Sends...",strip->send.isEnabled());juce::Component::SafePointer<ArrangementMixer> self(this);
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(strip),[self,strip](int id){if(self==nullptr)return;if(id==1&&strip->effects.onClick)strip->effects.onClick();if(id==2&&strip->send.onClick)strip->send.onClick();});juce::ignoreUnused(track);};
  }
 
 public:
  std::function<void(int)> onEffects;
+ bool approved=false;   // approved UI (design/approved-ui/arrangement.png): wide strips, 196 px pitch
+ void setApproved(bool a){if(approved==a)return;approved=a;for(auto* s:strips)s->setApproved(a);resized();}
  explicit ArrangementMixer(Engine& e,TimelineArrangementPage& page):engine(e),arrangement(page){
   viewport.setViewedComponent(&deck,false);
   viewport.setScrollBarsShown(false,true);
@@ -272,6 +292,8 @@ public:
    if(!strip.pan.isMouseButtonDown())strip.pan.setValue(panAutomated?mix.automationPanOffset:mix.pan,juce::dontSendNotification);
    strip.mute.setToggleState(mix.mute,juce::dontSendNotification);
    strip.solo.setToggleState(mix.solo,juce::dontSendNotification);
+   strip.setApproved(approved);if(approved){const bool v=channel>=0;if(strip.arm.isVisible()!=v){strip.arm.setVisible(v);strip.resized();}strip.arm.setEnabled(v&&engine.canEditInserts());strip.arm.setToggleState(v&&engine.ch[channel].recordArm.load(),juce::dontSendNotification);
+    {const auto t=pulse::strip::approvedDb(strip.gain.getValue(),strip.gain.getMinimum());if(t!=strip.readoutText){strip.readoutText=t;strip.repaint(strip.readoutArea);}}}
    const auto peak=engine.transport.isPlaying()&&!engine.clipLoop?source->trackPeak((std::size_t)i):std::array<float,2>{};
    const bool selected=i==selection;
    const bool selectionChanged=strip.selected!=selected;
@@ -286,9 +308,9 @@ public:
   viewport.setBounds(getLocalBounds());
   empty.setBounds(getLocalBounds().reduced(8).removeFromTop(32));
   const int height=std::max(0,getHeight()-viewport.getScrollBarThickness());
-  pitch=juce::jlimit(78,140,getWidth()/std::max(1,strips.size()));
+  pitch=approved?196:juce::jlimit(78,140,getWidth()/std::max(1,strips.size()));
   deck.setSize(std::max(getWidth(),strips.size()*pitch),height);
-  for(int i=0;i<strips.size();++i)strips[i]->setBounds(i*pitch+1,1,pitch-4,std::max(0,height-2));
+  for(int i=0;i<strips.size();++i)strips[i]->setBounds(i*pitch+(approved?0:1),approved?0:1,pitch-(approved?16:4),std::max(0,height-(approved?4:2)));
  }
 
  bool exerciseTrackControls(){

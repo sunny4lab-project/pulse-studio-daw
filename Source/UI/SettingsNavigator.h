@@ -81,7 +81,7 @@ public:
     search.setTextToShowWhenEmpty("Search settings", PulseTheme::muted);
     search.setTitle("Search settings");
     search.setTooltip("Type to find a setting, e.g. buffer, mono, alias, IEM, MIDI. Enter opens the first match.");
-    search.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff15181c));
+    search.setColour(juce::TextEditor::backgroundColourId, pulse::look::c(0xff15181c));
     search.setColour(juce::TextEditor::outlineColourId, PulseTheme::border);
     search.onTextChange = [this] { filter(); };
     search.onReturnKey = [this] {
@@ -152,7 +152,7 @@ public:
   void searchReturnForTest() { search.onReturnKey(); }
   static constexpr int preferredWidth = 206, narrowWidth = 168;
   void paint(juce::Graphics &g) override {
-    g.setColour(juce::Colour(0xff181b1f));
+    g.setColour(pulse::look::c(0xff181b1f));
     g.fillRoundedRectangle(getLocalBounds().toFloat(), 5.f);
     g.setColour(PulseTheme::border);
     g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f), 5.f, 1.f);

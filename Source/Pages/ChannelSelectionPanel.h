@@ -175,7 +175,7 @@ public:
     outAll.onClick = [this] { outs.setAll(true); };
     outNone.onClick = [this] { outs.setAll(false); };
     revert.onClick = [this] { reload(); };
-    apply.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2f4227));
+    apply.setColour(juce::TextButton::buttonColourId, pulse::look::c(0xff2f4227));
     apply.onClick = [this] {
       auto error = applySelection();
       if (afterApply)

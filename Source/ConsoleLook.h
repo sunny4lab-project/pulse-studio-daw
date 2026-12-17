@@ -19,7 +19,7 @@ public:
  void positionComboBoxText(ComboBox& box,Label& label) override {label.setBounds(4,1,box.getWidth()-26,box.getHeight()-2);label.setFont(getComboBoxFont(box));}
  void drawComboBox(Graphics& g,int width,int height,bool down,int bx,int by,int bw,int bh,ComboBox& box) override {
   if(PulseTheme::lowGraphics){LookAndFeel_V4::drawComboBox(g,width,height,down,bx,by,bw,bh,box);return;}
-  pulse::chrome::well(g,{0,0,width,height},Colour(0xff0e1114),4.f);
+  pulse::chrome::well(g,{0,0,width,height},pulse::look::c(0xff0e1114),4.f);
   if(box.hasKeyboardFocus(true)){g.setColour(PulseTheme::accent.withAlpha(.55f));g.drawRoundedRectangle(Rectangle<float>(.5f,.5f,(float)width-1.f,(float)height-1.f),4.f,1.f);}
   const float cx=(float)width-13.f,cy=(float)height*.5f;Path p;p.startNewSubPath(cx-3.5f,cy-1.5f);p.lineTo(cx,cy+2.f);p.lineTo(cx+3.5f,cy-1.5f);
   g.setColour(box.isEnabled()?PulseTheme::muted:PulseTheme::muted.withAlpha(.4f));g.strokePath(p,PathStrokeType(1.4f,PathStrokeType::curved,PathStrokeType::rounded));
@@ -29,16 +29,18 @@ public:
   auto* l=LookAndFeel_V4::createSliderTextBox(slider);
   if(slider.getProperties().getWithDefault("pulseCompactFader",false)){
    l->setFont(Font(Font::getDefaultMonospacedFontName(),10.5f,Font::plain));l->setMinimumHorizontalScale(.7f);
-   l->setColour(Label::backgroundColourId,Colour(0xff0b0e11));l->setColour(Label::outlineColourId,Colour(0xff2b3138));
-   l->setColour(Label::textColourId,Colour(0xffd8f2b8));l->setJustificationType(Justification::centred);}
+   l->setColour(Label::backgroundColourId,pulse::look::c(0xff0b0e11));l->setColour(Label::outlineColourId,pulse::look::c(0xff2b3138));
+   l->setColour(Label::textColourId,pulse::look::c(0xffd8f2b8));l->setJustificationType(Justification::centred);}
   return l;
  }
  Font getTextButtonFont(TextButton& button,int height) override {return button.getProperties().contains("timelineHeaderAction")?Font(10.5f,Font::bold):Font(jlimit(10.f,12.f,height*0.43f));}
  void drawButtonText(Graphics& g,TextButton& b,bool over,bool down) override {
   if(const auto* st=b.getProperties().getVarPointer("insertState")){const int state=(int)*st;
-   g.setColour(state==0?Colour(0xff7b858f):state==1?Colour(0xffe8f5d8):Colour(0xff8a939c));g.setFont(Font(jlimit(9.f,11.f,b.getHeight()*.55f),state==1?Font::bold:Font::plain));
+   g.setColour(state==0?pulse::look::c(0xff7b858f):state==1?pulse::look::c(0xffe8f5d8):pulse::look::c(0xff8a939c));g.setFont(Font(jlimit(9.f,11.f,b.getHeight()*.55f),state==1?Font::bold:Font::plain));
    g.drawFittedText(state==0?String("+ Insert"):b.getButtonText(),b.getLocalBounds().reduced(state==1?6:4,0),Justification::centred,1,.8f);return;}
   auto text=b.getButtonText();
+  if(b.getProperties().contains("pulseApproved")){const bool on=b.getToggleState();g.setColour(on&&(text=="S"||text=="R")?Colour(0xff1b1a17):on?PulseTheme::bgPrimary:PulseTheme::text.withAlpha(b.isEnabled()?.92f:.4f));
+   g.setFont(PulseTheme::font(jlimit(11.f,15.f,b.getHeight()*.56f),true));g.drawText(text,b.getLocalBounds(),Justification::centred,false);return;}
   // One- or two-letter buttons (M / S / R) in narrow strips: draw centred without JUCE's side indents, which truncate them.
   if(text.length()<=2&&b.getWidth()<30&&!text.containsChar('\n')){g.setColour(b.findColour(b.getToggleState()?TextButton::textColourOnId:TextButton::textColourOffId).withMultipliedAlpha(b.isEnabled()?1.f:.5f));
    g.setFont(getTextButtonFont(b,b.getHeight()));g.drawText(text,b.getLocalBounds(),Justification::centred,false);return;}
@@ -48,14 +50,19 @@ public:
   // Insert slots: empty = dashed outline; active = lit; bypassed = dark with an amber edge.
   if(const auto* st=b.getProperties().getVarPointer("insertState")){
    const int state=(int)*st;auto r=b.getLocalBounds().toFloat().reduced(.7f);
-   if(state==0){if(over||down){g.setColour(Colour(0xff252a30));g.fillRoundedRectangle(r,4.f);}
-    Path p;p.addRoundedRectangle(r,4.f);Path d;const float dash[]={3.f,2.f};PathStrokeType(1.f).createDashedStroke(d,p,dash,2);g.setColour(Colour(0xff4a525b));g.fillPath(d);return;}
-   if(state==1){g.setColour(Colour(0xff2c3a22).brighter(over?.08f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(PulseTheme::cyan.withAlpha(.8f));g.drawRoundedRectangle(r,4.f,1.f);g.fillRoundedRectangle(r.getX()+2.f,r.getCentreY()-3.f,2.f,6.f,1.f);return;}
-   g.setColour(Colour(0xff1a1d21).brighter(over?.06f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(state==3?Colour(0xfffb7185):Colour(0xffb7791f));g.drawRoundedRectangle(r,4.f,state==3?1.4f:1.f);return;
+   if(state==0){if(over||down){g.setColour(pulse::look::c(0xff252a30));g.fillRoundedRectangle(r,4.f);}
+    Path p;p.addRoundedRectangle(r,4.f);Path d;const float dash[]={3.f,2.f};PathStrokeType(1.f).createDashedStroke(d,p,dash,2);g.setColour(pulse::look::c(0xff4a525b));g.fillPath(d);return;}
+   if(state==1){g.setColour(pulse::look::c(0xff2c3a22).brighter(over?.08f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(PulseTheme::cyan.withAlpha(.8f));g.drawRoundedRectangle(r,4.f,1.f);g.fillRoundedRectangle(r.getX()+2.f,r.getCentreY()-3.f,2.f,6.f,1.f);return;}
+   g.setColour(pulse::look::c(0xff1a1d21).brighter(over?.06f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(state==3?pulse::look::c(0xfffb7185):pulse::look::c(0xffb7791f));g.drawRoundedRectangle(r,4.f,state==3?1.4f:1.f);return;
   }
+  // Approved strip buttons (M / S / R): square, flat; state colours keep their meaning (solo amber, record red).
+  if(b.getProperties().contains("pulseApproved")){auto r=b.getLocalBounds().toFloat().reduced(.5f);const bool on=b.getToggleState();const auto t=b.getButtonText();
+   const Colour fill=on?(t=="S"?PulseTheme::solo:t=="R"?PulseTheme::record:PulseTheme::text.withAlpha(.85f)):PulseTheme::selection;
+   g.setColour(fill.brighter(down?.12f:over?.07f:0.f));g.fillRoundedRectangle(r,4.f);if(!on){g.setColour(PulseTheme::border.brighter(.1f));g.drawRoundedRectangle(r,4.f,1.f);}
+   if(b.hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(r,4.f,1.2f);}return;}
   // PH12 Mixer layout alternatives: flat toolbar buttons (no raised chrome).
   if(b.getProperties().contains("pulseFlat")){auto r=b.getLocalBounds().toFloat().reduced(.5f);const bool on=b.getToggleState();
-   g.setColour((on?PulseTheme::active:Colour(0xff1c2025)).brighter(down?.12f:over?.06f:0.f));g.fillRoundedRectangle(r,3.f);g.setColour(on?PulseTheme::cyan.withAlpha(.55f):PulseTheme::border.withAlpha(.8f));g.drawRoundedRectangle(r,3.f,1.f);return;}
+   g.setColour((on?PulseTheme::active:pulse::look::c(0xff1c2025)).brighter(down?.12f:over?.06f:0.f));g.fillRoundedRectangle(r,3.f);g.setColour(on?PulseTheme::cyan.withAlpha(.55f):PulseTheme::border.withAlpha(.8f));g.drawRoundedRectangle(r,3.f,1.f);return;}
   const float radius=b.getProperties().contains("timelineHeaderAction")?3.f:5.f;
   // 3D console: raised button from cached chrome (pressed state inverts the shading).
   if(!PulseTheme::lowGraphics){pulse::chrome::button(g,b.getLocalBounds(),base.brighter(over?.06f:0.f),down,over||b.hasKeyboardFocus(false),PulseTheme::border,radius);return;}
@@ -67,7 +74,7 @@ public:
   // Bipolar ranges (e.g. pan, gain around 0) fill from zero rather than from the left end.
   if(style==Slider::LinearHorizontal&&!PulseTheme::lowGraphics&&w>=16&&h>=8){
    const float cy=(float)y+(float)h*.5f;const int th=6;
-   pulse::chrome::well(g,Rectangle<int>(x,(int)std::lround(cy)-th/2,w,th),Colour(0xff05080d),3.f);
+   pulse::chrome::well(g,Rectangle<int>(x,(int)std::lround(cy)-th/2,w,th),pulse::look::c(0xff05080d),3.f);
    const auto range=slider.getRange();float from=(float)x;
    if(range.getStart()<0.0&&range.getEnd()>0.0)from=(float)x+(float)w*(float)slider.valueToProportionOfLength(0.0);
    const float a=std::min(from,pos),b=std::max(from,pos);
@@ -77,8 +84,9 @@ public:
   }
   if(style!=Slider::LinearVertical){LookAndFeel_V4::drawLinearSlider(g,x,y,w,h,pos,minPos,maxPos,style,slider);return;}
   if(h<12||w<12)return;const float cx=x+w*0.5f;
-  if(!PulseTheme::lowGraphics)pulse::chrome::well(g,Rectangle<int>((int)std::lround(cx)-4,y,8,h),Colour(0xff05080d),3.f);
-  else{g.setColour(Colour(0xff05080d));g.fillRoundedRectangle(cx-4,y,8,(float)h,3);
+  if(slider.getProperties().contains("pulseApproved")){drawApprovedFader(g,x,y,w,h,pos,slider);return;}
+  if(!PulseTheme::lowGraphics)pulse::chrome::well(g,Rectangle<int>((int)std::lround(cx)-4,y,8,h),pulse::look::c(0xff05080d),3.f);
+  else{g.setColour(pulse::look::c(0xff05080d));g.fillRoundedRectangle(cx-4,y,8,(float)h,3);
   g.setColour(PulseTheme::border);g.drawRoundedRectangle(cx-4,y,8,(float)h,3,1);}
   // Channel-strip faders: dB scale between the track and the meter. Labels need ~18 px; narrow strips get ticks only.
   if(slider.getProperties().getWithDefault("pulseCompactFader",false)&&h>=60){
@@ -87,16 +95,16 @@ public:
    for(float db:{6.f,0.f,-6.f,-12.f,-20.f,-30.f,-40.f,-60.f}){
     if(db<slider.getMinimum()-.01||db>slider.getMaximum()+.01)continue;
     const float yy=(float)slider.getPositionOfValue(db);if(std::abs(yy-last)<10.f)continue;last=yy;
-    g.setColour(db==0.f?Colour(0xffe0e6e9):Colour(0xff6d7882));g.fillRect(cx+5.f,yy-.5f,db==0.f?4.f:3.f,1.f);
+    g.setColour(db==0.f?pulse::look::c(0xffe0e6e9):pulse::look::c(0xff6d7882));g.fillRect(cx+5.f,yy-.5f,db==0.f?4.f:3.f,1.f);
     if(labels){const auto t=db<=slider.getMinimum()+.01?String("inf"):db>0?"+"+String((int)db):String((int)std::abs(db));
-     g.setColour(db==0.f?Colour(0xffe0e6e9):Colour(0xff8995a0));g.drawText(t,Rectangle<float>(lx,yy-5.f,right-lx,10.f),Justification::centredLeft,false);}
+     g.setColour(db==0.f?pulse::look::c(0xffe0e6e9):pulse::look::c(0xff8995a0));g.drawText(t,Rectangle<float>(lx,yy-5.f,right-lx,10.f),Justification::centredLeft,false);}
    }
   }
-  if(!slider.getProperties().getWithDefault("pulseCompactFader",false)){g.setColour(Colour(0xff56616a));g.drawVerticalLine((int)cx,y,y+h);g.setColour(Colour(0xff26b9ad));g.drawVerticalLine((int)cx,pos,y+h);float last=-1000.f;
+  if(!slider.getProperties().getWithDefault("pulseCompactFader",false)){g.setColour(pulse::look::c(0xff56616a));g.drawVerticalLine((int)cx,y,y+h);g.setColour(pulse::look::c(0xff26b9ad));g.drawVerticalLine((int)cx,pos,y+h);float last=-1000.f;
   for(float db: {3.f,0.f,-5.f,-10.f,-20.f,-30.f,-40.f,-60.f}){
    if(db<slider.getMinimum() || db>slider.getMaximum())continue;
    float yy=(float)slider.getPositionOfValue(db);
-   if(std::abs(yy-last)<12.f)continue;last=yy;g.setColour(db==0?Colour(0xffe0e6e9):Colour(0xff87939d));
+   if(std::abs(yy-last)<12.f)continue;last=yy;g.setColour(db==0?pulse::look::c(0xffe0e6e9):pulse::look::c(0xff87939d));
    g.drawHorizontalLine((int)yy,cx+7,cx+12);
    g.setFont(9.f);g.drawText(String((int)db),(int)cx+10,(int)yy-6,18,12,Justification::centredLeft,false);
   }
@@ -105,23 +113,52 @@ public:
   Rectangle<float> cap(cx-cw/2,pos-ch/2,cw,ch);
   // 3D console: cached metallic cap (shading, shadow and grips pre-rendered).
   if(!PulseTheme::lowGraphics){pulse::chrome::faderCap(g,cap,!slider.getProperties().getWithDefault("pulseCompactFader",false));return;}
-  if(!PulseTheme::lowGraphics){g.setColour(Colour(0xff080b0e));g.fillRoundedRectangle(cap.translated(1,2),3);}
-  if(PulseTheme::lowGraphics)g.setColour(Colour(0xff8394a5));
-  else g.setGradientFill(ColourGradient(Colour(0xfff8fafc),cap.getX(),cap.getY(),Colour(0xff334155),cap.getX(),cap.getBottom(),false));
+  if(!PulseTheme::lowGraphics){g.setColour(pulse::look::c(0xff080b0e));g.fillRoundedRectangle(cap.translated(1,2),3);}
+  if(PulseTheme::lowGraphics)g.setColour(pulse::look::c(0xff8394a5));
+  else g.setGradientFill(ColourGradient(pulse::look::c(0xfff8fafc),cap.getX(),cap.getY(),pulse::look::c(0xff334155),cap.getX(),cap.getBottom(),false));
   g.fillRoundedRectangle(cap,3);
-  g.setColour(Colour(0xff424b54));g.drawRoundedRectangle(cap,3,1);
+  g.setColour(pulse::look::c(0xff424b54));g.drawRoundedRectangle(cap,3,1);
   if(!PulseTheme::lowGraphics){g.setColour(Colours::white.withAlpha(0.35f));g.drawHorizontalLine((int)(cap.getY()+2),cap.getX()+3,cap.getRight()-3);}
-  if(!slider.getProperties().getWithDefault("pulseCompactFader",false))for(int i=-2;i<=2;++i){g.setColour(Colour(0xff56616a));g.drawHorizontalLine((int)pos+i*2,cap.getX()+4,cap.getRight()-4);}
-  g.setColour(Colour(0xfff6f8fa));g.drawHorizontalLine((int)pos,cap.getX()+2,cap.getRight()-2);
+  if(!slider.getProperties().getWithDefault("pulseCompactFader",false))for(int i=-2;i<=2;++i){g.setColour(pulse::look::c(0xff56616a));g.drawHorizontalLine((int)pos+i*2,cap.getX()+4,cap.getRight()-4);}
+  g.setColour(pulse::look::c(0xfff6f8fa));g.drawHorizontalLine((int)pos,cap.getX()+2,cap.getRight()-2);
  }
- void drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider&) override {
+ // Approved fader (design/approved-ui/main-mixer.png): narrow dark track, tick marks to its left, neutral grey cap.
+ void drawApprovedFader(Graphics& g,int x,int y,int w,int h,float pos,Slider& slider){
+  const float cx=(float)x+(float)w*.5f+(w>40?6.f:2.f);g.setColour(PulseTheme::faderTrack);g.fillRoundedRectangle(cx-3.f,(float)y,6.f,(float)h,3.f);
+  g.setColour(PulseTheme::muted.withAlpha(.55f));float last=-1000.f;
+  for(float db:{6.f,0.f,-6.f,-12.f,-20.f,-30.f,-40.f,-60.f}){if(db<slider.getMinimum()-.01||db>slider.getMaximum()+.01)continue;const float yy=(float)slider.getPositionOfValue(db);if(std::abs(yy-last)<14.f)continue;last=yy;
+   g.fillRect(cx-(w>40?22.f:13.f),yy-.5f,w>40?8.f:6.f,1.f);}
+  const float cw=std::min(26.f,(float)w*.62f),ch=36.f;Rectangle<float> cap(cx-cw/2.f,pos-ch/2.f,cw,ch);
+  g.setColour(Colours::black.withAlpha(.35f));g.fillRoundedRectangle(cap.translated(0,2.f),4.f);
+  g.setGradientFill(ColourGradient(PulseTheme::faderCap.brighter(.25f),cap.getX(),cap.getY(),PulseTheme::faderCap.darker(.25f),cap.getX(),cap.getBottom(),false));g.fillRoundedRectangle(cap,4.f);
+  g.setColour(PulseTheme::faderCap.darker(.55f));g.fillRect(cap.getX()+1.f,pos-1.f,cap.getWidth()-2.f,2.f);g.drawRoundedRectangle(cap,4.f,.8f);
+  if(slider.hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(cap.expanded(2.f),5.f,1.2f);}}
+ void drawCallOutBoxBackground(CallOutBox& box,Graphics& g,const Path&,Image&) override {
+  auto b=box.getLocalBounds().toFloat().reduced((float)getCallOutBoxBorderSize(box)-2.f);g.setColour(Colours::black.withAlpha(.35f));g.fillRoundedRectangle(b.translated(0,3.f),9.f);
+  g.setColour(PulseTheme::popup);g.fillRoundedRectangle(b,8.f);g.setColour(PulseTheme::border.brighter(.12f));g.drawRoundedRectangle(b,8.f,1.f);}
+ int getCallOutBoxBorderSize(const CallOutBox&) override {return 6;}
+ float getCallOutBoxCornerSize(const CallOutBox&) override {return 8.f;}
+ void drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider& slider) override {
+  if(slider.getProperties().contains("pulseApprovedArc")){// approved Inspector knob: value arc in the accent colour around a dark knob
+   const float d=std::max(8.f,std::min((float)w,(float)h)-4.f);auto b=Rectangle<float>(0,0,d,d).withCentre(Point<float>(x+w*.5f,y+h*.5f));const float ang=start+pos*(end-start);
+   Path track;track.addCentredArc(b.getCentreX(),b.getCentreY(),d*.5f-1.5f,d*.5f-1.5f,0.f,start,end,true);g.setColour(PulseTheme::border.brighter(.1f));g.strokePath(track,PathStrokeType(3.f,PathStrokeType::curved,PathStrokeType::rounded));
+   Path val;val.addCentredArc(b.getCentreX(),b.getCentreY(),d*.5f-1.5f,d*.5f-1.5f,0.f,start,ang,true);g.setColour(slider.isEnabled()?PulseTheme::accent:PulseTheme::muted);g.strokePath(val,PathStrokeType(3.f,PathStrokeType::curved,PathStrokeType::rounded));
+   auto k=b.reduced(d*.14f);g.setGradientFill(ColourGradient(PulseTheme::knob.brighter(.18f),k.getX(),k.getY(),PulseTheme::knob.darker(.25f),k.getX(),k.getBottom(),false));g.fillEllipse(k);g.setColour(PulseTheme::border.brighter(.2f));g.drawEllipse(k.reduced(.5f),1.f);
+   Path p;p.addRoundedRectangle(-1.2f,-k.getHeight()*.46f,2.4f,k.getHeight()*.28f,1.2f);g.setColour(PulseTheme::text);g.fillPath(p,AffineTransform::rotation(ang).translated(k.getCentreX(),k.getCentreY()));
+   if(slider.hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawEllipse(b.expanded(1.f),1.f);}return;}
+  if(slider.getProperties().contains("pulseApproved")){// approved pan knob: dark body, thin rim, light pointer
+   const float d=std::max(2.f,std::min((float)w,(float)h)-2.f);auto b=Rectangle<float>(0,0,d,d).withCentre(Point<float>(x+w*.5f,y+h*.5f));
+   g.setColour(Colours::black.withAlpha(.3f));g.fillEllipse(b.translated(0,1.5f));g.setGradientFill(ColourGradient(PulseTheme::knob.brighter(.18f),b.getX(),b.getY(),PulseTheme::knob.darker(.2f),b.getX(),b.getBottom(),false));g.fillEllipse(b);
+   g.setColour(PulseTheme::border.brighter(.2f));g.drawEllipse(b.reduced(.5f),1.f);
+   Path p;p.addRoundedRectangle(-1.2f,-d*.46f,2.4f,d*.30f,1.2f);g.setColour(PulseTheme::text);g.fillPath(p,AffineTransform::rotation(start+pos*(end-start)).translated(b.getCentreX(),b.getCentreY()));
+   if(slider.hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawEllipse(b.expanded(2.f),1.2f);}return;}
   const float d=std::max(2.f,std::min((float)w,(float)h)-4.f);auto b=Rectangle<float>(0,0,d,d).withCentre(Point<float>(x+w*.5f,y+h*.5f));
   // 3D console: cached knob body; only the value pointer is drawn live.
   if(!PulseTheme::lowGraphics){pulse::chrome::knob(g,b);Path p;p.addRoundedRectangle(-1.f,-d*.36f,2.f,d*.30f,1.f);g.setColour(PulseTheme::cyan);g.fillPath(p,AffineTransform::rotation(start+pos*(end-start)).translated(b.getCentreX(),b.getCentreY()));return;}
-  if(PulseTheme::lowGraphics)g.setColour(Colour(0xff26384b));
-  else g.setGradientFill(ColourGradient(Colour(0xff415467),b.getX()+d*.25f,b.getY()+d*.20f,Colour(0xff090d12),b.getRight(),b.getBottom(),true));
+  if(PulseTheme::lowGraphics)g.setColour(pulse::look::c(0xff26384b));
+  else g.setGradientFill(ColourGradient(pulse::look::c(0xff415467),b.getX()+d*.25f,b.getY()+d*.20f,pulse::look::c(0xff090d12),b.getRight(),b.getBottom(),true));
   g.fillEllipse(b);
-  g.setColour(Colour(0xff32475e));g.drawEllipse(b,1.5f);
+  g.setColour(pulse::look::c(0xff32475e));g.drawEllipse(b,1.5f);
   if(!PulseTheme::lowGraphics){g.setColour(Colours::white.withAlpha(0.18f));g.drawEllipse(b.reduced(2.f),0.65f);}
   Path pointer;pointer.addRoundedRectangle(-1.f,-d*.36f,2.f,d*.30f,1.f);g.setColour(PulseTheme::cyan);g.fillPath(pointer,AffineTransform::rotation(start+pos*(end-start)).translated(b.getCentreX(),b.getCentreY()));
  }

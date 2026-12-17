@@ -173,3 +173,69 @@
      view.setViewPosition(view.getViewedComponent()->getWidth(),0);save(String(label)+"-"+tag+"-end",1.f);view.setViewPosition(0,0);
      if(mode==1){showInspectorForCapture(true);timerCallback();save(String(label)+"-"+tag+"-inspector",1.f);showInspectorForCapture(false);}}}}
   setStripStyleForCapture(style0);setMixerWidth(width0,false);return ok;}
+ // Approved UI (design/approved-ui): --capture-approved <folder> [--appearance graphite|midnight|silver]
+ // Renders each implemented screen at the design size (1672 x 941 client area) with the same demonstration content as the
+ // approved images (channel names, fader positions, M / S / R states; meters from fixed preview levels, never from
+ // audio). Files: <screen>.png, <screen>-sections.png (Sections menu open) where the design shows it.
+ bool prepareApprovedSample(){
+  if(watchDevices)return false;
+  struct Row{const char* name;float db;std::uint32_t colour;bool solo,arm;float level;};
+  const Row rowsMain[]={{"Kick",-6.f,0xff4a8be5,false,false,.62f},{"Snare",-5.2f,0xff9a6ee0,true,false,.55f},{"Toms",-8.1f,0xff8d6ee0,false,false,.50f},{"Bass",-4.f,0xff4a8be5,false,true,.72f},
+   {"Keys",-7.3f,0xff4fc6c0,false,false,.52f},{"Guitar",-8.8f,0xff4fd0d8,false,false,.60f},{"Lead",-6.1f,0xffa98ae8,true,false,.66f},{"BGV 1",-9.4f,0xffe76fae,false,false,.48f},
+   {"BGV 2",-9.6f,0xffe76fae,false,false,.56f},{"Pastor",-5.8f,0xfff08a5d,false,true,.60f},{"Music",-6.5f,0xfff0d24a,false,false,.55f},{"FX Return",-12.f,0xffa98ae8,false,false,.50f}};
+  while(e.channelCount()<12)if(!e.addChannel())return false;
+  rebuildStrips();if(strips.size()<12)return false;
+  for(int i=0;i<12;++i){auto* s=strips[i];const auto& r=rowsMain[i];s->name.setText(r.name,dontSendNotification);s->gain.setValue(r.db,sendNotificationSync);s->pan.setValue(0.0,sendNotificationSync);
+   s->c.automaticColour=false;s->c.customColour=r.colour;s->c.solo=r.solo;s->c.recordArm=r.arm;s->c.mute=false;s->c.postL=r.level*.45f;s->c.postR=r.level*.42f;s->c.peak=r.level*.45f;s->c.postPeak=r.level*.45f;s->arm.setToggleState(r.arm,dontSendNotification);s->solo.setToggleState(r.solo,dontSendNotification);}
+  e.masterLeft=.34f;e.masterRight=.31f;mainMaster.setFaderForTest(-4.2f);
+  projectName="Sunday Service Mix";topologyChanged();
+  for(auto* s:strips){s->refreshDisplay();s->repaint();}return true;}
+ // Arrangement sample of the approved image: ten tracks linked to the sample channels, audio clips from generated
+ // tones written to <folder>/sample-audio (capture only), Keys and Music as MIDI parts. Gains as in the image.
+ bool prepareApprovedArrangementSample(const File& folder){
+  if(watchDevices)return false;auto dir=folder.getChildFile("sample-audio");dir.createDirectory();
+  struct T{const char* name;int channel;float db;int kind;double from,to;};   // kind: 0 kick 1 snare 2 bass 3 midi 4 strum 5 phrase
+  const T rows[]={{"Kick",0,-6.f,0,0.,112.},{"Snare",1,-5.2f,1,1.,114.},{"Bass",3,-4.f,2,0.,114.},{"Keys",4,-7.3f,3,4.,110.},{"Guitar",5,-8.8f,4,1.,114.},
+   {"Lead",6,-6.1f,5,8.,116.},{"BGV 1",7,-9.4f,5,44.,116.},{"BGV 2",8,-9.6f,5,46.,116.},{"Pastor",9,-5.8f,5,8.,116.},{"Music",10,-6.5f,3,3.,116.}};
+  constexpr double rate=8000.0;WavAudioFormat wav;pulse::TimelineSession s;juce::Random rnd(7);
+  for(const auto& r:rows){pulse::TimelineTrack t;t.name=r.name;t.gain=Decibels::decibelsToGain(r.db);if(juce::isPositiveAndBelow(r.channel,e.channelCount()))t.channelUid=e.ch[r.channel].uid;
+   if(r.kind==3){for(double at=r.from;at<r.to;at+=.5)t.notes.push_back({(pulse::Frame)(at*pulse::timelineRate),(pulse::Frame)(.42*pulse::timelineRate),60+((int)(at*2)%7)*2-(r.channel==10?12:0),.7f});}
+   else{const double len=r.to-r.from;AudioBuffer<float> b(1,(int)(len*rate));auto* d=b.getWritePointer(0);
+    for(int i=0;i<b.getNumSamples();++i){const double t0=i/rate,beat=std::fmod(t0,.5),bar=std::fmod(t0,2.0);float v=0.f;
+     switch(r.kind){case 0:v=(float)(std::exp(-beat*18.0)*std::sin(2*MathConstants<double>::pi*55*t0));break;
+      case 1:v=(float)((std::fmod(t0+.5,1.0)<.5?std::exp(-std::fmod(t0+.5,1.0)*22.0):0.0)*(rnd.nextFloat()*2-1));break;
+      case 2:v=(float)((.55+.4*std::sin(bar*3.1))*std::sin(2*MathConstants<double>::pi*82*t0)*(std::fmod(t0,63.)<62.?1.:.0));break;
+      case 4:v=(float)((.35+.3*std::exp(-std::fmod(t0,.25)*9.0))*(rnd.nextFloat()*2-1));break;
+      default:{const double phrase=std::fmod(t0,4.0);v=(float)((phrase<2.6?std::pow(std::sin(phrase/2.6*MathConstants<double>::pi),.6)*(.45+.35*std::sin(t0*5.3)):0.02)*(rnd.nextFloat()*2-1));}}
+     d[i]=juce::jlimit(-1.f,1.f,v*.9f);}
+    auto f=dir.getChildFile(String(r.name).replace(" ","")+".wav");f.deleteFile();
+    {std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(new FileOutputStream(f),rate,1,16,{},0));if(w==nullptr)return false;w->writeFromAudioSampleBuffer(b,0,b.getNumSamples());}
+    pulse::AudioClip c;c.file=f;c.start=(pulse::Frame)(r.from*pulse::timelineRate);c.length=(pulse::Frame)(len*pulse::timelineRate);t.clips.push_back(c);}
+   s.tracks.push_back(std::move(t));}
+  e.markers.clear();if(e.setTimeline(std::move(s),32.0).isNotEmpty())return false;
+  e.ch[9].recordArm=true;e.transport.setPosition(32.0);return true;}
+ bool captureApproved(const File& folder){
+  folder.createDirectory();PNGImageFormat png;bool ok=prepareApprovedSample();
+  // The Sections menu is drawn onto the snapshot where the CallOutBox would open it (under the Sections button,
+  // clamped to the window), from the same panel the button builds.
+  auto save=[&](const String& name,bool sections){auto img=createComponentSnapshot(getLocalBounds(),true,1.f);
+   if(sections){auto panel=makeSectionsPanel();panel->setVisible(true);auto& btn=headerBar.sectionsButtonForTest();const auto a=getLocalArea(&btn,btn.getLocalBounds());
+    const int pw=panel->getWidth()+12,ph=panel->getHeight()+12,x=jlimit(4,getWidth()-pw-4,a.getCentreX()-pw/2),y=a.getBottom()+2;Graphics g(img);
+    g.setColour(PulseTheme::popup);g.fillRoundedRectangle(Rectangle<float>((float)x,(float)y,(float)pw,(float)ph),8.f);g.setColour(PulseTheme::border);g.drawRoundedRectangle(Rectangle<float>((float)x+.5f,(float)y+.5f,(float)pw-1.f,(float)ph-1.f),8.f,1.f);
+    g.drawImageAt(panel->createComponentSnapshot(panel->getLocalBounds(),true,1.f),x+6,y+6);}
+   auto file=folder.getChildFile(name+".png");file.deleteFile();auto s=file.createOutputStream();ok=s!=nullptr&&png.writeImageToStream(img,*s)&&ok;};
+  setStripStyleForCapture(4);setMixerWidth(1,false);setSize(1672,941);selectSidebarForCapture(1);selectMonitorForCapture(2);showInspectorForCapture(false);mixerBank=0;
+  for(auto [ws,name]:std::initializer_list<std::pair<int,const char*>>{{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{13,"plugin-manager"},{4,"audio-devices"},{1,"live-performance"},{11,"settings"},{0,"dashboard"}}){
+   if(ws==6){const char* bn[]={"Kick","Snare","Bass","Keys","Guitar","Lead","Alto","Tenor","Pastor","Music","Vocals","FX"};for(int i=0;i<12;++i)strips[i]->name.setText(bn[i],dontSendNotification);topologyChanged();}
+   if(ws==7){ok=prepareApprovedArrangementSample(folder)&&ok;}
+   selectWorkspaceForCapture(ws);resized();timerCallback();
+   if(ws==7){timelineArrangement.loadWaveformsForCapture(8000);resized();}
+   if(ws==6)broadcastPage.approvedSampleForCapture({-6.f,-5.2f,-8.1f,-4.f,-7.3f,-8.8f,-6.1f,-9.4f,-9.6f,-5.8f,-6.5f,-12.f},{.62f,.55f,.5f,.72f,.52f,.6f,.66f,.48f,.56f,.6f,.55f,.5f},{1,6},{-6.9f,-7.8f});
+   resized();save(name,false);
+   if(ws==2||ws==6)save(String(name)+"-sections",true);}
+  // Inspector (design/approved-ui/inspector.png): Lead selected, its EQ bands set as in the image. Inserts show the
+  // channel's real rack (no plug-ins are loaded in the capture, so none are listed).
+  {ok=prepareApprovedSample()&&ok;selectWorkspaceForCapture(2);auto& lead=*strips[6];const float f[]={110.f,260.f,1900.f,8000.f},gdb[]={3.6f,-2.6f,4.8f,.6f},q[]={1.2f,1.4f,1.1f,.9f};
+   for(int b=0;b<4;++b){lead.c.eqFreq[(size_t)b]=f[b];lead.c.eqGain[(size_t)b]=gdb[b];lead.c.eqQ[(size_t)b]=q[b];}
+   showInspectorForCapture(true);selectStrip(lead);inspector.selectTabForTest(0);inspector.bandButtonForTest(0).onClick();resized();timerCallback();resized();save("inspector",false);showInspectorForCapture(false);}
+  selectWorkspaceForCapture(2);return ok;}

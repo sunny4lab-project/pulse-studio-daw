@@ -42,17 +42,32 @@ public:
  pulse::strip::SourceKind sourceKind()const{const int l=c.source.load();return isInstrument()?pulse::strip::SourceKind::Instrument:l>=0?pulse::strip::SourceKind::Physical:pulse::strip::SourceKind::None;}
  bool isStereo()const{return c.rightSource.load()>=0;}
  String fullTooltip()const{return name.getText()+" | "+String(isStereo()?"stereo":"mono")+" "+String(isInstrument()?"instrument":"audio")+" channel, "+pulse::strip::sourceKindText(sourceKind())+" | "+routeText()+"\nClick the name to select, double-click to rename, right-click for channel options.";}
- Colour typeColour()const{return isInstrument()?Colour(0xffb59cf0):Colour(0xff8fb3cf);}   // restrained: audio steel blue, instrument lavender
- void paintTypeChip(Graphics& g,juce::Rectangle<float> r){g.setColour(Colour(0xff15181c));g.fillRoundedRectangle(r,2.f);g.setColour(typeColour().withAlpha(.85f));g.drawRoundedRectangle(r.reduced(.5f),2.f,.8f);g.setFont(Font(FontOptions(8.f,Font::bold)));g.drawText(isInstrument()?"I":"A",r,Justification::centred,false);}
- void setStyle(int st){style=juce::jlimit(0,3,st);inserts.style=style;inserts.open=style==2;inserts.setVisible(style>0);fx.setVisible(style==0);if(style>0)fx2.setVisible(false);
-  name.setJustificationType(style>=2?Justification::centredLeft:Justification::centred);inserts.open=style==1;inserts.refresh();updateRoute();resized();repaint();}const pulse::InsertRack* displayRack=nullptr;std::function<void(Strip&)> onFX;
+ Colour typeColour()const{return isInstrument()?pulse::look::c(0xffb59cf0):pulse::look::c(0xff8fb3cf);}   // restrained: audio steel blue, instrument lavender
+ void paintTypeChip(Graphics& g,juce::Rectangle<float> r){g.setColour(pulse::look::c(0xff15181c));g.fillRoundedRectangle(r,2.f);g.setColour(typeColour().withAlpha(.85f));g.drawRoundedRectangle(r.reduced(.5f),2.f,.8f);g.setFont(Font(FontOptions(8.f,Font::bold)));g.drawText(isInstrument()?"I":"A",r,Justification::centred,false);}
+ void setStyle(int st){style=juce::jlimit(0,4,st);inserts.style=style==4?1:style;inserts.open=style==2;inserts.setVisible(style>0&&style!=4);fx.setVisible(style==0);if(style>0)fx2.setVisible(false);
+  name.setJustificationType(style==4?Justification::centred:style>=2?Justification::centredLeft:Justification::centred);inserts.open=style==1||style==4;applyApprovedLook();inserts.refresh();updateRoute();resized();repaint();}
+ // Approved UI strip (style 4, design/approved-ui/main-mixer.png). Sections only change what is shown (display state).
+ bool secIo=false,secInserts=false,secSends=false,secFaders=true,secMeters=true;
+ void setSections(bool io,bool ins,bool sends,bool faders,bool meters){if(io==secIo&&ins==secInserts&&sends==secSends&&faders==secFaders&&meters==secMeters)return;secIo=io;secInserts=ins;secSends=sends;secFaders=faders;secMeters=meters;if(style==4){applyApprovedLook();resized();repaint();}}
+ juce::Rectangle<int> colourBar,panLabels;juce::Label readout;
+ void updateReadout(){if(style!=4||readout.isBeingEdited())return;const double v=gain.getValue();const String t=pulse::strip::approvedDb(v,gain.getMinimum());if(readout.getText()!=t)readout.setText(t,dontSendNotification);}
+ void applyApprovedLook(){const bool a=style==4;
+  for(auto* b:{&mute,&solo,&arm}){if(a)b->getProperties().set("pulseApproved",true);else b->getProperties().remove("pulseApproved");}
+  if(a){gain.getProperties().set("pulseApproved",true);pan.getProperties().set("pulseApproved",true);}else{gain.getProperties().remove("pulseApproved");pan.getProperties().remove("pulseApproved");}
+  if(a){auto* s=&gain;gain.textFromValueFunction=[s](double v){if(v<=s->getMinimum()+.005)return String("-inf dB");return (v>=.05?"+":"")+String(v,1)+" dB";};}else pulse::strip::styleFader(gain);
+  gain.setTextBoxStyle(a?Slider::NoTextBox:Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);gain.updateText();
+  if(a&&readout.getParentComponent()==nullptr){addChildComponent(readout);readout.setJustificationType(Justification::centred);readout.setEditable(false,true,false);readout.setTooltip("Fader level. Double-click to type a value.");
+   readout.onTextChange=[this]{const auto t=readout.getText();gain.setValue(t.trim().startsWithIgnoreCase("-inf")?gain.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),sendNotificationSync);updateReadout();};}
+  readout.setVisible(a&&secFaders);readout.setFont(PulseTheme::font(15.5f));readout.setColour(Label::textColourId,PulseTheme::text.withAlpha(.82f));updateReadout();
+  name.setFont(a?PulseTheme::font(16.5f,true):Font(10.f,Font::bold));name.setColour(Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
+  panText.setVisible(!a);inserts.setVisible(style>0&&(!a||secInserts));route.setVisible(!a||secIo);group.setVisible(detailed||(a&&secSends));gain.setVisible(!a||secFaders);}const pulse::InsertRack* displayRack=nullptr;std::function<void(Strip&)> onFX;
  Strip(Channel& s,int i):c(s){addChildComponent(aiBadge);addChildComponent(inserts);inserts.rack=nullptr;
-  name.setMinimumHorizontalScale(.75f);inserts.onOpenRack=[this](int k){if(onInsertOpen)onInsertOpen(*this,k);else if(onFX)onFX(*this);};inserts.onBypass=[this](int k){if(onInsertBypass)onInsertBypass(*this,k);inserts.refresh();};inserts.onEditor=[this](int k){if(onInsertEditor)onInsertEditor(*this,k);};inserts.onLayout=[this]{resized();repaint();};name.openColours=[this]{if(onContext)onContext(*this);else openChannelColourMenu(name,c);};name.onSelect=[this]{if(onSelect)onSelect(*this);};name.setText("IN "+String(i+1),dontSendNotification); name.setEditable(false,true,false); for(int b=0;b<B;++b)group.addItem(busName(b),b+1);group.setSelectedId(4);group.onChange=[this]{const int old=c.bus.load();c.bus=group.getSelectedId()-1;if(!routeAllowed()){c.bus=old;group.setSelectedId(old+1,dontSendNotification);}};addAndMakeVisible(group);input.addItem("None",1);input.setSelectedId(1,dontSendNotification);input.onChange=[this]{const int old=c.source.load();c.source=input.getSelectedId()-2;if(!routeAllowed()){c.source=old;input.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(input);rightInput.addItem("Mono",1);rightInput.setSelectedId(1);rightInput.onChange=[this]{const int old=c.rightSource.load();c.rightSource=rightInput.getSelectedId()-2;if(!routeAllowed()){c.rightSource=old;rightInput.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(rightInput);addChildComponent(source);source.setTitle("Input source");source.onChange=[this]{const int k=source.getSelectedId()-1;if(k>=0&&k<(int)shownChoices.size())assignSource(shownChoices[(size_t)k].left,shownChoices[(size_t)k].right);};for(auto label:{"General","Lead vocal","Speech","Backing vocal","Drums","Bass","Keys / guitar"})role.addItem(label,role.getNumItems()+1);role.setSelectedId(1);role.onChange=[this]{c.mixRole=role.getSelectedId();repaint();};addAndMakeVisible(role); name.setFont(Font(10.f,Font::bold));name.setColour(Label::textColourId,Colour(0xffd9e0e7));name.setTooltip("Right-click for track actions and routing; double-click to rename");name.setJustificationType(Justification::centred);name.setMinimumHorizontalScale(.6f);panText.setFont(Font(10.f));panText.setJustificationType(Justification::centred);panText.setColour(Label::textColourId,Colour(0xff94a3b8));addAndMakeVisible(panText); addAndMakeVisible(name);for(auto* button:{&fx,&fx2}){addAndMakeVisible(button);button->setTooltip("Open this channel insert rack");button->onClick=[this]{if(onFX)onFX(*this);};} for(auto* b:{&mute,&solo}){addAndMakeVisible(b);b->setClickingTogglesState(true);} mute.setColour(TextButton::buttonOnColourId,Colour(0xffa83240)); solo.setColour(TextButton::buttonOnColourId,Colour(0xff967322)); mute.setToggleState(c.mute.load(),dontSendNotification); mute.onClick=[this]{c.mute=mute.getToggleState();}; solo.onClick=[this]{c.solo=solo.getToggleState();}; gain.setSliderStyle(Slider::LinearVertical); gain.setRange(-60,3.52,0.01);gain.setSkewFactorFromMidPoint(-12);gain.setValue(Decibels::gainToDecibels(c.gain.load()));gain.setNumDecimalPlacesToDisplay(1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(Slider::TextBoxBelow,false,54,18);gain.setDoubleClickReturnValue(true,0.0);gain.getProperties().set("pulseCompactFader",true);gain.onValueChange=[this]{c.gain=Decibels::decibelsToGain((float)gain.getValue(),-60.f);anchor=c.gain.load();if(currentMode==3||currentMode==4){manualOverride=true;lock.setToggleState(true,dontSendNotification);}}; lock.setClickingTogglesState(true);lock.onClick=[this]{if(!lock.getToggleState())manualOverride=false;}; lock.setColour(TextButton::buttonOnColourId,Colour(0xff967322)); addAndMakeVisible(lock); addAndMakeVisible(apply); addAndMakeVisible(advice); advice.setFont(Font(11.f)); advice.setJustificationType(Justification::centred); apply.onClick=[this]{if(apply.isEnabled() && anchor>=0.001f) setAuto(suggest());}; pan.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);pan.setRange(-1,1,0.01);pan.setValue(0);pan.setTextBoxStyle(Slider::NoTextBox,false,0,0);pan.onValueChange=[this]{c.pan=(float)pan.getValue();};addAndMakeVisible(gain);addAndMakeVisible(pan);
+  name.setMinimumHorizontalScale(.75f);inserts.onOpenRack=[this](int k){if(onInsertOpen)onInsertOpen(*this,k);else if(onFX)onFX(*this);};inserts.onBypass=[this](int k){if(onInsertBypass)onInsertBypass(*this,k);inserts.refresh();};inserts.onEditor=[this](int k){if(onInsertEditor)onInsertEditor(*this,k);};inserts.onLayout=[this]{resized();repaint();};name.openColours=[this]{if(onContext)onContext(*this);else openChannelColourMenu(name,c);};name.onSelect=[this]{if(onSelect)onSelect(*this);};name.setText("IN "+String(i+1),dontSendNotification); name.setEditable(false,true,false); for(int b=0;b<B;++b)group.addItem(busName(b),b+1);group.setSelectedId(4);group.onChange=[this]{const int old=c.bus.load();c.bus=group.getSelectedId()-1;if(!routeAllowed()){c.bus=old;group.setSelectedId(old+1,dontSendNotification);}};addAndMakeVisible(group);input.addItem("None",1);input.setSelectedId(1,dontSendNotification);input.onChange=[this]{const int old=c.source.load();c.source=input.getSelectedId()-2;if(!routeAllowed()){c.source=old;input.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(input);rightInput.addItem("Mono",1);rightInput.setSelectedId(1);rightInput.onChange=[this]{const int old=c.rightSource.load();c.rightSource=rightInput.getSelectedId()-2;if(!routeAllowed()){c.rightSource=old;rightInput.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(rightInput);addChildComponent(source);source.setTitle("Input source");source.onChange=[this]{const int k=source.getSelectedId()-1;if(k>=0&&k<(int)shownChoices.size())assignSource(shownChoices[(size_t)k].left,shownChoices[(size_t)k].right);};for(auto label:{"General","Lead vocal","Speech","Backing vocal","Drums","Bass","Keys / guitar"})role.addItem(label,role.getNumItems()+1);role.setSelectedId(1);role.onChange=[this]{c.mixRole=role.getSelectedId();repaint();};addAndMakeVisible(role); name.setFont(Font(10.f,Font::bold));name.setColour(Label::textColourId,pulse::look::c(0xffd9e0e7));name.setTooltip("Right-click for track actions and routing; double-click to rename");name.setJustificationType(Justification::centred);name.setMinimumHorizontalScale(.6f);panText.setFont(Font(10.f));panText.setJustificationType(Justification::centred);panText.setColour(Label::textColourId,pulse::look::c(0xff94a3b8));addAndMakeVisible(panText); addAndMakeVisible(name);for(auto* button:{&fx,&fx2}){addAndMakeVisible(button);button->setTooltip("Open this channel insert rack");button->onClick=[this]{if(onFX)onFX(*this);};} for(auto* b:{&mute,&solo}){addAndMakeVisible(b);b->setClickingTogglesState(true);} mute.setColour(TextButton::buttonOnColourId,pulse::look::c(0xffa83240)); solo.setColour(TextButton::buttonOnColourId,pulse::look::c(0xff967322)); mute.setToggleState(c.mute.load(),dontSendNotification); mute.onClick=[this]{c.mute=mute.getToggleState();}; solo.onClick=[this]{c.solo=solo.getToggleState();}; gain.setSliderStyle(Slider::LinearVertical); gain.setRange(-60,3.52,0.01);gain.setSkewFactorFromMidPoint(-12);gain.setValue(Decibels::gainToDecibels(c.gain.load()));gain.setNumDecimalPlacesToDisplay(1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(Slider::TextBoxBelow,false,54,18);gain.setDoubleClickReturnValue(true,0.0);gain.getProperties().set("pulseCompactFader",true);gain.onValueChange=[this]{c.gain=Decibels::decibelsToGain((float)gain.getValue(),-60.f);anchor=c.gain.load();if(currentMode==3||currentMode==4){manualOverride=true;lock.setToggleState(true,dontSendNotification);}}; lock.setClickingTogglesState(true);lock.onClick=[this]{if(!lock.getToggleState())manualOverride=false;}; lock.setColour(TextButton::buttonOnColourId,pulse::look::c(0xff967322)); addAndMakeVisible(lock); addAndMakeVisible(apply); addAndMakeVisible(advice); advice.setFont(Font(11.f)); advice.setJustificationType(Justification::centred); apply.onClick=[this]{if(apply.isEnabled() && anchor>=0.001f) setAuto(suggest());}; pan.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);pan.setRange(-1,1,0.01);pan.setValue(0);pan.setTextBoxStyle(Slider::NoTextBox,false,0,0);pan.onValueChange=[this]{c.pan=(float)pan.getValue();};addAndMakeVisible(gain);addAndMakeVisible(pan);
   index=i;pulse::strip::styleFader(gain);gain.setTextBoxStyle(Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);
-  arm.setClickingTogglesState(true);arm.setColour(TextButton::buttonOnColourId,Colour(0xffc2323f));arm.setTooltip("Arm this channel for recording");
+  arm.setClickingTogglesState(true);arm.setColour(TextButton::buttonOnColourId,pulse::look::c(0xffc2323f));arm.setTooltip("Arm this channel for recording");
   arm.onClick=[this]{if(canArm&&!canArm()){arm.setToggleState(c.recordArm.load(),dontSendNotification);return;}c.recordArm=arm.getToggleState();repaint();};addAndMakeVisible(arm);
   mute.setTooltip("Mute");solo.setTooltip("Solo");
-  route.setFont(PulseTheme::font(9.5f));route.setColour(Label::textColourId,Colour(0xff9aa6b2));route.setJustificationType(Justification::centred);route.setMinimumHorizontalScale(.7f);
+  route.setFont(PulseTheme::font(9.5f));route.setColour(Label::textColourId,pulse::look::c(0xff9aa6b2));route.setJustificationType(Justification::centred);route.setMinimumHorizontalScale(.7f);
   route.setTooltip("Input and destination bus. Click to change.");route.setMouseCursor(MouseCursor::PointingHandCursor);route.addMouseListener(this,false);addAndMakeVisible(route);updateRoute(); for(auto* k:{&hp,&ratio}){k->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);k->setTextBoxStyle(Slider::TextBoxBelow,false,65,16);addAndMakeVisible(k);} hp.setRange(0,250,1);hp.setTextValueSuffix(" Hz");hp.onValueChange=[this]{c.hp=(float)hp.getValue();};ratio.setRange(1,8,0.1);ratio.setValue(1);ratio.setTextValueSuffix(":1");ratio.onValueChange=[this]{c.ratio=(float)ratio.getValue();};}
  float suggest() const {return pulse::AutoMixControl::propose(anchor,envelope,role.getSelectedId(),currentProfile,speechPresent);}
  String routeText()const{
@@ -72,7 +87,9 @@ public:
  void updateRoute(){const auto t=routeText();if(route.getText()!=t)route.setText(t,dontSendNotification);}
  // Same choices as the Detail view's Input / Right input / Bus boxes.
  // Phase 3: Mono / Stereo / Instruments first; the separate left / right selectors are under Advanced.
- void showRouteMenu(){
+ String busDisplayName(int b)const{return busLabel?busLabel(b):busName(b);}
+ void chooseBus(int b){group.setSelectedId(b+1,sendNotificationSync);refreshSource();updateRoute();}
+ void showRouteMenu(Component* target=nullptr){
   PopupMenu in,right,bus,advanced;
   for(int k=0;k<input.getNumItems();++k)in.addItem(1000+input.getItemId(k),input.getItemText(k),true,input.getSelectedId()==input.getItemId(k));
   for(int k=0;k<rightInput.getNumItems();++k)right.addItem(6000+rightInput.getItemId(k),rightInput.getItemText(k),true,rightInput.getSelectedId()==rightInput.getItemId(k));
@@ -84,7 +101,7 @@ public:
   m.addSeparator();m.addSubMenu("Bus",bus);
   if(onRoutingSettings){m.addSeparator();m.addItem(12000,String::fromUTF8("Routing settings\xe2\x80\xa6"));}
   Component::SafePointer<Strip> self(this);
-  m.showMenuAsync(PopupMenu::Options().withTargetComponent(&route),[self](int id){if(!self||id<=0)return;
+  m.showMenuAsync(PopupMenu::Options().withTargetComponent(target!=nullptr?target:&route),[self](int id){if(!self||id<=0)return;
    if(id>=20000){const int k=id-20000;if(k<(int)self->shownChoices.size())self->assignSource(self->shownChoices[(size_t)k].left,self->shownChoices[(size_t)k].right);}
    else if(id==12000){if(self->onRoutingSettings)self->onRoutingSettings();return;}
    else if(id>=11000)self->group.setSelectedId(id-11000,sendNotificationSync);else if(id>=6000)self->rightInput.setSelectedId(id-6000,sendNotificationSync);else self->input.setSelectedId(id-1000,sendNotificationSync);
@@ -125,14 +142,16 @@ public:
  }
  // Lean UI: called by the periodic refresh instead of repaint(). Selection, arm and colour
  // changes repaint the strip; otherwise only the meter repaints, and only when a segment changes.
- juce::Rectangle<int> meterArea()const{return pulse::strip::meterFor(gain.getBounds(),getWidth());}
+ juce::Rectangle<int> approvedMeter;
+ juce::Rectangle<int> meterArea()const{return style==4?approvedMeter:pulse::strip::meterFor(gain.getBounds(),getWidth());}
  void refreshDisplay(){
+  updateReadout();
   if(arm.getToggleState()!=c.recordArm.load())arm.setToggleState(c.recordArm.load(),dontSendNotification);
   updateRoute();
   pulse::DisplaySignature chrome;chrome.flag(selected).flag(c.recordArm.load()).integer((long long)getChannelColour(c).getARGB()).text(name.getText());
   const float l=c.postL.load(),r=c.postR.load();hold.update(l,r);
   if(chromeGate.repaintIfChanged(*this,chrome)){meterGate.invalidate();return;}
-  const auto area=meterArea();pulse::DisplaySignature meter;PulseMeter::sign(meter,area,l,r,hold);
+  const auto area=meterArea();pulse::DisplaySignature meter;PulseMeter::sign(meter,area,l,r,hold,style==4?20:8);
   meterGate.repaintIfChanged(*this,meter,area);
  }
  pulse::RepaintGate chromeGate,meterGate;
@@ -146,18 +165,18 @@ public:
  struct AiBadge final:Component,public TooltipClient{Strip& s;explicit AiBadge(Strip& o):s(o){setRepaintsOnMouseActivity(false);setMouseCursor(MouseCursor::PointingHandCursor);}
   void paint(Graphics& g)override{
    const int st=s.c.aiState.load();const float ai=Decibels::gainToDecibels(s.c.aiGain.load(),-60.f),fader=(float)s.gain.getValue();
-   const Colour tone=st==1?Colour(0xffc4f58a):st==2?Colour(0xff7fd3e6):st==6?Colour(0xff8a96a2):Colour(0xffefb379);
-   auto r=getLocalBounds().toFloat();g.setColour(Colour(0xe0101317));g.fillRoundedRectangle(r,4.f);g.setColour(tone);g.drawRoundedRectangle(r.reduced(.5f),4.f,st==1?1.4f:1.f);
+   const Colour tone=st==1?pulse::look::c(0xffc4f58a):st==2?pulse::look::c(0xff7fd3e6):st==6?pulse::look::c(0xff8a96a2):pulse::look::c(0xffefb379);
+   auto r=getLocalBounds().toFloat();g.setColour(pulse::look::c(0xe0101317));g.fillRoundedRectangle(r,4.f);g.setColour(tone);g.drawRoundedRectangle(r.reduced(.5f),4.f,st==1?1.4f:1.f);
    g.setFont(Font(Font::getDefaultMonospacedFontName(),9.5f,Font::bold));
    g.drawText(st==1||st==2?"AI "+String(ai>=0?"+":"")+String(ai,1):aiStateText(st),r.withHeight(13.f).toNearestInt(),Justification::centred,false);
-   g.setColour(Colour(0xffc9d1d9));g.setFont(Font(Font::getDefaultMonospacedFontName(),9.f,Font::plain));
+   g.setColour(pulse::look::c(0xffc9d1d9));g.setFont(Font(Font::getDefaultMonospacedFontName(),9.f,Font::plain));
    g.drawText(fader<=-59.f?String("off"):"="+String(fader+ai,1),r.withTrimmedTop(12.f).toNearestInt(),Justification::centred,false);}
   void mouseDown(const MouseEvent&)override{if(s.onAiMenu)s.onAiMenu(s);}
   String getTooltip()override{return "AI Mix: offset and resulting level (fader + AI). Click for AI on/off, lock and manual override.";}
  } aiBadge{*this};
  void layoutAiBadge(){const bool on=c.aiState.load()!=0&&gain.getHeight()>80;aiBadge.setVisible(on);if(on){aiBadge.setBounds(gain.getX(),gain.getY()+2,std::min(gain.getWidth(),58),26);aiBadge.toFront(false);}}
  void paintOverChildren(Graphics& g) override {
-  if(c.aiState.load()==1){g.setColour(Colour(0xccc4f58a));g.fillRect(3,name.getBottom()+1,getWidth()-6,2);}   // obvious at a glance: this channel is being adjusted
+  if(c.aiState.load()==1){g.setColour(pulse::look::c(0xccc4f58a));g.fillRect(3,name.getBottom()+1,getWidth()-6,2);}   // obvious at a glance: this channel is being adjusted
  }
  void mouseDown(const MouseEvent& ev) override {
   if(ev.eventComponent==&route){if(!ev.mods.isPopupMenu())showRouteMenu();else if(onContext)onContext(*this);return;}
@@ -166,38 +185,59 @@ public:
  ~Strip()override{route.removeMouseListener(this);}
  void paint(Graphics& g) override {
   auto bounds=getLocalBounds().toFloat().reduced(1);
-  auto top=selected?Colour(0xff353e39):Colour(0xff2b3036);
-  auto bottom=selected?Colour(0xff222b28):Colour(0xff1e2227);
+  auto top=selected?pulse::look::c(0xff353e39):pulse::look::c(0xff2b3036);
+  auto bottom=selected?pulse::look::c(0xff222b28):pulse::look::c(0xff1e2227);
   if(!PulseTheme::lowGraphics){
    // 3D console: cached raised panel, plus a recessed bed behind the fader and meters.
-   pulse::chrome::panel(g,getLocalBounds().reduced(1),top,bottom,selected?Colour(0xffc4f58a):Colour(0xff0f1113),5.f);
-   if(gain.getHeight()>40)pulse::chrome::well(g,juce::Rectangle<int>(gain.getX()-2,gain.getY()+4,getWidth()-gain.getX()-1,gain.getHeight()-26),Colour(0xff14171b),4.f);
+   pulse::chrome::panel(g,getLocalBounds().reduced(1),top,bottom,selected?pulse::look::c(0xffc4f58a):pulse::look::c(0xff0f1113),5.f);
+   if(gain.getHeight()>40)pulse::chrome::well(g,juce::Rectangle<int>(gain.getX()-2,gain.getY()+4,getWidth()-gain.getX()-1,gain.getHeight()-26),pulse::look::c(0xff14171b),4.f);
   }else{
-   g.setColour(selected?Colour(0xff29332b):Colour(0xff262a30));g.fillRoundedRectangle(bounds,5);
-   g.setColour(selected?Colour(0xffc4f58a):Colour(0xff373e46));g.drawRoundedRectangle(bounds,5,selected?1.5f:1.f);
+   g.setColour(selected?pulse::look::c(0xff29332b):pulse::look::c(0xff262a30));g.fillRoundedRectangle(bounds,5);
+   g.setColour(selected?pulse::look::c(0xffc4f58a):pulse::look::c(0xff373e46));g.drawRoundedRectangle(bounds,5,selected?1.5f:1.f);
   }
-  if(style>0){paintStyledHeader(g);if(c.recordArm.load()){g.setColour(Colour(0xfff35d67));g.fillEllipse((float)getWidth()-12.f,(float)name.getBounds().getCentreY()-3.f,6.f,6.f);}PulseMeter::drawStereoHold(g,meterArea(),c.postL.load(),c.postR.load(),hold);return;}
+  if(style==4){paintApproved(g);return;}
+  if(style>0){paintStyledHeader(g);if(c.recordArm.load()){g.setColour(pulse::look::c(0xfff35d67));g.fillEllipse((float)getWidth()-12.f,(float)name.getBounds().getCentreY()-3.f,6.f,6.f);}PulseMeter::drawStereoHold(g,meterArea(),c.postL.load(),c.postR.load(),hold);return;}
   auto header=getLocalBounds().reduced(3).withHeight(name.getBottom()-1).toFloat();
-  if(selected){g.setColour(Colour(0x30c4f58a));g.fillRoundedRectangle(header,4.f);g.setColour(Colour(0xffc4f58a));g.drawRoundedRectangle(bounds.reduced(.5f),5.f,1.6f);}
+  if(selected){g.setColour(pulse::look::c(0x30c4f58a));g.fillRoundedRectangle(header,4.f);g.setColour(pulse::look::c(0xffc4f58a));g.drawRoundedRectangle(bounds.reduced(.5f),5.f,1.6f);}
   g.setColour(getChannelColour(c));g.fillRoundedRectangle(header.withHeight(3.f),1.f);
   // Channel number stays visible after renaming.
-  g.setColour(selected?Colour(0xffc4f58a):Colour(0xff8a96a2));g.setFont(Font(Font::getDefaultMonospacedFontName(),9.f,Font::bold));
+  g.setColour(selected?pulse::look::c(0xffc4f58a):pulse::look::c(0xff8a96a2));g.setFont(Font(Font::getDefaultMonospacedFontName(),9.f,Font::bold));
   if(name.getText()!="IN "+String(index+1)&&!name.getText().startsWith(String(index+1)+" "))g.drawText(String(index+1),Rectangle<int>(5,name.getY(),16,name.getHeight()),Justification::centredLeft,false);
-  if(c.recordArm.load()){g.setColour(Colour(0xfff35d67));g.fillEllipse((float)getWidth()-12.f,(float)name.getBounds().getCentreY()-3.f,6.f,6.f);}
+  if(c.recordArm.load()){g.setColour(pulse::look::c(0xfff35d67));g.fillEllipse((float)getWidth()-12.f,(float)name.getBounds().getCentreY()-3.f,6.f,6.f);}
   PulseMeter::drawStereoHold(g,meterArea(),c.postL.load(),c.postR.load(),hold);
+ }
+ void paintApproved(Graphics& g){
+  auto b=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(b,6.f);
+  g.setColour(selected?PulseTheme::text.withAlpha(.85f):PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(b,6.f,selected?1.6f:1.f);
+  g.setColour(getChannelColour(c));g.fillRoundedRectangle(colourBar.toFloat(),2.f);
+  if(!panLabels.isEmpty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(12.5f));g.drawText("L",panLabels.withWidth(16),Justification::centredLeft,false);g.drawText("R",panLabels.withTrimmedLeft(panLabels.getWidth()-16),Justification::centredRight,false);}
+  if(secMeters)PulseMeter::drawStereoHold(g,meterArea(),c.postL.load(),c.postR.load(),hold,20);
  }
  void paintStyledHeader(Graphics& g){
   const auto colour=getChannelColour(c);auto header=getLocalBounds().reduced(3).withHeight(std::max(4,headerBottom-3)).toFloat();
-  if(selected){g.setColour(Colour(0x26c4f58a));g.fillRoundedRectangle(header,4.f);g.setColour(Colour(0xffc4f58a));g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.5f),5.f,1.6f);}
+  if(selected){g.setColour(pulse::look::c(0x26c4f58a));g.fillRoundedRectangle(header,4.f);g.setColour(pulse::look::c(0xffc4f58a));g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.5f),5.f,1.6f);}
   if(style==1&&route.getWidth()>0){const auto k=sourceKind();pulse::strip::paintChip(g,juce::Rectangle<float>((float)route.getX()-21.f,(float)route.getBounds().getCentreY()-5.5f,19.f,11.f),pulse::strip::sourceKindTag(k),pulse::strip::sourceKindColour(k));
-   pulse::strip::paintChip(g,juce::Rectangle<float>((float)name.getRight()+1.f,(float)name.getBounds().getCentreY()-5.5f,15.f,11.f),pulse::strip::channelModeTag(isStereo()),isStereo()?Colour(0xffc4f58a):Colour(0xff8a96a2));}
+   pulse::strip::paintChip(g,juce::Rectangle<float>((float)name.getRight()+1.f,(float)name.getBounds().getCentreY()-5.5f,15.f,11.f),pulse::strip::channelModeTag(isStereo()),isStereo()?pulse::look::c(0xffc4f58a):pulse::look::c(0xff8a96a2));}
   else if(style!=2&&route.getWidth()>0)paintTypeChip(g,juce::Rectangle<float>((float)route.getX()-13.f,(float)route.getBounds().getCentreY()-5.5f,11.f,11.f));
   if(style==1){g.setColour(colour);g.fillRoundedRectangle(header.withHeight(3.f),1.f);}
   else if(style==2){auto plate=name.getBounds().toFloat().expanded(0,1).withTrimmedLeft(-14.f);g.setColour(colour.withAlpha(.28f));g.fillRoundedRectangle(plate,3.f);g.setColour(colour.withAlpha(.7f));g.drawRoundedRectangle(plate,3.f,.8f);
    paintTypeChip(g,juce::Rectangle<float>(plate.getX()+3.f,plate.getCentreY()-5.5f,11.f,11.f));}
   else{g.setColour(colour);g.fillRoundedRectangle(juce::Rectangle<float>(header.getX(),header.getY()+2.f,3.f,(float)name.getBottom()-header.getY()-2.f),1.5f);}
  }
+ // Approved strip geometry (117 px at the 1672 x 941 design): name, colour bar, [sections], pan, fader + meter, readout, M S R.
+ void layoutApproved(){
+  updateRoute();name.setTooltip(fullTooltip());route.setTooltip(routeText()+". Click to change input, mono / stereo and bus.");
+  const int srcRows=sourceChoices?22:44,detailH=detailed?srcRows+22+44+19+15:0;
+  const auto a=pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,secFaders,secMeters,detailH);
+  name.setBounds(a.name);colourBar=a.bar;headerBottom=a.bar.getBottom()+8;route.setBounds(a.io);inserts.setBounds(a.inserts);group.setBounds(a.sends);
+  if(!a.sends.isEmpty())group.setTooltip("Destination bus (Main channels send to buses and FX returns)");
+  if(detailed){auto d=a.detail;if(sourceChoices){source.setBounds(d.removeFromTop(22));input.setBounds(0,0,0,0);rightInput.setBounds(0,0,0,0);}else{input.setBounds(d.removeFromTop(22));rightInput.setBounds(d.removeFromTop(22));}
+   role.setBounds(d.removeFromTop(22));auto knobs=d.removeFromTop(44);hp.setBounds(knobs.removeFromLeft(knobs.getWidth()/2));ratio.setBounds(knobs);auto tools=d.removeFromTop(19);lock.setBounds(tools.removeFromLeft(tools.getWidth()/2).reduced(1));apply.setBounds(tools.reduced(1));advice.setBounds(d.removeFromTop(15));}
+  fx.setBounds(0,0,0,0);fx2.setBounds(0,0,0,0);pan.setBounds(a.pan);panLabels=a.panLabels;panText.setBounds({});
+  pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo,&arm});readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
+  layoutAiBadge();}
  void resized() override {
+  if(style==4){layoutApproved();return;}
   if(style>0){updateRoute();name.setTooltip(fullTooltip());route.setTooltip(routeText()+" ("+pulse::strip::sourceKindText(sourceKind())+"). Click to change input, mono / stereo and bus.");
    const bool narrow=getWidth()<70;auto r=getLocalBounds().reduced(4);r.removeFromTop(style==1?4:1);
    auto nameRow=r.removeFromTop(style==2?20:pulse::strip::nameHeight);name.setBounds(style==2?nameRow.withTrimmedLeft(14).withTrimmedRight(2):style==3?nameRow.withTrimmedLeft(7).withTrimmedRight(narrow?2:8):nameRow.withTrimmedLeft(2).withTrimmedRight(17));

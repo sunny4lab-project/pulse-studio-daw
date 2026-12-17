@@ -7,14 +7,14 @@
 class Dashboard : public Component {
  Engine& e;String project{"Untitled project"},mixMode{"Manual"};std::array<String,B> busNames{};TextButton arrangement{"Open arrangement"},mixer{"Open mixer"},stepAudio{"Open audio devices"},stepInputs{"Create mixer inputs"},stepMixer{"Open mixer"};
  juce::Rectangle<int> session,output,bus,markers,steps;pulse::RepaintGate gate;
- void panel(Graphics& g,juce::Rectangle<int> b,const String& title){if(!PulseTheme::lowGraphics)pulse::chrome::card(g,b,PulseTheme::panel,juce::Colour(0xff0f1113),35);else{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(b.toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(b.toFloat(),5,1);g.drawHorizontalLine(b.getY()+34,(float)b.getX(),(float)b.getRight());}g.setFont(PulseTheme::font(13,true));g.setColour(PulseTheme::text);g.drawText(title,b.reduced(10,0).removeFromTop(34),Justification::centredLeft);}
- void kv(Graphics& g,juce::Rectangle<int> b,const String& label,const String& value){g.setColour(juce::Colour(0xff1a2636));g.drawHorizontalLine(b.getBottom()-1,(float)b.getX(),(float)b.getRight());g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::muted);g.drawFittedText(label,b.removeFromLeft(b.getWidth()*42/100),Justification::centredLeft,1);g.setColour(PulseTheme::text);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.drawFittedText(value,b,Justification::centredRight,1);}
+ void panel(Graphics& g,juce::Rectangle<int> b,const String& title){if(!PulseTheme::lowGraphics)pulse::chrome::card(g,b,PulseTheme::panel,pulse::look::c(0xff0f1113),35);else{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(b.toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(b.toFloat(),5,1);g.drawHorizontalLine(b.getY()+34,(float)b.getX(),(float)b.getRight());}g.setFont(PulseTheme::font(13,true));g.setColour(PulseTheme::text);g.drawText(title,b.reduced(10,0).removeFromTop(34),Justification::centredLeft);}
+ void kv(Graphics& g,juce::Rectangle<int> b,const String& label,const String& value){g.setColour(pulse::look::c(0xff1a2636));g.drawHorizontalLine(b.getBottom()-1,(float)b.getX(),(float)b.getRight());g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::muted);g.drawFittedText(label,b.removeFromLeft(b.getWidth()*42/100),Justification::centredLeft,1);g.setColour(PulseTheme::text);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.drawFittedText(value,b,Justification::centredRight,1);}
  void meter(Graphics& g,juce::Rectangle<int> b,const String& label,float peak){
   g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.setColour(PulseTheme::muted);
   auto value=b.removeFromRight(std::min(72,b.getWidth()/3));g.drawText(String(Decibels::gainToDecibels(peak,-100.f),1)+" dB",value,Justification::centredRight);
   auto name=b.removeFromLeft(std::min(104,b.getWidth()/3));g.setColour(PulseTheme::text);g.drawFittedText(label,name,Justification::centredLeft,1);
-  auto track=b.reduced(5,0).withSizeKeepingCentre(std::max(1,b.getWidth()-10),7).toFloat();g.setColour(juce::Colour(0xff070b0f));g.fillRoundedRectangle(track,2);g.setColour(juce::Colour(0xff1e2d3f));g.drawRoundedRectangle(track,2,1);
-  auto fill=track.reduced(1);fill.setWidth(fill.getWidth()*jlimit(0.f,1.f,(Decibels::gainToDecibels(peak,-60.f)+60.f)/60.f));if(fill.getWidth()>0){g.setGradientFill(ColourGradient(juce::Colour(0xff0da78b),fill.getX(),fill.getY(),PulseTheme::cyan,fill.getRight(),fill.getY(),false));g.fillRect(fill);}
+  auto track=b.reduced(5,0).withSizeKeepingCentre(std::max(1,b.getWidth()-10),7).toFloat();g.setColour(pulse::look::c(0xff070b0f));g.fillRoundedRectangle(track,2);g.setColour(pulse::look::c(0xff1e2d3f));g.drawRoundedRectangle(track,2,1);
+  auto fill=track.reduced(1);fill.setWidth(fill.getWidth()*jlimit(0.f,1.f,(Decibels::gainToDecibels(peak,-60.f)+60.f)/60.f));if(fill.getWidth()>0){g.setGradientFill(ColourGradient(pulse::look::c(0xff0da78b),fill.getX(),fill.getY(),PulseTheme::cyan,fill.getRight(),fill.getY(),false));g.fillRect(fill);}
  }
 public:
  std::function<void()> onArrangement,onMixer,onOpenAudio;
@@ -67,13 +67,13 @@ public:
    for(int i=0;i<3;++i){auto c=sa.removeFromLeft(w).reduced(6,0);auto top=c.removeFromTop(20);
     if(done[i]){g.setColour(PulseTheme::cyan);g.fillEllipse(top.removeFromLeft(14).toFloat().withSizeKeepingCentre(10.f,10.f));top.removeFromLeft(4);}
     g.setColour(done[i]?PulseTheme::cyan:PulseTheme::text);g.setFont(PulseTheme::font(12.5f,true));g.drawFittedText(titles[i],top,Justification::centredLeft,1);
-    g.setColour(juce::Colour(0xffa3aeb8));g.setFont(PulseTheme::font(11.f));g.drawFittedText(notes[i],c.removeFromTop(32),Justification::topLeft,2);}}
+    g.setColour(pulse::look::c(0xffa3aeb8));g.setFont(PulseTheme::font(11.f));g.drawFittedText(notes[i],c.removeFromTop(32),Justification::topLeft,2);}}
   if(e.markers.empty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(11));g.drawFittedText("No session markers yet. In the Arrangement, press M or double-click the ruler to mark song sections.",a.removeFromTop(45).reduced(6,3),Justification::centredLeft,2);}
   else{const int current=e.markers.sectionAt(e.transport.getCurrentPosition());const double end=e.transport.getLengthInSeconds();const auto tempoMap=e.tempo();
    const int rows=std::max(0,a.getHeight()/markerRowHeight);const int shown=std::min(e.markers.size(),rows-(e.markers.size()>rows?1:0));
    for(int i=0;i<shown;++i){auto row=a.removeFromTop(markerRowHeight);const auto& m=*e.markers.at(i);
     if(i==current){g.setColour(PulseTheme::active);g.fillRect(row);g.setColour(PulseTheme::cyan);g.fillRect(row.withWidth(2));}
-    g.setColour(juce::Colour(0xff1a2636));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
+    g.setColour(pulse::look::c(0xff1a2636));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());
     auto c1=row.removeFromLeft(row.getWidth()/2),c2=row.removeFromLeft(row.getWidth()*2/3);
     g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11.5f,i==current));g.drawFittedText(m.name,c1.reduced(8,0),Justification::centredLeft,1);
     g.setColour(PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));g.drawText(pulse::barBeatAt(m.seconds,tempoMap),c2.reduced(6,0),Justification::centredLeft);

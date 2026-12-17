@@ -14,7 +14,7 @@ public:
  void paint(juce::Graphics& g)override{
   auto r=textArea();g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(14.f,true));
   g.drawFittedText(title,r.removeFromTop(22),juce::Justification::centred,1);
-  g.setColour(juce::Colour(0xffa3aeb8));g.setFont(PulseTheme::font(12.f));
+  g.setColour(pulse::look::c(0xffa3aeb8));g.setFont(PulseTheme::font(12.f));
   g.drawFittedText(body,r.removeFromTop(36),juce::Justification::centredTop,2);
  }
  void resized()override{auto r=textArea();r.removeFromTop(64);action.setBounds(r.removeFromTop(30).withSizeKeepingCentre(std::min(r.getWidth(),std::max(150,action.getBestWidthForHeight(30)+32)),30));}

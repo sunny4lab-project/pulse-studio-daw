@@ -11,9 +11,9 @@ namespace bcdock {
 inline juce::String db(float gain){return gain<=.00001f?juce::String("-inf"):juce::String(juce::Decibels::gainToDecibels(gain),1);}
 inline bool present(float peak){return peak>juce::Decibels::decibelsToGain(-60.f);}
 inline void meterPair(juce::Graphics& g,juce::Rectangle<int> r,float l,float rr){
- for(int c=0;c<2;++c){auto bar=r.removeFromTop(r.getHeight()/(2-c)).reduced(0,1);g.setColour(juce::Colour(0xff070b0f));g.fillRect(bar);
+ for(int c=0;c<2;++c){auto bar=r.removeFromTop(r.getHeight()/(2-c)).reduced(0,1);g.setColour(pulse::look::c(0xff070b0f));g.fillRect(bar);
   const float v=c?rr:l,n=juce::jlimit(0.f,1.f,(juce::Decibels::gainToDecibels(v,-60.f)+60.f)/60.f);
-  g.setColour(v>=.999f?juce::Colour(0xfffb7185):n>37.f/48.f?juce::Colour(0xfff59e0b):PulseTheme::accent);g.fillRect(bar.withWidth((int)std::lround(n*bar.getWidth())));}
+  g.setColour(v>=.999f?pulse::look::c(0xfffb7185):n>37.f/48.f?pulse::look::c(0xfff59e0b):PulseTheme::accent);g.fillRect(bar.withWidth((int)std::lround(n*bar.getWidth())));}
 }
 }
 
@@ -33,7 +33,7 @@ public:
   trim.setSliderStyle(juce::Slider::LinearHorizontal);trim.setRange(-60,0,.1);trim.setTextBoxStyle(juce::Slider::TextBoxRight,false,50,18);trim.setTextValueSuffix(" dB");trim.setDoubleClickReturnValue(true,0);
   trim.setTooltip("Destination trim. Attenuates only, so true-peak protection holds.");
   trim.onValueChange=[this]{const float g=juce::Decibels::decibelsToGain((float)trim.getValue(),-60.f);if(d==0)e.destinations[0].trim=g;else e.broadcastCopyGain[(size_t)d-1]=g;};
-  mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff8a2430));mute.setTooltip("Mute this destination only");
+  mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,pulse::look::c(0xff8a2430));mute.setTooltip("Mute this destination only");
   mute.onClick=[this]{e.destinations[(size_t)d].mute=mute.getToggleState();refresh();};
   refresh();
  }
@@ -65,7 +65,7 @@ public:
   mute.setToggleState(x.mute.load(),juce::dontSendNotification);
   const float g=d==0?x.trim.load():e.broadcastCopyGain[(size_t)d-1].load();if(!trim.isMouseButtonDown())trim.setValue(juce::Decibels::gainToDecibels(g,-60.f),juce::dontSendNotification);
   const auto st=statusText(returnPresent);status.setText(st+(x.clip.load()?" | CLIPPED (reset on the master)":""),juce::dontSendNotification);
-  status.setColour(juce::Label::textColourId,x.clip.load()||st.startsWith("Audio device")||st.startsWith("Output pair")?juce::Colour(0xfffb7185):st.startsWith("Sending signal")?PulseTheme::accent:PulseTheme::muted);
+  status.setColour(juce::Label::textColourId,x.clip.load()||st.startsWith("Audio device")||st.startsWith("Output pair")?pulse::look::c(0xfffb7185):st.startsWith("Sending signal")?PulseTheme::accent:PulseTheme::muted);
   pulse::DisplaySignature s;s.integer((int)std::lround(juce::Decibels::gainToDecibels(x.peakL.load(),-60.f))).integer((int)std::lround(juce::Decibels::gainToDecibels(x.peakR.load(),-60.f))).flag(x.clip.load());gate.repaintIfChanged(*this,s);
  }
  void paint(juce::Graphics& g)override{g.setColour(PulseTheme::railCard);g.fillRoundedRectangle(getLocalBounds().toFloat(),4);bcdock::meterPair(g,meter,e.destinations[(size_t)d].peakL.load(),e.destinations[(size_t)d].peakR.load());}
@@ -132,7 +132,7 @@ public:
   level.setTooltip("Speaker level");level.onValueChange=[this]{e.monitorLevel=juce::Decibels::decibelsToGain((float)level.getValue(),-60.f);};
   phonesLevel.setTooltip("Headphone level (independent of the speakers)");phonesLevel.onValueChange=[this]{e.headphoneLevel=juce::Decibels::decibelsToGain((float)phonesLevel.getValue(),-60.f);};
   for(auto [b,t]:std::array<std::pair<juce::TextButton*,const char*>,4>{{{&dim,"Speaker dim (depth set beside REF)"},{&mono,"Mono check: (L+R)/2 in both ears"},{&mute,"Speaker mute"},{&phonesMute,"Headphone mute"}}}){b->setClickingTogglesState(true);b->setTooltip(t);}
-  for(auto* b:{&mute,&phonesMute})b->setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff8a2430));
+  for(auto* b:{&mute,&phonesMute})b->setColour(juce::TextButton::buttonOnColourId,pulse::look::c(0xff8a2430));
   dim.onClick=[this]{e.monitorDim=dim.getToggleState();};mono.onClick=[this]{e.monitorMono=mono.getToggleState();};mute.onClick=[this]{e.monitorMute=mute.getToggleState();};
   phonesMute.onClick=[this]{e.headphoneMute=phonesMute.getToggleState();};
   ref.setTooltip("Recall the calibrated reference listening level on the speakers");ref.onClick=[this]{e.recallReference();refresh();};
@@ -148,7 +148,7 @@ public:
    if(!b.isPopupActive())pulse::ioui::select(b,e,p,outs);
    const auto rt=e.controlRoomRoute(s);routeLabel[s].setText(rt==pulse::cr::Route::ready?"Ready":rt==pulse::cr::Route::off?"-":rt==pulse::cr::Route::conflict?"In use":rt==pulse::cr::Route::noDevice?"No device":"Missing",juce::dontSendNotification);
    routeLabel[s].setTooltip(pulse::cr::routeText(rt));
-   routeLabel[s].setColour(juce::Label::textColourId,rt==pulse::cr::Route::ready?juce::Colour(0xff4ade80):rt==pulse::cr::Route::off?PulseTheme::muted:juce::Colour(0xfff59e0b));}
+   routeLabel[s].setColour(juce::Label::textColourId,rt==pulse::cr::Route::ready?pulse::look::c(0xff4ade80):rt==pulse::cr::Route::off?PulseTheme::muted:pulse::look::c(0xfff59e0b));}
   for(int s=0;s<=pulse::cr::speakerCount;++s)speakerButtons[s]->setToggleState((s<pulse::cr::speakerCount?s:-1)==e.activeSpeaker.load(),juce::dontSendNotification);
   if(ins!=lastInputs||returns.getNumItems()==0){lastInputs=ins;returns.clear(juce::dontSendNotification);returns.addItem("Off",1);for(int i=0;i+1<ins.size();i+=2)returns.addItem(ins[i]+" / "+ins[i+1],i/2+2);}
   const int rl=e.returnLeft.load();returns.setSelectedId(rl<0?1:rl/2+2,juce::dontSendNotification);
@@ -188,9 +188,9 @@ public:
   meter(monMeter,"MON",e.monitorPeakL.load(),e.monitorPeakR.load());meter(hpMeter,"HP",e.headphonePeakL.load(),e.headphonePeakR.load());meter(retMeter,"RET",e.returnPeakL.load(),e.returnPeakR.load());
   // Correlation: -1 (left) .. +1 (right); mono-sum level beside it.
   auto r=corrMeter;g.setColour(PulseTheme::muted);g.drawText("CORR",r.removeFromLeft(32),juce::Justification::centredLeft);auto txt=r.removeFromRight(70);
-  g.setColour(juce::Colour(0xff070b0f));g.fillRect(r.reduced(0,2));const int mid=r.getCentreX();g.setColour(PulseTheme::muted);g.drawVerticalLine(mid,(float)r.getY(),(float)r.getBottom());
+  g.setColour(pulse::look::c(0xff070b0f));g.fillRect(r.reduced(0,2));const int mid=r.getCentreX();g.setColour(PulseTheme::muted);g.drawVerticalLine(mid,(float)r.getY(),(float)r.getBottom());
   const bool valid=e.monitorCorrelation.valid.load();const float v=e.monitorCorrelation.correlation.load();
-  if(valid){const int x=mid+(int)std::lround(v*r.getWidth()*.5f);g.setColour(v<0.f?juce::Colour(0xfffb7185):v<.3f?juce::Colour(0xfff59e0b):PulseTheme::accent);g.fillRect(juce::Rectangle<int>::leftTopRightBottom(std::min(mid,x),r.getY()+3,std::max(mid,x)+1,r.getBottom()-3));}
+  if(valid){const int x=mid+(int)std::lround(v*r.getWidth()*.5f);g.setColour(v<0.f?pulse::look::c(0xfffb7185):v<.3f?pulse::look::c(0xfff59e0b):PulseTheme::accent);g.fillRect(juce::Rectangle<int>::leftTopRightBottom(std::min(mid,x),r.getY()+3,std::max(mid,x)+1,r.getBottom()-3));}
   g.setColour(PulseTheme::muted);g.drawText(valid?juce::String(v,2)+"  M "+juce::String(e.monitorCorrelation.monoDb.load(),1):juce::String("no signal"),txt,juce::Justification::centredRight);}
  void resized()override{
   auto r=getLocalBounds().reduced(4,2);const int rh=std::min(25,r.getHeight()/6);

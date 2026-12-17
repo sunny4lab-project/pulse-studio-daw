@@ -106,7 +106,7 @@ private:
   g.fillAll(PulseTheme::bgPrimary);auto plot=r.withTrimmedLeft(52).reduced(1);
   auto xAt=[&](Frame f){return (float)(plot.getX()+(double)(f-pageStart)/pageFrames*plot.getWidth());};
   if(!automation()){for(int i=0;i<rows;++i){int pitch=bottomNote()+rows-1-i;float y=plot.getY()+i*plot.getHeight()/(float)rows,h=plot.getHeight()/(float)rows;
-   bool black=pitch%12==1||pitch%12==3||pitch%12==6||pitch%12==8||pitch%12==10;g.setColour(black?juce::Colour(0xff192733):juce::Colour(0xff263747));g.fillRect(juce::Rectangle<float>(0,y,51,h-1));g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::MidiMessage::getMidiNoteName(pitch,true,true,3),2,(int)y,49,(int)h,juce::Justification::centredLeft);g.setColour(PulseTheme::border);g.drawHorizontalLine((int)y,(float)plot.getX(),(float)plot.getRight());}}
+   bool black=pitch%12==1||pitch%12==3||pitch%12==6||pitch%12==8||pitch%12==10;g.setColour(black?pulse::look::c(0xff192733):pulse::look::c(0xff263747));g.fillRect(juce::Rectangle<float>(0,y,51,h-1));g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::MidiMessage::getMidiNoteName(pitch,true,true,3),2,(int)y,49,(int)h,juce::Justification::centredLeft);g.setColour(PulseTheme::border);g.drawHorizontalLine((int)y,(float)plot.getX(),(float)plot.getRight());}}
   for(int i=0;i<=16;++i){float x=plot.getX()+plot.getWidth()*i/16.f;g.setColour(PulseTheme::border);g.drawVerticalLine((int)x,(float)plot.getY(),(float)plot.getBottom());}
   if(automation()){auto& list=points();const float low=this->low(),high=this->high();
    auto yAt=[&](float v){return plot.getBottom()-(v-low)/(high-low)*plot.getHeight();};

@@ -121,12 +121,12 @@ class PianoRoll final : public juce::Component {
       const float y = yOfPitch(pitch);
       const int pc = pitch % 12; const bool black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
       const bool inScale = scale.type != pulse::midi::scaleChromatic && pulse::midi::inScale(pitch, scale);
-      g.setColour(black ? juce::Colour(0xff151f29) : juce::Colour(0xff1b2833));
+      g.setColour(black ? pulse::look::c(0xff151f29) : pulse::look::c(0xff1b2833));
       g.fillRect(juce::Rectangle<float>((float)grid.getX(), y, (float)grid.getWidth(), (float)rowHeight));
       if (scale.highlight && inScale) { g.setColour(PulseTheme::cyan.withAlpha(pc == scale.root ? .14f : .07f)); g.fillRect(juce::Rectangle<float>((float)grid.getX(), y, (float)grid.getWidth(), (float)rowHeight)); }
-      g.setColour(black ? juce::Colour(0xff0f171e) : juce::Colour(0xffd7dee6));
+      g.setColour(black ? pulse::look::c(0xff0f171e) : pulse::look::c(0xffd7dee6));
       g.fillRect(juce::Rectangle<float>(0, y, (float)keyboardWidth - (black ? 16.f : 2.f), (float)rowHeight - 1));
-      if (pc == 0 || rowHeight >= 14) { g.setColour(black ? PulseTheme::muted : juce::Colour(0xff36424d)); g.setFont(9.f); g.drawText(juce::MidiMessage::getMidiNoteName(pitch, true, true, 3), 2, (int)y, keyboardWidth - 6, rowHeight, juce::Justification::centredRight); }
+      if (pc == 0 || rowHeight >= 14) { g.setColour(black ? PulseTheme::muted : pulse::look::c(0xff36424d)); g.setFont(9.f); g.drawText(juce::MidiMessage::getMidiNoteName(pitch, true, true, 3), 2, (int)y, keyboardWidth - 6, rowHeight, juce::Justification::centredRight); }
       if (pc == 0) { g.setColour(PulseTheme::border.brighter(.2f)); g.drawHorizontalLine((int)(y + rowHeight), (float)grid.getX(), (float)grid.getRight()); }
     }
     // vertical lines: grid steps, beats, bars (tempo map)
@@ -148,7 +148,7 @@ class PianoRoll final : public juce::Component {
       const auto& n = notes[i]; if (!visible(n)) continue;
       const auto r = noteRect(n);
       const bool outOfScale = scale.type != pulse::midi::scaleChromatic && !pulse::midi::inScale(n.pitch, scale);
-      g.setColour((outOfScale ? juce::Colour(0xffe0a040) : PulseTheme::cyan).withMultipliedBrightness(.55f + .45f * n.velocity));
+      g.setColour((outOfScale ? pulse::look::c(0xffe0a040) : PulseTheme::cyan).withMultipliedBrightness(.55f + .45f * n.velocity));
       g.fillRoundedRectangle(r, 2);
       if (chosen[i]) { g.setColour(juce::Colours::white); g.drawRoundedRectangle(r, 2, 1.5f); }
       if (n.channel > 0 && r.getWidth() > 18) { g.setColour(juce::Colours::black.withAlpha(.7f)); g.setFont(9.f); g.drawText(juce::String(n.channel), r.toNearestInt(), juce::Justification::centredLeft); }

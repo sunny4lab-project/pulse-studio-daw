@@ -25,12 +25,12 @@ class PluginRackPanel : public Component, private ListBoxModel {
   auto a=juce::Rectangle<int>(7,0,std::max(0,w-14),h);g.setColour(chosen?PulseTheme::text:PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::plain));
   g.drawText(String(row+1).paddedLeft('0',2),a.removeFromLeft(28),Justification::centredLeft);
   auto action=a.removeFromRight(std::min(52,a.getWidth()/3)).reduced(2,5);a.removeFromRight(6);
-  if(empty){auto slot=a.reduced(0,4).toFloat();Path p;p.addRoundedRectangle(slot,4.f);Path d;const float dash[]={3.f,2.f};PathStrokeType(1.f).createDashedStroke(d,p,dash,2);g.setColour(Colour(0xff4a525b));g.fillPath(d);
-   g.setColour(Colour(0xff8a949e));g.setFont(PulseTheme::font(11.5f));g.drawFittedText("Empty slot",slot.toNearestInt().reduced(9,0),Justification::centredLeft,1);}
+  if(empty){auto slot=a.reduced(0,4).toFloat();Path p;p.addRoundedRectangle(slot,4.f);Path d;const float dash[]={3.f,2.f};PathStrokeType(1.f).createDashedStroke(d,p,dash,2);g.setColour(pulse::look::c(0xff4a525b));g.fillPath(d);
+   g.setColour(pulse::look::c(0xff8a949e));g.setFont(PulseTheme::font(11.5f));g.drawFittedText("Empty slot",slot.toNearestInt().reduced(9,0),Justification::centredLeft,1);}
   else{const auto& st=rowStates[row];const bool active=st.endsWith("Active");const bool byp=st=="Bypassed";
-   g.setColour(active?PulseTheme::cyan:byp?Colour(0xffe0a23a):Colour(0xfffb7185));g.fillEllipse((float)a.getX(),(float)h*.5f-6.f,6.f,6.f);a.removeFromLeft(12);
-   g.setColour(byp?Colour(0xffa3aeb8):PulseTheme::text);g.setFont(PulseTheme::font(12.5f,true));g.drawFittedText(rowNames[row],a.removeFromTop(h/2+1),Justification::bottomLeft,1);
-   g.setFont(PulseTheme::font(10.5f));g.setColour(Colour(0xff9aa6b2));g.drawFittedText(st,a,Justification::topLeft,1);}
+   g.setColour(active?PulseTheme::cyan:byp?pulse::look::c(0xffe0a23a):pulse::look::c(0xfffb7185));g.fillEllipse((float)a.getX(),(float)h*.5f-6.f,6.f,6.f);a.removeFromLeft(12);
+   g.setColour(byp?pulse::look::c(0xffa3aeb8):PulseTheme::text);g.setFont(PulseTheme::font(12.5f,true));g.drawFittedText(rowNames[row],a.removeFromTop(h/2+1),Justification::bottomLeft,1);
+   g.setFont(PulseTheme::font(10.5f));g.setColour(pulse::look::c(0xff9aa6b2));g.drawFittedText(st,a,Justification::topLeft,1);}
   g.setColour(PulseTheme::button);g.fillRoundedRectangle(action.toFloat(),4);g.setColour(PulseTheme::border);g.drawRoundedRectangle(action.toFloat(),4,1);
   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11.f));g.drawText(empty?"Load":"Edit",action,Justification::centred);
   g.setColour(PulseTheme::border.withAlpha(.6f));g.drawHorizontalLine(h-1,0,(float)w);
@@ -98,7 +98,7 @@ public:
   addSlot.onClick=[this]{if(!e.canEditInserts())return;auto& rack=e.rackAt(rackIndex());if(rack.visibleSlots<pulse::insertsPerRack){++rack.visibleSlots;refresh();slotChoice.setSelectedId(rack.visibleSlots,dontSendNotification);refresh();}};
   compensate.setClickingTogglesState(true);compensate.onClick=[this]{if(!e.setCompensated(compensate.getToggleState()))message("Stop audio before changing compensation mode.");refresh();};
   remove.onClick=[this]{if(!e.canEditInserts()){message("Stop playback and recording and disable live inputs first.");return;}window.reset();message(e.changeInsert(rackIndex(),slotIndex(),File{}));refresh();};
-  bypass.setClickingTogglesState(true);bypass.setColour(TextButton::buttonOnColourId,Colour(0xff967322));bypass.onClick=[this]{const int rack=rackIndex();const bool state=bypass.getToggleState();if(!state)selected().fault=pulse::faultNone;// re-enabling clears an automatic bypass
+  bypass.setClickingTogglesState(true);bypass.setColour(TextButton::buttonOnColourId,pulse::look::c(0xff967322));bypass.onClick=[this]{const int rack=rackIndex();const bool state=bypass.getToggleState();if(!state)selected().fault=pulse::faultNone;// re-enabling clears an automatic bypass
   if(e.isTimelineRack(rack)&&e.compensated.load()&&selected().plugin->getLatencySamples()!=0){if(e.canEditInserts()&&!e.clipLoop)e.editInsertGraph(rack,[&]{selected().bypass=state;});}else selected().bypass=state;refresh();};
   editorButton.onClick=[this]{auto* p=selected().plugin.get();if(!p)return;if(auto* sb=sandboxed()){message(sb->showEditorWindow()?"The editor opened in its own window (separate process).":"The editor could not be opened.");return;}window.reset();editorRack=e.retainedRack(rackIndex());auto* editor=p->createEditorIfNeeded();if(!editor){message("This effect has no native editor.");return;}window=std::make_unique<EditorWindow>(p->getName());window->setContentOwned(editor,true);window->setResizable(false,false);window->centreWithSize(std::max(120,editor->getWidth()),std::max(100,editor->getHeight()));window->setVisible(true);};
   savePreset.onClick=[this]{preset(true);};loadPreset.onClick=[this]{preset(false);};

@@ -16,6 +16,16 @@ public:
  // meters, limiter activity, mute and More only; loudness, true peak and output status are in the expanded view. Expanded (about 300 px): limiter settings, rack, mastering,
  // output routing, processing and AI details (the spectrum sits above it). Layout only; no audio state changes.
  bool isExpanded()const{return expanded;}
+ // Approved UI (design/approved-ui/main-mixer.png): the compact master is a channel-width strip: name, grey bar, fader,
+ // meter, readout, M and More. No pan (the Main master has no pan control; not faked). More reveals the measurements.
+ bool approved=false;juce::Label readout;juce::Rectangle<int> bar,panSpace;int panSpaceHeight=60;
+ void setApproved(bool a,int alignPanHeight=60){approved=a;panSpaceHeight=alignPanHeight;
+  if(readout.getParentComponent()==nullptr){addChildComponent(readout);readout.setJustificationType(juce::Justification::centred);readout.setEditable(false,true,false);readout.setTooltip("Main master level. Double-click to type a value.");
+   readout.onTextChange=[this]{const auto t=readout.getText();fader.setValue(t.trim().startsWithIgnoreCase("-inf")?fader.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),juce::sendNotificationSync);updateReadout();};}
+  for(auto* b:{&mute,&more}){if(a)b->getProperties().set("pulseApproved",true);else b->getProperties().remove("pulseApproved");}
+  if(a)fader.getProperties().set("pulseApproved",true);else fader.getProperties().remove("pulseApproved");resized();repaint();}
+ void updateReadout(){if(readout.isBeingEdited())return;const double v=fader.getValue();const juce::String t=pulse::strip::approvedDb(v,fader.getMinimum());if(readout.getText()!=t)readout.setText(t,juce::dontSendNotification);}
+ bool approvedCompact()const{return approved&&!expanded;}
  void setExpanded(bool x){expanded=x;more.setButtonText(x?"Less":"More");more.setTooltip(x?"Hide the advanced master controls":"Show limiter settings, master rack, mastering, output routing, spectrum and processing details");resized();update();repaint();}
  std::function<juce::String()> aiSummary;   // FOH AI Mix effective gain; empty when off
  bool captureSample=false;   // approval screenshots only: show the sample values without a device, labelled SAMPLE
@@ -35,7 +45,7 @@ public:
   fader.setTextValueSuffix(" dB");fader.setDoubleClickReturnValue(true,0);
   fader.setTooltip("Main master level (the same control as the master strip fader). Independent of the Broadcast Program Master.");
   fader.onValueChange=[this]{if(std::abs(strip.getValue()-fader.getValue())>1e-6)strip.setValue(fader.getValue(),juce::sendNotificationSync);};
-  mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff8a2430));mute.setTooltip("Mute the Main (FOH) output only");
+  mute.setClickingTogglesState(true);mute.setColour(juce::TextButton::buttonOnColourId,pulse::look::c(0xff8a2430));mute.setTooltip("Mute the Main (FOH) output only");
   mute.onClick=[this]{e.masterMute=mute.getToggleState();};
   limiter.setClickingTogglesState(true);limiter.setColour(juce::TextButton::buttonOnColourId,PulseTheme::active);
   limiter.setTooltip("Main master limiter (sample peak, zero latency)");limiter.onClick=[this]{e.limiterEnabled=limiter.getToggleState();};
@@ -82,22 +92,36 @@ public:
    +(note.isNotEmpty()?"\n"+note:juce::String()),juce::dontSendNotification);
   {const juce::String o=output.getSelectedId()<=0?juce::String("No output selected"):output.getText();const juce::String t="Out: "+o+"   Lim "+(e.limiterEnabled.load()?(grHold<.05f?juce::String("0.0"):"-"+juce::String(grHold,1))+" dB":juce::String("off"));
    if(outStatus.getText()!=t){outStatus.setText(t,juce::dontSendNotification);outStatus.setTooltip(t+(note.isNotEmpty()?"\n"+note:juce::String()));}}
-  const float pl=e.masterLeft.load(),pr=e.masterRight.load();hold.update(pl,pr);
-  pulse::DisplaySignature sig;PulseMeter::sign(sig,meter,pl,pr,hold);sig.integer((int)std::lround(grHold*4)).flag(active);gate.repaintIfChanged(*this,sig);
+  const float pl=e.masterLeft.load(),pr=e.masterRight.load();hold.update(pl,pr);if(approved)updateReadout();
+  pulse::DisplaySignature sig;PulseMeter::sign(sig,meter,pl,pr,hold,approvedCompact()?20:8);sig.integer((int)std::lround(grHold*4)).flag(active);gate.repaintIfChanged(*this,sig);
  }
  void paint(juce::Graphics& g)override{
+  if(approvedCompact()){auto s=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(s,6.f);g.setColour(PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(s,6.f,1.f);
+   g.setColour(PulseTheme::faderCap.withAlpha(.9f));g.fillRoundedRectangle(bar.toFloat(),2.f);
+   PulseMeter::drawStereoHold(g,meter,e.masterLeft.load(),e.masterRight.load(),hold,20);
+   if(grHold>.05f&&!grBar.isEmpty()){g.setColour(pulse::look::c(0xfff59e0b));g.fillRect(grBar.withHeight((int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*grBar.getHeight())));}   // limiter gain reduction, only while limiting
+   return;}
   g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5,1);
   if(meter.isEmpty())return;
   const auto bars=PulseMeter::barsArea(meter);g.setFont(PulseTheme::font(9));
   for(int db:{0,-6,-12,-18,-24,-36,-48,-60}){const int y=bars.getBottom()-(int)std::lround((db+60.f)/60.f*bars.getHeight());
    g.setColour(PulseTheme::border);g.drawHorizontalLine(y,(float)scale.getRight()-3,(float)scale.getRight());g.setColour(PulseTheme::muted);g.drawText(juce::String(db),scale.withY(y-6).withHeight(12).withTrimmedRight(4),juce::Justification::centredRight);}
   PulseMeter::drawStereoHold(g,meter,e.masterLeft.load(),e.masterRight.load(),hold);
-  auto gr=grBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(juce::Colour(0xff070b0f));g.fillRect(gr);
-  g.setColour(juce::Colour(0xfff59e0b));g.fillRect(gr.withHeight((int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*gr.getHeight())));
+  auto gr=grBar.withTrimmedTop(bars.getY()-meter.getY());g.setColour(pulse::look::c(0xff070b0f));g.fillRect(gr);
+  g.setColour(pulse::look::c(0xfff59e0b));g.fillRect(gr.withHeight((int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*gr.getHeight())));
   g.setColour(PulseTheme::muted);g.drawText("LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
  }
+ void layoutApproved(){
+  state.setVisible(false);readout.setVisible(true);title.setText("Master",juce::dontSendNotification);title.setJustificationType(juce::Justification::centred);title.setFont(PulseTheme::font(16.5f,true));title.setColour(juce::Label::textColourId,PulseTheme::text);
+  mute.setButtonText("M");more.setButtonText(juce::String::fromUTF8("\xe2\x8b\xaf"));readout.setFont(PulseTheme::font(15.5f));readout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));updateReadout();
+  shortTerm.setBounds({});details.setBounds({});outStatus.setBounds({});
+  const auto a=pulse::strip::approvedLayout(getLocalBounds(),false,0,false,true,true,0,false);
+  title.setBounds(a.name);bar=a.bar;pulse::strip::placeApprovedButtons(a.buttons,{&mute,&more});readout.setBounds(a.readout);
+  fader.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);fader.setBounds(a.fader);meter=a.meter;grBar=juce::Rectangle<int>(meter.getRight()+2,meter.getY(),3,meter.getHeight());scale={};}
  void resized()override{
   for(auto* c:std::array<juce::Component*,12>{&reset,&limiter,&ceiling,&release,&rack,&mastering,&inserts,&info,&output,&outputCaption,&shortTerm,&details})c->setVisible(expanded);
+  readout.setVisible(false);state.setVisible(true);title.setJustificationType(juce::Justification::centredLeft);title.setColour(juce::Label::textColourId,PulseTheme::muted);title.setFont(PulseTheme::font(11,true));mute.setButtonText("Mute");more.setButtonText(expanded?"Less":"More");
+  if(approvedCompact()){outStatus.setVisible(false);layoutApproved();return;}
   outStatus.setVisible(false);   // 4A.1: the output text ("Out: ... (unavailable)") is shown only in the expanded view
   more.setTooltip(expanded?"Hide the advanced master controls":"Show loudness (LUFS), true peak, output routing, limiter settings, master rack, mastering, spectrum and processing details");
   if(!expanded){// Option A console column, compact

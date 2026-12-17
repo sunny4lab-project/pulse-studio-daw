@@ -126,7 +126,7 @@ public:
   pulseui::kv(g,d.removeFromTop(22),"Mode",latency.compensated?"Compensated (plug-in delay compensation on)":"Low latency (latency plug-ins bypassed)");
   pulseui::kv(g,d.removeFromTop(22),"Main path latency",juce::String(latency.total)+" samples ("+juce::String(latency.total*1000.0/std::max(8000.0,e.rate.load()),2)+" ms) + device "+juce::String(latency.inputLatency)+" in / "+juce::String(latency.outputLatency)+" out");
   if(const int c=selectedChannel();c>=0)for(auto& l:latency.channels)if(l.channel==c){pulseui::kv(g,d.removeFromTop(22),"Selected channel","inserts "+juce::String(l.plugin)+" + alignment "+juce::String(l.compensation)+" + buses "+juce::String(l.buses)+" = "+juce::String(l.total)+" samples");break;}
-  d.removeFromTop(6);g.setFont(PulseTheme::font(11,true));g.setColour(warnings.isEmpty()?PulseTheme::cyan:juce::Colour(0xffe0a340));g.drawText(warnings.isEmpty()?"No routing warnings":juce::String(warnings.size())+" routing warning"+(warnings.size()==1?"":"s"),d.removeFromTop(20),juce::Justification::centredLeft);
+  d.removeFromTop(6);g.setFont(PulseTheme::font(11,true));g.setColour(warnings.isEmpty()?PulseTheme::cyan:pulse::look::c(0xffe0a340));g.drawText(warnings.isEmpty()?"No routing warnings":juce::String(warnings.size())+" routing warning"+(warnings.size()==1?"":"s"),d.removeFromTop(20),juce::Justification::centredLeft);
   g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::text);auto notes=warnings;notes.addArray(latency.notes);
   const int listHeight=std::max(0,d.getHeight()-96);auto list=d.removeFromTop(listHeight);for(auto& w:notes){if(list.getHeight()<17)break;g.drawFittedText(w,list.removeFromTop(17),juce::Justification::centredLeft,1);}}
  void resized()override{

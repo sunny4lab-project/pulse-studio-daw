@@ -13,16 +13,19 @@
  //    Master stays visible.
  bool testUiCorrection(){
   const int sidebarAtStart=sidebarMode;
-  if(stripStyle!=1||mixerLayout!=1)return uicFail(__LINE__);
+  // Approved UI (design/approved-ui, contract change): the approved strip (style 4) is the default and supersedes the
+  // strip A / Design C question; styles 1 and 3 stay selectable for comparison. Inserts are a Section (shown here).
+  if(stripStyle!=4||mixerLayout!=1)return uicFail(__LINE__);
   if(!prepareArrangementSampleForCapture()||!growMixerForCapture(24)||!prepareStripStyleSample())return uicFail(__LINE__);
-  for(int style:{1,3}){setStripStyleForCapture(style);setSize(1920,1009);selectSidebarForCapture(0);selectWorkspaceForCapture(2);
+  const auto sections0=mainSections;persistSections=false;mainSections.inserts=true;applyStripSections();
+  for(int style:{1,3,4}){setStripStyleForCapture(style);applyStripSections();setSize(1920,1009);selectSidebarForCapture(0);selectWorkspaceForCapture(2);
    for(auto* s:strips)if(s->style!=style||!s->inserts.isVisible())return uicFail(__LINE__);
    const auto f0=strips[0]->gain.getBounds();
    mixerBank=2;resized();
    for(int b=0;b<outputStrips.size()-1;++b){auto* o=outputStrips[b];if(o->isVisible()&&(o->faderBoundsForTest().getHeight()!=f0.getHeight()||o->faderBoundsForTest().getY()!=f0.getY())){
     pulse::testLogLine("style "+String(style)+" bus fader "+o->faderBoundsForTest().toString()+" vs channel "+f0.toString());return uicFail(__LINE__);}}
    mixerBank=0;resized();}
-  setStripStyleForCapture(1);
+  setStripStyleForCapture(4);mainSections=sections0;applyStripSections();
   const std::array<std::pair<int,int>,5> screens{{{864,648},{1280,720},{1366,768},{1920,1080},{2560,1440}}};
   std::vector<UiFinding> findings;
   for(auto [sw,sh]:screens)for(int pct:{100,125,150}){
@@ -44,16 +47,20 @@
    if(layout||toolbar){++bad;if(bad<=20)pulse::testLogLine(f.size+" "+f.scale+" "+f.page+": "+f.kind+" "+f.path+" ("+f.detail+")");}}
   pulse::testLogLine(String((int)findings.size())+" Mixer audit notes over 15 size/scale layouts x 3 banks; layout or toolbar faults: "+String(bad));
   if(bad>0)return uicFail(__LINE__);
-  // 3: the wrapped toolbar's buttons still act (864 x 648 at 125 %: the narrowest that wraps).
+  // 3 (approved UI): the toolbar buttons moved into Sections; every one still drives the same state from the menu.
   setSize(691,461);selectSidebarForCapture(1);selectWorkspaceForCapture(2);
-  pulse::testLogLine("691 x 461 Mixer toolbar: Inputs "+inputsBank.getBounds().toString()+(inputsBank.isVisible()?"":" hidden")+", Inspector "+inspectorToggle.getBounds().toString());
-  if(!inputsBank.isVisible()||inputsBank.getY()<=inspectorToggle.getY())return uicFail(__LINE__);   // on the second row
-  busesBank.onClick();if(mixerBank!=1)return uicFail(__LINE__);
-  allBank.onClick();if(mixerBank!=2)return uicFail(__LINE__);
-  inputsBank.onClick();if(mixerBank!=0)return uicFail(__LINE__);
-  const int width=stripWidthMode;widthStandard.onClick();if(stripWidthMode!=1)return uicFail(__LINE__);
-  widthExpanded.onClick();if(stripWidthMode!=2)return uicFail(__LINE__);setMixerWidth(width);
-  const bool inspector=inspectorShown;inspectorToggle.onClick();if(inspectorShown==inspector)return uicFail(__LINE__);inspectorToggle.onClick();if(inspectorShown!=inspector)return uicFail(__LINE__);
+  for(auto* b:{&inputsBank,&busesBank,&allBank,&channelAdd,&aiMixButton,&rackButton,&dcaButton,&inspectorToggle,&widthCompact,&widthStandard,&widthExpanded})
+   if(b->isVisible()){pulse::testLogLine("approved Mixer still shows toolbar button "+b->getButtonText());return uicFail(__LINE__);}
+  {auto panel=makeSectionsPanel();auto act=[&](const String& label){for(int k=0;k<panel->actionCountForTest();++k)if(panel->actionLabelForTest(k)==label)return panel->runActionForTest(k);return false;};
+   auto item=[&](const String& label)->Button*{for(int k=0;k<panel->rowCountForTest();++k)if(auto* r=panel->rowForTest(k);r!=nullptr&&r->getButtonText()==label)return r;return nullptr;};
+   if(!act("Buses only")||mixerBank!=1)return uicFail(__LINE__);
+   auto* returns=item("Returns");if(returns==nullptr)return uicFail(__LINE__);mixerBank=0;returns->onClick();if(mixerBank!=2)return uicFail(__LINE__);returns->onClick();if(mixerBank!=0)return uicFail(__LINE__);
+   if(!act("Standard strips")||stripWidthMode!=1)return uicFail(__LINE__);
+   if(!act("Expanded strips")||stripWidthMode!=2)return uicFail(__LINE__);
+   if(!act("Compact strips")||stripWidthMode!=0)return uicFail(__LINE__);
+   auto* insp=item("Inspector");if(insp==nullptr)return uicFail(__LINE__);
+   const bool inspector=inspectorShown;insp->onClick();if(inspectorShown==inspector)return uicFail(__LINE__);insp->onClick();if(inspectorShown!=inspector)return uicFail(__LINE__);}
+  const int width=1;setMixerWidth(width,false);
   // 4: 28, 48 and 64 channels scroll; the master stays pinned.
   for(int n:{28,48,64}){if(!growMixerForCapture(n))return uicFail(__LINE__);
    for(int mode=0;mode<3;++mode){setMixerWidth(mode,false);setSize(1366,697);selectSidebarForCapture(1);selectWorkspaceForCapture(2);mixerBank=0;resized();
@@ -69,4 +76,4 @@
   if(mainMaster.showsLoudnessTextForTest())return uicFail(__LINE__);
   mainMaster.setExpanded(true);resized();if(!mainMaster.showsLoudnessTextForTest())return uicFail(__LINE__);mainMaster.setExpanded(false);resized();
   if(sidebarAtStart!=1)return uicFail(__LINE__);   // Main(false) has no saved preference: the default applies
-  setMixerWidth(width);return true;}
+  setMixerWidth(width,false);persistSections=true;return true;}

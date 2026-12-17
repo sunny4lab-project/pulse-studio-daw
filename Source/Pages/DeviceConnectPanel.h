@@ -316,7 +316,7 @@ public:
     report.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
     report.setColour(juce::TextEditor::textColourId, PulseTheme::muted);
     addAndMakeVisible(report);
-    connect.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2f4227));
+    connect.setColour(juce::TextButton::buttonColourId, pulse::look::c(0xff2f4227));
     connect.setColour(juce::TextButton::textColourOffId, PulseTheme::accent);
     for (auto *b : {&refresh, &connect, &advanced, &back, &channels})
       addAndMakeVisible(*b);
@@ -495,23 +495,23 @@ public:
     if (display.isEmpty())
       return;
     if (PulseTheme::lowGraphics) {
-      g.setColour(juce::Colour(0xff0b0f0c));
+      g.setColour(pulse::look::c(0xff0b0f0c));
       g.fillRoundedRectangle(display.toFloat(), 5.f);
       g.setColour(PulseTheme::border);
       g.drawRoundedRectangle(display.toFloat().reduced(.5f), 5.f, 1.f);
     } else
-      pulse::chrome::well(g, display, juce::Colour(0xff0d120e), 5.f);
+      pulse::chrome::well(g, display, pulse::look::c(0xff0d120e), 5.f);
     auto r = display.reduced(12, 8);
     auto top = r.removeFromTop(r.getHeight() / 2);
     g.setFont(displayFont(13.f));
-    const auto stateColour = statusOnline ? PulseTheme::accent : statusState == "ERROR" ? juce::Colour(0xffff7a7a) : juce::Colour(0xffe0a04f);
+    const auto stateColour = statusOnline ? PulseTheme::accent : statusState == "ERROR" ? pulse::look::c(0xffff7a7a) : pulse::look::c(0xffe0a04f);
     const int stateWidth = 80;
     g.setColour(stateColour);
     g.drawText(statusState, top.removeFromRight(stateWidth), juce::Justification::centredRight, false);
-    g.setColour(juce::Colour(0xffb6e08a));
+    g.setColour(pulse::look::c(0xffb6e08a));
     g.drawFittedText(statusDevice, top, juce::Justification::centredLeft, 1, 0.8f);
     g.setFont(displayFont(12.f));
-    g.setColour(juce::Colour(0xff6f8f57));
+    g.setColour(pulse::look::c(0xff6f8f57));
     g.drawFittedText(statusFormat, r, juce::Justification::centredLeft, 1, 0.8f);
   }
   void resized() override {

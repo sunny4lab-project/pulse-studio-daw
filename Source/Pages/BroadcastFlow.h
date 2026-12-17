@@ -37,11 +37,11 @@ public:
  void update(){pulse::DisplaySignature sig;for(const auto& st:stages())sig.text(st.title+st.line1+st.line2).flag(st.signal).flag(st.warn);gate.repaintIfChanged(*this,sig);}
  void paint(juce::Graphics& g)override{
   const auto st=stages();auto r=getLocalBounds().reduced(2);const int arrow=14,w=(r.getWidth()-arrow*4)/5;
-  for(int k=0;k<5;++k){auto box=r.removeFromLeft(w);g.setColour(PulseTheme::railCard);g.fillRoundedRectangle(box.toFloat(),4);g.setColour(st[k].warn?juce::Colour(0xfff59e0b):PulseTheme::border);g.drawRoundedRectangle(box.toFloat().reduced(.5f),4,1);
-   auto t=box.reduced(6,4);auto head=t.removeFromTop(16);g.setColour(st[k].signal?PulseTheme::accent:juce::Colour(0xff3a434c));g.fillEllipse(head.removeFromLeft(10).withSizeKeepingCentre(8,8).toFloat());head.removeFromLeft(4);
+  for(int k=0;k<5;++k){auto box=r.removeFromLeft(w);g.setColour(PulseTheme::railCard);g.fillRoundedRectangle(box.toFloat(),4);g.setColour(st[k].warn?pulse::look::c(0xfff59e0b):PulseTheme::border);g.drawRoundedRectangle(box.toFloat().reduced(.5f),4,1);
+   auto t=box.reduced(6,4);auto head=t.removeFromTop(16);g.setColour(st[k].signal?PulseTheme::accent:pulse::look::c(0xff3a434c));g.fillEllipse(head.removeFromLeft(10).withSizeKeepingCentre(8,8).toFloat());head.removeFromLeft(4);
    g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(10,true));g.drawText(st[k].title.toUpperCase(),head,juce::Justification::centredLeft,true);
    g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11));g.drawFittedText(st[k].line1,t.removeFromTop(30),juce::Justification::topLeft,2,.9f);
-   g.setColour(st[k].warn?juce::Colour(0xfff59e0b):PulseTheme::muted);g.setFont(PulseTheme::font(10));g.drawFittedText(st[k].line2,t,juce::Justification::topLeft,3,.9f);
+   g.setColour(st[k].warn?pulse::look::c(0xfff59e0b):PulseTheme::muted);g.setFont(PulseTheme::font(10));g.drawFittedText(st[k].line2,t,juce::Justification::topLeft,3,.9f);
    if(k<4){auto a=r.removeFromLeft(arrow);g.setColour(PulseTheme::muted);juce::Path p;p.addTriangle((float)a.getX()+3,(float)a.getCentreY()-5,(float)a.getX()+3,(float)a.getCentreY()+5,(float)a.getRight()-2,(float)a.getCentreY());g.fillPath(p);}}
  }
 private:
@@ -134,11 +134,11 @@ public:
     +(r.compensated?", rack "+juce::String(r.ms(r.master),2)+" ms, alignment "+juce::String(r.channelAlign+r.busAlign)+" smp ("+juce::String(r.ms(r.channelAlign+r.busAlign),2)+" ms)":", rack 0 ms (low latency)")
     +", A/V delay "+juce::String(r.ms(r.avDelay),1)+" ms"+(r.avAuto?" (auto, offset "+juce::String(r.ms(r.residual),2)+" ms)":juce::String());
    if(!r.notes.isEmpty())t<<"\n"<<(r.notes.size()>1?juce::String(r.notes.size())+" latency notes. First: ":juce::String())<<r.notes[0];
-   processingText.setText(t,juce::dontSendNotification);processingText.setColour(juce::Label::textColourId,r.fault||r.avClamped?juce::Colour(0xfff59e0b):PulseTheme::muted);}
+   processingText.setText(t,juce::dontSendNotification);processingText.setColour(juce::Label::textColourId,r.fault||r.avClamped?pulse::look::c(0xfff59e0b):PulseTheme::muted);}
   const int faults=diag.count(BroadcastDiagnostics::fault),warns=diag.count(BroadcastDiagnostics::warning);
   juce::String s;for(int i=0;i<Engine::destinationCount;++i){const auto& x=e.destinations[(size_t)i];s<<x.name<<(x.active.load()?(x.mute.load()?" muted":" on"):" off")<<"   ";}
   s<<"|   Monitor "<<(e.monitorPair.load()<0&&e.headphonePair.load()<0?"off":e.monitorAvailable.load()||e.headphoneAvailable.load()?"on":"unavailable")<<"   |   "<<(faults?juce::String(faults)+" fault"+(faults>1?"s":"")+"  ":juce::String())<<(warns?juce::String(warns)+" check"+(warns>1?"s":""):faults?juce::String():juce::String("no problems"));
-  summary.setText(s,juce::dontSendNotification);summary.setColour(juce::Label::textColourId,faults?juce::Colour(0xfffb7185):warns?juce::Colour(0xfff59e0b):PulseTheme::muted);
+  summary.setText(s,juce::dontSendNotification);summary.setColour(juce::Label::textColourId,faults?pulse::look::c(0xfffb7185):warns?pulse::look::c(0xfff59e0b):PulseTheme::muted);
   tabs[diagnostics]->setButtonText(faults+warns?"Diagnostics ("+juce::String(faults+warns)+")":"Diagnostics");
  }
  void paint(juce::Graphics& g)override{g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat(),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5,1);}

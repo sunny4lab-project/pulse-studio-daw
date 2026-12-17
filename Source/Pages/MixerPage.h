@@ -7,13 +7,15 @@ public:
  void attach(juce::Component& c){addAndMakeVisible(c);}
  // Empty state: area (in this component) where input strips would be, or empty when there are strips.
  void setEmptyHint(juce::Rectangle<int> area){if(area!=emptyHint){emptyHint=area;repaint();}}
+ bool approved=false;   // approved UI: strips sit directly on the window background (design/approved-ui/main-mixer.png)
  void paint(juce::Graphics& g) override {
+  if(approved){paintEmptyHint(g);return;}
   auto r=getLocalBounds().toFloat().reduced(0.5f);if(r.isEmpty())return;
   // 3D console: the mixer is a recessed bay the raised strips sit in (cached nine-slice).
-  if(!PulseTheme::lowGraphics){pulse::chrome::well(g,getLocalBounds(),juce::Colour(0xff15181c),6.f);paintEmptyHint(g);return;}
+  if(!PulseTheme::lowGraphics){pulse::chrome::well(g,getLocalBounds(),pulse::look::c(0xff15181c),6.f);paintEmptyHint(g);return;}
   if(PulseTheme::lowGraphics)g.setColour(PulseTheme::panel);
-  else g.setGradientFill(juce::ColourGradient(juce::Colour(0xff24272c),r.getCentreX(),r.getY(),
-                                           juce::Colour(0xff1b2025),r.getCentreX(),r.getBottom(),false));
+  else g.setGradientFill(juce::ColourGradient(pulse::look::c(0xff24272c),r.getCentreX(),r.getY(),
+                                           pulse::look::c(0xff1b2025),r.getCentreX(),r.getBottom(),false));
   g.fillRoundedRectangle(r,5.f);
   g.setColour(PulseTheme::border);g.drawRoundedRectangle(r,5.f,1.f);
   if(!PulseTheme::lowGraphics&&r.getWidth()>12.f){

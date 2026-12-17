@@ -5,14 +5,14 @@ namespace pulseui {
 inline void card(juce::Graphics& g,juce::Rectangle<int> b,const juce::String& title){
  if(b.isEmpty())return;
  if(!PulseTheme::lowGraphics){// 3D console: cached raised card with a bevelled title band
-  pulse::chrome::card(g,b,PulseTheme::panel,juce::Colour(0xff0f1113));
+  pulse::chrome::card(g,b,PulseTheme::panel,pulse::look::c(0xff0f1113));
   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));
   g.drawFittedText(title,b.reduced(8,0).removeFromTop(29),juce::Justification::centredLeft,1);return;}
  g.setColour(PulseTheme::panel);g.fillRoundedRectangle(b.toFloat(),5);
  if(!PulseTheme::lowGraphics&&b.getHeight()>35){
   auto header=b.toFloat().reduced(1.f);header.setHeight(28.f);
-  g.setGradientFill(juce::ColourGradient(juce::Colour(0xff243345),header.getCentreX(),header.getY(),
-                                       juce::Colour(0xff111c28),header.getCentreX(),header.getBottom(),false));
+  g.setGradientFill(juce::ColourGradient(pulse::look::c(0xff243345),header.getCentreX(),header.getY(),
+                                       pulse::look::c(0xff111c28),header.getCentreX(),header.getBottom(),false));
   g.fillRoundedRectangle(header,4.f);
   g.setColour(juce::Colours::white.withAlpha(0.11f));
   g.drawHorizontalLine((int)(header.getY()+1),header.getX()+6,header.getRight()-6);

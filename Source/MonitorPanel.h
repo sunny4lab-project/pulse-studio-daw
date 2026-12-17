@@ -8,7 +8,7 @@ class MonitorPanel : public Component {
  static String dbText(float p){return String(Decibels::gainToDecibels(p,-100.f),1);}
  static void horizontalMeter(Graphics& g,Rectangle<int> bar,float p){
   if(bar.isEmpty())return;float v=jlimit(0.f,1.f,(Decibels::gainToDecibels(p,-60.f)+60.f)/60.f);
-  g.setColour(Colour(0xff243445));g.fillRoundedRectangle(bar.toFloat(),2);
+  g.setColour(pulse::look::c(0xff243445));g.fillRoundedRectangle(bar.toFloat(),2);
   if(v>0){g.setColour(p>=.99f?Colours::orange:PulseTheme::cyan);g.fillRoundedRectangle(bar.withWidth((int)(bar.getWidth()*v)).toFloat(),2);}
  }
 public:
@@ -36,9 +36,9 @@ public:
   if(compact){
    r.removeFromTop(30);line("OUT",10,PulseTheme::muted,16,true);
    int meterHeight=std::min(146,std::max(0,r.getHeight()-112));auto meter=r.removeFromTop(meterHeight).withSizeKeepingCentre(10,meterHeight); 
-   if(!meter.isEmpty()){g.setColour(Colour(0xff243445));g.fillRoundedRectangle(meter.toFloat(),3);float v=jlimit(0.f,1.f,(Decibels::gainToDecibels(peak,-60.f)+60.f)/60.f);g.setColour(peak>=.99f?Colours::orange:PulseTheme::cyan);if(v>0)g.fillRoundedRectangle(meter.removeFromBottom((int)(meter.getHeight()*v)).toFloat(),3);}
+   if(!meter.isEmpty()){g.setColour(pulse::look::c(0xff243445));g.fillRoundedRectangle(meter.toFloat(),3);float v=jlimit(0.f,1.f,(Decibels::gainToDecibels(peak,-60.f)+60.f)/60.f);g.setColour(peak>=.99f?Colours::orange:PulseTheme::cyan);if(v>0)g.fillRoundedRectangle(meter.removeFromBottom((int)(meter.getHeight()*v)).toFloat(),3);}
    line(peak>0?dbText(peak):String("-inf"),11,PulseTheme::text,17,true);line("dBFS",9,PulseTheme::muted,13);
-   r.removeFromTop(5);line(mixMode==1?"MAN":mixMode==2?"AST":mixMode==4?"HYB":"AUTO",10,PulseTheme::cyan,19,true);line(e.onAir()?"ON AIR":e.enabled.load()?"ENGINE":"OFFLINE",10,e.onAir()?Colour(0xffffb547):e.enabled.load()?Colour(0xff53d69a):PulseTheme::muted,18,true);if(e.routingLock.load())line("RTE LOCK",9,PulseTheme::cyan,16,true);return;
+   r.removeFromTop(5);line(mixMode==1?"MAN":mixMode==2?"AST":mixMode==4?"HYB":"AUTO",10,PulseTheme::cyan,19,true);line(e.onAir()?"ON AIR":e.enabled.load()?"ENGINE":"OFFLINE",10,e.onAir()?pulse::look::c(0xffffb547):e.enabled.load()?pulse::look::c(0xff53d69a):PulseTheme::muted,18,true);if(e.routingLock.load())line("RTE LOCK",9,PulseTheme::cyan,16,true);return;
   }
   line("MONITOR",12,PulseTheme::text,24,true);if(e.routingLock.load())line("ROUTING LOCKED",10,PulseTheme::cyan,17,true);r.removeFromTop(5);
   line("OUTPUT",10,PulseTheme::muted,16,true);

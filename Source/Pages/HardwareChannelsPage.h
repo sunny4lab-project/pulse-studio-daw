@@ -39,7 +39,7 @@ class HardwareChannelsPage : public juce::Component, private juce::ListBoxModel 
       PulseTheme::style(name, 12, false);
       PulseTheme::style(driver, 10.5f, false, PulseTheme::muted);
       alias.setTextToShowWhenEmpty("Name (optional)", PulseTheme::muted);
-      alias.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff15181c));
+      alias.setColour(juce::TextEditor::backgroundColourId, pulse::look::c(0xff15181c));
       alias.setColour(juce::TextEditor::outlineColourId, PulseTheme::border.withAlpha(.6f));
       alias.setInputRestrictions(pulse::io::Aliases::maxAliasLength);
       alias.onReturnKey = [this] { commit(); alias.giveAwayKeyboardFocus(); };
@@ -63,12 +63,12 @@ class HardwareChannelsPage : public juce::Component, private juce::ListBoxModel 
       alias.setEnabled(true);
     }
     void paint(juce::Graphics &g) override {
-      g.setColour(row.pair ? juce::Colour(0xff1d2226) : juce::Colour(0xff181b1f));
+      g.setColour(row.pair ? pulse::look::c(0xff1d2226) : pulse::look::c(0xff181b1f));
       g.fillRect(getLocalBounds());
       g.setColour(PulseTheme::border.withAlpha(.35f));
       g.drawHorizontalLine(getHeight() - 1, 0.f, (float)getWidth());
       pulse::strip::paintChip(g, juce::Rectangle<float>(34.f, (float)getHeight() / 2.f - 6.f, 30.f, 12.f), row.pair ? "ST" : "MONO",
-                              row.pair ? juce::Colour(0xffc4f58a) : juce::Colour(0xff8a96a2));
+                              row.pair ? pulse::look::c(0xffc4f58a) : pulse::look::c(0xff8a96a2));
     }
     void resized() override {
       auto r = getLocalBounds().reduced(6, 2);
@@ -234,7 +234,7 @@ public:
       broadcastLabel.setText("Broadcast Master", juce::dontSendNotification);
       for (auto *l : {&mainLabel, &broadcastLabel})
         PulseTheme::style(*l, 12, true);
-      PulseTheme::style(mainNote, 11, false, juce::Colour(0xfff59e0b));
+      PulseTheme::style(mainNote, 11, false, pulse::look::c(0xfff59e0b));
       mainOut.setTitle("Main Master output");
       broadcastOut.setTitle("Broadcast Master output");
       mainOut.setTooltip("Main Master output pair, mono output or No output. Main is processed either way.");
