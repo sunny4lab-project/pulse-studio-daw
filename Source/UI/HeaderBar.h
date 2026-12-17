@@ -76,6 +76,8 @@ class HeaderBar : public juce::Component, public juce::TooltipClient {
  void applyTempo(){int n=juce::jlimit(40,240,tempo.getText().getIntValue());tempo.setText(juce::String(n),false);if(onTempo)onTempo(n);}
  int shownBpm=-1;
 public:
+ // Loop playback from another control (Live Performance repeat button): the same path as the header loop button.
+ void setLoopFromApp(bool on){setLoop(on);}
  std::function<void()> onSidebarToggle,onMonitorToggle,onFilesToggle,onSave,onLoad,onMasterFX,onReset,onBypassToggle,onExportRc2,onConvertRc2,onSettings;
  std::function<void(juce::Component&)> onSections;   // Main shows the workspace's Sections panel under this button
  std::function<bool()> isMasterBypassed;

@@ -112,4 +112,36 @@
     if(approvedRouting.rowTextForTest(0,1)!=(s0.isStereo()?"Stereo":"Mono")||approvedRouting.rowTextForTest(0,3).isEmpty())return auiFail(__LINE__);}
    if(approvedRouting.mainOutputForTest().getNumItems()<1||approvedRouting.broadcastOutputForTest().getNumItems()<1)return auiFail(__LINE__);
    closeSettings();}
+  // ---- 8. Live Performance (design/approved-ui/live-performance.png) ----
+  {selectWorkspaceForCapture(1);resized();
+   if(!setlist.isApproved()||!setlist.isVisible()||!setlist.approvedControlsVisibleForTest()||!liveBank||!liveBank->isVisible()||!liveAnalysis.isVisible())return auiFail(__LINE__);
+   if(setlist.getBounds().intersects(liveBank->getBounds())||liveBank->getBounds().intersects(liveAnalysis.getBounds())||liveBank->getBottom()>getHeight())return auiFail(__LINE__);
+   const auto before=engineFingerprintForTest();const float dg=e.dcaGain[0].load();
+   // DCA buttons and the Sections DCA items are display only; the bank reflows.
+   const int dcas=liveBank->visibleDcaCountForTest();setlist.dcaPickForTest(0).onClick();resized();
+   if(liveBank->visibleDcaCountForTest()!=dcas-1||((liveDcaMask&1)!=0)||engineFingerprintForTest()!=before||e.dcaGain[0].load()!=dg)return auiFail(__LINE__);
+   if(!sectionsPreferenceFile().loadFileAsString().contains("live="))return auiFail(__LINE__);
+   setlist.dcaPickForTest(0).onClick();resized();if(liveBank->visibleDcaCountForTest()!=dcas)return auiFail(__LINE__);
+   {auto panel=makeSectionsPanel();int bank=-1;for(int i=0;i<panel->rowCountForTest();++i)if(panel->rowForTest(i)->getButtonText()=="Mixer bank")bank=i;if(bank<0)return auiFail(__LINE__);
+    panel->rowForTest(bank)->onClick();resized();if(liveBankShown||liveBank->isVisible()||engineFingerprintForTest()!=before)return auiFail(__LINE__);
+    panel->rowForTest(bank)->onClick();resized();if(!liveBankShown||!liveBank->isVisible())return auiFail(__LINE__);}
+   // DCA strip: fader and mute drive Engine::dcaGain / dcaMute (the Stage DCA controls' engine state).
+   liveBank->dcaFaderForTest(0).setValue(-10.0,sendNotificationSync);if(std::abs(e.dcaGain[0].load()-Decibels::decibelsToGain(-10.f,-60.f))>1e-4f)return auiFail(__LINE__);
+   liveBank->dcaMuteForTest(0).setToggleState(true,dontSendNotification);liveBank->dcaMuteForTest(0).onClick();if(!e.dcaMute[0].load())return auiFail(__LINE__);
+   liveBank->dcaMuteForTest(0).setToggleState(false,dontSendNotification);liveBank->dcaMuteForTest(0).onClick();e.dcaGain[0]=dg;if(e.dcaMute[0].load())return auiFail(__LINE__);
+   // Bus strip: the same bus fader / solo as the mixer; Master: the main master fader.
+   const int b0=e.ch[0].bus.load();liveBank->rebuildForTest();auto* bf=liveBank->busFaderForTest(b0);if(bf==nullptr||liveBank->visibleBusCountForTest()<1)return auiFail(__LINE__);
+   const double bv=busSliders[(size_t)b0].getValue();bf->setValue(-6.0,sendNotificationSync);if(std::abs(busSliders[(size_t)b0].getValue()+6.0)>.05)return auiFail(__LINE__);busSliders[(size_t)b0].setValue(bv,sendNotificationSync);
+   auto* bs=liveBank->busSoloForTest(b0);bs->setToggleState(true,dontSendNotification);bs->onClick();if(!e.busSolo[(size_t)b0].load())return auiFail(__LINE__);bs->setToggleState(false,dontSendNotification);bs->onClick();if(e.busSolo[(size_t)b0].load())return auiFail(__LINE__);
+   const double mv=master.getValue();liveBank->masterFaderForTest().setValue(-3.0,sendNotificationSync);if(std::abs(master.getValue()+3.0)>.05)return auiFail(__LINE__);master.setValue(mv,sendNotificationSync);
+   // Repeat follows the header loop; Play with no song does nothing.
+   const bool rp=repeatPlayback;setlist.loopForTest();if(repeatPlayback==rp)return auiFail(__LINE__);setlist.loopForTest();if(repeatPlayback!=rp)return auiFail(__LINE__);
+   // Cues: the chips choose the section that Play / Start cue starts (sample setlist, no audio loaded).
+   setlist.useSampleForCapture(File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-live-sample"),{"One","Two"},{200.0,180.0},0,0);resized();
+   if(setlist.chipCountForTest()<4||setlist.nowPlayingTitleForTest()!="One")return auiFail(__LINE__);setlist.chooseChipForTest(3);if(setlist.selectedCueForTest()!=3)return auiFail(__LINE__);
+   setlist.restoreAfterCapture();if(setlist.loadedForTest()!=-1)return auiFail(__LINE__);
+   setlist.playPauseForTest();if(e.transport.isPlaying())return auiFail(__LINE__);
+   if(engineFingerprintForTest()!=before)return auiFail(__LINE__);
+   // Existing stage controls stay reachable from Sections.
+   {auto panel=makeSectionsPanel();int found=0;for(int k=0;k<panel->actionCountForTest();++k){const auto l=panel->actionLabelForTest(k);found+=l.startsWith("Setlist Manager")||l=="Scenes & recall"||l=="Full mixer"||l=="Routing"||l=="Open arrangement";}if(found!=5)return auiFail(__LINE__);}}
   prefs.deleteFile();sectionsFileOverride=File();return true;}

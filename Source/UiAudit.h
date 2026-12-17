@@ -223,6 +223,19 @@
    {"Plate Verb","Test Tone Co","Fx|Reverb",false,false},{"Echo Line","Test Tone Co","Fx|Delay",false,false},{"Poly Synth","Test Tone Co","Instrument|Synth",true,false},{"Modulator","Test Tone Co","Fx|Modulation",false,false}};
   int k=0;for(auto& x:s){PluginDescription d;d.name=x.n;d.descriptiveName=x.n;d.manufacturerName=x.v;d.category=x.c;d.isInstrument=x.inst;d.pluginFormatName="VST3";d.fileOrIdentifier="C:/Sample/"+String(x.n)+".vst3";d.uniqueId=d.deprecatedUid=1000+k++;d.numInputChannels=x.inst?0:2;d.numOutputChannels=2;d.version="1.0";t.add(d);if(x.f)fav.add(d.createIdentifierString());}
   lib->useLibraryForCapture(dir,t,fav);}
+ // Live Performance sample: channels grouped onto six named buses and four DCAs, a four-song sample setlist (names
+ // and durations only), illustrative bus levels. Bus assignments, names and the setlist are restored afterwards.
+ std::vector<int> liveBusBackup,liveDcaBackup;std::array<String,B> liveNameBackup;std::array<double,B> liveFaderBackup{};std::array<float,Engine::dcaCount> liveDcaGainBackup{};
+ void prepareLiveSample(const File& folder){const int bus[]={0,0,0,1,2,2,3,3,3,4,5,5},dca[]={0,0,0,1,2,3,-1,-1,-1,-1,-1,-1};const char* names[]={"Drums","Bass","Keys","Vocals","Speech","Music"};
+  liveBusBackup.clear();liveDcaBackup.clear();for(int c=0;c<e.channelCount();++c){liveBusBackup.push_back(e.ch[c].bus.load());liveDcaBackup.push_back(e.ch[c].dca.load());}for(int b=0;b<B;++b)liveNameBackup[(size_t)b]=customNames[b];
+  for(int c=0;c<std::min(12,e.channelCount());++c){e.ch[c].bus=bus[c];e.ch[c].dca=dca[c];}for(int b=0;b<6;++b)customNames[b]=names[b];
+  const float lv[]={.5f,.62f,.46f,.58f,.52f,.44f};for(int b=0;b<6;++b){e.busLeft[(size_t)b]=lv[b]*.22f;e.busRight[(size_t)b]=lv[b]*.2f;}
+  const double fdb[]={-6.0,-5.2,-7.3,-4.0,-8.8,-9.4};const float ddb[]={-5.8f,-6.5f,-12.f,-6.1f};for(int b=0;b<B;++b)liveFaderBackup[(size_t)b]=busSliders[(size_t)b].getValue();for(int d=0;d<Engine::dcaCount;++d)liveDcaGainBackup[(size_t)d]=e.dcaGain[(size_t)d].load();
+  for(int b=0;b<6;++b)busSliders[(size_t)b].setValue(fdb[b],sendNotificationSync);for(int d=0;d<4;++d)e.dcaGain[(size_t)d]=Decibels::decibelsToGain(ddb[d],-60.f);
+  setlist.useSampleForCapture(folder.getChildFile("sample-setlist"),{"Opening Song","Second Song","Third Song","Closing Song"},{252.0,238.0,301.0,214.0},1,2);
+  ensureLiveBank();liveBank->rebuildForTest();liveBank->syncNow();liveBank->refreshNames();}
+ void restoreLiveSample(){for(int c=0;c<(int)liveBusBackup.size()&&c<e.channelCount();++c){e.ch[c].bus=liveBusBackup[(size_t)c];e.ch[c].dca=liveDcaBackup[(size_t)c];}for(int b=0;b<B;++b)customNames[b]=liveNameBackup[(size_t)b];
+  for(int b=0;b<B;++b){e.busLeft[(size_t)b]=0.f;e.busRight[(size_t)b]=0.f;busSliders[(size_t)b].setValue(liveFaderBackup[(size_t)b],sendNotificationSync);}for(int d=0;d<Engine::dcaCount;++d)e.dcaGain[(size_t)d]=liveDcaGainBackup[(size_t)d];setlist.restoreAfterCapture();if(liveBank){liveBank->rebuildForTest();liveBank->syncNow();}}
  bool captureApproved(const File& folder){
   folder.createDirectory();PNGImageFormat png;bool ok=prepareApprovedSample();
   // The Sections menu is drawn onto the snapshot where the CallOutBox would open it (under the Sections button,
@@ -238,12 +251,14 @@
    if(ws==6){const char* bn[]={"Kick","Snare","Bass","Keys","Guitar","Lead","Alto","Tenor","Pastor","Music","Vocals","FX"};for(int i=0;i<12;++i)strips[i]->name.setText(bn[i],dontSendNotification);topologyChanged();}
    if(ws==7){ok=prepareApprovedArrangementSample(folder)&&ok;}
    if(ws==13)useSamplePluginLibrary(folder.getChildFile("sample-plugins"));
+   if(ws==1)prepareLiveSample(folder);
    selectWorkspaceForCapture(ws);resized();timerCallback();
    if(ws==13){rackPanel.selectChannel(5);resized();}
    if(ws==7){timelineArrangement.loadWaveformsForCapture(8000);resized();}
    if(ws==6)broadcastPage.approvedSampleForCapture({-6.f,-5.2f,-8.1f,-4.f,-7.3f,-8.8f,-6.1f,-9.4f,-9.6f,-5.8f,-6.5f,-12.f},{.62f,.55f,.5f,.72f,.52f,.6f,.66f,.48f,.56f,.6f,.55f,.5f},{1,6},{-6.9f,-7.8f});
    resized();save(name,false);
-   if(ws==2||ws==6||ws==13)save(String(name)+"-sections",true);
+   if(ws==2||ws==6||ws==13||ws==1)save(String(name)+"-sections",true);
+   if(ws==1)restoreLiveSample();
    if(ws==13)if(auto* lib=rackPanel.libraryForTest())lib->restoreUserLibrary();}
   // Inspector (design/approved-ui/inspector.png): Lead selected, its EQ bands set as in the image. Inserts show the
   // channel's real rack (no plug-ins are loaded in the capture, so none are listed).
