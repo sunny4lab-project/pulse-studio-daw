@@ -83,7 +83,7 @@ public:
   // Channel-strip faders: dB scale between the track and the meter. Labels need ~18 px; narrow strips get ticks only.
   if(slider.getProperties().getWithDefault("pulseCompactFader",false)&&h>=60){
    const float right=(float)(x+w),lx=cx+12.f;const bool labels=right-lx>=13.f;float last=-1000.f;
-   g.setFont(Font(Font::getDefaultMonospacedFontName(),8.5f,Font::plain));
+   g.setFont(PulseTheme::font(8.5f));   // 4A.1: the monospaced face drew a slashed 0, so 0 / 20 / 30 / 40 read as 9 / 28 / 38 / 48
    for(float db:{6.f,0.f,-6.f,-12.f,-20.f,-30.f,-40.f,-60.f}){
     if(db<slider.getMinimum()-.01||db>slider.getMaximum()+.01)continue;
     const float yy=(float)slider.getPositionOfValue(db);if(std::abs(yy-last)<10.f)continue;last=yy;

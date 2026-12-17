@@ -1,0 +1,174 @@
+// Phase 4A.1 UI audit (docs/PHASE4A1_UI_AUDIT.md). Included inside class Main (Main.cpp).
+//
+// --audit-ui <folder> [sizes] [scales]: for every screen size (default 864x648, 1280x720, 1366x768, 1920x1080,
+// 2560x1440) and Windows display scale (default 100, 125, 150 %), lays the window out the way a maximized window
+// is laid out on that screen at that scale (logical size = (screen - 40 px taskbar - 31 px title bar) / scale),
+// renders every workspace at the physical pixel size, and checks the live component tree:
+//  - collapsed: a visible control narrower or lower than 4 px;
+//  - clipped: a visible control cut by an ancestor that does not scroll (more than 2 % hidden);
+//  - outside: a control inside a scrolling view but outside the scrolled content (unreachable);
+//  - overlap: two visible controls or text labels overlapping by more than 2 px each way;
+//  - truncated: label or button text that JUCE has to end with "..." (wider than the space at 70 % squeeze);
+//  - squeezed: text compressed horizontally to fit (informational).
+// Text the pages paint themselves (meters, scales, cards) is not a component and is checked on the screenshots.
+// The report (ui-audit.md, ui-audit.csv) lists every finding with the workspace, size, scale and component path.
+ struct UiFinding{String size,scale,page,kind,path,detail;};
+ static bool uiaInteractive(Component* c){
+  return dynamic_cast<Button*>(c)||dynamic_cast<Slider*>(c)||dynamic_cast<ComboBox*>(c)||dynamic_cast<TextEditor*>(c)||dynamic_cast<ListBox*>(c);}
+ static String uiaText(Component* c){
+  if(auto* b=dynamic_cast<Button*>(c))return b->getButtonText();
+  if(auto* l=dynamic_cast<Label*>(c))return l->getText();
+  if(auto* x=dynamic_cast<ComboBox*>(c))return x->getText();
+  return {};}
+ static String uiaName(Component* c){
+  String type=typeid(*c).name();type=type.fromLastOccurrenceOf("::",false,false).fromLastOccurrenceOf(" ",false,false);
+  String s=type;const auto id=c->getComponentID(),name=c->getName(),text=uiaText(c);
+  if(name.isNotEmpty())s<<" '"<<name.substring(0,40)<<"'";else if(id.isNotEmpty())s<<" #"<<id;
+  if(text.isNotEmpty())s<<" \""<<text.replaceCharacters("\n\r","  ").substring(0,40)<<"\"";
+  if(auto* b=dynamic_cast<Button*>(c);b&&text.isEmpty()&&b->getTooltip().isNotEmpty())s<<" ("<<b->getTooltip().substring(0,40)<<")";
+  return s;}
+ static String uiaPath(Component* c,Component* root){
+  StringArray parts;for(auto* p=c;p&&p!=root;p=p->getParentComponent()){String t=typeid(*p).name();t=t.fromLastOccurrenceOf("::",false,false).fromLastOccurrenceOf(" ",false,false);if(p!=c)parts.insert(0,t);}
+  parts.add(uiaName(c));return parts.joinIntoString(" > ");}
+ static float uiaWidth(const Font& f,const String& t){GlyphArrangement g;g.addLineOfText(f,t,0,0);return g.getBoundingBox(0,-1,true).getWidth();}
+ // How JUCE would draw this text: needed width against the space it has. 0 fits, 1 squeezed, 2 truncated.
+ static int uiaTextFit(Component* c,String& detail){
+  if(auto* l=dynamic_cast<Label*>(c)){
+   if(l->isBeingEdited()||l->getText().isEmpty())return 0;
+   const auto f=l->getLookAndFeel().getLabelFont(*l);const auto area=l->getBorderSize().subtractedFrom(l->getLocalBounds());
+   if(area.getWidth()<=0)return 0;
+   const int lines=std::max(1,(int)((float)area.getHeight()/std::max(1.f,f.getHeight())));
+   const float need=uiaWidth(f,l->getText().replaceCharacters("\n"," "));float scale=l->getMinimumHorizontalScale();if(scale<=0)scale=Font::getDefaultMinimumHorizontalScaleFactor();
+   const float room=(float)area.getWidth()*(float)lines;
+   detail="needs "+String(need,0)+" px, has "+String(area.getWidth())+" px x "+String(lines)+" line"+(lines>1?"s":"");
+   if(lines==1&&l->getText().containsChar('\n'))return 0;
+   if(need*scale>room+1.f)return 2;if(need>room+1.f)return 1;return 0;}
+  if(auto* b=dynamic_cast<TextButton*>(c)){
+   if(dynamic_cast<ConsoleLook*>(&b->getLookAndFeel())==nullptr)return 0;   // its own look draws the text (navigation rail): see the screenshots
+   const auto text=b->getButtonText();if(text.isEmpty()||text.containsChar('\n'))return 0;
+   const int w=b->getWidth(),h=b->getHeight();
+   if(b->getProperties().contains("insertState")){const auto f=Font(jlimit(9.f,11.f,h*.55f));const float need=uiaWidth(f,(int)b->getProperties()["insertState"]==0?String("+ Insert"):text),room=(float)w-12.f;detail="needs "+String(need,0)+" px, has "+String(room,0)+" px";return need*.8f>room+1.f?2:need>room+1.f?1:0;}
+   const auto f=b->getLookAndFeel().getTextButtonFont(*b,h);
+   if(text.length()<=2&&w<30){const float need=uiaWidth(f,text);detail="needs "+String(need,0)+" px, has "+String(w)+" px";return need>(float)w+1.f?2:0;}
+   const float yIndent=jmin(4.f,(float)h*.3f),corner=(float)jmin(h,w)*.45f;const float fh=(float)roundToInt(f.getHeight()*.6f);
+   const float left=jmin(fh,2.f+corner/(b->isConnectedOnLeft()?4.f:2.f)),right=jmin(fh,2.f+corner/(b->isConnectedOnRight()?4.f:2.f));
+   const float room=(float)w-left-right;if(room<=0)return 2;
+   const bool twoLines=text.containsChar(' ')&&(float)h-2*yIndent>=2.f*f.getHeight()*.8f;
+   const float need=uiaWidth(f,text);detail="needs "+String(need,0)+" px, has "+String(room,0)+" px"+(twoLines?" x 2 lines":"");
+   if(need*Font::getDefaultMinimumHorizontalScaleFactor()>room*(twoLines?2.f:1.f)+1.f)return 2;if(need>room+1.f)return 1;return 0;}
+  return 0;}
+ static bool uiaScrolls(Component* c){return dynamic_cast<Viewport*>(c)!=nullptr||dynamic_cast<ListBox*>(c)!=nullptr;}
+ struct UiaItem{Component* c;Rectangle<int> r,visible;bool scrolled;};
+ void uiaCollect(Component* c,Component* root,Rectangle<int> clip,bool scrolled,std::vector<UiaItem>& out,std::vector<UiFinding>& f,const UiFinding& at){
+  if(c!=root&&!c->isVisible())return;   // the preview window itself is never put on screen
+  const auto r=root->getLocalArea(c,c->getLocalBounds());const auto visible=r.getIntersection(clip);
+  const bool interactive=uiaInteractive(c);const bool text=dynamic_cast<Label*>(c)&&uiaText(c).isNotEmpty();
+  if((interactive||text)&&visible.isEmpty()&&!scrolled)return;   // wholly out of view of a non-scrolling parent: checked as clipped below
+  if((interactive||text)&&!visible.isEmpty()){   // covered by a later sibling (another page on top): not on screen
+   const auto centre=visible.getCentre();Component* top=root;
+   for(int i=root->getNumChildComponents();--i>=0;){auto* k=root->getChildComponent(i);if(k->isVisible()&&k->getBounds().contains(centre)){if(auto* hit=k->getComponentAt(centre-k->getPosition())){top=hit;break;}}}
+   const bool shown=top==c||(top&&(c->isParentOf(top)||top->isParentOf(c)));
+   if(!shown)return;}
+  if(interactive||text){
+   out.push_back({c,r,visible,scrolled});
+   auto add=[&](const String& kind,const String& detail){auto x=at;x.kind=kind;x.path=uiaPath(c,root);x.detail=detail;f.push_back(x);};
+   if(interactive&&(c->getWidth()<4||c->getHeight()<4))add("collapsed",String(c->getWidth())+" x "+String(c->getHeight())+" px");
+   else if(!scrolled&&(double)visible.getWidth()*visible.getHeight()<.98*(double)r.getWidth()*r.getHeight())add("clipped",String(100-(int)(100.0*visible.getWidth()*visible.getHeight()/std::max(1.0,(double)r.getWidth()*r.getHeight())))+" % hidden");
+   String d;const int fit=uiaTextFit(c,d);if(fit==2)add("truncated",d);else if(fit==1)add("squeezed",d);
+   if(dynamic_cast<ComboBox*>(c)||dynamic_cast<Slider*>(c))return;   // their own children are parts of one control
+  }
+  const bool scrolls=uiaScrolls(c);
+  Rectangle<int> inner=clip.getIntersection(r);
+  if(auto* v=dynamic_cast<Viewport*>(c)){
+   if(auto* content=v->getViewedComponent()){const auto cr=root->getLocalArea(content,content->getLocalBounds());
+    for(auto* child:content->getChildren())if(child->isVisible()&&(uiaInteractive(child))){const auto rr=root->getLocalArea(child,child->getLocalBounds());
+     if(!cr.contains(rr.getCentre())){auto x=at;x.kind="outside";x.path=uiaPath(child,root);x.detail="outside its scrolling content";f.push_back(x);}}}}
+  for(auto* child:c->getChildren()){
+   // PH12-02 page scroll: a short window lays the page out taller and moves it under the fixed bars, so the window
+   // edge is a scroll edge for page content (its overlaps with the bars are reported as "under fixed bar").
+   const bool pageContent=c==root&&pageScrollForTest()>=0&&child!=&headerBar&&child!=&statusBar&&child!=&navigationRail&&child!=&pageScroll;
+   uiaCollect(child,root,pageContent?Rectangle<int>(-100000,-100000,200000,200000):inner,scrolled||scrolls,out,f,at);}}   // inside a scrolling view: only what is in view is compared
+ static bool uiaAncestor(Component* a,Component* b){for(auto* p=b->getParentComponent();p;p=p->getParentComponent())if(p==a)return true;return false;}
+ void uiaCheck(std::vector<UiFinding>& f,const UiFinding& at){
+  std::vector<UiaItem> items;uiaCollect(this,this,getLocalBounds(),false,items,f,at);
+  for(size_t i=0;i<items.size();++i)for(size_t j=i+1;j<items.size();++j){
+   auto& a=items[i];auto& b=items[j];if(a.visible.isEmpty()||b.visible.isEmpty())continue;
+   const auto x=a.visible.getIntersection(b.visible);if(x.getWidth()<=2||x.getHeight()<=2)continue;
+   if(uiaAncestor(a.c,b.c)||uiaAncestor(b.c,a.c))continue;
+   const auto pa=uiaPath(a.c,this),pb=uiaPath(b.c,this);
+   if((dynamic_cast<ListBox*>(a.c)&&pb.contains("EmptyState"))||(dynamic_cast<ListBox*>(b.c)&&pa.contains("EmptyState")))continue;   // an empty list's call to action sits on the list by design
+   auto fixedBar=[this](Component* c){return headerBar.isParentOf(c)||statusBar.isParentOf(c)||navigationRail.isParentOf(c);};
+   const bool underBar=pageScrollForTest()>=0&&(fixedBar(a.c)!=fixedBar(b.c));   // PH12-02: a short window scrolls the page under the fixed bars
+   auto y=at;y.kind=underBar?"under fixed bar (page scrolls)":"overlap";y.path=uiaPath(a.c,this)+"  <>  "+uiaPath(b.c,this);y.detail=String(x.getWidth())+" x "+String(x.getHeight())+" px";f.push_back(y);}}
+ bool auditUi(const File& folder,const StringArray& sizes,const Array<int>& scales){
+  folder.createDirectory();PNGImageFormat png;bool ok=prepareArrangementSampleForCapture();
+  ok=growMixerForCapture(24)&&ok;ok=prepareStripStyleSample()&&ok;   // a populated Main and Broadcast mixer with inserts
+  std::vector<UiFinding> findings;StringArray pages;
+  for(auto& item:sizes){auto wh=StringArray::fromTokens(item,"x","");if(wh.size()!=2)continue;const int sw=wh[0].getIntValue(),sh=wh[1].getIntValue();
+   for(const int pct:scales){const float scale=(float)pct/100.f;
+    const int lw=roundToInt((float)sw/scale),lh=roundToInt(((float)sh-71.f*scale)/scale);
+    setSize(lw,lh);selectSidebarForCapture(lw>=1360?0:1);
+    for(int w=0;w<=WorkspaceManager::count+1;++w){selectWorkspaceForCapture(w);
+     const String name=w<WorkspaceManager::count?String(WorkspaceManager::names[(size_t)w]):w==WorkspaceManager::count?String("Plugin rack"):String("Mastering panel");
+     const UiFinding at{item,String(pct)+"%",name,{},{},{}};
+     const auto before=findings.size();uiaCheck(findings,at);
+     auto shot=[&](const String& suffix){auto img=createComponentSnapshot(getLocalBounds(),true,scale);
+      auto file=folder.getChildFile(item+"@"+String(pct)+"-"+String(w).paddedLeft('0',2)+"-"+File::createLegalFileName(name).replaceCharacter(' ','-')+suffix+".png");file.deleteFile();
+      auto s=file.createOutputStream();ok=s!=nullptr&&png.writeImageToStream(img,*s)&&ok;};
+     shot({});
+     if(pageScrollForTest()>=0){scrollPageForTest(10000);uiaCheck(findings,UiFinding{item,String(pct)+"%",name+" (scrolled)",{},{},{}});shot("-scrolled");scrollPageForTest(-10000);}
+     pages.add(item+"@"+String(pct)+" "+name+": "+String((int)(findings.size()-before)));
+     if(w==2||w==6){   // collapsible panels: the Channel Inspector drawer and the expanded masters
+      showInspectorForCapture(true);expandMastersForCapture(true);selectWorkspaceForCapture(w);
+      uiaCheck(findings,UiFinding{item,String(pct)+"%",name+" (inspector and master expanded)",{},{},{}});shot("-expanded");
+      showInspectorForCapture(false);expandMastersForCapture(false);selectWorkspaceForCapture(w);}}}}
+  // Report.
+  std::map<String,int> byKind;for(auto& x:findings)++byKind[x.kind];
+  String md="# UI audit\n\nSizes: "+sizes.joinIntoString(", ")+". Scales: ";for(int s:scales)md<<s<<"% ";md<<"\n\n| Kind | Findings |\n| --- | --- |\n";
+  for(auto& [k,n]:byKind)md<<"| "<<k<<" | "<<n<<" |\n";
+  md<<"\n## Findings\n\n| Size | Scale | Workspace | Kind | Component | Detail |\n| --- | --- | --- | --- | --- | --- |\n";
+  String csv="size,scale,workspace,kind,component,detail\n";
+  auto q=[](const String& s){return "\""+s.replace("\"","\"\"")+"\"";};
+  for(auto& x:findings){md<<"| "<<x.size<<" | "<<x.scale<<" | "<<x.page<<" | "<<x.kind<<" | "<<x.path.replace("|","/")<<" | "<<x.detail<<" |\n";csv<<q(x.size)<<","<<q(x.scale)<<","<<q(x.page)<<","<<q(x.kind)<<","<<q(x.path)<<","<<q(x.detail)<<"\n";}
+  ok=folder.getChildFile("ui-audit.md").replaceWithText(md)&&ok;ok=folder.getChildFile("ui-audit.csv").replaceWithText(csv)&&ok;
+  return ok;}
+ // Audio callback timing while the interface repaints: the same synthetic device and channel count, the message
+ // thread idle against the message thread rendering every workspace as fast as it can.
+ String auditCallbackUnderUi(int channels,int block,double seconds){
+  {const ScopedValueSetter<bool> busy(productionBusy,true);while(e.channelCount()<channels)if(!e.addChannels(std::vector<int>(1,-1)))break;}
+  for(int i=strips.size();i<e.channelCount();++i)appendStrip(i);topologyChanged();
+  setSize(1840,1009);selectSidebarForCapture(0);
+  pulse::bench::SyntheticDevice device(48000,block,2,2);e.audioDeviceAboutToStart(&device);
+  auto run=[&](bool paint){
+   std::atomic<bool> done{false};std::vector<double> ms;ms.reserve((size_t)(seconds*48000/block)+16);
+   std::thread audio([&]{std::vector<float> in0(block,0.f),in1(block,0.f),l(block),r(block);const float* ins[2]{in0.data(),in1.data()};float* outs[2]{l.data(),r.data()};
+    const double period=(double)block/48000.0;auto next=std::chrono::steady_clock::now();const auto end=next+std::chrono::duration<double>(seconds);
+    while(std::chrono::steady_clock::now()<end){const auto t0=std::chrono::steady_clock::now();e.audioDeviceIOCallbackWithContext(ins,2,outs,2,block,{});
+     ms.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
+     next+=std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(period));std::this_thread::sleep_until(next);}
+    done=true;});
+   int frames=0;
+   while(!done){if(paint){selectWorkspaceForCapture(frames%(WorkspaceManager::count+2));timerCallback();auto img=createComponentSnapshot(getLocalBounds(),true,1.5f);++frames;}else Thread::sleep(5);}
+   audio.join();std::sort(ms.begin(),ms.end());
+   auto pct=[&](double p){return ms.empty()?0.0:ms[std::min(ms.size()-1,(size_t)(p*(double)ms.size()))];};
+   const double deadline=1000.0*block/48000.0;const auto misses=std::count_if(ms.begin(),ms.end(),[&](double v){return v>deadline;});
+   return String(paint?"UI rendering":"UI idle")+": "+String((int)ms.size())+" callbacks, p50 "+String(pct(.5),4)+" ms, p99 "+String(pct(.99),4)+" ms, p99.9 "+String(pct(.999),4)+" ms, max "+String(ms.empty()?0.0:ms.back(),4)+" ms, deadline misses "+String((int)misses)+(paint?", "+String(frames)+" full-window renders at 150 %":String());};
+  const auto idle=run(false),busy=run(true);
+  e.audioDeviceStopped();
+  return String(channels)+" channels, "+String(block)+"-frame blocks, 48 kHz, "+String(seconds,0)+" s each\n"+idle+"\n"+busy+"\n";}
+ // Phase 4A.1 Main Mixer refinement: the Main Mixer with strip A (default) and Design C at 28, 48 and 64 channels,
+ // in the Compact, Standard and Expanded widths, scrolled to the start and the end, with and without the Inspector.
+ bool captureMixerRefinement(const File& folder){
+  folder.createDirectory();PNGImageFormat png;bool ok=prepareArrangementSampleForCapture();ok=prepareStripStyleSample()&&ok;
+  const int width0=stripWidthMode,style0=stripStyle;
+  auto save=[&](const String& name,float scale){auto img=createComponentSnapshot(getLocalBounds(),true,scale);auto file=folder.getChildFile(name+".png");file.deleteFile();
+   auto s=file.createOutputStream();ok=s!=nullptr&&png.writeImageToStream(img,*s)&&ok;};
+  for(int n:{28,48,64}){ok=growMixerForCapture(n)&&ok;ok=prepareStripStyleSample()&&ok;
+   for(int style:{1,3})for(int mode=0;mode<3;++mode){setStripStyleForCapture(style);setMixerWidth(mode,false);
+    const String tag=String(style==1?"A":"C")+"-"+String(n)+"ch-"+pulse::strip::widthName(mode);
+    for(auto [w,h,label]:{std::tuple<int,int,const char*>{1920,1009,"1920x1080"},{1366,697,"1366x768"}}){
+     setSize(w,h);selectSidebarForCapture(w>=1360?0:1);selectWorkspaceForCapture(2);mixerBank=0;showInspectorForCapture(false);resized();timerCallback();
+     save(String(label)+"-"+tag,1.f);
+     view.setViewPosition(view.getViewedComponent()->getWidth(),0);save(String(label)+"-"+tag+"-end",1.f);view.setViewPosition(0,0);
+     if(mode==1){showInspectorForCapture(true);timerCallback();save(String(label)+"-"+tag+"-inspector",1.f);showInspectorForCapture(false);}}}}
+  setStripStyleForCapture(style0);setMixerWidth(width0,false);return ok;}

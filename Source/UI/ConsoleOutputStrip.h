@@ -34,7 +34,10 @@ public:
   // Lean UI: only the meter area repaints, and only when a meter segment changes.
   const float ml=isMaster()?e.masterLeft.load():e.busLeft[bus].load(),mr=isMaster()?e.masterRight.load():e.busRight[bus].load();hold.update(ml,mr);
   if(isShowing()){const auto area=meterArea();pulse::DisplaySignature s;PulseMeter::sign(s,area,ml,mr,hold);meterGate.repaintIfChanged(*this,s,area);}}
- juce::Rectangle<int> meterArea()const{return style==1?pulse::strip::meterFor(gain.getBounds(),getWidth()):juce::Rectangle<int>{getWidth()-19,gain.getY()+8,15,std::max(1,gain.getHeight()-32)};}
+ // Phase 4A.1: Design C (style 3, the approved default) uses the PH12 unified bus geometry as strip A does, so bus
+ // faders and meters line up with the channel strips in the same bank.
+ bool unified()const{return style==1||style==3;}
+ juce::Rectangle<int> meterArea()const{return unified()?pulse::strip::meterFor(gain.getBounds(),getWidth()):juce::Rectangle<int>{getWidth()-19,gain.getY()+8,15,std::max(1,gain.getHeight()-32)};}
  juce::Rectangle<int> faderBoundsForTest()const{return gain.getBounds();}
  juce::Rectangle<int> sourceLine;   // unified strip: "INT" chip and the bus destination
  juce::String destinationText()const{if(isMaster())return "Main output";const int t=e.busOutput[(size_t)bus].load();return t==pulse::routing::toMain?juce::String::fromUTF8("\xe2\x86\x92 Main"):t>=0&&t<B?juce::String::fromUTF8("\xe2\x86\x92 ")+busName(t):juce::String("Direct out only");}
@@ -43,16 +46,16 @@ public:
   if(!PulseTheme::lowGraphics){// 3D console: cached raised panel and recessed fader/meter bed
    pulse::chrome::panel(g,getLocalBounds().reduced(1),isMaster()?juce::Colour(0xff34432f):juce::Colour(0xff2d3238),isMaster()?juce::Colour(0xff1f281d):juce::Colour(0xff1d2025),juce::Colour(0xff0f1113),5.f);
    if(gain.getHeight()>40)pulse::chrome::well(g,juce::Rectangle<int>(gain.getX()-2,gain.getY()+2,getWidth()-gain.getX()-1,gain.getHeight()-20),juce::Colour(0xff14171b),4.f);
-  }else{g.setColour(isMaster()?juce::Colour(0xff28322a):juce::Colour(0xff262a30));g.fillRoundedRectangle(b,5);g.setColour(juce::Colour(0xff373e46));g.drawRoundedRectangle(b,5,1);}const juce::uint32 colours[]={0xfff59e0b,0xff14e8c6,0xffa855f7,0xff94a3b8,0xff3b82f6,0xff06b6d4,0xff0ea5e9,0xff10b981,0xffc084fc,0xff38bdf8};g.setColour(isMaster()?juce::Colour(0xffc4f58a):juce::Colour(colours[bus%10]));g.fillRoundedRectangle(style==1&&!isMaster()?getLocalBounds().reduced(3).toFloat().withHeight(3.f):name.getBounds().toFloat().withHeight(3),1);
+  }else{g.setColour(isMaster()?juce::Colour(0xff28322a):juce::Colour(0xff262a30));g.fillRoundedRectangle(b,5);g.setColour(juce::Colour(0xff373e46));g.drawRoundedRectangle(b,5,1);}const juce::uint32 colours[]={0xfff59e0b,0xff14e8c6,0xffa855f7,0xff94a3b8,0xff3b82f6,0xff06b6d4,0xff0ea5e9,0xff10b981,0xffc084fc,0xff38bdf8};g.setColour(isMaster()?juce::Colour(0xffc4f58a):juce::Colour(colours[bus%10]));if(style==3&&!isMaster()){const auto header=getLocalBounds().reduced(3).toFloat();g.fillRoundedRectangle(juce::Rectangle<float>(header.getX(),header.getY()+2.f,3.f,(float)name.getBottom()-header.getY()-2.f),1.5f);}else g.fillRoundedRectangle(style==1&&!isMaster()?getLocalBounds().reduced(3).toFloat().withHeight(3.f):name.getBounds().toFloat().withHeight(3),1);
   if(isMaster()&&peakReadout.isVisible()){auto rb=peakReadout.getBounds().reduced(3,3).toFloat();g.setColour(juce::Colour(0xff0b0e11));g.fillRoundedRectangle(rb,3.f);g.setColour(juce::Colour(0xff2b3138));g.drawRoundedRectangle(rb,3.f,1.f);}
-  if(style==1&&!sourceLine.isEmpty()){auto line=sourceLine;pulse::strip::paintChip(g,line.removeFromLeft(19).toFloat().withSizeKeepingCentre(19.f,11.f),"BUS",pulse::strip::sourceKindColour(pulse::strip::SourceKind::Internal));
+  if(unified()&&!sourceLine.isEmpty()){auto line=sourceLine;pulse::strip::paintChip(g,line.removeFromLeft(19).toFloat().withSizeKeepingCentre(19.f,11.f),"BUS",pulse::strip::sourceKindColour(pulse::strip::SourceKind::Internal));
    g.setColour(juce::Colour(0xff9aa6b2));g.setFont(PulseTheme::font(9.5f));g.drawFittedText(destinationText(),line.withTrimmedLeft(3),juce::Justification::centredLeft,1,.7f);}
   PulseMeter::drawStereoHold(g,meterArea(),isMaster()?e.masterLeft.load():e.busLeft[bus].load(),isMaster()?e.masterRight.load():e.busRight[bus].load(),hold);
  }
  void resized()override{auto r=getLocalBounds().reduced(4);const bool masterView=isMaster();sourceLine={};
-  if(style==1&&!masterView){// PH12 unified strip: the same rows and fader travel as the channel strips
+  if(unified()&&!masterView){// PH12 unified strip: the same rows and fader travel as the channel strips
    for(auto* b:{&fx,&fx2,&fx3}){b->setVisible(false);b->setBounds(0,0,0,0);}pan.setVisible(true);panText.setVisible(true);solo.setVisible(true);peakReadout.setVisible(false);
-   r.removeFromTop(pulse::strip::topPad);name.setBounds(r.removeFromTop(pulse::strip::nameHeight).reduced(2,0));r.removeFromTop(1);sourceLine=r.removeFromTop(pulse::strip::sourceHeight);r.removeFromTop(2);
+   r.removeFromTop(style==1?pulse::strip::topPad:1);{auto nameRow=r.removeFromTop(pulse::strip::nameHeight);name.setBounds(style==3?nameRow.withTrimmedLeft(7).withTrimmedRight(2):nameRow.reduced(2,0));}   /* as MixerStrip: C has the colour edge, not the top bar */r.removeFromTop(1);sourceLine=r.removeFromTop(pulse::strip::sourceHeight);r.removeFromTop(2);
    inserts.setBounds(r.removeFromTop(inserts.preferredHeight()));r.removeFromTop(2);pan.setBounds(r.removeFromTop(pulse::strip::panHeight));panText.setBounds(r.removeFromTop(pulse::strip::panTextHeight));
    auto buttons=r.removeFromBottom(pulse::strip::buttonHeight);mute.setBounds(buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));solo.setBounds(buttons.reduced(1));r.removeFromRight(pulse::strip::meterColumn);gain.setBounds(r);
    name.setTooltip(name.getText()+" | stereo bus, internal source | "+destinationText()+"\nRight-click for bus options.");return;}
