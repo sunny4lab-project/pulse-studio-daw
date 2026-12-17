@@ -1,5 +1,9 @@
 # Approved UI parity contract
 
+## 2026-12-17 — Mandatory newer owner-approved layout
+
+The [new approved native UI implementation contract](approved-ui/README.md) and its exact PNGs take precedence over all conflicting historical visual instructions for those screens. Preserve this historical document and existing engine/functionality requirements. System/Midnight/Silver/Custom appearance, with Graphite custom preset, supersedes earlier palette instructions. The new mixer design supersedes legacy A/B/C selection. No prior functional acceptance is lost; new native visual acceptance is still pending.
+
 The [approved Figma file](https://www.figma.com/design/iv9yuqKYCgO6PBKiqD4iVv/Untitled?node-id=0-1) is the primary visual reference. Use the original `Pulse_Studio_UI_Broadcast_Console.html` as a secondary reference for native behaviors and states absent from Figma. Preserve both references without edits. No page, panel, control, or existing native functionality may be removed merely to simplify implementation. Sample values and preview labels must become truthful engine-backed values and connection states; do not display simulated audio as real.
 
 ## Workspace inventory (16)
