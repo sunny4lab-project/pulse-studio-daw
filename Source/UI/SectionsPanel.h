@@ -13,15 +13,15 @@ class SectionsPanel final : public juce::Component {
   void paintButton(juce::Graphics& g,bool hover,bool down)override{
    auto b=getLocalBounds().toFloat();if(hover||down||hasKeyboardFocus(false)){g.setColour(PulseTheme::selection.withAlpha(down?.9f:.6f));g.fillRoundedRectangle(b.reduced(4.f,1.f),5.f);}
    const bool on=ticked?ticked():getToggleState();auto r=getLocalBounds().reduced(20,0);if(!check)r.removeFromLeft(38);
-   if(check){auto box=r.removeFromLeft(18).toFloat().withSizeKeepingCentre(17.f,17.f);g.setColour(on?PulseTheme::text.withAlpha(.92f):PulseTheme::panel.darker(.15f));g.fillRoundedRectangle(box,3.5f);
+   if(check){auto box=r.removeFromLeft(20).toFloat().withSizeKeepingCentre(19.f,19.f);g.setColour(on?PulseTheme::text.withAlpha(.92f):PulseTheme::panel.darker(.15f));g.fillRoundedRectangle(box,3.5f);
     g.setColour(on?PulseTheme::text:PulseTheme::muted.withAlpha(.8f));g.drawRoundedRectangle(box,3.5f,1.2f);
     if(on){juce::Path t;t.startNewSubPath(box.getX()+4.f,box.getCentreY());t.lineTo(box.getX()+7.5f,box.getBottom()-4.5f);t.lineTo(box.getRight()-3.5f,box.getY()+4.5f);g.setColour(PulseTheme::panel);g.strokePath(t,juce::PathStrokeType(2.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}
     r.removeFromLeft(20);}
-   g.setColour(check?PulseTheme::text:PulseTheme::muted);g.setFont(PulseTheme::font(16.f));g.drawFittedText(getButtonText(),r,juce::Justification::centredLeft,1,.85f);
+   g.setColour(check?PulseTheme::text:PulseTheme::muted);g.setFont(PulseTheme::font(19.5f));g.drawFittedText(getButtonText(),r,juce::Justification::centredLeft,1,.85f);
   }
  };
  juce::String heading;juce::OwnedArray<Row> rows;std::vector<SectionItem> items;std::vector<SectionAction> actions;int firstAction=0;
- static constexpr int rowH=33,headH=44,dividerGap=9;
+ static constexpr int rowH=33,headH=43,dividerGap=9;   // design/approved-ui/main-mixer.png: 33 px rows under a 43 px heading
 public:
  SectionsPanel(juce::String title,std::vector<SectionItem> sectionItems,std::vector<SectionAction> viewActions):heading(std::move(title)),items(std::move(sectionItems)),actions(std::move(viewActions)){
   setTitle(heading);setWantsKeyboardFocus(false);
@@ -47,7 +47,7 @@ public:
  int rowCountForTest()const{return rows.size();}
  juce::Button* rowForTest(int i){return juce::isPositiveAndBelow(i,rows.size())?rows[i]:nullptr;}
  void paint(juce::Graphics& g)override{
-  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(18.f));g.drawFittedText(heading,getLocalBounds().removeFromTop(headH).reduced(19,0),juce::Justification::centredLeft,1);
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(21.f));g.drawFittedText(heading,getLocalBounds().removeFromTop(headH).reduced(19,0),juce::Justification::centredLeft,1);
   g.setColour(PulseTheme::border);g.drawHorizontalLine(headH-1,0.f,(float)getWidth());
   if(!actions.empty()&&firstAction<rows.size()){const int y=rows[firstAction]->getY()-dividerGap;g.drawHorizontalLine(y,12.f,(float)getWidth()-12.f);}
  }

@@ -12,13 +12,14 @@ class HeaderBar : public juce::Component, public juce::TooltipClient {
   enum Kind { logo, reset, stop, play, record, loop, gear, sections, chevron };
   explicit IconButton(Kind k,const juce::String& label):Button(label),kind(k){setTooltip(label);setTitle(label);setWantsKeyboardFocus(true);}
   juce::String caption;   // project name / BPM text drawn before a chevron, or the Sections label
+  float textScale=1.f;    // approved header typography grows with the window (design/approved-ui at 1672 px)
   void paintButton(juce::Graphics& g,bool hover,bool down)override{
    auto b=getLocalBounds().toFloat();const bool on=getToggleState();
    const juce::Colour ink=PulseTheme::icon.brighter(hover?.15f:0.f);
    if(kind==sections){auto box=b.reduced(.5f);g.setColour(PulseTheme::panel.brighter(down?.08f:hover?.04f:0.f));g.fillRoundedRectangle(box,6.f);g.setColour(on?PulseTheme::accent:PulseTheme::border.brighter(.15f));g.drawRoundedRectangle(box,6.f,1.f);
     auto r=b.reduced(12.f,0.f);auto ic=r.removeFromLeft(20.f).withSizeKeepingCentre(18.f,16.f);g.setColour(ink);
     for(int i=0;i<3;++i){const float y=ic.getY()+2.f+(float)i*6.f;g.drawLine(ic.getX(),y,ic.getRight(),y,1.3f);const float x=ic.getX()+(i==1?13.f:5.f);g.setColour(PulseTheme::panel);g.fillEllipse(x-2.6f,y-2.6f,5.2f,5.2f);g.setColour(ink);g.drawEllipse(x-2.6f,y-2.6f,5.2f,5.2f,1.2f);}
-    r.removeFromLeft(8.f);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(15.f));g.drawFittedText(caption,r.toNearestInt(),juce::Justification::centredLeft,1);
+    r.removeFromLeft(8.f);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(15.f*textScale));g.drawFittedText(caption,r.toNearestInt(),juce::Justification::centredLeft,1);
     if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(b.reduced(1.5f),6.f,1.2f);}return;}
    if(hover||down||(on&&kind==loop)){g.setColour(on&&kind==loop?PulseTheme::selection:PulseTheme::selection.withAlpha(down?.9f:.55f));g.fillRoundedRectangle(b.reduced(1.f),6.f);}
    if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(b.reduced(1.5f),6.f,1.2f);}
@@ -32,7 +33,7 @@ class HeaderBar : public juce::Component, public juce::TooltipClient {
     case loop:{g.setColour(on?PulseTheme::accent:ink);juce::Path a;a.addRoundedRectangle(c.x-9.f,c.y-6.f,18.f,12.f,5.f);g.strokePath(a,juce::PathStrokeType(1.6f));juce::Path h;h.addTriangle(c.x+1.f,c.y-9.f,c.x+5.f,c.y-6.f,c.x+1.f,c.y-3.f);g.fillPath(h);break;}
     case gear:{g.setColour(on?PulseTheme::accent:ink);for(int k=0;k<8;++k){const float a=juce::MathConstants<float>::twoPi*(float)k/8.f;g.drawLine(c.x+std::cos(a)*7.f,c.y+std::sin(a)*7.f,c.x+std::cos(a)*10.5f,c.y+std::sin(a)*10.5f,3.f);}
      g.drawEllipse(c.x-7.5f,c.y-7.5f,15.f,15.f,1.7f);g.drawEllipse(c.x-3.f,c.y-3.f,6.f,6.f,1.5f);break;}
-    case chevron:{auto r=b.reduced(4.f,0.f);auto arrow=r.removeFromRight(16.f).getCentre();g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawFittedText(caption,r.toNearestInt(),juce::Justification::centredLeft,1,.8f);
+    case chevron:{auto r=b.reduced(4.f,0.f);auto arrow=r.removeFromRight(16.f).getCentre();g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f*textScale));g.drawFittedText(caption,r.toNearestInt(),juce::Justification::centredLeft,1,.8f);
      g.setColour(ink);juce::Path v;v.startNewSubPath(arrow.x-5.f,arrow.y-2.5f);v.lineTo(arrow.x,arrow.y+2.5f);v.lineTo(arrow.x+5.f,arrow.y-2.5f);g.strokePath(v,juce::PathStrokeType(1.6f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));break;}
     case sections:break;
    }
@@ -149,38 +150,42 @@ public:
  juce::String engineTip;juce::String getTooltip()override{return engineDot.expanded(6).contains(getMouseXYRelative())?engineTip+"\nClick for audio devices.":juce::String();}
  void mouseUp(const juce::MouseEvent& e)override{if(e.mouseWasClicked()&&(e.eventComponent==time||e.eventComponent==&beat))tempoAction(5);
   else if(e.mouseWasClicked()&&e.eventComponent==this&&engineDot.expanded(6).contains(e.getPosition())&&onEngine)onEngine();}
+ float textScale=1.f;   // approved header typography scale for this width
  static constexpr int rowHeight=54;
  static int preferredHeight(int){return rowHeight;}
  void paint(juce::Graphics& g)override{
   g.fillAll(PulseTheme::header);
   g.setColour(PulseTheme::bgPrimary.darker(.35f));g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
   g.setColour(PulseTheme::border);for(int x:dividers)if(x>=0)g.drawVerticalLine(x,15.f,(float)getHeight()-15.f);
-  if(!brandText.isEmpty()){g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.f,true));g.drawFittedText("Pulse Studio",brandText,juce::Justification::centredLeft,1);}
+  if(!brandText.isEmpty()){g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.f*textScale,true));g.drawFittedText("Pulse Studio",brandText,juce::Justification::centredLeft,1);}
   if(!engineDot.isEmpty()){g.setColour(engineColour);g.fillEllipse(engineDot.toFloat());}
  }
  juce::String engineTooltipForTest(){return engineState.getTooltip();}
  void resized()override{
   if(!title)return;
   auto r=getLocalBounds().reduced(14,0);const int w=getWidth();const int H=getHeight();
+  // Approved header typography (design/approved-ui, 1672 px wide): about 25 % larger text on wide windows.
+  textScale=w>=1500?1.26f:w>=1240?1.12f:1.f;for(auto* b:{&project,&tempoMenu,&mixerMenu,&sectionsButton})b->textScale=textScale;
+  if(time)time->setFont(PulseTheme::font(19.f*textScale));beat.setFont(PulseTheme::font(19.f*textScale));tempo.setFont(PulseTheme::font(16.f*textScale));
   auto mid=[](juce::Rectangle<int> a,int h){return a.withSizeKeepingCentre(a.getWidth(),std::min(h,a.getHeight()));};
   for(auto* b:{&arr,&mix,&stage,&ai})b->setBounds(0,0,0,0);
   // Progressive compaction (UI-075/076): the brand text goes first, then gaps shrink; every control stays.
   const bool showBrand=w>=1180,roomy=w>=1000;
   logo.setBounds(mid(r.removeFromLeft(40),40));
-  if(showBrand){r.removeFromLeft(4);brandText=r.removeFromLeft(124).withSizeKeepingCentre(124,30);}else brandText={};
+  if(showBrand){r.removeFromLeft(4);const int bt=(int)(124*textScale);brandText=r.removeFromLeft(bt).withSizeKeepingCentre(bt,30);}else brandText={};
   r.removeFromLeft(roomy?18:8);dividers[0]=r.getX();r.removeFromLeft(roomy?18:8);
   {// project name sized to its text, chevron right after it (design)
-   const int textW=juce::GlyphArrangement::getStringWidthInt(PulseTheme::font(16.f),project.caption);project.setBounds(mid(r.removeFromLeft(juce::jlimit(110,roomy?300:200,textW+40)),36));}
+   const int textW=juce::GlyphArrangement::getStringWidthInt(PulseTheme::font(16.f*textScale),project.caption);project.setBounds(mid(r.removeFromLeft(juce::jlimit(110,roomy?330:200,textW+40)),36));}
   // Broadcast workspace: mixer switcher after the project (design/approved-ui/broadcast-mixer.png).
   mixerMenu.setVisible(currentWorkspace==6);dividers[3]=-1;
-  if(mixerMenu.isVisible()){r.removeFromLeft(roomy?14:6);dividers[3]=r.getX();r.removeFromLeft(roomy?14:6);mixerMenu.setBounds(mid(r.removeFromLeft(roomy?126:110),36));}
+  if(mixerMenu.isVisible()){r.removeFromLeft(roomy?14:6);dividers[3]=r.getX();r.removeFromLeft(roomy?14:6);mixerMenu.setBounds(mid(r.removeFromLeft(roomy?(int)(126*textScale):110),36));}
   // Right cluster.
   auto gear=r.removeFromRight(44);settings.setBounds(mid(gear,40));r.removeFromRight(roomy?28:8);
-  sectionsButton.setBounds(mid(r.removeFromRight(roomy?126:112),38));
+  sectionsButton.setBounds(mid(r.removeFromRight(roomy?(int)(126*std::sqrt(textScale)):112),40));
   r.removeFromRight(roomy?10:6);engineDot=mid(r.removeFromRight(10),10).withSizeKeepingCentre(8,8);engineState.setBounds(engineDot.expanded(5));engineState.setVisible(true);engineState.setColour(juce::Label::textColourId,juce::Colours::transparentBlack);
   r.removeFromRight(roomy?14:4);
   // Centre cluster: transport | timecode | tempo, centred on the window where it fits.
-  const int bw=roomy?44:38,tW=4*bw,tcW=roomy?140:112,bpmW=roomy?150:124,gap=roomy?40:12;
+  const int bw=roomy?44:38,tW=4*bw,tcW=roomy?(int)(140*textScale):112,bpmW=roomy?(int)(150*textScale):124,gap=roomy?40:12;
   const int clusterW=tW+gap+tcW+gap+bpmW;const int x=juce::jlimit(r.getX(),std::max(r.getX(),r.getRight()-clusterW),w/2-clusterW/2+30);
   auto c=juce::Rectangle<int>(x,0,std::max(0,std::min(clusterW,r.getRight()-x)),H);
   for(auto* b:{&stop,&play,&record,&loopButton})b->setBounds(mid(c.removeFromLeft(bw),40).reduced(2,0));

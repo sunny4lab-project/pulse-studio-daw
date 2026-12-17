@@ -132,7 +132,7 @@ class TimelineArrangementPage final : public juce::Component, private juce::Time
  ToolIcon pointerTool{0,"Pointer: select and move clips (the arrangement's edit mode)"},splitTool{1,"Split the selected clip at the playhead"},zoomOutIcon{2,"Zoom out"},zoomInIcon{3,"Zoom in"};
  struct MenuChip final:juce::Button{juce::String caption;explicit MenuChip(const juce::String& n):Button(n){setTooltip(n);setWantsKeyboardFocus(true);}
   void paintButton(juce::Graphics& g,bool hover,bool)override{auto r=getLocalBounds().toFloat();if(hover){g.setColour(PulseTheme::selection.withAlpha(.5f));g.fillRoundedRectangle(r,6.f);}
-   auto t=r.reduced(8.f,0.f);auto a=t.removeFromRight(14.f).getCentre();g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawFittedText(caption,t.toNearestInt(),juce::Justification::centredLeft,1);
+   auto t=r.reduced(8.f,0.f);auto a=t.removeFromRight(14.f).getCentre();g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.5f));g.drawFittedText(caption,t.toNearestInt(),juce::Justification::centredLeft,1);
    juce::Path v;v.startNewSubPath(a.x-5.f,a.y-2.5f);v.lineTo(a.x,a.y+2.5f);v.lineTo(a.x+5.f,a.y-2.5f);g.setColour(PulseTheme::icon);g.strokePath(v,juce::PathStrokeType(1.6f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}};
  MenuChip snapMenu{"Snap: bar grid or off"};juce::Slider zoomSlider{juce::Slider::LinearHorizontal,juce::Slider::NoTextBox};juce::Rectangle<int> snapCaption;int toolDivider=-1;
  struct HeaderParts{juce::Rectangle<int> bar,name,m,s,r,db,knob;};
@@ -726,7 +726,7 @@ public:
  void paint(juce::Graphics& g)override{
   g.fillAll(approved?PulseTheme::bgPrimary:pulse::look::c(0xff191b1f));auto body=lanes;if(body.isEmpty())return;
   if(approved){g.setColour(PulseTheme::border);if(toolDivider>=0)g.drawVerticalLine(toolDivider,12.f,(float)lanes.getY()-12.f);g.drawHorizontalLine(lanes.getY()-1,0.f,(float)getWidth());
-   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawText("Snap",snapCaption,juce::Justification::centredLeft,false);}
+   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.5f));g.drawText("Snap",snapCaption,juce::Justification::centredLeft,false);}
   else{g.setColour(PulseTheme::arrangementToolbar);g.fillRect(0,0,getWidth(),lanes.getY());}
   auto ruler=body.removeFromTop(rulerHeight);auto label=ruler.removeFromLeft(headingWidth());
   if(!approved){g.setColour(PulseTheme::trackHeading);g.fillRect(label);g.setColour(pulse::look::c(0xff373e46));g.drawRect(label);
@@ -736,7 +736,7 @@ public:
   const auto tempoMap=e.tempo();const double barSeconds=tempoMap.segment(0).beats*60.0/tempoMap.segment(0).bpm;
   const int bars=std::max(1,(int)std::ceil(tempoMap.barPosition(seconds)-1e-9));const int interval=approved?approvedBarInterval(ruler.getWidth(),bars):std::max(1,bars/23);
   std::vector<double> barStart;barStart.reserve((size_t)bars+2);for(int i=0;i<=bars+1;++i)barStart.push_back(tempoMap.secondsAtBar(i+1));
-  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*barStart[(size_t)i]/seconds);if(x>ruler.getRight())break;if(approved){g.setColour(PulseTheme::text.withAlpha(.85f));g.setFont(PulseTheme::font(14.5f));g.drawText(juce::String(i+1),x-20,ruler.getY()+8,40,20,juce::Justification::centred);g.setColour(PulseTheme::border);g.drawVerticalLine(x,(float)ruler.getBottom()-6,(float)ruler.getBottom());continue;}
+  for(int i=0;i<=bars;i+=interval){int x=ruler.getX()+(int)std::lround(ruler.getWidth()*barStart[(size_t)i]/seconds);if(x>ruler.getRight())break;if(approved){g.setColour(PulseTheme::text.withAlpha(.85f));g.setFont(PulseTheme::font(17.5f));g.drawText(juce::String(i+1),x-20,ruler.getY()+8,40,20,juce::Justification::centred);g.setColour(PulseTheme::border);g.drawVerticalLine(x,(float)ruler.getBottom()-6,(float)ruler.getBottom());continue;}
    g.setColour(pulse::look::c(0xff373e46));g.drawVerticalLine(x,(float)ruler.getY(),(float)ruler.getBottom());g.setColour(PulseTheme::muted);g.setFont(10.f);g.drawText(juce::String(i+1),x+3,ruler.getY()+12,40,15,juce::Justification::centredLeft);}
   for(int k=0;k<tempoMap.count;++k){const auto& c=tempoMap.changes[k];const double at=tempoMap.secondsAtBar(c.bar);if(at>seconds)break;   /* tempo change flags under the bar numbers */
    const int x=ruler.getX()+(int)std::lround(ruler.getWidth()*at/seconds);g.setColour(pulse::look::c(0xffe0a84a));g.fillRect(x,ruler.getBottom()-4,2,4);g.setFont(9.f);g.drawText(juce::String(c.bpm,c.bpm==std::floor(c.bpm)?0:1)+" | "+juce::String(c.beatsPerBar)+"/4",x+3,ruler.getBottom()-13,70,11,juce::Justification::centredLeft);}
@@ -745,8 +745,8 @@ public:
    if(approved){const auto parts=approvedHeader(row);auto head=row.removeFromLeft(headingWidth());g.setColour(selectedTrack==index?PulseTheme::selection.withAlpha(.6f):PulseTheme::bgPrimary);g.fillRect(head);
     g.setColour(PulseTheme::border.withAlpha(.6f));g.drawHorizontalLine(head.getBottom()-1,(float)head.getX(),(float)head.getRight());g.drawVerticalLine(head.getRight()-1,(float)head.getY(),(float)head.getBottom());
     if(index<(int)model.tracks.size()){const auto& t=model.tracks[(size_t)index];g.setColour(trackColour(index));g.fillRoundedRectangle(parts.bar.toFloat(),2.5f);
-     g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(17.f));g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),parts.name.withRight(parts.m.getX()-6),juce::Justification::centredLeft,1,.8f);
-     g.setColour(PulseTheme::text.withAlpha(.82f));g.setFont(PulseTheme::font(15.5f));g.drawText(pulse::strip::approvedDb(juce::Decibels::gainToDecibels(t.gain,-60.f),-60.0),parts.db,juce::Justification::centredRight,false);}
+     g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(pulse::strip::designFont(17.f)));g.drawFittedText(t.name.isNotEmpty()?t.name:"Track "+juce::String(index+1),parts.name.withRight(parts.m.getX()-6),juce::Justification::centredLeft,1,.8f);
+     g.setColour(PulseTheme::text.withAlpha(.82f));g.setFont(pulse::strip::readoutFont());g.drawText(pulse::strip::approvedDb(juce::Decibels::gainToDecibels(t.gain,-60.f),-60.0),parts.db,juce::Justification::centredRight,false);}
     g.setColour(index%2?PulseTheme::bgPrimary.brighter(.03f):PulseTheme::bgPrimary);g.fillRect(row);
     {const bool showBeats=false;juce::ignoreUnused(showBeats);for(int i=0;i<=bars;i+=interval){const int x=row.getX()+(int)std::lround(row.getWidth()*barStart[(size_t)i]/seconds);if(x>row.getRight())break;g.setColour(PulseTheme::border.withAlpha(.35f));g.drawVerticalLine(x,(float)row.getY(),(float)row.getBottom());}}
     g.setColour(PulseTheme::border.withAlpha(.5f));g.drawHorizontalLine(row.getBottom()-1,(float)row.getX(),(float)row.getRight());

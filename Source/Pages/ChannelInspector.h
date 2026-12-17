@@ -56,13 +56,13 @@ class ChannelInspector : public Component {
    if(hover||down){g.setColour(PulseTheme::text.withAlpha(down?.10f:.05f));g.fillRoundedRectangle(r,cr);}
    if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(r.expanded(.5f),cr,1.2f);}
    g.setColour(isEnabled()?PulseTheme::text:PulseTheme::muted);
-   if(kind==0||kind==1){g.setFont(PulseTheme::font(kind==1?14.5f:16.f));g.drawText(getButtonText(),getLocalBounds(),Justification::centred,false);}
-   else if(kind==2){auto t=getLocalBounds().reduced(14,0);auto a=t.removeFromRight(12).toFloat().getCentre();g.setFont(PulseTheme::font(16.f));g.drawFittedText(getButtonText(),t,Justification::centredLeft,1,.85f);
+   if(kind==0||kind==1){g.setFont(PulseTheme::font(kind==1?16.5f:19.f));g.drawText(getButtonText(),getLocalBounds(),Justification::centred,false);}
+   else if(kind==2){auto t=getLocalBounds().reduced(14,0);auto a=t.removeFromRight(12).toFloat().getCentre();g.setFont(PulseTheme::font(18.5f));g.drawFittedText(getButtonText(),t,Justification::centredLeft,1,.85f);
     Path v;v.startNewSubPath(a.x-5.f,a.y-2.5f);v.lineTo(a.x,a.y+2.5f);v.lineTo(a.x+5.f,a.y-2.5f);g.setColour(PulseTheme::icon);g.strokePath(v,PathStrokeType(1.6f,PathStrokeType::curved,PathStrokeType::rounded));}
    else if(kind==3){const auto c=r.getCentre();g.setColour(on?PulseTheme::muted:PulseTheme::icon);Path p;p.addCentredArc(c.x,c.y+1.f,8.f,8.f,0.f,.75f,MathConstants<float>::twoPi-.75f,true);g.strokePath(p,PathStrokeType(1.7f,PathStrokeType::curved,PathStrokeType::rounded));g.drawLine(c.x,c.y-9.f,c.x,c.y-1.f,1.7f);}
    else if(kind==4){const auto c=r.getCentre();for(int i=-1;i<=1;++i)g.fillEllipse(c.x+i*6.f-1.7f,c.y-1.7f,3.4f,3.4f);}
-   else if(kind==5){g.setFont(PulseTheme::font(16.f));g.drawText(getButtonText(),getLocalBounds(),Justification::centred,false);}
-   else if(kind==6){g.setFont(PulseTheme::font(22.f));g.drawFittedText(getButtonText(),getLocalBounds(),Justification::centredLeft,1,.8f);}}};
+   else if(kind==5){g.setFont(PulseTheme::font(18.f));g.drawText(getButtonText(),getLocalBounds(),Justification::centred,false);}
+   else if(kind==6){g.setFont(PulseTheme::font(27.f));g.drawFittedText(getButtonText(),getLocalBounds(),Justification::centredLeft,1,.8f);}}};
  struct InsertRows final:Component{ChannelInspector& o;std::vector<int> slots;int focusRow=0;explicit InsertRows(ChannelInspector& x):o(x){setWantsKeyboardFocus(true);setTitle("Inserts");setDescription("Space: enable or bypass, Return: open the plug-in editor, M: more");}
   static constexpr int rowH=38,gap=4;
   int preferredHeight()const{return std::max(1,(int)slots.size())*(rowH+gap);}
@@ -71,12 +71,12 @@ class ChannelInspector : public Component {
   int state(int k)const{auto* s=o.current();if(!s||!s->inserts.rack)return 0;const auto& x=s->inserts.rack->slots[(size_t)k];if(!x.plugin)return 0;auto* r=dynamic_cast<const pulse::sandbox::SandboxedPlugin*>(x.plugin.get());return (r&&r->stopped())||x.fault.load()!=pulse::faultNone?3:x.bypass.load()?2:1;}
   String nameOf(int k)const{auto* s=o.current();return s&&s->inserts.rack&&s->inserts.rack->slots[(size_t)k].plugin?s->inserts.rack->slots[(size_t)k].plugin->getName():String();}
   Rectangle<int> rowArea(int i)const{return {0,i*(rowH+gap),getWidth(),rowH};}
-  void paint(Graphics& g)override{if(slots.empty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(14.f));g.drawText("No inserts",getLocalBounds().withHeight(rowH).reduced(14,0),Justification::centredLeft,false);return;}
+  void paint(Graphics& g)override{if(slots.empty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(17.f));g.drawText("No inserts",getLocalBounds().withHeight(rowH).reduced(14,0),Justification::centredLeft,false);return;}
    for(int i=0;i<(int)slots.size();++i){const int k=slots[(size_t)i],st=state(k);auto r=rowArea(i);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(r.toFloat(),6.f);g.setColour(PulseTheme::border.withAlpha(.9f));g.drawRoundedRectangle(r.toFloat().reduced(.5f),6.f,1.f);
     if(hasKeyboardFocus(false)&&i==focusRow){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(r.toFloat().reduced(.5f),6.f,1.2f);}
     auto box=Rectangle<float>(14.f,r.getCentreY()-9.f,18.f,18.f).translated((float)r.getX(),0.f);if(st==1){g.setColour(PulseTheme::text.withAlpha(.9f));g.fillRoundedRectangle(box,3.f);Path c;c.startNewSubPath(box.getX()+4.f,box.getCentreY());c.lineTo(box.getX()+7.5f,box.getBottom()-4.5f);c.lineTo(box.getRight()-4.f,box.getY()+4.5f);g.setColour(PulseTheme::bgPrimary);g.strokePath(c,PathStrokeType(2.f,PathStrokeType::curved,PathStrokeType::rounded));}
     else{g.setColour(PulseTheme::border.brighter(.35f));g.drawRoundedRectangle(box,3.f,1.3f);}
-    g.setColour(st==3?Colour(0xffd34e4b):st==2?PulseTheme::muted:PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawFittedText(nameOf(k)+(st==3?"  (stopped)":""),r.withTrimmedLeft(52).withTrimmedRight(44),Justification::centredLeft,1,.85f);
+    g.setColour(st==3?Colour(0xffd34e4b):st==2?PulseTheme::muted:PulseTheme::text);g.setFont(PulseTheme::font(19.5f));g.drawFittedText(nameOf(k)+(st==3?"  (stopped)":""),r.withTrimmedLeft(52).withTrimmedRight(44),Justification::centredLeft,1,.85f);
     g.setColour(PulseTheme::icon);const float cy=(float)r.getCentreY(),cx=(float)r.getRight()-26.f;for(int d=-1;d<=1;++d)g.fillEllipse(cx+d*6.f-1.7f,cy-1.7f,3.4f,3.4f);}}
   void menuFor(int k){juce::PopupMenu m;m.addItem(1,"Open plug-in editor");m.addItem(2,state(k)==2?"Enable":"Bypass");m.addItem(3,String::fromUTF8("Open insert rack\xe2\x80\xa6"));SafePointer<InsertRows> self(this);
    m.showMenuAsync(PopupMenu::Options().withTargetComponent(this),[self,k](int id){if(!self)return;auto* s=self->o.current();if(!s)return;if(id==1&&s->onInsertEditor)s->onInsertEditor(*s,k);if(id==2&&s->onInsertBypass)s->onInsertBypass(*s,k);if(id==3){if(s->onInsertOpen)s->onInsertOpen(*s,k);else if(s->onFX)s->onFX(*s);}self->refreshRows();});}
@@ -102,7 +102,7 @@ class ChannelInspector : public Component {
  static double parseValue(const String& t,double scale=1.0){auto v=t.retainCharacters("+-0123456789.").getDoubleValue();if(t.containsIgnoreCase("k"))v*=1000.0;return v*scale;}
  void setupApproved(){
   for(auto* c:std::array<Component*,7>{&aName,&aPower,&aMore,&aSource,&aBus,&aAdd,&aBandMore})addChildComponent(c);for(auto& t:aTabs)addChildComponent(t);for(auto& b:aBands)addChildComponent(b);
-  for(auto* l:{&aSourceLabel,&aBusLabel,&aInsertsTitle}){addChildComponent(l);PulseTheme::style(*l,15.5f,false,PulseTheme::muted);}aSourceLabel.setText("Source",dontSendNotification);aBusLabel.setText("Bus",dontSendNotification);aInsertsTitle.setText("Inserts",dontSendNotification);
+  for(auto* l:{&aSourceLabel,&aBusLabel,&aInsertsTitle}){addChildComponent(l);PulseTheme::style(*l,18.f,false,PulseTheme::muted);}aSourceLabel.setText("Source",dontSendNotification);aBusLabel.setText("Bus",dontSendNotification);aInsertsTitle.setText("Inserts",dontSendNotification);
   addChildComponent(aSendsNote);PulseTheme::style(aSendsNote,13.f,false,PulseTheme::muted);aSendsNote.setJustificationType(Justification::topLeft);addChildComponent(aInserts);addChildComponent(aRack);aRack.onClick=[this]{rackButton.onClick();};
   aName.onClick=[this]{PopupMenu m,ch;for(int i=0;i<strips.size();++i)ch.addItem(i+1,strips[i]->name.getText(),true,selected.getSelectedId()==i+1);m.addSubMenu("Channel",ch);m.addSeparator();
    m.addItem(9001,String::fromUTF8("Input, mono / stereo and bus\xe2\x80\xa6"));m.addItem(9002,String::fromUTF8("Open insert rack\xe2\x80\xa6"));m.addItem(9003,String::fromUTF8("Automation\xe2\x80\xa6"));m.addItem(9004,String::fromUTF8("AI Mix options\xe2\x80\xa6"));
@@ -142,7 +142,9 @@ class ChannelInspector : public Component {
   for(auto* c:std::array<Component*,8>{&aName,&aPower,&aMore,&aSource,&aBus,&aAdd,&aBandMore,&aRack})c->setEnabled(s!=nullptr);
   for(int t=0;t<4;++t)aTabs[(size_t)t].setToggleState(aTab==t,dontSendNotification);
   const int band=currentBand();for(int b=0;b<4;++b)aBands[(size_t)b].setToggleState(band==b,dontSendNotification);aBandMore.on=band>=4||band<0;
-  for(int i=0;i<3;++i){if(!aValues[(size_t)i].isBeingEdited())aValues[(size_t)i].setText(knobs[(size_t)i].isVisible()||approved?knobs[(size_t)i].getTextFromValue(knobs[(size_t)i].getValue()):String(),dontSendNotification);}
+  for(int i=0;i<3;++i){if(!aValues[(size_t)i].isBeingEdited()){const double v=knobs[(size_t)i].getValue();String t=knobs[(size_t)i].isVisible()||approved?knobs[(size_t)i].getTextFromValue(v):String();
+   if(approved&&section()>=3&&section()<=10){if(i==1)t=(v>=.05?"+":"")+String(v,1)+" dB";else if(i==2)t=String(v,2);}   /* design/approved-ui/inspector.png: signed gain, Q to two places */
+   aValues[(size_t)i].setText(t,dontSendNotification);}}
   if(s){const float d[]={s->c.threshold.load(),(float)s->ratio.getValue(),s->c.compAttack.load(),s->c.compRelease.load(),s->c.gateThreshold.load(),(float)s->hp.getValue()};
    for(int i=0;i<6;++i){if(!aDyn[(size_t)i].isMouseButtonDown())aDyn[(size_t)i].setValue(d[i],dontSendNotification);if(!aDynValues[(size_t)i].isBeingEdited())aDynValues[(size_t)i].setText(aDyn[(size_t)i].getTextFromValue(aDyn[(size_t)i].getValue()),dontSendNotification);}
    const int b=jlimit(0,B-1,s->c.bus.load());const float sv[]={engine.sends.reverbSend[b].load()*100.f,engine.sends.delaySend[b].load()*100.f};
@@ -157,10 +159,10 @@ class ChannelInspector : public Component {
   const int col=(w-14)/2;put(aSourceLabel,{x,y,col,20},true);put(aBusLabel,{x+col+14,y,col,20},true);y+=26;put(aSource,{x,y,col,38},true);put(aBus,{x+col+14,y,col,38},true);y+=38+20;
   {const int tw=(w-3*6)/4;for(int t=0;t<4;++t)put(aTabs[(size_t)t],{x+t*(tw+6),y,tw,38},true);y+=38+22;}
   const bool eq=aTab==0,dyn=aTab==1,ins=aTab==2,snd=aTab==3;
-  if(eq){aGraph=Rectangle<int>(x+34,y,w-34,std::max(120,std::min(196,w*45/100)));y=aGraph.getBottom()+30;
+  if(eq){aGraph=Rectangle<int>(x+34,y,w-34,std::max(120,std::min(196,w*45/100)));y=aGraph.getBottom()+52;
    {auto bands=Rectangle<int>(x,y,w,28);for(int b=0;b<4;++b){put(aBands[(size_t)b],bands.removeFromLeft(28),true);bands.removeFromLeft(7);}put(aBandMore,Rectangle<int>(x,y+38,63,28),true);}
-   const int kx=x+w-3*90,kw=90;for(int i=0;i<3;++i){const int cx=kx+i*kw;put(labels[(size_t)i],{cx,y,kw,20},true);put(knobs[(size_t)i],{cx+kw/2-28,y+24,56,56},true);put(aValues[(size_t)i],{cx+6,y+88,kw-12,30},true);}
-   y+=88+30+20;}
+   const int kw=std::min(90,(w-4*35-12)/3),kx=x+w-3*kw;   /* the knob columns never run into the band buttons */for(int i=0;i<3;++i){const int cx=kx+i*kw;put(labels[(size_t)i],{cx,y,kw,24},true);put(knobs[(size_t)i],{cx+kw/2-28,y+30,56,56},true);put(aValues[(size_t)i],{cx+6,y+92,kw-12,30},true);}
+   y+=92+30+20;}
   else{aGraph={};for(auto& b:aBands)b.setVisible(false);aBandMore.setVisible(false);for(int i=0;i<3;++i){knobs[(size_t)i].setVisible(false);labels[(size_t)i].setVisible(false);aValues[(size_t)i].setVisible(false);}}
   auto knobGrid=[&](auto& sliders,auto& names,auto& values,int n,bool show){const int kw=std::min(120,w/3);for(int i=0;i<n;++i){const int cx=x+(i%3)*kw,ry=y+(i/3)*128;put(names[(size_t)i],{cx,ry,kw,20},show);put(sliders[(size_t)i],{cx+kw/2-28,ry+24,56,56},show);put(values[(size_t)i],{cx+(kw-78)/2,ry+88,78,30},show);}
    if(show)y+=((n+2)/3)*128+8;};
@@ -182,7 +184,8 @@ class ChannelInspector : public Component {
   const double fs[]={20,50,100,200,500,1000,2000,5000,10000,20000};const char* fl[]={"20","50","100","200","500","1k","2k","5k","10k","20k"};
   for(int k=0;k<10;++k){const float xx=a.getX()+a.getWidth()*graphX(fs[k]);g.setColour(PulseTheme::border.withAlpha(.35f));g.drawVerticalLine((int)xx,a.getY(),a.getBottom());g.setColour(PulseTheme::muted);g.drawText(fl[k],Rectangle<float>(xx-18.f,a.getBottom()+6.f,36.f,18.f).toNearestInt(),Justification::centred,false);}
   auto* s=current();if(s&&!response12.isEmpty()){auto t=AffineTransform::scale(a.getWidth(),a.getHeight()).translated(a.getX(),a.getY());auto filled=response12;filled.lineTo(1.f,.5f);filled.lineTo(0.f,.5f);filled.closeSubPath();
-   const auto ac=s->c.toneBypass.load()?PulseTheme::muted:PulseTheme::accent;g.setColour(ac.withAlpha(.20f));g.fillPath(filled,t);g.setColour(ac);g.strokePath(response12,PathStrokeType(2.f),t);
+   const auto ac=s->c.toneBypass.load()?PulseTheme::muted:getChannelColour(s->c).interpolatedWith(PulseTheme::text,.25f);auto under=response12;under.lineTo(1.f,1.f);under.lineTo(0.f,1.f);under.closeSubPath();
+   g.setGradientFill(ColourGradient(ac.withAlpha(.34f),a.getX(),a.getY(),ac.withAlpha(.03f),a.getX(),a.getBottom(),false));g.fillPath(under,t);g.setColour(ac);g.strokePath(response12,PathStrokeType(2.f),t);(void)filled;
    const int sel=currentBand();for(int b=0;b<4;++b){const auto p=bandPoint(b);g.setColour(bandColour(b));g.fillEllipse(p.x-9.f,p.y-9.f,18.f,18.f);if(b==sel){g.setColour(PulseTheme::text);g.drawEllipse(p.x-11.f,p.y-11.f,22.f,22.f,1.4f);}
     g.setColour(Colour(0xff1b1a17));g.setFont(PulseTheme::font(12.f,true));g.drawText(String(b+1),Rectangle<float>(p.x-9.f,p.y-9.f,18.f,18.f).toNearestInt(),Justification::centred,false);}}}
  Point<float> bandPoint(int b)const{auto* s=current();if(!s)return {};auto a=aGraph.toFloat();return {a.getX()+a.getWidth()*graphX(s->c.eqFreq[(size_t)b].load()),a.getY()+a.getHeight()*(.5f-jlimit(-12.f,12.f,s->c.eqGain[(size_t)b].load())/24.f)};}
@@ -191,7 +194,7 @@ public:
  bool approved=false;
  void setApproved(bool a){if(approved==a)return;approved=a;
   for(int i=0;i<3;++i){if(a)styleApprovedKnob(knobs[(size_t)i]);else{knobs[(size_t)i].getProperties().remove("pulseApprovedArc");knobs[(size_t)i].setSliderStyle(Slider::LinearHorizontal);knobs[(size_t)i].setTextBoxStyle(Slider::TextBoxRight,false,62,20);}
-   PulseTheme::style(labels[(size_t)i],a?15.5f:11.f,false,a?PulseTheme::text:PulseTheme::muted);labels[(size_t)i].setJustificationType(a?Justification::centred:Justification::centredLeft);}
+   PulseTheme::style(labels[(size_t)i],a?18.f:11.f,false,a?PulseTheme::text:PulseTheme::muted);labels[(size_t)i].setJustificationType(a?Justification::centred:Justification::centredLeft);}
   if(!a){for(auto* c:std::array<Component*,13>{&aName,&aPower,&aMore,&aSource,&aBus,&aAdd,&aBandMore,&aSourceLabel,&aBusLabel,&aInsertsTitle,&aSendsNote,&aInserts,&aRack})c->setVisible(false);
    for(auto& t:aTabs)t.setVisible(false);for(auto& b:aBands)b.setVisible(false);for(auto& v:aValues)v.setVisible(false);for(auto& s:aDyn)s.setVisible(false);for(auto& l:aDynLabels)l.setVisible(false);for(auto& l:aDynValues)l.setVisible(false);
    for(auto& s:aSends)s.setVisible(false);for(auto& l:aSendLabels)l.setVisible(false);for(auto& l:aSendValues)l.setVisible(false);}

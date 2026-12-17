@@ -73,7 +73,7 @@ private:
           o.outs[index]->setSoloForTest(s.getToggleState());
       };
       readout.setJustificationType(juce::Justification::centred);
-      readout.setFont(PulseTheme::font(15.5f));
+      readout.setFont(PulseTheme::font(18.f));
       readout.setColour(juce::Label::textColourId, PulseTheme::text.withAlpha(.85f));
       readout.setEditable(false, true, false);
       readout.setTooltip("Fader level. Double-click to type a value.");
@@ -164,13 +164,13 @@ private:
       g.setColour(PulseTheme::border.withAlpha(.85f));
       g.drawRoundedRectangle(r, 6.f, 1.f);
       g.setColour(PulseTheme::text);
-      g.setFont(PulseTheme::font(17.5f));
+      g.setFont(PulseTheme::font(20.f));
       g.drawFittedText(name(), lay.name, juce::Justification::centred, 1, .8f);
       g.setColour(colour());
       g.fillRoundedRectangle(lay.bar.toFloat(), 2.f);
       if (kind == Kind::bus && !lay.panLabels.isEmpty()) {
         g.setColour(PulseTheme::muted);
-        g.setFont(PulseTheme::font(12.5f));
+        g.setFont(PulseTheme::font(14.5f));
         g.drawText("L", lay.panLabels.withWidth(16), juce::Justification::centredLeft, false);
         g.drawText("R", lay.panLabels.withTrimmedLeft(lay.panLabels.getWidth() - 16), juce::Justification::centredRight, false);
       }
@@ -288,7 +288,7 @@ public:
       g.setColour(PulseTheme::border);
       g.drawVerticalLine(dcaArea.getX() - 9, (float)dcaArea.getY(), (float)dcaArea.getBottom());
       g.setColour(PulseTheme::muted);
-      g.setFont(PulseTheme::font(16.f));
+      g.setFont(PulseTheme::font(18.5f));
       g.drawText("DCA", dcaArea.getX() + 2, dcaArea.getY() - 2, 80, 24, juce::Justification::centredLeft, false);
     }
     if (master) {

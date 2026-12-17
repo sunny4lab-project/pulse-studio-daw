@@ -37,13 +37,14 @@ private:
   const float cy=card.getCentreY();g.setColour(PulseTheme::muted);for(int a=0;a<3;++a)for(int b=0;b<2;++b)g.fillEllipse(17.f+b*7.f,cy-8.f+a*7.f,3.2f,3.2f);
   const auto& st=rowStates[row];const bool bypassed=st=="Bypassed"||st.startsWith("Auto-bypassed")||st.startsWith("Rack bypassed");const bool fault=st.startsWith("Auto-bypassed")||st.startsWith("Separate process")||st.startsWith("Rack bypassed");
   {const float px=64.f;g.setColour(empty?PulseTheme::muted.withAlpha(.6f):bypassed?PulseTheme::muted:PulseTheme::icon);Path p;p.addCentredArc(px,cy+1.f,8.f,8.f,0.f,.75f,MathConstants<float>::twoPi-.75f,true);g.strokePath(p,PathStrokeType(1.7f,PathStrokeType::curved,PathStrokeType::rounded));g.drawLine(px,cy-9.f,px,cy-1.f,1.7f);}
-  auto text=Rectangle<int>(98,0,w-98-(empty?16:96),h);g.setFont(PulseTheme::font(17.5f));
+  auto text=Rectangle<int>(98,0,w-98-(empty?16:96),h);g.setFont(PulseTheme::font(20.5f));
   if(empty){g.setColour(PulseTheme::muted);g.drawFittedText(String::fromUTF8("Load plugin\xe2\x80\xa6"),text,Justification::centredLeft,1);return;}
   g.setColour(fault?Colour(0xffd34e4b):bypassed?PulseTheme::muted:PulseTheme::text);g.drawFittedText(rowNames[row]+(fault?"  (stopped)":bypassed?"  (bypassed)":""),text,Justification::centredLeft,1,.85f);
   g.setColour(PulseTheme::icon);{const float ex=(float)w-66.f;Path b;b.addRoundedRectangle(ex-8.f,cy-6.f,13.f,13.f,2.f);g.strokePath(b,PathStrokeType(1.5f));g.drawLine(ex-1.f,cy-1.f,ex+8.f,cy-10.f,1.5f);g.drawLine(ex+3.f,cy-10.f,ex+8.f,cy-10.f,1.5f);g.drawLine(ex+8.f,cy-10.f,ex+8.f,cy-5.f,1.5f);}
   {const float xx=(float)w-26.f;g.drawLine(xx-6.f,cy-6.f,xx+6.f,cy+6.f,1.6f);g.drawLine(xx+6.f,cy-6.f,xx-6.f,cy+6.f,1.6f);}}
  // zones: handle < 40, power 44-84, editor w-84..w-48, remove > w-48; elsewhere selects / loads
  void approvedSlotClick(int row,const MouseEvent& ev){const int w=rackList.getWidth()-rackList.getVerticalScrollBar().getWidth()*(rackList.getVerticalScrollBar().isVisible()?1:0);const bool empty=rowStates[row]=="Empty";
+  if(ev.mouseWasDraggedSinceMouseDown())return;   // a handle drag reorders (mouseUp below)
   if(ev.mods.isPopupMenu()||ev.x<40){slotMenu();return;}
   if(empty){activateSlot();return;}
   if(ev.x>=44&&ev.x<84){if(bypass.isEnabled()){bypass.setToggleState(!bypass.getToggleState(),dontSendNotification);bypass.onClick();}return;}
@@ -57,7 +58,7 @@ private:
   g.setColour(destinationColour());g.fillRoundedRectangle(rackColourBar.toFloat(),2.f);
   g.setColour(PulseTheme::header);g.fillRect(statusArea);g.setColour(PulseTheme::border);g.drawHorizontalLine(statusArea.getY(),0.f,(float)getWidth());
   auto s=statusArea.reduced(18,0);const bool scanning=library&&library->scanningNow();g.setColour(scanning?Colour(0xfff0b33b):Colour(0xff58c46a));g.fillEllipse((float)s.getX(),(float)s.getCentreY()-5.f,10.f,10.f);s.removeFromLeft(20);
-  g.setColour(PulseTheme::text.withAlpha(.9f));g.setFont(PulseTheme::font(15.5f));const String right=library?library->summaryRight():String();const int rw=std::min(s.getWidth()/2,(int)GlyphArrangement::getStringWidth(g.getCurrentFont(),right)+8);
+  g.setColour(PulseTheme::text.withAlpha(.9f));g.setFont(PulseTheme::font(18.5f));const String right=library?library->summaryRight():String();const int rw=std::min(s.getWidth()/2,(int)GlyphArrangement::getStringWidth(g.getCurrentFont(),right)+8);
   g.drawText(right,s.removeFromRight(rw),Justification::centredRight,false);String left=library?library->summaryLeft():String();if(library&&library->noticeForTest().isNotEmpty())left=library->noticeForTest();
   if(e.alignmentFault.load())left="Alignment budget exceeded: outputs silenced  |  "+left;g.drawFittedText(left,s,Justification::centredLeft,1,.8f);}
 public:
@@ -139,9 +140,20 @@ public:
  void setQuietAdviceForTest(bool q){quietAdvice=q;}
  String lastAdviceForTest()const{return lastAdvice;}
  void adviseLatencyForTest(int rack,int slot){adviseLatency(rack,slot);}
+ // Approved rack: drag a slot by its handle (left 40 px) onto another slot to reorder; the same engine call as Move up / down.
+ int dragFrom=-1;
+ void mouseDown(const MouseEvent& ev)override{dragFrom=-1;if(!approved||ev.eventComponent==this)return;const auto p=ev.getEventRelativeTo(&rackList).getPosition();const int row=rackList.getRowContainingPosition(p.x,p.y);
+  if(row>=0&&row<rowStates.size()&&p.x<40&&rowStates[row]!="Empty")dragFrom=row;}
+ void mouseUp(const MouseEvent& ev)override{const int from=dragFrom;dragFrom=-1;if(from<0||ev.getDistanceFromDragStart()<8)return;const auto p=ev.getEventRelativeTo(&rackList).getPosition();
+  const int to=rackList.getRowContainingPosition(p.x,juce::jlimit(0,std::max(0,rackList.getHeight()-1),p.y));if(to>=0)dragReorder(from,to);}
+ bool dragReorder(int from,int to){to=juce::jlimit(0,pulse::insertsPerRack-1,to);if(from==to||!isPositiveAndBelow(from,pulse::insertsPerRack))return false;
+  if(!e.canEditInserts()){message("Stop playback and recording and disable live inputs first.");return false;}
+  window.reset();editorRack.reset();const bool ok=e.reorderInsert(rackIndex(),from,to);if(ok)slotChoice.setSelectedId(to+1,dontSendNotification);refresh();return ok;}
+ bool dragReorderForTest(int from,int to){return dragReorder(from,to);}
+ int rackListWidthForTest()const{return rackList.getWidth()-(rackList.getVerticalScrollBar().isVisible()?rackList.getVerticalScrollBar().getWidth():0);}
  bool setBypassForTest(bool on){if(!bypass.isEnabled())return false;bypass.setToggleState(on,dontSendNotification);bypass.onClick();return true;}
  void closeEditor(){chooser.reset();window.reset();editorRack.reset();if(browserDialog!=nullptr){if(auto* p=dynamic_cast<PluginBrowser*>(browserDialog->getContentComponent()))p->shutdown();browserDialog->exitModalState(0);browserDialog=nullptr;}}
- ~PluginRackPanel()override{closeEditor();if(library)library->shutdown();rackList.setModel(nullptr);}
+ ~PluginRackPanel()override{rackList.removeMouseListener(this);closeEditor();if(library)library->shutdown();rackList.setModel(nullptr);}
  void visibilityChanged()override{if(isShowing()){bool existed=library!=nullptr;ensureLibrary();if(existed)library->reloadLibrary();refresh();}}
  void selectRack(int index){if(index<0||index>e.lastRackIndex())return;refresh();destination.setSelectedId(index+1,sendNotificationSync);slotChoice.setSelectedId(1,dontSendNotification);refresh();}
  // PH12 strip inserts: bypass / open the editor of one channel insert from the mixer strip.
@@ -151,6 +163,7 @@ public:
  void openBrowserForMaster(){refresh();destination.setSelectedId(e.rackCount()+1,dontSendNotification);refresh();auto& rack=e.masterInserts;int slot=0;while(slot<pulse::insertsPerRack&&rack.slots[slot].plugin)++slot;if(slot>=pulse::insertsPerRack){message("Master rack is full. Remove an effect first.");return;}rack.visibleSlots=std::max(rack.visibleSlots,slot+1);refresh();slotChoice.setSelectedId(slot+1,dontSendNotification);openBrowser(true);}
  void openBrowser(bool master=false){if(!e.canEditInserts()){message("Stop live audio, playback and recording before opening the plugin library.");return;}if(isShowing()){ensureLibrary();library->focusLibrary();return;}if(browserDialog!=nullptr){browserDialog->toFront(true);return;}int rack=rackIndex(),slot=slotIndex();auto expected=e.retainedRack(rack);Component::SafePointer<PluginRackPanel> safe(this);DialogWindow::LaunchOptions o;o.content.setOwned(new PluginBrowser(e,[safe,master,rack,slot,expected](const PluginDescription& desc){if(!safe||rack>safe->e.lastRackIndex()||expected!=safe->e.retainedRack(rack))return;safe->window.reset();auto error=safe->e.changeInsertDescription(rack,slot,&desc);if(error.isEmpty()){if(safe->browserDialog!=nullptr)safe->browserDialog->exitModalState(0);}else safe->message(error);safe->refresh();}));o.dialogTitle=master?"Master plugin library":"Insert plugin library";o.dialogBackgroundColour=PulseTheme::panel;browserDialog=o.launchAsync();}
  PluginRackPanel(Engine& engine,OwnedArray<Strip>& channels,std::array<String,B>& buses):e(engine),strips(channels),names(buses){
+  rackList.addMouseListener(this,true);   // approved rack handle drag
   addAndMakeVisible(sandboxToggle);sandboxToggle.setTooltip("Run new effects in a helper process: if the effect crashes or hangs, only that slot stops (it passes audio through) and Pulse Studio keeps running. Costs a little CPU per block.");for(auto* c:std::array<Component*,17>{&destination,&slotChoice,&heading,&note,&rackList,&load,&remove,&bypass,&editorButton,&savePreset,&loadPreset,&latency,&addSlot,&compensate,&destinationLabel,&modeLabel,&slotHeader})addAndMakeVisible(c);
   heading.setText("Insert rack",dontSendNotification);PulseTheme::style(heading,14,true);destinationLabel.setText("Destination",dontSendNotification);modeLabel.setText("Latency mode",dontSendNotification);slotHeader.setText("Slot     Effect / status                 Action",dontSendNotification);for(auto* l:{&destinationLabel,&modeLabel,&slotHeader})PulseTheme::style(*l,11,false,PulseTheme::muted);addAndMakeVisible(latencyMode);latencyMode.addItem("Low latency",1);latencyMode.addItem("Compensated",2);latencyMode.onChange=[this]{if(!e.setCompensated(latencyMode.getSelectedId()==2))message("Stop audio before changing latency mode.");refresh();};rackList.setModel(this);rackList.setRowHeight(40);rackList.setTooltip("Select a slot; click Load or Edit, or right-click for bypass, remove and presets.");rackList.setColour(ListBox::backgroundColourId,PulseTheme::panel);
   note.setText("Select a slot, then double-click a library effect. Right-click a slot for more actions.",dontSendNotification);note.setJustificationType(Justification::topLeft);PulseTheme::style(note,12,false,PulseTheme::muted);latency.setJustificationType(Justification::topLeft);PulseTheme::style(latency,12,false,PulseTheme::muted);

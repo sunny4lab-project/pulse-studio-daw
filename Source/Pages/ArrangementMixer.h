@@ -78,9 +78,9 @@ class ArrangementMixer final : public juce::Component {
    const auto bounds=getLocalBounds().toFloat().reduced(.5f);
    if(approved){g.setColour(PulseTheme::strip);g.fillRoundedRectangle(bounds,6.f);g.setColour(selected?PulseTheme::text.withAlpha(.85f):PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(bounds,6.f,selected?1.6f:1.f);
     g.setColour(trackColour);g.fillRoundedRectangle(colourBar.toFloat(),2.f);
-    g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.5f,true));g.drawFittedText(name.getButtonText(),name.getBounds(),juce::Justification::centred,1);
-    if(!panLabels.isEmpty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(12.5f));g.drawText("L",panLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",panLabels.withTrimmedLeft(panLabels.getWidth()-16),juce::Justification::centredRight,false);}
-    g.setColour(PulseTheme::text.withAlpha(.82f));g.setFont(PulseTheme::font(15.5f));g.drawText(pulse::strip::approvedDb(gain.getValue(),gain.getMinimum()),readoutArea,juce::Justification::centred,false);
+    g.setColour(PulseTheme::text);g.setFont(pulse::strip::nameFont());g.drawFittedText(name.getButtonText(),name.getBounds(),juce::Justification::centred,1);
+    if(!panLabels.isEmpty()){g.setColour(PulseTheme::muted);g.setFont(pulse::strip::panLabelFont());g.drawText("L",panLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",panLabels.withTrimmedLeft(panLabels.getWidth()-16),juce::Justification::centredRight,false);}
+    g.setColour(PulseTheme::text.withAlpha(.82f));g.setFont(pulse::strip::readoutFont());g.drawText(pulse::strip::approvedDb(gain.getValue(),gain.getMinimum()),readoutArea,juce::Justification::centred,false);
     PulseMeter::drawStereoHold(g,meterBounds,peak[0],peak[1],hold,20);return;}
    const bool depth=!PulseTheme::lowGraphics;
    if(depth)pulse::chrome::panel(g,getLocalBounds(),selected?pulse::look::c(0xff343c40):pulse::look::c(0xff2d3238),pulse::look::c(0xff1d2025),selected?PulseTheme::cyan:pulse::look::c(0xff0f1113),5.f);

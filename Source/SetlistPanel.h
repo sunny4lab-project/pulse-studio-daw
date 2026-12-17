@@ -42,7 +42,7 @@ if(stage)emptySongs.set("No songs yet","Build the running order in Setlist Manag
  struct CueChip final:Button{bool current=false;String top,bottom;CueChip():Button("Cue"){setWantsKeyboardFocus(true);}
   void paintButton(Graphics& g,bool hover,bool)override{auto r=getLocalBounds().toFloat().reduced(1.f);g.setColour(current?PulseTheme::selection.brighter(.08f):PulseTheme::strip.brighter(hover?.05f:0.f));g.fillRoundedRectangle(r,6.f);
    g.setColour(current?PulseTheme::accent.brighter(.25f):PulseTheme::border.brighter(.2f));g.drawRoundedRectangle(r,6.f,current?1.6f:1.f);if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent.brighter(.3f));g.drawRoundedRectangle(r.reduced(2.f),5.f,1.f);}
-   auto t=getLocalBounds().reduced(4,6);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawFittedText(top,t.removeFromTop(t.getHeight()/2),Justification::centredBottom,1,.8f);g.setColour(PulseTheme::text.withAlpha(.8f));g.setFont(PulseTheme::font(15.f));g.drawFittedText(bottom,t,Justification::centredTop,1,.8f);}};
+   auto t=getLocalBounds().reduced(4,6);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(18.5f));g.drawFittedText(top,t.removeFromTop(t.getHeight()/2),Justification::centredBottom,1,.8f);g.setColour(PulseTheme::text.withAlpha(.8f));g.setFont(PulseTheme::font(17.f));g.drawFittedText(bottom,t,Justification::centredTop,1,.8f);}};
  std::array<CueChip,8> chips;OwnedArray<IB> dcaPick;int cuePage=0,dcaFirst=0;
  juce::Rectangle<int> cSetlist,cNow,cDest,progressBar,destNote;std::map<String,double> durations;
  double durationOf(int i){if(!isPositiveAndBelow(i,files.size()))return 0;auto it=durations.find(files[i]);if(it!=durations.end())return it->second;double d=0;   // header read once per file (message thread)
@@ -66,31 +66,31 @@ if(stage)emptySongs.set("No songs yet","Build the running order in Setlist Manag
   aClick.setToggleState(e.playbackClick.load(),dontSendNotification);aLoop.setToggleState(isLooping&&isLooping(),dontSendNotification);}
  void paintDest(Graphics& g,juce::Rectangle<int> b,IK icon,const String& label,float level,bool on,const String& state){auto box=b.removeFromLeft(b.getHeight()).reduced(9);g.setColour(PulseTheme::strip.brighter(.06f));g.fillRoundedRectangle(box.toFloat(),5.f);
   pulse::icons::draw(g,icon,box.toFloat().reduced(5.f),PulseTheme::icon);pulse::icons::draw(g,IK::chevronDown,b.removeFromRight(40).toFloat().withSizeKeepingCentre(18.f,18.f),PulseTheme::icon);b.removeFromLeft(4);
-  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(17.5f));g.drawFittedText(label,b.removeFromTop(b.getHeight()*58/100),Justification::bottomLeft,1,.8f);auto bar=b.removeFromTop(14).toFloat().withHeight(4.f).translated(0,5.f);
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(20.f));g.drawFittedText(label,b.removeFromTop(b.getHeight()*58/100),Justification::bottomLeft,1,.8f);auto bar=b.removeFromTop(14).toFloat().withHeight(4.f).translated(0,5.f);
   if(on){g.setColour(PulseTheme::border.brighter(.25f));g.fillRoundedRectangle(bar,2.f);const float db=Decibels::gainToDecibels(level,-60.f);g.setColour(PulseTheme::accent);g.fillRoundedRectangle(bar.withWidth(bar.getWidth()*jlimit(0.f,1.f,(db+60.f)/60.f)),2.f);}
-  else{g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(13.5f));g.drawFittedText(state,bar.toNearestInt().withHeight(18).translated(0,-8),Justification::centredLeft,1,.85f);}}   /* off: the state replaces the level bar */
+  else{g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(15.5f));g.drawFittedText(state,bar.toNearestInt().withHeight(18).translated(0,-8),Justification::centredLeft,1,.85f);}}   /* off: the state replaces the level bar */
  String fohState()const{return e.masterPair.load()<0?"No output":!e.enabled.load()?"Not running":String();}
  String monState()const{return e.auxPair[1].load()<0?"Not assigned":!e.auxAvailable[1].load()?"Output unavailable":!e.enabled.load()?"Not running":String();}
  void paintApproved(Graphics& g){g.fillAll(PulseTheme::bgPrimary);auto card=[&](juce::Rectangle<int> r){g.setColour(PulseTheme::panel);g.fillRoundedRectangle(r.toFloat().reduced(.5f),8.f);g.setColour(PulseTheme::border);g.drawRoundedRectangle(r.toFloat().reduced(.5f),8.f,1.f);};
   card(cSetlist);card(cNow);card(cDest);
-  {auto a=cNow.reduced(18,0);a.removeFromTop(14);auto top=a.removeFromTop(62);const int i=loaded>=0?loaded:chosen();g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(13.5f));g.drawText(loaded>=0?"NOW PLAYING":"NEXT UP",top.removeFromTop(22),Justification::centredLeft,false);
+  {auto a=cNow.reduced(18,0);a.removeFromTop(14);auto top=a.removeFromTop(62);const int i=loaded>=0?loaded:chosen();g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(15.5f));g.drawText(loaded>=0?"NOW PLAYING":"NEXT UP",top.removeFromTop(22),Justification::centredLeft,false);
    const double len=hasTransport()?e.transport.getLengthInSeconds():durationOf(i),pos=hasTransport()?e.transport.getCurrentPosition():0.0;
-   auto right=top.withTrimmedLeft(std::max(0,top.getWidth()-120));g.setColour(PulseTheme::text.withAlpha(.9f));g.setFont(PulseTheme::font(18.f));g.drawText(files.isEmpty()?String():String(std::max(0,i)+1)+" / "+String(files.size()),right.withY(right.getY()-22).withHeight(22),Justification::centredRight,false);
+   auto right=top.withTrimmedLeft(std::max(0,top.getWidth()-120));g.setColour(PulseTheme::text.withAlpha(.9f));g.setFont(PulseTheme::font(20.5f));g.drawText(files.isEmpty()?String():String(std::max(0,i)+1)+" / "+String(files.size()),right.withY(right.getY()-22).withHeight(22),Justification::centredRight,false);
    g.drawText(len>0?clock(len):String(),right,Justification::centredRight,false);
-   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(25.f));g.drawFittedText(files.isEmpty()?String("No songs yet"):song(i),top.withTrimmedRight(130),Justification::centredLeft,1,.8f);
-   g.setFont(PulseTheme::font(17.f));g.setColour(PulseTheme::text.withAlpha(.9f));
+   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(28.5f));g.drawFittedText(files.isEmpty()?String("No songs yet"):song(i),top.withTrimmedRight(130),Justification::centredLeft,1,.8f);
+   g.setFont(PulseTheme::font(19.5f));g.setColour(PulseTheme::text.withAlpha(.9f));
    g.drawText(clock(pos,true),progressBar.withX(progressBar.getX()-66).withWidth(60),Justification::centredLeft,false);g.drawText("-"+clock(std::max(0.0,len-pos),true),progressBar.withX(progressBar.getRight()+6).withWidth(64),Justification::centredRight,false);
    auto track=progressBar.toFloat().withSizeKeepingCentre((float)progressBar.getWidth(),6.f);g.setColour(PulseTheme::border.brighter(.25f));g.fillRoundedRectangle(track,3.f);const float f=len>0?(float)jlimit(0.0,1.0,pos/len):0.f;
    g.setColour(PulseTheme::accent);g.fillRoundedRectangle(track.withWidth(track.getWidth()*f),3.f);g.setColour(PulseTheme::text);g.fillEllipse(track.getX()+track.getWidth()*f-9.f,track.getCentreY()-9.f,18.f,18.f);
    g.setColour(PulseTheme::border);g.drawHorizontalLine(aCuePrev.getY()-12,(float)cNow.getX()+1.f,(float)cNow.getRight()-1.f);
-   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.f));g.drawText("Cues",juce::Rectangle<int>(a.getX(),aCuePrev.getY(),60,aCuePrev.getHeight()),Justification::centredLeft,false);
+   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(22.f));g.drawText("Cues",juce::Rectangle<int>(a.getX(),aCuePrev.getY(),60,aCuePrev.getHeight()),Justification::centredLeft,false);
    auto note=juce::Rectangle<int>(a.getX(),cNow.getBottom()-32,a.getWidth(),24);
-   if(files.isEmpty()||!currentMarkers()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(15.5f));g.drawText(files.isEmpty()?"Add songs (+) or build the setlist in Setlist Manager.":"Add section markers in Setlist Manager.",juce::Rectangle<int>(a.getX(),aCuePrev.getBottom()+12,a.getWidth(),36),Justification::centredLeft,false);}
-   if(launcher&&launcher->pendingText().isNotEmpty()){g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(14.5f));g.drawText(launcher->pendingText(),note,Justification::centredLeft,false);}
-   else if(status.isNotEmpty()&&status!="Select or add a song."){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(14.5f));g.drawText(status,note,Justification::centredLeft,false);}}
-  {auto a=cDest.reduced(18,0);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.f));g.drawText("Destinations",a.withTrimmedTop(12).removeFromTop(36),Justification::centredLeft,false);
+   if(files.isEmpty()||!currentMarkers()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(18.f));g.drawText(files.isEmpty()?"Add songs (+) or build the setlist in Setlist Manager.":"Add section markers in Setlist Manager.",juce::Rectangle<int>(a.getX(),aCuePrev.getBottom()+12,a.getWidth(),36),Justification::centredLeft,false);}
+   if(launcher&&launcher->pendingText().isNotEmpty()){g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.5f));g.drawText(launcher->pendingText(),note,Justification::centredLeft,false);}
+   else if(status.isNotEmpty()&&status!="Select or add a song."){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(16.5f));g.drawText(status,note,Justification::centredLeft,false);}}
+  {auto a=cDest.reduced(18,0);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(22.f));g.drawText("Destinations",a.withTrimmedTop(12).removeFromTop(36),Justification::centredLeft,false);
    g.setColour(PulseTheme::border);g.drawHorizontalLine(aMon.getBottom()+11,(float)cDest.getX()+1.f,(float)cDest.getRight()-1.f);
-   if(e.devices.getCurrentAudioDevice()==nullptr&&destNote.getBottom()<=cDest.getBottom()-4){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(14.5f));g.drawText("Audio device offline",destNote,Justification::centredLeft,false);}}}
+   if(e.devices.getCurrentAudioDevice()==nullptr&&destNote.getBottom()<=cDest.getBottom()-4){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(16.5f));g.drawText("Audio device offline",destNote,Justification::centredLeft,false);}}}
 public:
  std::function<void()> onPlay,onPause,onLoop,onAnalysis;std::function<bool()> isLooping;std::function<void(int,bool)> onDcaShown;std::function<bool(int)> dcaShownFn;
  void setApproved(bool a){if(approvedMode==a)return;approvedMode=a;setStage(stage);}
@@ -136,7 +136,7 @@ private:
  }
  void approvedRowPaint(int i,Graphics& g,int w,int h,bool selected){auto a=juce::Rectangle<int>(0,2,w,h-4);if(selected){g.setColour(PulseTheme::selection.brighter(.04f));g.fillRoundedRectangle(a.toFloat(),6.f);}
   else{g.setColour(PulseTheme::border.withAlpha(.5f));g.drawHorizontalLine(h-1,8.f,(float)w-8.f);}if(i==loaded){Path p;p.addTriangle(8.f,h*.5f-6.f,8.f,h*.5f+6.f,17.f,h*.5f);g.setColour(PulseTheme::text);g.fillPath(p);}
-  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(17.5f));g.drawText(String(i+1),juce::Rectangle<int>(22,0,30,h),Justification::centred,false);g.drawFittedText(song(i),juce::Rectangle<int>(66,0,w-150,h),Justification::centredLeft,1,.85f);
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(20.f));g.drawText(String(i+1),juce::Rectangle<int>(22,0,30,h),Justification::centred,false);g.drawFittedText(song(i),juce::Rectangle<int>(66,0,w-150,h),Justification::centredLeft,1,.85f);
   const double d=durationOf(i);g.drawText(d>0?clock(d):String(),juce::Rectangle<int>(w-80,0,68,h),Justification::centredRight,false);}
  void approvedMouseSeek(const MouseEvent& ev){if(!approvedNow()||!hasTransport()||!progressBar.expanded(0,8).contains(ev.getPosition()))return;const double f=jlimit(0.0,1.0,(double)(ev.x-progressBar.getX())/std::max(1,progressBar.getWidth()));e.transport.setPosition(f*e.transport.getLengthInSeconds());repaint(cNow);}
 public:

@@ -54,7 +54,7 @@ public:
    g.drawFittedText(state==0?String("+ Insert"):b.getButtonText(),b.getLocalBounds().reduced(state==1?6:4,0),Justification::centred,1,.8f);return;}
   auto text=b.getButtonText();
   if(b.getProperties().contains("pulseApproved")){const bool on=b.getToggleState();g.setColour(on&&(text=="S"||text=="R")?Colour(0xff1b1a17):on?PulseTheme::bgPrimary:PulseTheme::text.withAlpha(b.isEnabled()?.92f:.4f));
-   g.setFont(PulseTheme::font(jlimit(11.f,15.f,b.getHeight()*.56f),true));g.drawText(text,b.getLocalBounds(),Justification::centred,false);return;}
+   g.setFont(PulseTheme::font(jlimit(11.f,17.5f,b.getHeight()*.68f)));g.drawText(text,b.getLocalBounds(),Justification::centred,false);return;}
   // One- or two-letter buttons (M / S / R) in narrow strips: draw centred without JUCE's side indents, which truncate them.
   if(text.length()<=2&&b.getWidth()<30&&!text.containsChar('\n')){g.setColour(b.findColour(b.getToggleState()?TextButton::textColourOnId:TextButton::textColourOffId).withMultipliedAlpha(b.isEnabled()?1.f:.5f));
    g.setFont(getTextButtonFont(b,b.getHeight()));g.drawText(text,b.getLocalBounds(),Justification::centred,false);return;}

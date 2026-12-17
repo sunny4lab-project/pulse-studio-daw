@@ -27,8 +27,8 @@ public:
   if(a&&readout.getParentComponent()==nullptr){addChildComponent(readout);addChildComponent(route);readout.setJustificationType(juce::Justification::centred);readout.setEditable(false,true,false);readout.setTooltip("Fader level. Double-click to type a value.");
    readout.onTextChange=[this]{const auto t=readout.getText();gain.setValue(t.trim().startsWithIgnoreCase("-inf")?gain.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),juce::sendNotificationSync);updateReadout();};
    route.setJustificationType(juce::Justification::centred);route.setFont(PulseTheme::font(11.f));}
-  readout.setVisible(a&&secFaders);route.setVisible(a&&secIo);readout.setFont(PulseTheme::font(15.5f));readout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));route.setColour(juce::Label::textColourId,PulseTheme::muted);
-  name.setFont(a?PulseTheme::font(16.5f,true):PulseTheme::font(11,true));name.setColour(juce::Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
+  readout.setVisible(a&&secFaders);route.setVisible(a&&secIo);readout.setFont(pulse::strip::readoutFont());readout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));route.setColour(juce::Label::textColourId,PulseTheme::muted);
+  name.setFont(a?pulse::strip::nameFont():PulseTheme::font(11,true));name.setColour(juce::Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
   if(a){gain.getProperties().set("pulseApproved",true);}else gain.getProperties().remove("pulseApproved");
   gain.setTextBoxStyle(a?juce::Slider::NoTextBox:juce::Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);updateReadout();}
  // Test hooks: run the same handlers a click or drag would.
@@ -60,7 +60,7 @@ public:
  void paint(juce::Graphics& g)override{auto b=getLocalBounds().toFloat().reduced(1);
   if(style==4){auto s=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(s,6.f);g.setColour(PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(s,6.f,1.f);
    g.setColour(busColour());g.fillRoundedRectangle(colourBar.toFloat(),2.f);
-   if(!panLabels.isEmpty()&&pan.isVisible()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(12.5f));g.drawText("L",panLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",panLabels.withTrimmedLeft(panLabels.getWidth()-16),juce::Justification::centredRight,false);}
+   if(!panLabels.isEmpty()&&pan.isVisible()){g.setColour(PulseTheme::muted);g.setFont(pulse::strip::panLabelFont());g.drawText("L",panLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",panLabels.withTrimmedLeft(panLabels.getWidth()-16),juce::Justification::centredRight,false);}
    if(secMeters)PulseMeter::drawStereoHold(g,meterArea(),isMaster()?e.masterLeft.load():e.busLeft[bus].load(),isMaster()?e.masterRight.load():e.busRight[bus].load(),hold,20);return;}
   if(!PulseTheme::lowGraphics){// 3D console: cached raised panel and recessed fader/meter bed
    pulse::chrome::panel(g,getLocalBounds().reduced(1),isMaster()?pulse::look::c(0xff34432f):pulse::look::c(0xff2d3238),isMaster()?pulse::look::c(0xff1f281d):pulse::look::c(0xff1d2025),pulse::look::c(0xff0f1113),5.f);
@@ -71,6 +71,7 @@ public:
    g.setColour(pulse::look::c(0xff9aa6b2));g.setFont(PulseTheme::font(9.5f));g.drawFittedText(destinationText(),line.withTrimmedLeft(3),juce::Justification::centredLeft,1,.7f);}
   PulseMeter::drawStereoHold(g,meterArea(),isMaster()?e.masterLeft.load():e.busLeft[bus].load(),isMaster()?e.masterRight.load():e.busRight[bus].load(),hold);
  }
+ int approvedPreferredHeight()const{return pulse::strip::approvedStripHeight(secIo,secInserts?inserts.preferredHeight():0,false);}
  void layoutApproved(){const bool masterView=isMaster();sourceLine={};
   for(auto* b:{&fx,&fx2,&fx3}){b->setVisible(false);b->setBounds(0,0,0,0);}peakReadout.setVisible(false);panText.setVisible(false);pan.setVisible(!masterView);solo.setVisible(!masterView);gain.setVisible(secFaders);inserts.setVisible(secInserts);
   const auto a=pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,false,secFaders,secMeters,0,!masterView);   // no master pan control exists: not drawn (README: do not fake)

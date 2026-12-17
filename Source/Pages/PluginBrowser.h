@@ -210,7 +210,7 @@ public:
  bool approved=false;std::function<void()> onSummaryChanged;
  void setApproved(bool a){if(approved==a)return;approved=a;for(auto* c:std::array<juce::Component*,10>{&heading,&manufacturer,&category,&scan,&file,&cancel,&load,&favorite,&onlyFavorites,&clearBlacklist})c->setVisible(!a);columns.setVisible(!a);
   for(auto* c:std::array<juce::Component*,4>{&navView,&navSearch,&scanMenu,&header})c->setVisible(a);status.setVisible(!a);list.setRowHeight(a?44:29);search.setTextToShowWhenEmpty(a?"Search installed plugins...":"Search plugin, manufacturer, category...",PulseTheme::muted);
-  if(a){search.getProperties().set("pulseApprovedSearch",true);search.setIndents(40,0);search.applyFontToAllText(PulseTheme::font(16.5f));search.setFont(PulseTheme::font(16.5f));search.setJustification(juce::Justification::centredLeft);}
+  if(a){search.getProperties().set("pulseApprovedSearch",true);search.setIndents(40,0);search.applyFontToAllText(PulseTheme::font(19.5f));search.setFont(PulseTheme::font(19.5f));search.setJustification(juce::Justification::centredLeft);}
   else{search.getProperties().remove("pulseApprovedSearch");search.setIndents(4,4);search.setJustification(juce::Justification::topLeft);}
   list.setColour(juce::ListBox::backgroundColourId,a?juce::Colours::transparentBlack:PulseTheme::panel);
   updateList(true);resized();repaint();}
@@ -282,7 +282,7 @@ private:
     else if(r.group){auto ch=t.removeFromLeft(14).toFloat().getCentre();juce::Path v;if(r.expanded){v.startNewSubPath(ch.x-5.f,ch.y-2.5f);v.lineTo(ch.x,ch.y+2.5f);v.lineTo(ch.x+5.f,ch.y-2.5f);}else{v.startNewSubPath(ch.x-2.5f,ch.y-5.f);v.lineTo(ch.x+2.5f,ch.y);v.lineTo(ch.x-2.5f,ch.y+5.f);}
      g.setColour(PulseTheme::icon);g.strokePath(v,juce::PathStrokeType(1.6f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));t.removeFromLeft(12);}
     g.setColour(PulseTheme::text.withAlpha(r.depth>0?.88f:1.f));g.setFont(PulseTheme::font(r.depth>0?16.f:17.5f));auto cnt=t.removeFromRight(48);g.drawFittedText(r.label,t,juce::Justification::centredLeft,1,.85f);
-    g.setColour(PulseTheme::text.withAlpha(.75f));g.setFont(PulseTheme::font(15.5f));g.drawText(juce::String(r.count),cnt,juce::Justification::centredRight,false);}}
+    g.setColour(PulseTheme::text.withAlpha(.75f));g.setFont(PulseTheme::font(18.5f));g.drawText(juce::String(r.count),cnt,juce::Justification::centredRight,false);}}
   void activate(int i){if(!juce::isPositiveAndBelow(i,(int)rows.size()))return;focus=i;const auto r=rows[(size_t)i];
    if(r.group){const auto key=r.type;if(open.count(key))open.erase(key);else open.insert(key);rebuild();return;}
    if(r.kind>=0){o.navKind=r.kind;o.navVendor.clear();o.navType.clear();}else{o.navKind=0;o.navVendor=r.vendor;o.navType=r.type;}o.updateList();repaint();}
@@ -291,7 +291,7 @@ private:
    if(k==juce::KeyPress::returnKey||k==juce::KeyPress::spaceKey){activate(focus);return true;}return false;}};
  struct Header final:juce::Component{PluginBrowser& o;explicit Header(PluginBrowser& x):o(x){setTitle("Sort plug-ins");}
   std::array<int,5> xs{};void layoutColumns(int w){xs={52,std::max(190,w*39/100),std::max(260,w*51/100),std::max(370,w*72/100),std::max(450,w*86/100)};}
-  void paint(juce::Graphics& g)override{layoutColumns(getWidth());const char* n[]={"Name","Format","Vendor","Type","Status"};g.setFont(PulseTheme::font(17.f));
+  void paint(juce::Graphics& g)override{layoutColumns(getWidth());const char* n[]={"Name","Format","Vendor","Type","Status"};g.setFont(PulseTheme::font(20.f));
    for(int c=0;c<5;++c){const int x=xs[(size_t)c],r=c<4?xs[(size_t)c+1]:getWidth();g.setColour(PulseTheme::text.withAlpha(.92f));juce::String t=n[c];g.drawText(t,x,0,r-x,getHeight(),juce::Justification::centredLeft,false);
     if(c==o.sortColumn&&c<4){const float ax=(float)x+juce::GlyphArrangement::getStringWidth(g.getCurrentFont(),t)+10.f,ay=getHeight()/2.f;juce::Path v;if(o.sortUp){v.startNewSubPath(ax-4.f,ay+2.f);v.lineTo(ax,ay-2.f);v.lineTo(ax+4.f,ay+2.f);}else{v.startNewSubPath(ax-4.f,ay-2.f);v.lineTo(ax,ay+2.f);v.lineTo(ax+4.f,ay-2.f);}
      g.strokePath(v,juce::PathStrokeType(1.5f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}}}
@@ -302,11 +302,11 @@ private:
    if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(r,6.f,1.2f);}juce::ignoreUnused(down);
    const bool busy=o.scanning;auto t=getLocalBounds().reduced(14,0);auto ic=t.removeFromLeft(20).toFloat().withSizeKeepingCentre(16.f,16.f);g.setColour(PulseTheme::icon);
    if(busy)g.fillRoundedRectangle(ic.reduced(3.f),2.f);else{juce::Path a;a.addCentredArc(ic.getCentreX(),ic.getCentreY(),7.f,7.f,0.f,.6f,5.6f,true);g.strokePath(a,juce::PathStrokeType(1.6f));juce::Path h;h.addTriangle(ic.getRight()-1.f,ic.getY()+1.f,ic.getRight()-1.f,ic.getY()+7.f,ic.getRight()-7.f,ic.getY()+4.f);g.fillPath(h);}
-   t.removeFromLeft(8);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawText(busy?"Stop scan":"Scan",t,juce::Justification::centredLeft,false);}};
+   t.removeFromLeft(8);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.f));g.drawText(busy?"Stop scan":"Scan",t,juce::Justification::centredLeft,false);}};
  Nav nav{*this};juce::Viewport navView;juce::TextEditor navSearch;Header header{*this};ScanButton scanMenu{*this};
  void setupApproved(){navView.setViewedComponent(&nav,false);navView.setScrollBarsShown(true,false);addChildComponent(navView);addChildComponent(navSearch);addChildComponent(header);addChildComponent(scanMenu);
   navSearch.setTextToShowWhenEmpty("Search plugins...",PulseTheme::muted);navSearch.setTitle("Search categories and manufacturers");navSearch.onTextChange=[this]{nav.rebuild();};
-  navSearch.getProperties().set("pulseApprovedSearch",true);navSearch.setIndents(40,0);navSearch.setFont(PulseTheme::font(16.5f));navSearch.setJustification(juce::Justification::centredLeft);
+  navSearch.getProperties().set("pulseApprovedSearch",true);navSearch.setIndents(40,0);navSearch.setFont(PulseTheme::font(19.5f));navSearch.setJustification(juce::Justification::centredLeft);
   scanMenu.onClick=[this]{if(scanning){cancel.onClick();return;}juce::PopupMenu m;const bool idle=scan.isEnabled();m.addItem(1,"Scan installed plug-ins",idle);m.addItem(2,juce::String::fromUTF8("Scan a bundle or folder\xe2\x80\xa6"),idle);m.addItem(3,"Retry skipped plug-ins",idle);
    m.addSeparator();m.addItem(4,"Favorites only",true,onlyFavorites.getToggleState());juce::Component::SafePointer<PluginBrowser> self(this);
    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&scanMenu),[self](int id){if(!self)return;if(id==1)self->scan.onClick();if(id==2)self->file.onClick();if(id==3)self->clearBlacklist.onClick();if(id==4){self->onlyFavorites.setToggleState(!self->onlyFavorites.getToggleState(),juce::dontSendNotification);self->updateList();}});};}
@@ -315,8 +315,8 @@ private:
   g.setColour(PulseTheme::border.withAlpha(.55f));g.drawHorizontalLine(h-1,0.f,(float)w);
   const bool fav=favorites.contains(p.createIdentifierString());{juce::Path s;s.addStar({20.f,h*.5f},5,4.6f,10.f,0.f);if(fav){g.setColour(juce::Colour(0xfff0b33b));g.fillPath(s);}else{g.setColour(PulseTheme::icon.withAlpha(.8f));g.strokePath(s,juce::PathStrokeType(1.3f));}}
   const auto type=typeOf(p);drawTypeGlyph(g,juce::Rectangle<float>((float)xs[0],h*.5f-11.f,26.f,22.f),type);
-  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(17.5f));g.drawFittedText(p.name,juce::Rectangle<int>(xs[0]+40,0,xs[1]-xs[0]-46,h),juce::Justification::centredLeft,1,.85f);
-  g.setColour(PulseTheme::text.withAlpha(.9f));g.setFont(PulseTheme::font(16.5f));g.drawFittedText(formatText(p),juce::Rectangle<int>(xs[1],0,xs[2]-xs[1]-6,h),juce::Justification::centredLeft,1,.8f);
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(20.5f));g.drawFittedText(p.name,juce::Rectangle<int>(xs[0]+40,0,xs[1]-xs[0]-46,h),juce::Justification::centredLeft,1,.85f);
+  g.setColour(PulseTheme::text.withAlpha(.9f));g.setFont(PulseTheme::font(19.5f));g.drawFittedText(formatText(p),juce::Rectangle<int>(xs[1],0,xs[2]-xs[1]-6,h),juce::Justification::centredLeft,1,.8f);
   g.drawFittedText(vendorOf(p),juce::Rectangle<int>(xs[2],0,xs[3]-xs[2]-6,h),juce::Justification::centredLeft,1,.85f);g.drawFittedText(type,juce::Rectangle<int>(xs[3],0,xs[4]-xs[3]-6,h),juce::Justification::centredLeft,1,.85f);
   const bool q=pulse::pluginsafety::isQuarantined(p);g.setColour(q?juce::Colour(0xffd34e4b):juce::Colour(0xff58c46a));g.fillEllipse((float)xs[4],h*.5f-5.f,10.f,10.f);
   g.setColour(PulseTheme::text.withAlpha(.9f));g.drawText(q?"Quarantined":"Enabled",juce::Rectangle<int>(xs[4]+20,0,w-xs[4]-20,h),juce::Justification::centredLeft,false);}

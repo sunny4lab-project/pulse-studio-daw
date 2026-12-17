@@ -22,6 +22,20 @@
    auto panel=makeSectionsPanel();if(panel->rowCountForTest()<2)return auiFail(__LINE__);
    if(statusBar.isVisible()!=statusShown)return auiFail(__LINE__);}
   {timerCallback();const auto tip=headerBar.engineTooltipForTest();if(tip.isEmpty())return auiFail(__LINE__);}
+  // ---- 1b. Compact mixer geometry (corrective brief 1-3, 9): design/approved-ui/main-mixer.png at 1672 x 941 has
+  //      483 px strips, bottom-aligned, with about 225 px of fader travel. Taller windows keep the same strips (the space
+  //      above is the workspace for optional sections); the Inspector never leaves a partial strip.
+  {while(e.channelCount()<12)if(!e.addChannel())break;rebuildStrips();setSize(1672,941);closeSettings();selectWorkspaceForCapture(2);inspectorShown=false;resized();
+   auto& s0=*strips[0];const int h=s0.getHeight(),fader=s0.gain.getHeight();
+   if(h!=s0.approvedPreferredHeight()||h<pulse::strip::approvedCompactHeight)return auiFail(__LINE__);
+   if(h==pulse::strip::approvedCompactHeight&&(fader<215||fader>275))return auiFail(__LINE__);   /* the slider spans the ~225 px track plus the handle overhang */
+   {const auto b=getLocalArea(&s0,s0.getLocalBounds());if(b.getBottom()<getHeight()-70||b.getY()<getHeight()/3)return auiFail(__LINE__);}   // bottom-aligned, upper workspace kept
+   pulse::testLogLine("approved compact mixer: strip "+String(h)+" px, fader "+String(fader)+" px at 1672 x 941");
+   for(auto [w,ht]:{std::pair<int,int>{1920,1080},{2560,1440},{1366,768}}){setSize(w,ht);resized();if(s0.getHeight()!=h||s0.gain.getHeight()!=fader)return auiFail(__LINE__);}   // never stretched with the window
+   setSize(1672,941);showInspectorForCapture(true);{const auto area=view.getViewArea();for(auto* st:strips)if(st->isVisible()){const auto in=area.getIntersection(st->getBounds());if(!in.isEmpty()&&in!=st->getBounds())return auiFail(__LINE__);}}
+   if(s0.getHeight()!=h||s0.gain.getHeight()!=fader)return auiFail(__LINE__);   // opening the Inspector does not distort the mixer
+   showInspectorForCapture(false);selectWorkspaceForCapture(6);resized();if(broadcastPage.approvedStripsForTest()&&broadcastPage.firstRowHeightForTest()>h+12)return auiFail(__LINE__);
+   selectWorkspaceForCapture(2);resized();}
   // ---- 2. Sections: display only, persisted, Main and Broadcast independent ----
   selectWorkspaceForCapture(2);resized();
   {const auto before=engineFingerprintForTest();const auto mainMask=mainSections.mask(),bcMask=broadcastSections.mask();
@@ -81,6 +95,17 @@
    auto acts=rackPanel.sectionActions();if(acts.size()<4||acts[0].label!="Low latency mode"||acts[1].label!="Compensated mode")return auiFail(__LINE__);
    const bool sb=acts[2].ticked();acts[2].run();if(acts[2].ticked()==sb)return auiFail(__LINE__);acts[2].run();if(acts[2].ticked()!=sb)return auiFail(__LINE__);
    auto panel=makeSectionsPanel();bool comp=false;for(int k=0;k<panel->actionCountForTest();++k)comp=comp||panel->actionLabelForTest(k)=="Compensated mode";if(!comp)return auiFail(__LINE__);
+   // Insert rack (corrective brief): load, bypass, reorder by the handle and remove, each through the rack's own handlers,
+   // checked against the engine rack. Crash-safe test effects stand in for plug-ins (no user plug-ins are loaded).
+   {const bool wasEnabled=e.enabled.load();e.enabled=false;rackPanel.selectChannel(0);auto& rack=e.rackAt(0);
+    for(int k=0;k<2;++k){auto d=pulse::sandbox::TestSandboxEffect::description("gain");d.name=k==0?"Test A":"Test B";if(e.changeInsertDescription(0,k,&d,true).isNotEmpty())return auiFail(__LINE__);}
+    rackPanel.selectChannel(0);if(rack.slots[0].plugin==nullptr||rack.slots[1].plugin==nullptr||rackPanel.rackStateForTest(0)=="Empty")return auiFail(__LINE__);
+    rackPanel.clickSlotForTest(0,60);if(!rack.slots[0].bypass.load()||!rackPanel.rackStateForTest(0).contains("Bypassed"))return auiFail(__LINE__);   // power icon
+    rackPanel.clickSlotForTest(0,60);if(rack.slots[0].bypass.load())return auiFail(__LINE__);
+    auto* a=rack.slots[0].plugin.get();if(!rackPanel.dragReorderForTest(0,3)||rack.slots[3].plugin.get()!=a||rack.slots[0].plugin.get()==a)return auiFail(__LINE__);   // handle drag
+    const int w=rackPanel.rackListWidthForTest();rackPanel.clickSlotForTest(3,w-20);if(rack.slots[3].plugin!=nullptr)return auiFail(__LINE__);   // remove (x)
+    for(int k=0;k<pulse::insertsPerRack;++k)if(rack.slots[(size_t)k].plugin)e.changeInsert(0,k,File{});
+    for(auto& sl:rack.slots)if(sl.plugin)return auiFail(__LINE__);e.enabled=wasEnabled;rackPanel.selectChannel(0);}
    if(engineFingerprintForTest()!=before)return auiFail(__LINE__);}
   // ---- 7. Settings shell, Input / Output (staged) and Routing ----
   {using C=pulse::settings::Category;const auto before=engineFingerprintForTest();
@@ -111,6 +136,11 @@
     approvedRouting.chooseBusForTest(0,b0);if(s0.c.bus.load()!=b0)return auiFail(__LINE__);
     if(approvedRouting.rowTextForTest(0,1)!=(s0.isStereo()?"Stereo":"Mono")||approvedRouting.rowTextForTest(0,3).isEmpty())return auiFail(__LINE__);}
    if(approvedRouting.mainOutputForTest().getNumItems()<1||approvedRouting.broadcastOutputForTest().getNumItems()<1)return auiFail(__LINE__);
+   // Main and Broadcast outputs are independent (corrective brief 6): Broadcast to No output never moves Main, and back.
+   {const int mp=e.masterPair.load(),bp=e.broadcastPair.load();auto& bc=approvedRouting.broadcastOutputForTest();const int was=bc.getSelectedId();
+    if(bc.indexOfItemId(1)<0)return auiFail(__LINE__);bc.setSelectedId(1,sendNotificationSync);if(e.masterPair.load()!=mp||e.broadcastPair.load()!=-1)return auiFail(__LINE__);
+    e.setBroadcastPair(bp);if(e.broadcastPair.load()!=bp||e.masterPair.load()!=mp)return auiFail(__LINE__);bc.setSelectedId(was,dontSendNotification);
+    if(!approvedRouting.rowTextForTest(0,3).isNotEmpty())return auiFail(__LINE__);}   // Output column: the bus's resolved output, read only (no per-channel direct outputs in the engine)
    closeSettings();}
   // ---- 8. Live Performance (design/approved-ui/live-performance.png) ----
   {selectWorkspaceForCapture(1);resized();

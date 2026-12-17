@@ -139,8 +139,8 @@ public:
   for(auto* c:{&railFx,&railAi,&railOut})c->setVisible(false);
   if(approvedReadout.getParentComponent()==nullptr){addChildComponent(approvedReadout);approvedReadout.setJustificationType(juce::Justification::centred);approvedReadout.setEditable(false,true,false);approvedReadout.setTooltip("Program output gain. Double-click to type a value.");
    approvedReadout.onTextChange=[this]{const auto t=approvedReadout.getText();output.setValue(t.trim().startsWithIgnoreCase("-inf")?output.getMinimum():juce::jmin(0.0,t.retainCharacters("+-0123456789.").getDoubleValue()),juce::sendNotificationSync);updateApprovedReadout();};}
-  title.setText("Program\nMaster",juce::dontSendNotification);title.setFont(PulseTheme::font(16.5f,true));title.setColour(juce::Label::textColourId,PulseTheme::text);title.setJustificationType(juce::Justification::centred);
-  approvedReadout.setFont(PulseTheme::font(15.5f));approvedReadout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));approvedReadout.setVisible(approvedFaders);
+  title.setText("Program\nMaster",juce::dontSendNotification);title.setFont(pulse::strip::nameFont());title.setColour(juce::Label::textColourId,PulseTheme::text);title.setJustificationType(juce::Justification::centred);
+  approvedReadout.setFont(pulse::strip::readoutFont());approvedReadout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));approvedReadout.setVisible(approvedFaders);
   for(auto* b:{&mute,&more})b->getProperties().set("pulseApproved",true);output.getProperties().set("pulseApproved",true);input.getProperties().set("pulseApproved",true);
   mute.setButtonText("M");more.setButtonText(juce::String::fromUTF8("\xe2\x8b\xaf"));more.setTooltip("More: loudness, true peak, target, limiter ceiling, processing, rack, output and recording");more.setVisible(true);
   output.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);input.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);output.setVisible(approvedFaders);input.setVisible(true);

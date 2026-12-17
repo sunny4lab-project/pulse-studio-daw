@@ -29,6 +29,7 @@ public:
  // Approved UI Sections for the Broadcast console (independent of the Main Mixer's). Display only.
  bool bSecIo=false,bSecInserts=false,bSecSends=false,bSecFaders=true,bSecMeters=true,bAnalysis=false;
  void setSections(bool io,bool ins,bool sends,bool faders,bool meters){if(io==bSecIo&&ins==bSecInserts&&sends==bSecSends&&faders==bSecFaders&&meters==bSecMeters)return;bSecIo=io;bSecInserts=ins;bSecSends=sends;bSecFaders=faders;bSecMeters=meters;applyApprovedSections();resized();repaint();}
+ int busLimitForCapture=-1;   // capture only: comparable content (design shows two buses)
  bool bReturns=true;int approvedPitch=pulse::strip::pitchStandard;bool approvedStripsForTest()const{return stripStyle==3;}bool returnsShown()const{return bReturns;}void setReturnsShown(bool v){if(bReturns==v)return;bReturns=v;resized();repaint();}
  bool aiShown()const{return aiPanel!=nullptr&&aiTab.getToggleState();}bool hasAi()const{return aiPanel!=nullptr;}void setAiShown(bool v){if(aiPanel==nullptr||aiTab.getToggleState()==v)return;aiTab.setToggleState(v,juce::dontSendNotification);aiTab.onClick();}
  // Approved-image capture (UiAudit --capture-approved): fader positions through the real slider handlers, meters from
@@ -134,7 +135,7 @@ private:
    g.setFont(PulseTheme::font(10.f,on));g.drawFittedText(button.getButtonText(),button.getLocalBounds().reduced(2,1),juce::Justification::centred,1);
   }
  };
- struct ChannelRow : juce::Component {
+ struct ChannelRow : juce::Component { int approvedHeight=pulse::strip::approvedCompactHeight;   // compact strip height for its sections
   ChannelButtonLook buttonLook;
   Engine& engine;juce::ComboBox& mode;int index;const BroadcastChannel* identity;
   juce::Label title,peak,inputLabel,toLabel,panLabel;juce::ComboBox input,rightInput,destination;juce::TextButton edit{"Select"},solo{"Solo"},effects{"Inserts"};bool selected=false;std::function<void(int)> onSelect,onRemove,onEffects;std::function<void(int,juce::Rectangle<int>)> onSends;juce::StringArray inputNames;juce::Slider level,pan;juce::TextButton mute{"Mute"},lock{"Lock"};
@@ -279,7 +280,7 @@ private:
    void updateApprovedReadout(){if(style!=3||aReadout.isBeingEdited())return;const auto t=pulse::strip::approvedDb(level.getValue(),level.getMinimum());if(aReadout.getText()!=t)aReadout.setText(t,juce::dontSendNotification);}
    void paintApproved(juce::Graphics& g){auto b=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(b,6.f);
     g.setColour(selected?PulseTheme::text.withAlpha(.85f):PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(b,6.f,selected?1.6f:1.f);g.setColour(rowColour());g.fillRoundedRectangle(aBar.toFloat(),2.f);
-    if(!aPanLabels.isEmpty()){g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(12.5f));g.drawText("L",aPanLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",aPanLabels.withTrimmedLeft(aPanLabels.getWidth()-16),juce::Justification::centredRight,false);}
+    if(!aPanLabels.isEmpty()){g.setColour(PulseTheme::muted);g.setFont(pulse::strip::panLabelFont());g.drawText("L",aPanLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",aPanLabels.withTrimmedLeft(aPanLabels.getWidth()-16),juce::Justification::centredRight,false);}
     auto& c=engine.broadcastChannel(index);if(aMeters)PulseMeter::drawStereo(g,aMeter,c.broadcastPostL.load(),c.broadcastPostR.load(),20);
     if(automationWrite||automationRead||hasLane){auto badge=juce::Rectangle<int>(getWidth()-22,aBar.getBottom()+4,14,11);g.setColour(automationWrite?pulse::look::c(0xffd65b5b):automationRead?PulseTheme::accent:pulse::look::c(0xff4a525c));
      g.fillRoundedRectangle(badge.toFloat(),2.f);g.setColour(PulseTheme::bgPrimary);g.setFont(PulseTheme::font(8.5f,true));g.drawText(automationWrite?"W":automationRead?"R":"A",badge,juce::Justification::centred);}}
@@ -290,10 +291,10 @@ private:
      aSendsButton.setTooltip("Broadcast reverb and delay sends for this channel");aSendsButton.onClick=[this]{if(onSends)onSends(index,aSendsButton.getScreenBounds());};}
     for(auto* b:{&mute,&solo,&lock}){b->getProperties().set("pulseApproved",true);b->setLookAndFeel(&juce::LookAndFeel::getDefaultLookAndFeel());}level.getProperties().set("pulseApproved",true);pan.getProperties().set("pulseApproved",true);
     level.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);mute.setButtonText("M");solo.setButtonText("S");lock.setButtonText("L");
-    title.setFont(PulseTheme::font(16.5f,true));title.setJustificationType(juce::Justification::centred);title.setMinimumHorizontalScale(.7f);title.setColour(juce::Label::textColourId,PulseTheme::text);
-    aReadout.setFont(PulseTheme::font(15.5f));aReadout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));aReadout.setVisible(aFaders);level.setVisible(aFaders);
+    title.setFont(pulse::strip::nameFont());title.setJustificationType(juce::Justification::centred);title.setMinimumHorizontalScale(.7f);title.setColour(juce::Label::textColourId,PulseTheme::text);
+    aReadout.setFont(pulse::strip::readoutFont());aReadout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));aReadout.setVisible(aFaders);level.setVisible(aFaders);
     inserts.setVisible(aIns);routeLine.setVisible(aIo);panLabel.setVisible(false);aSendsButton.setVisible(aSends);
-    const auto a=pulse::strip::approvedLayout(getLocalBounds(),aIo,aIns?inserts.preferredHeight():0,aSends,aFaders,aMeters);
+    const auto a=pulse::strip::approvedLayout(getLocalBounds(),aIo,aIns?inserts.preferredHeight():0,aSends,aFaders,aMeters);approvedHeight=pulse::strip::approvedStripHeight(aIo,aIns?inserts.preferredHeight():0,aSends);
     title.setBounds(a.name);aBar=a.bar;routeLine.setBounds(a.io);sourceChip={};inserts.setBounds(a.inserts);aSendsButton.setBounds(a.sends);pan.setBounds(a.pan);aPanLabels=a.panLabels;panLabel.setBounds({});
     pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo,&lock});aReadout.setBounds(a.readout);level.setBounds(a.fader);aMeter=a.meter;
     shownAiState=-1;updateAiBadge();refreshUnified();updateApprovedReadout();}
@@ -425,7 +426,7 @@ private:
   int mode=1,profile=1;
   bool saved=false,dedicatedOnly=false,hasMixSettings=false;
  };
- struct BusRow:juce::Component{Engine& e;int i;char automationState=0;juce::Label title;juce::Slider gain;juce::TextButton mute{"M"},solo{"S"},effects{"FX"},sends{"Snd"};std::function<void(int)> onEffects;std::function<void(int,juce::Rectangle<int>)> onSends;
+ struct BusRow:juce::Component{int approvedHeight=pulse::strip::approvedCompactHeight;Engine& e;int i;char automationState=0;juce::Label title;juce::Slider gain;juce::TextButton mute{"M"},solo{"S"},effects{"FX"},sends{"Snd"};std::function<void(int)> onEffects;std::function<void(int,juce::Rectangle<int>)> onSends;
   int style=0;pulse::strip::InsertList inserts;std::function<void(bool)> onInsertsToggle;juce::Rectangle<int> sourceLine;   // PH12 unified strip (style 2)
   BusRow(Engine& engine,int b):e(engine),i(b){addChildComponent(inserts);inserts.style=1;inserts.fixedRows=pulse::strip::insertRows;inserts.open=true;inserts.rack=&e.rackAt(e.broadcastBusRackIndex(b));
    inserts.onOpenRack=[this](int){if(onEffects)onEffects(i);};inserts.onEditor=[this](int){if(onEffects)onEffects(i);};inserts.onToggleAll=[this](bool o){if(onInsertsToggle)onInsertsToggle(o);};
@@ -441,11 +442,11 @@ private:
     aReadout.onTextChange=[this]{const auto t=aReadout.getText();gain.setValue(t.trim().startsWithIgnoreCase("-inf")?gain.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),juce::sendNotificationSync);updateApprovedReadout();};
     aRoute.setJustificationType(juce::Justification::centred);aRoute.setText(juce::String::fromUTF8("\xe2\x86\x92 Program"),juce::dontSendNotification);}
    for(auto* b:{&mute,&solo}){b->getProperties().set("pulseApproved",true);b->setLookAndFeel(&juce::LookAndFeel::getDefaultLookAndFeel());}gain.getProperties().set("pulseApproved",true);gain.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);
-   title.setFont(PulseTheme::font(16.5f,true));title.setColour(juce::Label::textColourId,PulseTheme::text);title.setJustificationType(juce::Justification::centred);
-   aReadout.setFont(PulseTheme::font(15.5f));aReadout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));aRoute.setFont(PulseTheme::font(11.f));aRoute.setColour(juce::Label::textColourId,PulseTheme::muted);
+   title.setFont(pulse::strip::nameFont());title.setColour(juce::Label::textColourId,PulseTheme::text);title.setJustificationType(juce::Justification::centred);
+   aReadout.setFont(pulse::strip::readoutFont());aReadout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));aRoute.setFont(PulseTheme::font(11.f));aRoute.setColour(juce::Label::textColourId,PulseTheme::muted);
    inserts.setVisible(aIns);aRoute.setVisible(aIo);gain.setVisible(aFaders);aReadout.setVisible(aFaders);sends.setButtonText("Sends");sends.setVisible(true);
-   const auto a=pulse::strip::approvedLayout(getLocalBounds(),aIo,aIns?inserts.preferredHeight():0,false,aFaders,aMeters);
-   title.setBounds(a.name);aBar=a.bar;aRoute.setBounds(a.io);inserts.setBounds(a.inserts);sends.setBounds(a.pan.withSizeKeepingCentre(std::min(a.pan.getWidth()+30,getWidth()-16),24));   // bus: no pan; the send controls take the pan row
+   const auto a=pulse::strip::approvedLayout(getLocalBounds(),aIo,aIns?inserts.preferredHeight():0,false,aFaders,aMeters);approvedHeight=pulse::strip::approvedStripHeight(aIo,aIns?inserts.preferredHeight():0,false);
+   title.setBounds(a.name);aBar=a.bar;aRoute.setBounds(a.io);inserts.setBounds(a.inserts);sends.setBounds(a.pan.withSizeKeepingCentre(std::min(a.pan.getWidth()+30,getWidth()-16),28));sends.getProperties().set("pulseApprovedPill",true);   // bus: no pan; the send controls take the pan row
    pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo});aReadout.setBounds(a.readout);gain.setBounds(a.fader);aMeter=a.meter;updateApprovedReadout();}
   void paintApproved(juce::Graphics& g){auto b=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(b,6.f);g.setColour(PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(b,6.f,1.f);
    g.setColour(PulseTheme::accent.withSaturation(.5f));g.fillRoundedRectangle(aBar.toFloat(),2.f);if(aMeters)PulseMeter::drawStereo(g,aMeter,e.broadcastBusL[i].load(),e.broadcastBusR[i].load(),20);}
@@ -495,6 +496,7 @@ public:
  bool rowInsertsOpenForTest(int i)const{return juce::isPositiveAndBelow(i,rows.size())&&rows[i]->inserts.open;}
  void showBusesForTest(bool b){busView=b;resized();refresh();}
  int rowWidthForTest()const{for(auto* row:rows)if(row->isVisible())return row->getWidth();return 0;}
+ int firstRowHeightForTest()const{for(auto* row:rows)if(row->isVisible())return row->getHeight();return 0;}
  BroadcastDock& dockForTest(){return dock;}
 private:
  juce::ComboBox automationMode;juce::TextButton undoRides{"Undo rides"},clearAllAutomation{"Clear all automation"},editLanes{"Edit lanes..."};
@@ -1222,12 +1224,14 @@ public:
   if(getWidth()>0&&getHeight()>0)dock.adaptTo(compact);
   dock.setVisible(!approved||bAnalysis);   // approved UI: Outputs, Control Room, Processing, Signal flow and Diagnostics open from Sections > Analysis, or from the Program Master
   if(dock.isVisible()){dock.setBounds(r.removeFromBottom(std::min(dock.preferredHeight(compact),std::max(32,r.getHeight()-300))).reduced(1));r.removeFromBottom(2);}else dock.setBounds({});
-  if(approved){r.removeFromTop(12);r.removeFromLeft(17);r.removeFromRight(12);r.removeFromBottom(12);}
+  if(approved){r.removeFromTop(12);r.removeFromLeft(17);r.removeFromRight(12);r.removeFromBottom(12);
+   /* approved compact console (design/approved-ui/broadcast-mixer.png): the bank keeps the compact strip height and sits at the bottom */
+   if(!masterExpanded&&!checks){int want=pulse::strip::approvedCompactHeight;for(auto* row:rows)want=std::max(want,row->approvedHeight);for(auto* row:busRows)want=std::max(want,row->approvedHeight);r.removeFromBottom(std::min(22,std::max(0,r.getHeight()-want-12)));r.setLeft(r.getX()-4);r=r.removeFromBottom(std::min(r.getHeight(),want+12));}}   /* design: 48 px above the window bottom */
   layoutProcessing(dock.processingArea());
   {const auto logs=dock.logArea();for(auto* c:std::array<juce::Component*,2>{&showLog,&exportLog})c->setVisible(!logs.isEmpty());
    if(!logs.isEmpty()){auto a=logs;auto b=a.removeFromTop(26);showLog.setBounds(b.removeFromLeft(b.getWidth()/2).reduced(1));exportLog.setBounds(b.reduced(1));}}
   auto console=r;
-  approvedPitch=pulse::strip::fitPitch(stripWidthMode,(int)e.broadcastRows().size()+(bReturns&&!busView?busRows.size():0),console.getWidth());
+  approvedPitch=pulse::strip::fitPitch(stripWidthMode,(int)e.broadcastRows().size()+(bReturns&&!busView?(busLimitForCapture>=0?std::min(busLimitForCapture,busRows.size()):busRows.size()):0),console.getWidth());
   if(approved&&!masterExpanded){const int w=approvedPitch-pulse::strip::gap+pulse::strip::masterExtra;programMaster.setBounds(console.removeFromRight(w).withHeight(std::max(230,console.getHeight()-12)));console.removeFromRight(pulse::strip::masterGap);}
   else programMaster.setBounds(console.removeFromRight(std::min(masterExpanded?(stripStyle>=2?300:compact?206:236):masterStyle==0?(compact?206:236):masterStyle==1?170:masterStyle==2?160:180,console.getWidth()/2)).reduced(1));masterPanel={};masterMeter={};
   for(auto* c:std::array<juce::Component*,9>{&masterTitle,&loudness,&peakInfo,&outputLabel,&outputPair,&masterGain,&masterMute,&note,&history})c->setVisible(false);
@@ -1249,7 +1253,7 @@ public:
   for(auto* row:rows)row->setVisible(false);
   for(size_t k=0;k<order.size();++k)if(juce::isPositiveAndBelow(order[k],rows.size())){auto* row=rows[order[k]];row->setVisible(!busView);row->setBounds((int)k*w,0,w-g,h);}
   // Approved UI: channels and buses in one bank, as in the design; Sections > Buses only shows the buses alone.
-  if(approved&&!busView&&bReturns){const int n=(int)order.size();bank.setSize(std::max(console.getWidth(),(n+busRows.size())*w),h);for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(true);busRows[i]->setBounds((n+i)*w,0,w-g,h);}}
+  if(approved&&!busView&&bReturns){const int n=(int)order.size(),nb=busLimitForCapture>=0?std::min(busLimitForCapture,busRows.size()):busRows.size();bank.setSize(std::max(console.getWidth(),(n+nb)*w),h);for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(i<nb);busRows[i]->setBounds((n+i)*w,0,w-g,h);}}
   else for(int i=0;i<busRows.size();++i){busRows[i]->setVisible(busView);busRows[i]->setBounds(i*w,0,w-g,h);}
   emptyHint.setVisible(!checks&&!busView&&order.empty());emptyHint.setBounds(viewport.getBounds().reduced(20));emptyHint.toFront(false);
 

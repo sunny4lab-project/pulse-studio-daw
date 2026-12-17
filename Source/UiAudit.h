@@ -216,6 +216,15 @@
   e.ch[9].recordArm=true;e.transport.setPosition(32.0);return true;}
  // A synthetic plug-in library for the Plugin Manager capture (design/approved-ui/plugin-manager.png): generic sample
  // names and vendors, kept in the capture folder so the user's real plug-in cache is neither shown nor changed.
+ // Capture only: crash-safe test effects named after the synthetic sample library stand in for loaded plug-ins (no user
+ // plug-in is ever loaded). Removed again by clearSampleInserts.
+ struct CaptureInsert final : pulse::routetest::TestEffect {juce::String n;
+  explicit CaptureInsert(juce::String name):TestEffect(BusesProperties().withInput("In",juce::AudioChannelSet::stereo()).withOutput("Out",juce::AudioChannelSet::stereo())),n(std::move(name)){}
+  const juce::String getName()const override{return n;}void processBlock(juce::AudioBuffer<float>&,juce::MidiBuffer&)override{}
+  void fillInPluginDescription(juce::PluginDescription& d)const override{d.name=n;d.pluginFormatName="Sample";d.fileOrIdentifier="pulse-capture-sample";d.numInputChannels=2;d.numOutputChannels=2;}};
+ void loadSampleInserts(int rack,const StringArray& names,int bypassMask){auto& r=e.rackAt(rack);   // audio is not running in a capture
+  for(int k=0;k<names.size()&&k<pulse::insertsPerRack;++k){r.slots[(size_t)k].plugin=std::make_unique<CaptureInsert>(names[k]);r.slots[(size_t)k].bypass=((bypassMask>>k)&1)!=0;}r.prepare(48000.0,512);}
+ void clearSampleInserts(int rack){auto& r=e.rackAt(rack);for(auto& sl:r.slots)if(sl.plugin){sl.plugin.reset();sl.bypass=false;}}
  void useSamplePluginLibrary(const File& dir){auto* lib=rackPanel.libraryForTest();if(!lib)return;Array<PluginDescription> t;StringArray fav;
   struct S{const char* n;const char* v;const char* c;bool inst;bool f;};const S s[]={{"Sample EQ","Sample Audio","Fx|EQ",false,true},{"Sample Space","Sample Audio","Fx|Reverb",false,false},{"Sample Dynamics","Sample Audio","Fx|Dynamics",false,true},
    {"Sample Vocal Tune","Sample Audio","Fx|Pitch Shift",false,false},{"Sample Master","Sample Audio","Fx|Mastering",false,true},{"Studio Q","Example Labs","Fx|EQ",false,false},{"Studio Room","Example Labs","Fx|Reverb",false,false},
@@ -253,18 +262,21 @@
    if(ws==13)useSamplePluginLibrary(folder.getChildFile("sample-plugins"));
    if(ws==1)prepareLiveSample(folder);
    selectWorkspaceForCapture(ws);resized();timerCallback();
-   if(ws==13){rackPanel.selectChannel(5);resized();}
+   if(ws==13){rackPanel.selectChannel(5);loadSampleInserts(rackPanel.selectedRackIndex(),{"Sample EQ","Sample Dynamics","Sample Vocal Tune","Sample Space","Sample Master"},0);rackPanel.selectChannel(5);resized();}
    if(ws==7){timelineArrangement.loadWaveformsForCapture(8000);resized();}
+   if(ws==6){broadcastPage.busLimitForCapture=2;broadcastPage.resized();}
    if(ws==6)broadcastPage.approvedSampleForCapture({-6.f,-5.2f,-8.1f,-4.f,-7.3f,-8.8f,-6.1f,-9.4f,-9.6f,-5.8f,-6.5f,-12.f},{.62f,.55f,.5f,.72f,.52f,.6f,.66f,.48f,.56f,.6f,.55f,.5f},{1,6},{-6.9f,-7.8f});
    resized();save(name,false);
    if(ws==2||ws==6||ws==13||ws==1)save(String(name)+"-sections",true);
    if(ws==1)restoreLiveSample();
-   if(ws==13)if(auto* lib=rackPanel.libraryForTest())lib->restoreUserLibrary();}
+   if(ws==6){broadcastPage.busLimitForCapture=-1;broadcastPage.resized();}
+   if(ws==13){clearSampleInserts(rackPanel.selectedRackIndex());if(auto* lib=rackPanel.libraryForTest())lib->restoreUserLibrary();}}
   // Inspector (design/approved-ui/inspector.png): Lead selected, its EQ bands set as in the image. Inserts show the
   // channel's real rack (no plug-ins are loaded in the capture, so none are listed).
   {ok=prepareApprovedSample()&&ok;selectWorkspaceForCapture(2);auto& lead=*strips[6];const float f[]={110.f,260.f,1900.f,8000.f},gdb[]={3.6f,-2.6f,4.8f,.6f},q[]={1.2f,1.4f,1.1f,.9f};
    for(int b=0;b<4;++b){lead.c.eqFreq[(size_t)b]=f[b];lead.c.eqGain[(size_t)b]=gdb[b];lead.c.eqQ[(size_t)b]=q[b];}
-   showInspectorForCapture(true);selectStrip(lead);inspector.selectTabForTest(0);inspector.bandButtonForTest(0).onClick();resized();timerCallback();resized();save("inspector",false);showInspectorForCapture(false);}
+   loadSampleInserts(6,{"Sample EQ","Sample Dynamics","Sample Space"},4);
+   showInspectorForCapture(true);selectStrip(lead);inspector.selectTabForTest(0);inspector.bandButtonForTest(0).onClick();resized();timerCallback();resized();save("inspector",false);showInspectorForCapture(false);clearSampleInserts(6);}
   // Input / Output and Routing (design/approved-ui/input-output.png, routing.png). No device is opened by a capture, so the
   // I/O lists show a synthetic 48 x 48 device (sample names, documented as such) and the device row shows Offline.
   {ok=prepareApprovedSample()&&ok;auto dev=[](bool in){pulse::layout::Device d;d.span=48;d.enabled.setRange(0,48,true);
@@ -294,7 +306,7 @@
  // nothing. Findings go to matrix/layout-audit.txt.
  bool captureMatrix=false;
  bool captureApprovedMatrix(const File& dir){dir.createDirectory();PNGImageFormat png;bool ok=prepareApprovedSample();String audit;int faults=0;
-  struct Size{int w,h;std::initializer_list<float> scales;};const Size sizes[]={{864,648,{1.f}},{1366,768,{1.f,1.25f,1.5f}},{1672,941,{1.f}},{1920,1080,{1.f,1.25f,1.5f}},{2560,1440,{1.f}}};
+  struct Size{int w,h;std::initializer_list<float> scales;};const Size sizes[]={{864,648,{1.f}},{1280,720,{1.f,1.25f}},{1366,768,{1.f,1.25f,1.5f}},{1366,800,{1.f,1.25f}},{1672,941,{1.f,1.25f}},{1920,1080,{1.f,1.25f,1.5f}},{2560,1440,{1.f}}};
   const std::pair<int,const char*> screens[]={{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{1,"live-performance"},{13,"plugin-manager"},{-3,"routing"},{-1,"input-output"},{-2,"appearance"}};
   prepareLiveSample(dir);useSamplePluginLibrary(dir.getChildFile("sample-plugins"));   /* never the user's plug-in library */
   for(auto& sz:sizes){setSize(sz.w,sz.h);

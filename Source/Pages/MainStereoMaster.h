@@ -112,8 +112,8 @@ public:
   g.setColour(PulseTheme::muted);g.drawText("LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
  }
  void layoutApproved(){
-  state.setVisible(false);readout.setVisible(true);title.setText("Master",juce::dontSendNotification);title.setJustificationType(juce::Justification::centred);title.setFont(PulseTheme::font(16.5f,true));title.setColour(juce::Label::textColourId,PulseTheme::text);
-  mute.setButtonText("M");more.setButtonText(juce::String::fromUTF8("\xe2\x8b\xaf"));readout.setFont(PulseTheme::font(15.5f));readout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));updateReadout();
+  state.setVisible(false);readout.setVisible(true);title.setText("Master",juce::dontSendNotification);title.setJustificationType(juce::Justification::centred);title.setFont(pulse::strip::nameFont());title.setColour(juce::Label::textColourId,PulseTheme::text);
+  mute.setButtonText("M");more.setButtonText(juce::String::fromUTF8("\xe2\x8b\xaf"));readout.setFont(pulse::strip::readoutFont());readout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));updateReadout();
   shortTerm.setBounds({});details.setBounds({});outStatus.setBounds({});
   const auto a=pulse::strip::approvedLayout(getLocalBounds(),false,0,false,true,true,0,false);
   title.setBounds(a.name);bar=a.bar;pulse::strip::placeApprovedButtons(a.buttons,{&mute,&more});readout.setBounds(a.readout);
