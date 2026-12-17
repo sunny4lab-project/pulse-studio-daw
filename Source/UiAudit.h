@@ -214,6 +214,15 @@
    s.tracks.push_back(std::move(t));}
   e.markers.clear();if(e.setTimeline(std::move(s),32.0).isNotEmpty())return false;
   e.ch[9].recordArm=true;e.transport.setPosition(32.0);return true;}
+ // A synthetic plug-in library for the Plugin Manager capture (design/approved-ui/plugin-manager.png): generic sample
+ // names and vendors, kept in the capture folder so the user's real plug-in cache is neither shown nor changed.
+ void useSamplePluginLibrary(const File& dir){auto* lib=rackPanel.libraryForTest();if(!lib)return;Array<PluginDescription> t;StringArray fav;
+  struct S{const char* n;const char* v;const char* c;bool inst;bool f;};const S s[]={{"Sample EQ","Sample Audio","Fx|EQ",false,true},{"Sample Space","Sample Audio","Fx|Reverb",false,false},{"Sample Dynamics","Sample Audio","Fx|Dynamics",false,true},
+   {"Sample Vocal Tune","Sample Audio","Fx|Pitch Shift",false,false},{"Sample Master","Sample Audio","Fx|Mastering",false,true},{"Studio Q","Example Labs","Fx|EQ",false,false},{"Studio Room","Example Labs","Fx|Reverb",false,false},
+   {"Channel Strip","Demo Works","Fx|Dynamics",false,false},{"Bus Glue","Demo Works","Fx|Dynamics",false,false},{"Tape Delay","Demo Works","Fx|Delay",false,false},{"Keys Player","Demo Works","Instrument|Piano",true,false},
+   {"Plate Verb","Test Tone Co","Fx|Reverb",false,false},{"Echo Line","Test Tone Co","Fx|Delay",false,false},{"Poly Synth","Test Tone Co","Instrument|Synth",true,false},{"Modulator","Test Tone Co","Fx|Modulation",false,false}};
+  int k=0;for(auto& x:s){PluginDescription d;d.name=x.n;d.descriptiveName=x.n;d.manufacturerName=x.v;d.category=x.c;d.isInstrument=x.inst;d.pluginFormatName="VST3";d.fileOrIdentifier="C:/Sample/"+String(x.n)+".vst3";d.uniqueId=d.deprecatedUid=1000+k++;d.numInputChannels=x.inst?0:2;d.numOutputChannels=2;d.version="1.0";t.add(d);if(x.f)fav.add(d.createIdentifierString());}
+  lib->useLibraryForCapture(dir,t,fav);}
  bool captureApproved(const File& folder){
   folder.createDirectory();PNGImageFormat png;bool ok=prepareApprovedSample();
   // The Sections menu is drawn onto the snapshot where the CallOutBox would open it (under the Sections button,
@@ -228,11 +237,14 @@
   for(auto [ws,name]:std::initializer_list<std::pair<int,const char*>>{{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{13,"plugin-manager"},{4,"audio-devices"},{1,"live-performance"},{11,"settings"},{0,"dashboard"}}){
    if(ws==6){const char* bn[]={"Kick","Snare","Bass","Keys","Guitar","Lead","Alto","Tenor","Pastor","Music","Vocals","FX"};for(int i=0;i<12;++i)strips[i]->name.setText(bn[i],dontSendNotification);topologyChanged();}
    if(ws==7){ok=prepareApprovedArrangementSample(folder)&&ok;}
+   if(ws==13)useSamplePluginLibrary(folder.getChildFile("sample-plugins"));
    selectWorkspaceForCapture(ws);resized();timerCallback();
+   if(ws==13){rackPanel.selectChannel(5);resized();}
    if(ws==7){timelineArrangement.loadWaveformsForCapture(8000);resized();}
    if(ws==6)broadcastPage.approvedSampleForCapture({-6.f,-5.2f,-8.1f,-4.f,-7.3f,-8.8f,-6.1f,-9.4f,-9.6f,-5.8f,-6.5f,-12.f},{.62f,.55f,.5f,.72f,.52f,.6f,.66f,.48f,.56f,.6f,.55f,.5f},{1,6},{-6.9f,-7.8f});
    resized();save(name,false);
-   if(ws==2||ws==6)save(String(name)+"-sections",true);}
+   if(ws==2||ws==6||ws==13)save(String(name)+"-sections",true);
+   if(ws==13)if(auto* lib=rackPanel.libraryForTest())lib->restoreUserLibrary();}
   // Inspector (design/approved-ui/inspector.png): Lead selected, its EQ bands set as in the image. Inserts show the
   // channel's real rack (no plug-ins are loaded in the capture, so none are listed).
   {ok=prepareApprovedSample()&&ok;selectWorkspaceForCapture(2);auto& lead=*strips[6];const float f[]={110.f,260.f,1900.f,8000.f},gdb[]={3.6f,-2.6f,4.8f,.6f},q[]={1.2f,1.4f,1.1f,.9f};

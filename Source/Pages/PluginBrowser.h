@@ -5,6 +5,8 @@
 #include "../UI/EnterpriseTheme.h"
 #include "../PluginScanHelper.h"
 #include <vector>
+#include <map>
+#include <set>
 // The UI polls child processes; third-party plugin discovery never executes in the host.
 class PluginBrowser final : public juce::Component, private juce::ListBoxModel, private juce::Timer {
  Engine& e;
@@ -70,9 +72,9 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  void updateList(bool updateFilters=false){
   if(updateFilters){juce::StringArray makers,cats;for(auto& p:known.getTypes())if(p.isInstrument==instruments){makers.add(p.manufacturerName);cats.add(categoryText(p));}populate(manufacturer,makers,"All manufacturers");populate(category,cats,"All categories");}
   filtered.clear();auto term=search.getText().trim();
-  auto types=known.getTypes();if(instruments)types.addArray(pulse::native::descriptions());   // Phase 9: built-in instruments are always listed
+  auto types=known.getTypes();if(instruments||approved)types.addArray(pulse::native::descriptions());   // Phase 9: built-in instruments are always listed
   for(auto& p:types){
-   if(p.isInstrument!=instruments)continue;
+   if(approved?!passesNav(p):p.isInstrument!=instruments)continue;
    if(manufacturer.getSelectedId()>1&&p.manufacturerName!=manufacturer.getText())continue;
    if(category.getSelectedId()>1&&categoryText(p)!=category.getText())continue;
    if(onlyFavorites.getToggleState()&&!favorites.contains(p.createIdentifierString()))continue;
@@ -80,14 +82,17 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
    filtered.add(p);
   }
   struct Compare{int compareElements(const juce::PluginDescription& a,const juce::PluginDescription& b)const{return (a.manufacturerName+" "+a.name).compareNatural(b.manufacturerName+" "+b.name);}} compare;
-  filtered.sort(compare);
+  if(approved){const int col=sortColumn;const bool up=sortUp;auto key=[col](const juce::PluginDescription& d){return col==1?d.pluginFormatName+" "+d.name:col==2?vendorOf(d)+" "+d.name:col==3?typeOf(d)+" "+d.name:d.name+" "+vendorOf(d);};
+   std::stable_sort(filtered.begin(),filtered.end(),[&](const juce::PluginDescription& a,const juce::PluginDescription& b){const int c=key(a).compareNatural(key(b));return up?c<0:c>0;});}
+  else filtered.sort(compare);
   {juce::StringArray seen;ambiguous.clear();for(auto& p:filtered){const auto k=rowKey(p);if(seen.contains(k))ambiguous.addIfNotAlreadyThere(k);else seen.add(k);}}
   list.updateContent();list.repaint();updateButtons();updateEmpty();
+  if(approved){if(updateFilters)nav.rebuild();else nav.repaint();if(onSummaryChanged)onSummaryChanged();}
  }
- void updateButtons(){bool idle=!scanning&&scanOwner==nullptr&&e.canEditInserts(),selected=juce::isPositiveAndBelow(list.getSelectedRow(),filtered.size());scan.setEnabled(idle);file.setEnabled(idle);clearBlacklist.setEnabled(idle);cancel.setEnabled(scanning);load.setEnabled(idle&&selected);favorite.setEnabled(selected);}
+ void updateButtons(){bool idle=!scanning&&scanOwner==nullptr&&e.canEditInserts(),selected=juce::isPositiveAndBelow(list.getSelectedRow(),filtered.size());scan.setEnabled(idle);file.setEnabled(idle);clearBlacklist.setEnabled(idle);cancel.setEnabled(scanning);load.setEnabled(idle&&selected);favorite.setEnabled(selected);scanMenu.repaint();}
  int getNumRows() override{return filtered.size();}
  void paintListBoxItem(int row,juce::Graphics& g,int w,int h,bool selected)override{
-  if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto& p=filtered.getReference(row);
+  if(!juce::isPositiveAndBelow(row,filtered.size()))return;if(approved){paintApprovedRow(row,g,w,h,selected);return;}auto& p=filtered.getReference(row);
   g.fillAll(selected?PulseTheme::active:PulseTheme::panel);auto a=juce::Rectangle<int>(8,1,std::max(0,w-16),h-2);int width=a.getWidth();
   g.setColour(PulseTheme::text);g.setFont(12.f);
   g.drawFittedText((favorites.contains(p.createIdentifierString())?juce::String("* "):juce::String())+p.name,a.removeFromLeft(width*29/100).reduced(2,0),juce::Justification::centredLeft,1);
@@ -100,7 +105,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  void listBoxItemDoubleClicked(int row,const juce::MouseEvent&)override{if(row>=0)loadSelected();}
  void loadSelected(){
   int row=list.getSelectedRow();if(scanning||scanOwner!=nullptr||!e.canEditInserts()||!juce::isPositiveAndBelow(row,filtered.size()))return;
-  auto description=filtered[row];if(onLoad)onLoad(description);
+  auto description=filtered[row];if(approved&&description.isInstrument&&!instruments){notice=description.name+" is an instrument: load it on an instrument channel (Instruments workspace), not in an effect slot.";if(onSummaryChanged)onSummaryChanged();return;}notice.clear();if(onLoad)onLoad(description);
  }
  bool launch(const juce::String& action,const Candidate& item){
   using namespace juce;
@@ -153,7 +158,7 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
    // PH12: with the 10-minute bundle limit (PH11-01) the operator must see that the helper is still working and how
    // to get past a hung plugin, so the status shows elapsed time, the limit and what Stop scan does.
    if(!discovering){const int secs=(int)((Time::getMillisecondCounterHiRes()-startedAt)/1000.0);
-    if(secs!=shownSeconds){shownSeconds=secs;status.setText(progressText+" | "+clock(secs)+" of "+clock((int)(scanTimeout/1000.0))+(secs>=10?" | Stop scan skips this plugin":""),dontSendNotification);}}
+    if(secs!=shownSeconds){shownSeconds=secs;status.setText(progressText+" | "+clock(secs)+" of "+clock((int)(scanTimeout/1000.0))+(secs>=10?" | Stop scan skips this plugin":""),dontSendNotification);if(approved&&onSummaryChanged)onSummaryChanged();}}
    if(Time::getMillisecondCounterHiRes()-startedAt>(discovering?discoveryTimeoutMs:scanTimeout)){
     cleanupChild();markFailed("Timed out");if(discovering){finish();return;}currentPath.clear();updateList(true);
    }return;
@@ -197,6 +202,133 @@ class PluginBrowser final : public juce::Component, private juce::ListBoxModel, 
  }
 
 public:
+ // ---------------- Approved UI (design/approved-ui/plugin-manager.png) ----------------
+ // Left: plug-in search, All / Effects / Instruments / Favorites, the automatically generated "Plugins" group (types of
+ // every detected plug-in) and one group per detected manufacturer. Middle: search, Scan menu, sortable table with
+ // favourite stars, format, vendor, type and status. Only detected plug-ins and formats this build hosts are listed.
+public:
+ bool approved=false;std::function<void()> onSummaryChanged;
+ void setApproved(bool a){if(approved==a)return;approved=a;for(auto* c:std::array<juce::Component*,10>{&heading,&manufacturer,&category,&scan,&file,&cancel,&load,&favorite,&onlyFavorites,&clearBlacklist})c->setVisible(!a);columns.setVisible(!a);
+  for(auto* c:std::array<juce::Component*,4>{&navView,&navSearch,&scanMenu,&header})c->setVisible(a);status.setVisible(!a);list.setRowHeight(a?44:29);search.setTextToShowWhenEmpty(a?"Search installed plugins...":"Search plugin, manufacturer, category...",PulseTheme::muted);
+  if(a){search.getProperties().set("pulseApprovedSearch",true);search.setIndents(40,0);search.applyFontToAllText(PulseTheme::font(16.5f));search.setFont(PulseTheme::font(16.5f));search.setJustification(juce::Justification::centredLeft);}
+  else{search.getProperties().remove("pulseApprovedSearch");search.setIndents(4,4);search.setJustification(juce::Justification::topLeft);}
+  list.setColour(juce::ListBox::backgroundColourId,a?juce::Colours::transparentBlack:PulseTheme::panel);
+  updateList(true);resized();repaint();}
+ juce::String summaryLeft()const{if(scanning)return status.getText();const auto f=cache();return "Plugins: "+juce::String(known.getNumTypes())+" installed"+(f.existsAsFile()?"  |  Last scan: "+f.getLastModificationTime().formatted("%d %b %Y %H:%M"):juce::String("  |  Not scanned yet"));}
+ juce::String summaryRight()const{std::map<juce::String,int> n;n["VST3"]=0;
+  #if JUCE_PLUGINHOST_AU
+  n["AU"]=0;
+  #endif
+  for(auto& p:known.getTypes())++n[p.pluginFormatName];juce::StringArray s;for(auto& [k,v]:n)s.add(k+": "+juce::String(v));return s.joinIntoString("  |  ");}
+ bool scanningNow()const{return scanning;}
+ int navRowsForTest()const{return (int)nav.rows.size();}
+ juce::String navLabelForTest(int i)const{return juce::isPositiveAndBelow(i,(int)nav.rows.size())?nav.rows[(size_t)i].label:juce::String();}
+ bool selectNavForTest(int i){if(!juce::isPositiveAndBelow(i,(int)nav.rows.size()))return false;nav.activate(i);return true;}
+ bool toggleFavoriteForTest(int row){if(!juce::isPositiveAndBelow(row,filtered.size()))return false;toggleFavorite(row);return true;}
+ bool isFavoriteForTest(int row)const{return juce::isPositiveAndBelow(row,filtered.size())&&favorites.contains(filtered.getReference(row).createIdentifierString());}
+ juce::String rowNameForTest(int row)const{return juce::isPositiveAndBelow(row,filtered.size())?filtered.getReference(row).name:juce::String();}
+ void sortForTest(int column){header.click(column);}
+ void loadRowForTest(int row){list.selectRow(row);loadSelected();}
+ juce::String noticeForTest()const{return notice;}
+ // Capture / tests: a synthetic library in its own folder, so the user's plug-in cache and favourites are untouched.
+ void useLibraryForCapture(const juce::File& dir,const juce::Array<juce::PluginDescription>& types,const juce::StringArray& favs){if(scanning)return;testDirectory=dir;dir.createDirectory();known.clear();for(auto& d:types)known.addType(d);favorites=favs;persist();updateList(true);}
+ void restoreUserLibrary(){if(scanning)return;testDirectory=juce::File{};known.clear();favorites.clear();restore();updateList(true);}
+private:
+ juce::String notice;   // e.g. why an instrument cannot go in an effect slot
+ int navKind=0;juce::String navVendor,navType;int sortColumn=0;bool sortUp=true;
+ static juce::String typeOf(const juce::PluginDescription& p){if(p.isInstrument)return "Instrument";auto c=p.category.fromFirstOccurrenceOf("|",false,false).trim();if(c.isEmpty())c=p.category.trim();if(c.isEmpty()||c.equalsIgnoreCase("Fx"))c="Effect";return c.replace("|"," / ");}
+ static juce::String vendorOf(const juce::PluginDescription& p){return p.manufacturerName.trim().isNotEmpty()?p.manufacturerName.trim():juce::String("Unknown vendor");}
+ juce::Array<juce::PluginDescription> universe()const{auto t=known.getTypes();t.addArray(pulse::native::descriptions());return t;}
+ bool passesNav(const juce::PluginDescription& p)const{
+  if(navKind==1&&p.isInstrument)return false;if(navKind==2&&!p.isInstrument)return false;if(navKind==3&&!favorites.contains(p.createIdentifierString()))return false;
+  if(navVendor.isNotEmpty()&&vendorOf(p)!=navVendor)return false;if(navType.isNotEmpty()&&typeOf(p)!=navType)return false;return true;}
+ void toggleFavorite(int row){auto id=filtered[row].createIdentifierString();if(favorites.contains(id))favorites.removeString(id);else favorites.add(id);persist();updateList(true);}
+ static juce::Colour typeColour(const juce::String& t){const auto l=t.toLowerCase();
+  if(l.contains("eq"))return juce::Colour(0xffa98ae8);if(l.contains("reverb")||l.contains("delay")||l.contains("spatial"))return juce::Colour(0xff4fd0d8);if(l.contains("dynamic")||l.contains("compress"))return juce::Colour(0xfff0b33b);
+  if(l.contains("pitch")||l.contains("vocal"))return juce::Colour(0xffa98ae8);if(l.contains("master"))return juce::Colour(0xff8d6ee0);if(l.contains("instrument")||l.contains("synth"))return PulseTheme::icon;return PulseTheme::icon.withAlpha(.85f);}
+ static void drawTypeGlyph(juce::Graphics& g,juce::Rectangle<float> r,const juce::String& t){const auto l=t.toLowerCase();g.setColour(typeColour(t));juce::Path p;const juce::PathStrokeType st(1.6f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded);
+  if(l.contains("eq")){p.startNewSubPath(r.getX(),r.getBottom()-4.f);p.cubicTo(r.getX()+r.getWidth()*.35f,r.getBottom()-4.f,r.getX()+r.getWidth()*.45f,r.getY()+4.f,r.getCentreX(),r.getY()+5.f);p.cubicTo(r.getRight()-r.getWidth()*.3f,r.getY()+6.f,r.getRight()-6.f,r.getCentreY(),r.getRight(),r.getCentreY()-2.f);g.strokePath(p,st);}
+  else if(l.contains("reverb")||l.contains("delay")||l.contains("spatial")){for(int i=1;i<=3;++i){juce::Path a;a.addCentredArc(r.getCentreX(),r.getCentreY(),3.f*i+1.f,3.f*i+1.f,0.f,-1.1f,1.1f,true);g.strokePath(a,st);juce::Path b;b.addCentredArc(r.getCentreX(),r.getCentreY(),3.f*i+1.f,3.f*i+1.f,0.f,2.04f,4.24f,true);g.strokePath(b,st);}}
+  else if(l.contains("dynamic")||l.contains("compress")||l.contains("master")){for(int i=0;i<6;++i){const float h=r.getHeight()*(.35f+.11f*(float)((i*37)%6));g.fillRect(r.getX()+2.f+i*(r.getWidth()-4.f)/6.f,r.getBottom()-h,2.4f,h);}}
+  else if(l.contains("instrument")||l.contains("synth")){auto k=r.reduced(1.f,3.f);g.drawRoundedRectangle(k,2.f,1.4f);for(int i=1;i<5;++i)g.drawVerticalLine((int)(k.getX()+k.getWidth()*i/5.f),k.getY(),k.getBottom());}
+  else{p.startNewSubPath(r.getX(),r.getCentreY());for(int i=0;i<=16;++i){const float x=r.getX()+r.getWidth()*i/16.f;p.lineTo(x,r.getCentreY()+std::sin(i*1.1f)*r.getHeight()*.3f*(i%3?1.f:.4f));}g.strokePath(p,st);}}
+ struct Nav final:juce::Component{PluginBrowser& o;struct Row{juce::String label;int count=0;int kind=-1;juce::String vendor,type;int depth=0;bool group=false,expanded=false;int icon=-1;};std::vector<Row> rows;std::set<juce::String> open{"\x01plugins"};int focus=0;
+  explicit Nav(PluginBrowser& x):o(x){setWantsKeyboardFocus(true);setTitle("Plug-in categories and manufacturers");}
+  static constexpr int rowH=38,subH=32;int heightOf(const Row& r)const{return r.depth>0?subH:rowH;}
+  void rebuild(){rows.clear();const auto all=o.universe();const auto term=o.navSearch.getText().trim();int fx=0,inst=0,fav=0;for(auto& p:all){(p.isInstrument?inst:fx)++;if(o.favorites.contains(p.createIdentifierString()))++fav;}
+   rows.push_back({"All",fx+inst,0,{},{},0,false,false,0});rows.push_back({"Effects",fx,1,{},{},0,false,false,1});rows.push_back({"Instruments",inst,2,{},{},0,false,false,2});rows.push_back({"Favorites",fav,3,{},{},0,false,false,3});
+   auto addGroup=[&](const juce::String& key,const juce::String& label,const juce::String& vendor,std::function<bool(const juce::PluginDescription&)> in){std::map<juce::String,int> types;int n=0;
+    for(auto& p:all)if(in(p)){++n;++types[typeOf(p)];}if(n==0)return;const bool groupMatch=term.isEmpty()||label.containsIgnoreCase(term);
+    std::vector<std::pair<juce::String,int>> tl(types.begin(),types.end());std::vector<std::pair<juce::String,int>> shown;for(auto& t:tl)if(groupMatch||t.first.containsIgnoreCase(term))shown.push_back(t);if(shown.empty())return;
+    const bool ex=open.count(key)>0||term.isNotEmpty();rows.push_back({label,n,-1,vendor,{},0,true,ex,-1});rows.back().type=key;
+    if(ex)for(auto& [t,c]:shown){Row r{t,c,-1,vendor,t,1,false,false,-1};rows.push_back(r);}};
+   addGroup("\x01plugins","Plugins",{},[](const juce::PluginDescription&){return true;});   // owner amendment: the generated group is "Plugins"
+   std::map<juce::String,int> makers;for(auto& p:all)++makers[vendorOf(p)];std::vector<std::pair<juce::String,int>> ml(makers.begin(),makers.end());
+   std::stable_sort(ml.begin(),ml.end(),[](auto& a,auto& b){return a.second!=b.second?a.second>b.second:a.first.compareNatural(b.first)<0;});
+   for(auto& [m,c]:ml){const auto vendor=m;addGroup(m,m,vendor,[vendor](const juce::PluginDescription& p){return vendorOf(p)==vendor;});juce::ignoreUnused(c);}
+   int h=0;for(auto& r:rows)h+=heightOf(r);h+=18;setSize(std::max(1,getWidth()),h);focus=juce::jlimit(0,(int)rows.size()-1,focus);repaint();}
+  bool isActive(const Row& r)const{if(r.group)return false;if(r.kind>=0)return o.navKind==r.kind&&o.navVendor.isEmpty()&&o.navType.isEmpty();return o.navVendor==r.vendor&&o.navType==r.type&&o.navKind==0;}
+  juce::Rectangle<int> rowArea(int i)const{int y=0;for(int k=0;k<i;++k){y+=heightOf(rows[(size_t)k]);if(k==3)y+=18;}return {0,y,getWidth(),heightOf(rows[(size_t)i])};}
+  void paint(juce::Graphics& g)override{for(int i=0;i<(int)rows.size();++i){const auto& r=rows[(size_t)i];auto a=rowArea(i);
+    if(isActive(r)){g.setColour(PulseTheme::selection.brighter(.05f));g.fillRoundedRectangle(a.toFloat().reduced(2.f,2.f),6.f);}
+    if(hasKeyboardFocus(false)&&i==focus){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(a.toFloat().reduced(2.f,2.f),6.f,1.2f);}
+    if(i==3){g.setColour(PulseTheme::border);g.drawHorizontalLine(a.getBottom()+9,4.f,(float)getWidth()-4.f);}
+    auto t=a.reduced(12,0);if(r.depth>0)t.removeFromLeft(30);
+    if(r.icon>=0){auto ic=t.removeFromLeft(22).toFloat().withSizeKeepingCentre(18.f,18.f);g.setColour(PulseTheme::icon);
+     if(r.icon==0){for(int k=0;k<4;++k)g.drawRoundedRectangle(ic.getX()+(k%2)*10.f,ic.getY()+(k/2)*10.f,8.f,8.f,1.5f,1.4f);}
+     else if(r.icon==1){drawTypeGlyph(g,ic.withTrimmedLeft(1.f),"x");}
+     else if(r.icon==2){drawTypeGlyph(g,ic,"Instrument");}
+     else{juce::Path s;s.addStar(ic.getCentre(),5,4.f,9.f,0.f);g.strokePath(s,juce::PathStrokeType(1.4f));}t.removeFromLeft(14);}
+    else if(r.group){auto ch=t.removeFromLeft(14).toFloat().getCentre();juce::Path v;if(r.expanded){v.startNewSubPath(ch.x-5.f,ch.y-2.5f);v.lineTo(ch.x,ch.y+2.5f);v.lineTo(ch.x+5.f,ch.y-2.5f);}else{v.startNewSubPath(ch.x-2.5f,ch.y-5.f);v.lineTo(ch.x+2.5f,ch.y);v.lineTo(ch.x-2.5f,ch.y+5.f);}
+     g.setColour(PulseTheme::icon);g.strokePath(v,juce::PathStrokeType(1.6f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));t.removeFromLeft(12);}
+    g.setColour(PulseTheme::text.withAlpha(r.depth>0?.88f:1.f));g.setFont(PulseTheme::font(r.depth>0?16.f:17.5f));auto cnt=t.removeFromRight(48);g.drawFittedText(r.label,t,juce::Justification::centredLeft,1,.85f);
+    g.setColour(PulseTheme::text.withAlpha(.75f));g.setFont(PulseTheme::font(15.5f));g.drawText(juce::String(r.count),cnt,juce::Justification::centredRight,false);}}
+  void activate(int i){if(!juce::isPositiveAndBelow(i,(int)rows.size()))return;focus=i;const auto r=rows[(size_t)i];
+   if(r.group){const auto key=r.type;if(open.count(key))open.erase(key);else open.insert(key);rebuild();return;}
+   if(r.kind>=0){o.navKind=r.kind;o.navVendor.clear();o.navType.clear();}else{o.navKind=0;o.navVendor=r.vendor;o.navType=r.type;}o.updateList();repaint();}
+  void mouseUp(const juce::MouseEvent& ev)override{for(int i=0;i<(int)rows.size();++i)if(rowArea(i).contains(ev.getPosition())){activate(i);return;}}
+  bool keyPressed(const juce::KeyPress& k)override{if(k==juce::KeyPress::upKey){focus=std::max(0,focus-1);repaint();return true;}if(k==juce::KeyPress::downKey){focus=std::min((int)rows.size()-1,focus+1);repaint();return true;}
+   if(k==juce::KeyPress::returnKey||k==juce::KeyPress::spaceKey){activate(focus);return true;}return false;}};
+ struct Header final:juce::Component{PluginBrowser& o;explicit Header(PluginBrowser& x):o(x){setTitle("Sort plug-ins");}
+  std::array<int,5> xs{};void layoutColumns(int w){xs={52,std::max(190,w*39/100),std::max(260,w*51/100),std::max(370,w*72/100),std::max(450,w*86/100)};}
+  void paint(juce::Graphics& g)override{layoutColumns(getWidth());const char* n[]={"Name","Format","Vendor","Type","Status"};g.setFont(PulseTheme::font(17.f));
+   for(int c=0;c<5;++c){const int x=xs[(size_t)c],r=c<4?xs[(size_t)c+1]:getWidth();g.setColour(PulseTheme::text.withAlpha(.92f));juce::String t=n[c];g.drawText(t,x,0,r-x,getHeight(),juce::Justification::centredLeft,false);
+    if(c==o.sortColumn&&c<4){const float ax=(float)x+juce::GlyphArrangement::getStringWidth(g.getCurrentFont(),t)+10.f,ay=getHeight()/2.f;juce::Path v;if(o.sortUp){v.startNewSubPath(ax-4.f,ay+2.f);v.lineTo(ax,ay-2.f);v.lineTo(ax+4.f,ay+2.f);}else{v.startNewSubPath(ax-4.f,ay-2.f);v.lineTo(ax,ay+2.f);v.lineTo(ax+4.f,ay-2.f);}
+     g.strokePath(v,juce::PathStrokeType(1.5f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));}}}
+  void click(int c){if(c<0||c>3)return;if(o.sortColumn==c)o.sortUp=!o.sortUp;else{o.sortColumn=c;o.sortUp=true;}o.updateList();repaint();}
+  void mouseUp(const juce::MouseEvent& ev)override{layoutColumns(getWidth());for(int c=3;c>=0;--c)if(ev.x>=xs[(size_t)c]){click(c);return;}}};
+ struct ScanButton final:juce::Button{PluginBrowser& o;explicit ScanButton(PluginBrowser& x):Button("Scan"),o(x){setTooltip("Scan installed plug-ins, a single bundle, or retry skipped ones");setWantsKeyboardFocus(true);}
+  void paintButton(juce::Graphics& g,bool hover,bool down)override{auto r=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip.brighter(hover?.06f:0.f));g.fillRoundedRectangle(r,6.f);g.setColour(PulseTheme::border.brighter(.15f));g.drawRoundedRectangle(r,6.f,1.f);
+   if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(r,6.f,1.2f);}juce::ignoreUnused(down);
+   const bool busy=o.scanning;auto t=getLocalBounds().reduced(14,0);auto ic=t.removeFromLeft(20).toFloat().withSizeKeepingCentre(16.f,16.f);g.setColour(PulseTheme::icon);
+   if(busy)g.fillRoundedRectangle(ic.reduced(3.f),2.f);else{juce::Path a;a.addCentredArc(ic.getCentreX(),ic.getCentreY(),7.f,7.f,0.f,.6f,5.6f,true);g.strokePath(a,juce::PathStrokeType(1.6f));juce::Path h;h.addTriangle(ic.getRight()-1.f,ic.getY()+1.f,ic.getRight()-1.f,ic.getY()+7.f,ic.getRight()-7.f,ic.getY()+4.f);g.fillPath(h);}
+   t.removeFromLeft(8);g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(16.f));g.drawText(busy?"Stop scan":"Scan",t,juce::Justification::centredLeft,false);}};
+ Nav nav{*this};juce::Viewport navView;juce::TextEditor navSearch;Header header{*this};ScanButton scanMenu{*this};
+ void setupApproved(){navView.setViewedComponent(&nav,false);navView.setScrollBarsShown(true,false);addChildComponent(navView);addChildComponent(navSearch);addChildComponent(header);addChildComponent(scanMenu);
+  navSearch.setTextToShowWhenEmpty("Search plugins...",PulseTheme::muted);navSearch.setTitle("Search categories and manufacturers");navSearch.onTextChange=[this]{nav.rebuild();};
+  navSearch.getProperties().set("pulseApprovedSearch",true);navSearch.setIndents(40,0);navSearch.setFont(PulseTheme::font(16.5f));navSearch.setJustification(juce::Justification::centredLeft);
+  scanMenu.onClick=[this]{if(scanning){cancel.onClick();return;}juce::PopupMenu m;const bool idle=scan.isEnabled();m.addItem(1,"Scan installed plug-ins",idle);m.addItem(2,juce::String::fromUTF8("Scan a bundle or folder\xe2\x80\xa6"),idle);m.addItem(3,"Retry skipped plug-ins",idle);
+   m.addSeparator();m.addItem(4,"Favorites only",true,onlyFavorites.getToggleState());juce::Component::SafePointer<PluginBrowser> self(this);
+   m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&scanMenu),[self](int id){if(!self)return;if(id==1)self->scan.onClick();if(id==2)self->file.onClick();if(id==3)self->clearBlacklist.onClick();if(id==4){self->onlyFavorites.setToggleState(!self->onlyFavorites.getToggleState(),juce::dontSendNotification);self->updateList();}});};}
+ void paintApprovedRow(int row,juce::Graphics& g,int w,int h,bool selected){auto& p=filtered.getReference(row);header.layoutColumns(w);const auto& xs=header.xs;
+  if(selected){g.setColour(PulseTheme::selection.brighter(.04f));g.fillRoundedRectangle(juce::Rectangle<float>(0.f,1.f,(float)w,(float)h-2.f),5.f);}
+  g.setColour(PulseTheme::border.withAlpha(.55f));g.drawHorizontalLine(h-1,0.f,(float)w);
+  const bool fav=favorites.contains(p.createIdentifierString());{juce::Path s;s.addStar({20.f,h*.5f},5,4.6f,10.f,0.f);if(fav){g.setColour(juce::Colour(0xfff0b33b));g.fillPath(s);}else{g.setColour(PulseTheme::icon.withAlpha(.8f));g.strokePath(s,juce::PathStrokeType(1.3f));}}
+  const auto type=typeOf(p);drawTypeGlyph(g,juce::Rectangle<float>((float)xs[0],h*.5f-11.f,26.f,22.f),type);
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(17.5f));g.drawFittedText(p.name,juce::Rectangle<int>(xs[0]+40,0,xs[1]-xs[0]-46,h),juce::Justification::centredLeft,1,.85f);
+  g.setColour(PulseTheme::text.withAlpha(.9f));g.setFont(PulseTheme::font(16.5f));g.drawFittedText(formatText(p),juce::Rectangle<int>(xs[1],0,xs[2]-xs[1]-6,h),juce::Justification::centredLeft,1,.8f);
+  g.drawFittedText(vendorOf(p),juce::Rectangle<int>(xs[2],0,xs[3]-xs[2]-6,h),juce::Justification::centredLeft,1,.85f);g.drawFittedText(type,juce::Rectangle<int>(xs[3],0,xs[4]-xs[3]-6,h),juce::Justification::centredLeft,1,.85f);
+  const bool q=pulse::pluginsafety::isQuarantined(p);g.setColour(q?juce::Colour(0xffd34e4b):juce::Colour(0xff58c46a));g.fillEllipse((float)xs[4],h*.5f-5.f,10.f,10.f);
+  g.setColour(PulseTheme::text.withAlpha(.9f));g.drawText(q?"Quarantined":"Enabled",juce::Rectangle<int>(xs[4]+20,0,w-xs[4]-20,h),juce::Justification::centredLeft,false);}
+ void listBoxItemClicked(int row,const juce::MouseEvent& ev)override{if(!approved||!juce::isPositiveAndBelow(row,filtered.size()))return;
+  if(ev.x<40){toggleFavorite(row);return;}
+  if(ev.mods.isPopupMenu()){juce::PopupMenu m;m.addItem(1,"Load into the selected slot",load.isEnabled()&&!(filtered[row].isInstrument&&!instruments));m.addItem(2,favorites.contains(filtered[row].createIdentifierString())?"Remove from favorites":"Add to favorites");
+   juce::Component::SafePointer<PluginBrowser> self(this);m.showMenuAsync(juce::PopupMenu::Options(),[self,row](int id){if(!self)return;if(id==1){self->list.selectRow(row);self->loadSelected();}if(id==2)self->toggleFavorite(row);});}}
+ void returnKeyPressed(int row)override{if(row>=0)loadSelected();}
+ void resizedApproved(){auto r=getLocalBounds();auto left=r.removeFromLeft(juce::jlimit(200,320,getWidth()*24/100));r.removeFromLeft(1);
+  {auto l=left.reduced(18,0);l.removeFromTop(26);navSearch.setBounds(l.removeFromTop(40));l.removeFromTop(26);navView.setBounds(l.withTrimmedBottom(4));nav.setSize(navView.getMaximumVisibleWidth(),nav.getHeight());nav.rebuild();}
+  auto m=r.reduced(14,0);m.removeFromTop(26);auto top=m.removeFromTop(40);scanMenu.setBounds(top.removeFromRight(94));top.removeFromRight(54);search.setBounds(top);m.removeFromTop(20);header.setBounds(m.removeFromTop(44).withTrimmedLeft(0));list.setBounds(m.withTrimmedBottom(4));updateEmpty();repaint();}
+public:
  PluginBrowser(Engine& engine,std::function<void(const juce::PluginDescription&)> callback,bool showInstruments=false):e(engine),instruments(showInstruments),onLoad(std::move(callback)){
   for(auto* c:std::array<juce::Component*,14>{&heading,&status,&search,&manufacturer,&category,&list,&scan,&file,&cancel,&load,&favorite,&onlyFavorites,&clearBlacklist,&columns})addAndMakeVisible(c);
   heading.setText(instruments?"Instrument library":"Plugin library",juce::dontSendNotification);PulseTheme::style(heading,14,true);columns.setInterceptsMouseClicks(false,false);PulseTheme::style(status,11,false,PulseTheme::muted);
@@ -207,7 +339,7 @@ public:
   favorite.onClick=[this]{int row=list.getSelectedRow();if(!juce::isPositiveAndBelow(row,filtered.size()))return;auto id=filtered[row].createIdentifierString();if(favorites.contains(id))favorites.removeString(id);else favorites.add(id);persist();updateList();};
   onlyFavorites.setClickingTogglesState(true);onlyFavorites.onClick=[this]{updateList();};
   clearBlacklist.onClick=[this]{if(scanning||scanOwner!=nullptr||!e.canEditInserts())return;known.clearBlacklistedFiles();pulse::pluginsafety::clearQuarantine();pedal().deleteFile();persist();startDefaultScan();};clearBlacklist.setTooltip("Allow plugins that were skipped after a failed scan or a crash while loading, and scan again");
-  restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle. Double-click to load.",juce::dontSendNotification);addChildComponent(emptyList);emptyList.onAction=[this]{bool any=false;for(auto& p:known.getTypes())if(p.isInstrument==instruments){any=true;break;}if(!any){if(scan.onClick&&scan.isEnabled())scan.onClick();}else{search.clear();manufacturer.setSelectedId(1,juce::dontSendNotification);category.setSelectedId(1,juce::dontSendNotification);onlyFavorites.setToggleState(false,juce::dontSendNotification);updateList();}};setSize(740,520);
+  restore();updateList(true);status.setText(juce::String(known.getNumTypes())+" cached plugins. Scan installed effects or a specific bundle. Double-click to load.",juce::dontSendNotification);addChildComponent(emptyList);emptyList.onAction=[this]{bool any=false;for(auto& p:known.getTypes())if(p.isInstrument==instruments){any=true;break;}if(!any){if(scan.onClick&&scan.isEnabled())scan.onClick();}else{search.clear();manufacturer.setSelectedId(1,juce::dontSendNotification);category.setSelectedId(1,juce::dontSendNotification);onlyFavorites.setToggleState(false,juce::dontSendNotification);updateList();}};setSize(740,520);setupApproved();
  }
  inline static juce::File testDirectory;   // tests only: keeps the user's library untouched
  void refreshAvailability(){updateButtons();}
@@ -232,11 +364,14 @@ public:
  void shutdown(){if(scanning)finish(true);else stopTimer();}
  ~PluginBrowser()override{shutdown();list.setModel(nullptr);}
  void paint(juce::Graphics& g)override{
+  if(approved){g.fillAll(PulseTheme::bgPrimary);g.setColour(PulseTheme::border);g.drawVerticalLine(navView.getRight()+18,0.f,(float)getHeight());
+   g.setColour(PulseTheme::panel);g.fillRoundedRectangle(header.getBounds().getUnion(list.getBounds()).toFloat(),6.f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(header.getBounds().toFloat(),6.f);return;}
   g.setColour(PulseTheme::panel);g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5);g.setColour(PulseTheme::border);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5,1);g.drawHorizontalLine(34,0,(float)getWidth());
   auto a=columns.getBounds().reduced(8,0);int w=a.getWidth();g.setColour(PulseTheme::header);g.fillRect(columns.getBounds());g.setColour(PulseTheme::muted);g.setFont(11.f);
   g.drawText("Plugin",a.removeFromLeft(w*29/100).reduced(2,0),juce::Justification::centredLeft);g.drawText("Vendor",a.removeFromLeft(w*23/100).reduced(2,0),juce::Justification::centredLeft);g.drawText("Format",a.removeFromLeft(w*19/100).reduced(2,0),juce::Justification::centredLeft);g.drawText("Category",a.reduced(2,0),juce::Justification::centredLeft);
  }
  void resized()override{
+  if(approved){resizedApproved();return;}
   auto r=getLocalBounds().reduced(8);heading.setBounds(r.removeFromTop(26));r.removeFromTop(6);auto row=r.removeFromTop(30);int n=4;for(auto* b:{&scan,&file,&cancel,&clearBlacklist})b->setBounds(row.removeFromLeft(std::min(96,row.getWidth()/n--)).reduced(2));
   search.setBounds(r.removeFromTop(31).reduced(2));row=r.removeFromTop(27);manufacturer.setBounds(row.removeFromLeft(row.getWidth()/2).reduced(2));category.setBounds(row.reduced(2));r.removeFromTop(4);
   status.setBounds(r.removeFromBottom(36));row=r.removeFromBottom(28);n=3;for(auto* b:{&onlyFavorites,&favorite,&load})b->setBounds(row.removeFromLeft(row.getWidth()/n--).reduced(2));columns.setBounds(r.removeFromTop(27));list.setBounds(r);updateEmpty();repaint();

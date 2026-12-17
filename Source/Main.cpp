@@ -2478,6 +2478,7 @@ bool testMainStereoMaster(){
     {"Record inputs",[this]{recordInputs.triggerClick();},nullptr,"Start input capture (armed inputs)"},{"Stop inputs",[this]{stopInputs.triggerClick();},nullptr,"Stop input capture"}};
    if(timelineMixAvailable)acts.push_back({arrangementShowsTimeline?"Hardware mixer":"Timeline mixer",[this]{timelineMixToggle.onClick();},nullptr,"Switch the arrangement mixer between hardware channels and timeline tracks"});
    for(auto& a:timelineArrangement.sectionActions())acts.push_back(a);}
+  else if(w==13||(w==2&&rackButton.getToggleState())){title="Plugin Manager sections";items={browserItem};for(auto& a:rackPanel.sectionActions())acts.push_back(a);}
   else{title=String(WorkspaceManager::isSettingsSection(w)?"Settings":WorkspaceManager::names[w])+" sections";
    items={browserItem,SectionItem{"Monitor panel",[this]{return monitorMode!=2;},[this](bool v){if((monitorMode!=2)!=v&&headerBar.onMonitorToggle)headerBar.onMonitorToggle();},"Output monitor beside the page"}};}
   acts.push_back(SectionAction{"Status bar",[this]{statusShown=!statusShown;saveSectionPrefs();resized();},[this]{return statusShown;},"Engine, CPU, peak, write errors and routing summary at the bottom of the window"});
@@ -2950,7 +2951,7 @@ bool testMainStereoMaster(){
   if(!altMixer&&inspectorScroll.isVisible()){inspectorScroll.setBounds(r.removeFromRight(std::min(286,r.getWidth()*2/5)).reduced(2));sizeInspector();}
   {const bool aiShown=workspace==2&&!showRacks&&!showsTimeline&&aiMixButton.getToggleState();aiMixButton.setVisible(workspace==2&&!showRacks&&!showsTimeline&&!approvedTools);mixerAi.setVisible(aiShown);
    if(aiShown)mixerAi.setBounds(r.removeFromBottom(std::min(std::max(210,r.getHeight()*2/5),std::max(0,r.getHeight()-260))).reduced(2));}
-  if(showRacks)rackPanel.setBounds(r);if(showMastering)mastering.setBounds(r);mixerPage.setVisible(mixing&&!showRacks&&!showMastering);if(!(altMixer&&mixerLayout==3&&railTab==1&&inspectorShown))masterSpectrum.setVisible(false);arrangementMix.setVisible(false);if(mixing&&!showRacks&&!showMastering){mixerPage.setBounds(r);mixerPage.approved=stripStyle==4&&(!showsTimeline||approvedArrangement);r=mixerPage.approved?mixerPage.getLocalBounds().withTrimmedLeft(17).withTrimmedRight(12).withTrimmedTop(12).withTrimmedBottom(12):mixerPage.getLocalBounds().reduced(3);
+  rackPanel.setApproved(stripStyle==4);if(showRacks)rackPanel.setBounds(r);if(showMastering)mastering.setBounds(r);mixerPage.setVisible(mixing&&!showRacks&&!showMastering);if(!(altMixer&&mixerLayout==3&&railTab==1&&inspectorShown))masterSpectrum.setVisible(false);arrangementMix.setVisible(false);if(mixing&&!showRacks&&!showMastering){mixerPage.setBounds(r);mixerPage.approved=stripStyle==4&&(!showsTimeline||approvedArrangement);r=mixerPage.approved?mixerPage.getLocalBounds().withTrimmedLeft(17).withTrimmedRight(12).withTrimmedTop(12).withTrimmedBottom(12):mixerPage.getLocalBounds().reduced(3);
    // Main Stereo Master: the FOH master section at the far right of the Mixer; the pinned master strip is unchanged.
    mainMaster.setVisible(workspace==2&&r.getWidth()>=(altMixer?320:600)&&r.getHeight()>=(altMixer?300:420));
    spectrumToggle.setVisible(false);

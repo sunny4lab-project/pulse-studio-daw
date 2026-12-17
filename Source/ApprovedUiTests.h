@@ -59,4 +59,27 @@
    inspector.selectTabForTest(3);resized();{const int b=jlimit(0,B-1,s.c.bus.load());const float r0=e.sends.reverbSend[b].load();inspector.sendKnobForTest(0).setValue(30.0,sendNotificationSync);if(std::abs(e.sends.reverbSend[b].load()-.3f)>.006f)return auiFail(__LINE__);e.sends.reverbSend[b]=r0;}
    inspector.selectTabForTest(2);resized();if(inspector.insertRowsForTest()!=0)return auiFail(__LINE__);   // only loaded plug-ins are listed (none here)
    inspector.selectTabForTest(0);showInspectorForCapture(false);}
+  // ---- 6. Plugin Manager: categories, generated "Plugins" group, vendors, favourites, sort, rack and safeguards ----
+  {selectWorkspaceForCapture(13);resized();if(!rackPanel.approved)return auiFail(__LINE__);auto* lib=rackPanel.libraryForTest();if(!lib||!lib->approved)return auiFail(__LINE__);
+   const auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("pulse-approved-plugins","");const auto before=engineFingerprintForTest();
+   useSamplePluginLibrary(dir);struct Back{PluginBrowser* l;File d;~Back(){l->restoreUserLibrary();d.deleteRecursively();}} back{lib,dir};
+   if(lib->navLabelForTest(0)!="All"||lib->navLabelForTest(1)!="Effects"||lib->navLabelForTest(2)!="Instruments"||lib->navLabelForTest(3)!="Favorites")return auiFail(__LINE__);
+   if(lib->navLabelForTest(4)!="Plugins")return auiFail(__LINE__);   // owner amendment: the generated group is labelled "Plugins"
+   bool vendor=false;for(int i=0;i<lib->navRowsForTest();++i)vendor=vendor||lib->navLabelForTest(i)=="Demo Works";if(!vendor)return auiFail(__LINE__);   // manufacturers come from the detected library
+   if(lib->summaryRight().contains("AAX")||lib->summaryRight().contains("VST2")||!lib->summaryRight().contains("VST3: 15"))return auiFail(__LINE__);   // only formats this build hosts
+   lib->selectNavForTest(1);for(int r=0;r<lib->rowsForTest();++r)if(lib->rowNameForTest(r)=="Keys Player")return auiFail(__LINE__);if(lib->rowsForTest()!=13)return auiFail(__LINE__);
+   lib->selectNavForTest(3);if(lib->rowsForTest()!=3)return auiFail(__LINE__);
+   lib->selectNavForTest(0);const int all=lib->rowsForTest();if(all<15)return auiFail(__LINE__);
+   const auto first=lib->rowNameForTest(0);lib->sortForTest(0);if(lib->rowNameForTest(0)==first||lib->rowNameForTest(all-1)!=first)return auiFail(__LINE__);lib->sortForTest(0);
+   {int row=-1;for(int r=0;r<all;++r)if(lib->rowNameForTest(r)=="Bus Glue")row=r;if(row<0||lib->isFavoriteForTest(row)||!lib->toggleFavoriteForTest(row))return auiFail(__LINE__);
+    for(int r=0;r<lib->rowsForTest();++r)if(lib->rowNameForTest(r)=="Bus Glue")row=r;if(!lib->isFavoriteForTest(row))return auiFail(__LINE__);
+    if(!dir.getChildFile("plugin-library.xml").loadFileAsString().contains("Favorite"))return auiFail(__LINE__);}   // persisted in the library's own folder
+   {int row=-1;for(int r=0;r<lib->rowsForTest();++r)if(lib->rowNameForTest(r)=="Keys Player")row=r;if(row<0)return auiFail(__LINE__);
+    rackPanel.selectChannel(0);lib->loadRowForTest(row);if(e.rackAt(0).slots[0].plugin!=nullptr||!lib->noticeForTest().contains("instrument"))return auiFail(__LINE__);}   // an instrument never goes in an effect slot
+   if(rackPanel.shownRowsForTest()<8||rackPanel.rackStateForTest(0)!="Empty")return auiFail(__LINE__);
+   rackPanel.stepDestinationForTest(1);if(rackPanel.selectedRackIndex()!=1)return auiFail(__LINE__);rackPanel.stepDestinationForTest(-1);if(rackPanel.selectedRackIndex()!=0)return auiFail(__LINE__);
+   auto acts=rackPanel.sectionActions();if(acts.size()<4||acts[0].label!="Low latency mode"||acts[1].label!="Compensated mode")return auiFail(__LINE__);
+   const bool sb=acts[2].ticked();acts[2].run();if(acts[2].ticked()==sb)return auiFail(__LINE__);acts[2].run();if(acts[2].ticked()!=sb)return auiFail(__LINE__);
+   auto panel=makeSectionsPanel();bool comp=false;for(int k=0;k<panel->actionCountForTest();++k)comp=comp||panel->actionLabelForTest(k)=="Compensated mode";if(!comp)return auiFail(__LINE__);
+   if(engineFingerprintForTest()!=before)return auiFail(__LINE__);}
   prefs.deleteFile();sectionsFileOverride=File();return true;}

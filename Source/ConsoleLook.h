@@ -14,10 +14,19 @@ public:
  Font getLabelFont(Label& label) override {auto f=label.getFont();return std::abs(f.getHeight()-15.f)<.01f?f.withHeight(bodyTextSize):f;}
  // Dropdowns use the app's text size (JUCE's default scales up to 16px with box height).
  // In the 3D console they sit in a recessed well with a chevron; Flat keeps JUCE's drawing.
- Font getComboBoxFont(ComboBox&) override {return PulseTheme::font(12.5f);}
+ Font getComboBoxFont(ComboBox& box) override {return PulseTheme::font(box.getProperties().contains("pulseApprovedCombo")?16.5f:12.5f);}
+ // Approved search fields (Plugin Manager, Input / Output): rounded field with a magnifier at the left.
+ void fillTextEditorBackground(Graphics& g,int w,int h,TextEditor& t) override {if(!t.getProperties().contains("pulseApprovedSearch")){LookAndFeel_V4::fillTextEditorBackground(g,w,h,t);return;}
+  auto r=Rectangle<float>(0,0,(float)w,(float)h).reduced(.5f);g.setColour(PulseTheme::bgPrimary.brighter(.03f));g.fillRoundedRectangle(r,6.f);
+  g.setColour(PulseTheme::icon);const float cx=20.f,cy=h*.5f;g.drawEllipse(cx-7.f,cy-7.f,12.f,12.f,1.6f);g.drawLine(cx+3.5f,cy+3.5f,cx+8.f,cy+8.f,1.7f);}
+ void drawTextEditorOutline(Graphics& g,int w,int h,TextEditor& t) override {if(!t.getProperties().contains("pulseApprovedSearch")){LookAndFeel_V4::drawTextEditorOutline(g,w,h,t);return;}
+  g.setColour(t.hasKeyboardFocus(true)?PulseTheme::accent:PulseTheme::border.brighter(.2f));g.drawRoundedRectangle(Rectangle<float>(0,0,(float)w,(float)h).reduced(.5f),6.f,1.f);}
  Font getPopupMenuFont() override {return PulseTheme::font(13.f);}
- void positionComboBoxText(ComboBox& box,Label& label) override {label.setBounds(4,1,box.getWidth()-26,box.getHeight()-2);label.setFont(getComboBoxFont(box));}
+ void positionComboBoxText(ComboBox& box,Label& label) override {const bool a=box.getProperties().contains("pulseApprovedCombo");label.setBounds(a?10:4,1,box.getWidth()-(a?40:26),box.getHeight()-2);label.setFont(getComboBoxFont(box));}
  void drawComboBox(Graphics& g,int width,int height,bool down,int bx,int by,int bw,int bh,ComboBox& box) override {
+  if(box.getProperties().contains("pulseApprovedCombo")){auto r=Rectangle<float>(0,0,(float)width,(float)height).reduced(.5f);g.setColour(PulseTheme::bgPrimary.brighter(.03f));g.fillRoundedRectangle(r,6.f);
+   g.setColour(box.hasKeyboardFocus(true)?PulseTheme::accent:PulseTheme::border.brighter(.2f));g.drawRoundedRectangle(r,6.f,1.f);const float cx=(float)width-20.f,cy=height*.5f;Path v;v.startNewSubPath(cx-5.f,cy-2.5f);v.lineTo(cx,cy+2.5f);v.lineTo(cx+5.f,cy-2.5f);
+   g.setColour(PulseTheme::icon);g.strokePath(v,PathStrokeType(1.6f,PathStrokeType::curved,PathStrokeType::rounded));juce::ignoreUnused(down,bx,by,bw,bh);return;}
   if(PulseTheme::lowGraphics){LookAndFeel_V4::drawComboBox(g,width,height,down,bx,by,bw,bh,box);return;}
   pulse::chrome::well(g,{0,0,width,height},pulse::look::c(0xff0e1114),4.f);
   if(box.hasKeyboardFocus(true)){g.setColour(PulseTheme::accent.withAlpha(.55f));g.drawRoundedRectangle(Rectangle<float>(.5f,.5f,(float)width-1.f,(float)height-1.f),4.f,1.f);}
