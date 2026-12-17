@@ -1,5 +1,7 @@
 # Development roadmap
 
+**2026-12-17 — Approved UI corrective pass** at `2d31fd1` ([the corrective pass](APPROVED_UI_IMPLEMENTATION.md#corrective-pass-owner-brief-after-review-of-428111c)). Next: the owner reviews the side-by-side screenshots, Codex Local verifies independently, then the owner decides on the documented differences. Phase 4B stays on hold.
+
 **2026-12-17 — Approved native UI implemented** at `ba4f383` on `phase4a-approved-ui` ([record](APPROVED_UI_IMPLEMENTATION.md)). Next: Codex Local verifies it independently, then the owner gives visual acceptance and decides on the documented differences. After that comes the owner's merge decision. Phase 4B stays on hold until the owner resumes it.
 
 **2026-12-17 — Owner-approved UI design lock:** [Mandatory native implementation contract and exact approved image files](../design/approved-ui/README.md). Branch `phase4a-approved-ui` begins at `36999dc` (source `951eb99`). Design assets and checklist only; no new native implementation, build, tests, CI or hardware acceptance. Claude Local implements and builds; Codex Local independently audits. Phase 4B remains on hold. PH2-01 remains open.

@@ -28,7 +28,30 @@ This is the implementation record for the owner-approved design contract in
 | 9 | System, Midnight, Silver and Custom appearance | `ba4f383` | appearance-palettes.png |
 | 10 | Application-wide visual consistency | `ba4f383` | (shared shell and palette) |
 
-## What each checkpoint does
+## Corrective pass (owner brief after review of `428111c`)
+
+The independent review found that `428111c` passed its functional tests but did not match the images closely enough. The images in `design/approved-ui/` are the specification. This pass corrects the geometry and typography; it adds no new layout. Results are measured against the images at 1672 x 941.
+
+| Brief item | What changed | How it is checked |
+|---|---|---|
+| 1 Main Mixer | Strips are a fixed compact height (483 px with no optional sections, matching the image), bottom-aligned 34 px above the window edge. The fader track is about 225 px (the slider control is 249 px including the handle overhang). Taller windows keep the same strips: the space above is the workspace for optional sections. Strip name, readout, pan-label and M/S/R text are at the image's sizes (about 20 % larger than before). The bank shows no scroll bar when every strip fits. | `testApprovedUi` 1b: strip height, fader length, bottom alignment, same geometry at 1366 x 768, 1920 x 1080 and 2560 x 1440. Capture `main-mixer.png`. |
+| 2 Broadcast Mixer | Same compact geometry and bottom alignment. The Program Master uses the strip pitch plus the master extra width, as the image does, instead of the taller block. Bus Sends buttons use the approved pill text. | `testApprovedUi` 1b (Broadcast row no taller than the Main strip), `testUnifiedMixer`. Capture `broadcast-mixer.png`. |
+| 3 Channel Inspector | Opening the Inspector leaves only whole strips beside it (no partial 9th strip), and the strips keep their compact geometry. EQ curve filled with a channel-coloured gradient; gain shown signed (`+3.6 dB`) and Q with two decimals; band row, knob and value spacing as in the image; tab, label and insert text at the image's sizes. Knob columns never overlap the band buttons at narrow widths. | `testApprovedUi` 1b (no partial strip, geometry unchanged with the Inspector open), section 5. Capture `inspector.png`. |
+| 4 Sections menu | Heading 43 px, rows 33 px, the image's text size. All nine sections (Input/Output, Inserts/FX, Sends, Returns, AI Mix, Faders, Metering, Inspector, Browser) are present and work; Main and Broadcast keep independent settings. Hidden sections remove their controls and space. | `testApprovedUi` sections 2–3. Captures `*-sections.png`. |
+| 5 Plugin Manager | Three-panel layout, Plugins group and vendor groups built from the detected library (no hardcoded names or counts). Typography raised to the image's sizes. The rack's drag handle now reorders slots by dragging onto another slot (the same engine call as Move up / down). | `testApprovedUi` section 6 adds: load two effects, bypass and re-enable from the power icon, drag-reorder slot 1 to slot 4, remove with the close icon, each checked against the engine rack. Capture shows five sample inserts (in-process stand-ins named "Sample …", never user plug-ins). |
+| 6 Input / Output and Routing | Layout unchanged. Friendly names, mono / stereo pairs, enable / disable, search, Apply and Cancel are covered by section 7. New check: changing the Broadcast output never moves Main. The Output column is read only by design: see below. | `testApprovedUi` section 7, `testPhase3Settings` (output independence with a simulated device). |
+| 7 Arrangement and Live | Layouts kept. Track names, dB readouts, ruler numbers, Snap / Bar, dock strip text and Live panel text raised to the image's sizes. | Captures `arrangement.png`, `live-performance.png`. |
+| 8 Appearance | Unchanged from `ba4f383`: System follows Windows, Silver light, Midnight dark, Custom with the Graphite preset; save, rename, delete, restore, import and export. | `testApprovedUi` section 9. Captures `appearance-graphite.png`, `appearance-silver.png`, `appearance-midnight.png`. |
+| 9 Responsive | The matrix now covers 864 x 648, 1280 x 720, 1366 x 768, 1366 x 800, 1672 x 941, 1920 x 1080 and 2560 x 1440, with 125 % and 150 % renders. Mixer strips do not stretch with window height. | `matrix/layout-audit.txt`; `testApprovedUi` 1b. |
+
+### The read-only Output column (brief item 6)
+
+The Routing page's Output column shows where each channel's audio actually leaves: the output of the bus it feeds (Main, a bus direct out, or None). It is read only because the engine routes every channel through a bus; there is no per-channel direct output path. Making the column editable would need a new output path in the audio callback, duplicating the bus routing and adding a second place where a channel can reach a physical output. That is outside this UI pass and would need its own design and realtime review. Channel output is changed with the Bus column; Main and Broadcast masters have their own output selectors.
+
+### Windows display scaling (brief item 9)
+
+The matrix renders each screen at 125 % and 150 % with the same logical size, which is how JUCE draws at those Windows scales. Changing the real Windows display scale is a system setting on the owner's PC and was not changed during this unattended run. The real 100 / 125 / 150 % check stays on the owner's checklist (HARDWARE_ACCEPTANCE section 18).
+
 
 ### 1. Shell
 The shell is the same on every workspace:
@@ -193,8 +216,10 @@ Each change follows from the approved design. None of them weakens an assertion 
   - The approved navigation merges Output into Input / Output, so it lists one category less.
   - The legacy Routing tab check is skipped when the approved Routing page is shown.
 - **testWorkspaceNavigation:** Broadcast's Patch and the routing settings action expect the Routing *page* (`pageForCategory(Routing)`) to be visible, not the legacy matrix specifically.
+- **testUnifiedMixer (corrective pass):** in the approved style only, closing the insert block must leave the fader at least as long as before instead of strictly longer, because the compact bank shrinks rather than stretching the fader (brief item 1). The equal-length check across strips is unchanged, and the legacy styles keep the strict check.
 - **testApprovedUi:** a new group, registered in `--test-stems` and also run alone with `--test-approved-ui`. Its sections:
   - 1 Shell.
+  - 1b Compact mixer geometry (corrective pass).
   - 2 Main.
   - 3 Broadcast.
   - 4 Arrangement.
@@ -212,10 +237,12 @@ The README requires that unsupported sample controls are not faked. These differ
 |---|---|---|---|
 | All captures | Sample meters, waveforms, plugins, devices, setlist | Synthetic sample data in the capture (see `UiAudit.h`) | Captures load no user audio, plugins or devices; the data is labelled sample in code |
 | All captures | Device online | Device Offline / Not running | Captures open no audio device |
-| Main / Broadcast | 9th strip partly visible | Bank reflows to whole strips plus pinned master; a partial strip at some widths | Bank pitch rules (approved strip widths) |
+| Main / Broadcast | 9th strip partly visible behind the Inspector | Whole strips only when the Inspector is open; with more strips than fit, the bank scrolls | The image's own Inspector screen shows whole strips |
 | Arrangement | Marquee tool | Not present | No marquee selection tool in the timeline editor |
-| Inspector | "+" sign on EQ gain readouts | Signed only when positive per `approvedDb` | Readout formatter shared with the strips |
-| Plugin rack | Loaded plugins | Empty slots, "Load plugin..." | No plugins are loaded in captures |
+| Plugin rack | Loaded plugins (Pulse EQ, …) | Capture-only in-process stand-ins named "Sample EQ", "Sample Dynamics", … | Captures never load the user's plug-ins; the stand-ins exist only during the capture |
+| Broadcast buses | Pan knob | Sends button in the pan row | Broadcast buses have no pan in the engine |
+| Program Master | Pan knob, L / R | Program input gain knob in the same place; "OFFLINE" when no device | No master pan in the engine |
+| Main Master | Pan knob | Pan-row space kept empty | No master pan in the engine |
 | Routing | Per-channel Output column | Read-only bus output (Main / None / bus name, bus direct out) | The engine routes channels to buses; there are no per-channel direct outputs |
 | Input / Output | Footer about restarts; legacy presets | Footer explains that staged changes do not restart the device; Driver channels are in Sections; All/None replace Offer all / Stereo only / Mono only | Contract: never silently restart; actionable counts |
 | Settings nav | Fewer categories | Also General, Monitor Mixes, Performance, Shortcuts, Advanced, search, Window / x | Existing settings must stay available |
@@ -240,7 +267,15 @@ Evidence is in `docs/evidence/approved-ui/`:
 
 The source SHA for the evidence is recorded in the evidence README.
 
-Results at `ba4f383` (clean `tools/build-windows.ps1` build, Windows 11, MSVC 19.44):
+Results at `2d31fd1`, the corrective pass (clean `tools/build-windows.ps1` build, Windows 11, MSVC 19.44, version 0.29.0-rc2, built 2026-12-17 16:06 UTC):
+
+- Executable: `C:\Users\<user>\Documents\PulseStudio-builds\2d31fd1a4b\dist\Pulse Studio.exe`, SHA-256 `7DB9CBDB7A5FF0CC1A7F2622E04FFE902FC637B2F82264C0CFF622FF724E36A6`. Unsigned. No installer was built.
+- Tests: CTest passed, `--test-asio` passed, `--test-stems` 168/168, `--test-phase4a` 19/19 on the same executable. On the earlier dev build, three timing-sensitive groups (`testBroadcastInventory`, `testUniversalRouting`, `testKeyboardLayering`) failed once while other programs loaded the PC (a 2-channel callback took 3.9 ms instead of 0.2 ms) and passed on an immediate rerun; all three passed in the verified build.
+- Layout audit over 113 matrix captures at 7 sizes: 0 findings.
+- Compared with the images (`compare/comparison.md`): Main Mixer coarse difference 19.5 → 7.4 and edge overlap 26 % → 48 %; Broadcast 20.4 → 10.7 and 17 % → 37 %; Inspector 18.2 → 7.9 and 19 % → 40 %. The other screens changed little, as expected.
+- Performance against `ba4f383` (`performance.md`): in clean runs 0 deadline misses for both, p99 0.07–0.16 ms, peak working set 264 MB against 267 MB. The PC was busy with other programs, so CPU-time differences are not resolvable; the pass changes no audio-engine file.
+
+Earlier results at `ba4f383` (clean `tools/build-windows.ps1` build, Windows 11, MSVC 19.44):
 
 - Tests: CTest passed, `--test-asio` passed, `--test-stems` 168/168 (167 existing groups plus `testApprovedUi`), `--test-phase4a` 19/19.
 - Executable SHA-256: `63C7B94D4E204F3B213937605A3CBA256062FD892563546F1897D7A5E8F447EB`. Unsigned. No installer was built.
@@ -360,6 +395,7 @@ Evidence names refer to `docs/evidence/approved-ui/`.
 Please verify independently, on branch `phase4a-approved-ui` at the final commit:
 
 1. Run `tools/git-sync-check.ps1`, then `tools/build-windows.ps1`. Confirm the build manifest SHA matches.
+   For the corrective pass, start from the side-by-side sheets in `docs/evidence/approved-ui/compare/` and `testApprovedUi` §1b.
 2. Run the regression groups and confirm none of their assertions are weakened:
    - `--test-stems` (all groups), `--test-phase4a` and `--test-approved-ui`.
    - CTest.
@@ -370,4 +406,5 @@ Please verify independently, on branch `phase4a-approved-ui` at the final commit
    - Routing and Input / Output Apply and Cancel.
    - Appearance import, export and persistence.
 5. Review the differences table above. The owner decides any visual exception.
-6. Record your results separately. Do not merge into main.
+6. Repeat the performance comparison with `ba4f383` on an idle PC (this run was disturbed by other programs).
+7. Record your results separately. Do not merge into main.

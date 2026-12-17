@@ -6,6 +6,7 @@
 
 | Requirement | Evidence at 94d562f | Status |
 |---|---|---|
+| Approved UI corrective brief items 1–12 (review of `428111c`) | testApprovedUi §1b (compact geometry, no stretch, whole strips with the Inspector), §6 (rack load / bypass / reorder / remove), §7 (Main / Broadcast output independence), testUnifiedMixer; evidence/approved-ui at `2d31fd1` | Implemented and verified locally; owner visual approval and Codex Local verification pending; see [the corrective pass](APPROVED_UI_IMPLEMENTATION.md#corrective-pass-owner-brief-after-review-of-428111c) |
 | UI-001…UI-083 and the owner amendments (approved UI) | testApprovedUi §1–9, testUiCorrection, testWorkspaceNavigation, evidence/approved-ui (native, matrix, compare, performance) at `ba4f383` | Implemented and verified locally; Codex Local verification pending; see [APPROVED_UI_IMPLEMENTATION.md](APPROVED_UI_IMPLEMENTATION.md) |
 | P4A-TRACKS-01 | testP4AMainToArrangement, testP4AReorderIdentity, testP4AArmSync and testP4ANoDuplicateProcessing | Implemented and verified locally |
 | P4A-LIM-02 and Broadcast | testP4ARackHistory, testP4ADeleteUndo and testP4ABroadcastIndependence | Verified with synthetic effects |

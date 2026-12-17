@@ -16,11 +16,11 @@ Run `tools\git-sync-check.ps1` before starting and `tools\build-windows.ps1` aft
 | Item | State (2026-12-17) |
 | --- | --- |
 | Current development branch | `phase4a-approved-ui`: the owner-approved native UI ([APPROVED_UI_IMPLEMENTATION.md](APPROVED_UI_IMPLEMENTATION.md)). Not merged into main. |
-| Latest verified commit | Windows `ba4f383cd87883efb9fbb9f2e3e602d8a629ca74` (local build: Claude Local). Independent verification by Codex Local is pending. |
+| Latest verified commit | Windows `2d31fd1a4be550ae5ab6104f000f44af3e490e22` (approved UI corrective pass, local build: Claude Local). Independent verification by Codex Local is pending. |
 | Completed work | Phases 1-3 corrective work and audits, PH2-01 requalification (`97d0918`), universal routing, build identification (`--build-info`, test-log header, installer and CI manifest, `tools/build-windows.ps1`) and the sync check (`tools/git-sync-check.ps1`).; Phase 4A unified tracks (software, simulated evidence). |
 | Outstanding defects | PH2-01, macOS timeout, licensed effect recall, P12-PLUG-1, and physical checks. See [issue register](KNOWN_ISSUES.md). |
-| Next development task | Codex Local verifies `phase4a-approved-ui` independently, following the handoff in [APPROVED_UI_IMPLEMENTATION.md](APPROVED_UI_IMPLEMENTATION.md#handoff-to-codex-local). The owner visually reviews the Appearance settings page and the documented differences. Phase 4B stays on hold. |
-| Local compilation status | MSVC 19.44 Release x64 at `ba4f383`: CTest, ASIO, native 168/168 and Phase 4A 19/19 passed. Exe `63C7B94D4E204F3B213937605A3CBA256062FD892563546F1897D7A5E8F447EB`, unsigned. [Evidence](evidence/approved-ui/README.md). |
+| Next development task | The owner reviews the corrected native screenshots (`docs/evidence/approved-ui/compare/*-side-by-side.png`). Codex Local verifies `phase4a-approved-ui` independently, following the handoff in [APPROVED_UI_IMPLEMENTATION.md](APPROVED_UI_IMPLEMENTATION.md#handoff-to-codex-local). The owner visually reviews the Appearance settings page and the documented differences. Phase 4B stays on hold. |
+| Local compilation status | MSVC 19.44 Release x64 at `2d31fd1` (version 0.29.0-rc2): CTest, ASIO, native 168/168 and Phase 4A 19/19 passed. Exe `7DB9CBDB7A5FF0CC1A7F2622E04FFE902FC637B2F82264C0CFF622FF724E36A6`, unsigned. Previous: `ba4f383`, exe `63C7B94D…F447EB`. [Evidence](evidence/approved-ui/README.md). |
 | Hardware acceptance status | Not passed. Phase 1, 2 and 3 physical procedures ([HARDWARE_ACCEPTANCE.md](HARDWARE_ACCEPTANCE.md) §13-§17) and the Phase 12 GUI steps remain pending; no hardware evidence was recorded for this checkpoint. |
 
 [PH2-01 requalification at `97d0918`](PH2_01_REQUALIFICATION.md) — Use the retained revision for show-computer trials. Keep Phase 4 on hold. The two experimental revisions in the timing report are superseded.

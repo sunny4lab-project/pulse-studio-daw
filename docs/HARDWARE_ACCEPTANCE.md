@@ -618,6 +618,8 @@ Simulated evidence: `testApprovedUi` and `docs/evidence/approved-ui/` ([record](
 4. **Routing guards.** While recording or LIVE, try to change a source or bus. Check that the existing guard messages appear and that the audio does not drop.
 5. **Appearance.** Switch between System, Midnight, Silver and Custom during playback, and import and export a theme. Check that there is no dropout and no restart, and that the choice is still there after you restart the application.
 6. **CPU and RAM.** Record CPU and RAM with the approved UI open on Main Mixer and on Live Performance for 10 minutes at the show buffer size.
+7. **Insert rack (corrective pass).** With playback stopped, load two licensed effects on a channel in the Plugin Manager, bypass one from its power icon, drag one by its handle to another slot and remove one with its close icon. Check that the audio and the Inspector's insert list follow each step.
+8. **Compact mixer on the show display.** At the show monitor's resolution and scaling, check that the Main and Broadcast strips stay compact and bottom-aligned and that the Inspector shows whole strips.
 
 | Check | Result | Notes |
 | --- | --- | --- |
@@ -627,6 +629,8 @@ Simulated evidence: `testApprovedUi` and `docs/evidence/approved-ui/` ([record](
 | Routing guards | | Pending physical test |
 | Appearance during playback | | Pending physical test |
 | 10-minute CPU / RAM | | Pending physical test |
+| Insert rack load / bypass / reorder / remove | | Pending physical test |
+| Compact mixer on the show display | | Pending physical test |
 
 ## Evidence to attach to the acceptance result
 

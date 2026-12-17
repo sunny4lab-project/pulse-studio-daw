@@ -1,5 +1,7 @@
 # Corrective issue and feature register
 
+**2026-12-17 — Approved UI corrective pass** at `2d31fd1` ([record](APPROVED_UI_IMPLEMENTATION.md#corrective-pass-owner-brief-after-review-of-428111c)): the review findings against `428111c` are corrected (compact bottom-aligned mixers, Program Master proportions, Inspector layout, Sections, Plugin Manager typography, Arrangement and Live typography). No new defects are open. Still documented rather than faked: no master or Broadcast bus pan, Live DCA names and no DCA pan, Click instead of Link, no marquee tool, and the read-only Routing Output column (no per-channel direct outputs in the engine). Real Windows 125 / 150 % display scaling was not changed during the unattended run and stays an owner check (HARDWARE_ACCEPTANCE §18). Final visual approval belongs to the owner; technical acceptance to Codex Local.
+
 **2026-12-17 — Approved native UI** at `ba4f383` ([record](APPROVED_UI_IMPLEMENTATION.md)): no new defects are open. The differences from the images are documented, not faked:
 - Live: DCA names, no DCA or master pan, no bus record arm, Click instead of Link.
 - Routing: the Output column is read only.
