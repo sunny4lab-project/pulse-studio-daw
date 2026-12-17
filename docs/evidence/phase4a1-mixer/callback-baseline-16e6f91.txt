@@ -1,0 +1,12 @@
+32 channels, 64-frame blocks, 48 kHz, 10 s each
+UI idle: 7500 callbacks, p50 0.0199 ms, p99 0.0758 ms, p99.9 0.1489 ms, max 0.2279 ms, deadline misses 0
+UI rendering: 7500 callbacks, p50 0.0177 ms, p99 0.0719 ms, p99.9 0.1381 ms, max 0.1948 ms, deadline misses 0, 477 full-window renders at 150 %
+
+32 channels, 128-frame blocks, 48 kHz, 10 s each
+UI idle: 3750 callbacks, p50 0.0395 ms, p99 0.1110 ms, p99.9 0.2032 ms, max 0.4502 ms, deadline misses 0
+UI rendering: 3750 callbacks, p50 0.0299 ms, p99 0.0853 ms, p99.9 0.1318 ms, max 0.1685 ms, deadline misses 0, 510 full-window renders at 150 %
+
+32 channels, 256-frame blocks, 48 kHz, 10 s each
+UI idle: 1875 callbacks, p50 0.0697 ms, p99 0.2209 ms, p99.9 0.2703 ms, max 0.2992 ms, deadline misses 0
+UI rendering: 1875 callbacks, p50 0.0496 ms, p99 0.1431 ms, p99.9 0.3021 ms, max 0.3081 ms, deadline misses 0, 521 full-window renders at 150 %
+
