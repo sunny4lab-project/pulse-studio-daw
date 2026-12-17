@@ -12,8 +12,8 @@
 class MainStereoMaster final : public juce::Component {
 public:
  std::function<void()> onRack,onMastering,onExpand;
- // PH12 unified mixer: Option A console column. Compact (170 px, default): LUFS, peak / true peak, fader, meters,
- // limiter activity, mute, output status and More. Expanded (about 300 px): limiter settings, rack, mastering,
+ // PH12 unified mixer: Option A console column. Compact (default; Phase 4A.1 owner request 2026-12-17): fader,
+ // meters, limiter activity, mute and More only; loudness, true peak and output status are in the expanded view. Expanded (about 300 px): limiter settings, rack, mastering,
  // output routing, processing and AI details (the spectrum sits above it). Layout only; no audio state changes.
  bool isExpanded()const{return expanded;}
  void setExpanded(bool x){expanded=x;more.setButtonText(x?"Less":"More");more.setTooltip(x?"Hide the advanced master controls":"Show limiter settings, master rack, mastering, output routing, spectrum and processing details");resized();update();repaint();}
@@ -97,13 +97,14 @@ public:
   g.setColour(PulseTheme::muted);g.drawText("LIM",grBar.withHeight(10).translated(-4,-11).withWidth(grBar.getWidth()+8),juce::Justification::centred);
  }
  void resized()override{
-  for(auto* c:std::array<juce::Component*,10>{&reset,&limiter,&ceiling,&release,&rack,&mastering,&inserts,&info,&output,&outputCaption})c->setVisible(expanded);outStatus.setVisible(!expanded);
+  for(auto* c:std::array<juce::Component*,12>{&reset,&limiter,&ceiling,&release,&rack,&mastering,&inserts,&info,&output,&outputCaption,&shortTerm,&details})c->setVisible(expanded);
+  outStatus.setVisible(false);   // 4A.1: the output text ("Out: ... (unavailable)") is shown only in the expanded view
+  more.setTooltip(expanded?"Hide the advanced master controls":"Show loudness (LUFS), true peak, output routing, limiter settings, master rack, mastering, spectrum and processing details");
   if(!expanded){// Option A console column, compact
    title.setText("MAIN MASTER",juce::dontSendNotification);
    auto r=getLocalBounds().reduced(6,6);auto head=r.removeFromTop(16);state.setBounds(head.removeFromRight(62));title.setBounds(head);
-   shortTerm.setFont(PulseTheme::font(20,true));shortTerm.setBounds(r.removeFromTop(24));details.setFont(PulseTheme::font(9.5f));details.setBounds(r.removeFromTop(38));
-   auto buttons=r.removeFromBottom(22);mute.setBounds(buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));more.setBounds(buttons.reduced(1));
-   outStatus.setBounds(r.removeFromBottom(15));r.removeFromBottom(3);
+   shortTerm.setBounds({});details.setBounds({});outStatus.setBounds({});r.removeFromTop(16);   // room for the LIM caption under the title row
+   auto buttons=r.removeFromBottom(22);mute.setBounds(buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));more.setBounds(buttons.reduced(1));r.removeFromBottom(3);
    auto col=r.removeFromLeft(44);fader.setBounds(col);fader.setTextBoxStyle(juce::Slider::TextBoxBelow,false,col.getWidth(),pulse::strip::readoutHeight);
    scale=r.removeFromLeft(20);grBar=r.removeFromRight(7);r.removeFromRight(2);meter=r.withTrimmedBottom(pulse::strip::readoutHeight+2);grBar=grBar.withY(meter.getY()).withHeight(meter.getHeight());return;}
   title.setText("MAIN STEREO MASTER",juce::dontSendNotification);shortTerm.setFont(PulseTheme::font(24,true));details.setFont(PulseTheme::font(11));
@@ -132,6 +133,7 @@ public:
  juce::StringArray outputItemsForTest()const{juce::StringArray r;for(int i=0;i<output.getNumItems();++i)r.add(output.getItemText(i));return r;}
  juce::String infoForTest()const{return info.getText();}
  double faderForTest()const{return fader.getValue();}
+ bool showsLoudnessTextForTest()const{return shortTerm.isVisible()||details.isVisible()||outStatus.isVisible()||output.isVisible();}
 private:
  Engine& e;juce::Slider& strip;
  bool expanded=false;juce::TextButton more{"More"};juce::Label outStatus;

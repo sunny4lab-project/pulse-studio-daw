@@ -7,9 +7,12 @@
  //    no overlapping, clipped, collapsed or unreachable controls and its toolbar keeps whole labels.
  // 3. The strip-width buttons exist only on the Mixer; the Mixer toolbar wraps instead of hiding buttons, and its
  //    buttons still drive the engine-facing state (bank, width, inspector).
+ // 5. Owner, 2026-12-17: the compact Main Master shows no LUFS, true-peak or output text (expanded view only), and
+ //    navigation starts collapsed to icons when no preference is saved.
  // 4. With 28, 48 and 64 channels the last channel strip can be scrolled into view and the pinned Main Stereo
  //    Master stays visible.
  bool testUiCorrection(){
+  const int sidebarAtStart=sidebarMode;
   if(stripStyle!=1||mixerLayout!=1)return uicFail(__LINE__);
   if(!prepareArrangementSampleForCapture()||!growMixerForCapture(24)||!prepareStripStyleSample())return uicFail(__LINE__);
   for(int style:{1,3}){setStripStyleForCapture(style);setSize(1920,1009);selectSidebarForCapture(0);selectWorkspaceForCapture(2);
@@ -61,4 +64,9 @@
     const auto inView=view.getLocalArea(last,last->getLocalBounds());
     if(!view.getLocalBounds().contains(inView)||master->getBounds()!=pinned||!master->isVisible()){pulse::testLogLine(String(n)+" channels, width "+String(mode)+": last strip "+inView.toString()+" view "+view.getLocalBounds().toString());return uicFail(__LINE__);}
     view.setViewPosition(0,0);}}
+  // 5: compact master and collapsed navigation default.
+  setSize(1920,1009);selectWorkspaceForCapture(2);mainMaster.setExpanded(false);resized();
+  if(mainMaster.showsLoudnessTextForTest())return uicFail(__LINE__);
+  mainMaster.setExpanded(true);resized();if(!mainMaster.showsLoudnessTextForTest())return uicFail(__LINE__);mainMaster.setExpanded(false);resized();
+  if(sidebarAtStart!=1)return uicFail(__LINE__);   // Main(false) has no saved preference: the default applies
   setMixerWidth(width);return true;}

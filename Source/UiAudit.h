@@ -167,7 +167,8 @@
    for(int style:{1,3})for(int mode=0;mode<3;++mode){setStripStyleForCapture(style);setMixerWidth(mode,false);
     const String tag=String(style==1?"A":"C")+"-"+String(n)+"ch-"+pulse::strip::widthName(mode);
     for(auto [w,h,label]:{std::tuple<int,int,const char*>{1920,1009,"1920x1080"},{1366,697,"1366x768"}}){
-     setSize(w,h);selectSidebarForCapture(w>=1360?0:1);selectWorkspaceForCapture(2);mixerBank=0;showInspectorForCapture(false);resized();timerCallback();
+     setSize(w,h);selectSidebarForCapture(1);selectWorkspaceForCapture(2);mixerBank=0;   // 4A.1 default: navigation collapsed
+     showInspectorForCapture(false);resized();timerCallback();
      save(String(label)+"-"+tag,1.f);
      view.setViewPosition(view.getViewedComponent()->getWidth(),0);save(String(label)+"-"+tag+"-end",1.f);view.setViewPosition(0,0);
      if(mode==1){showInspectorForCapture(true);timerCallback();save(String(label)+"-"+tag+"-inspector",1.f);showInspectorForCapture(false);}}}}

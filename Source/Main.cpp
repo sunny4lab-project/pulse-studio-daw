@@ -110,7 +110,9 @@ class Main : public Component, private Timer, private KeyListener, private Scrol
  static File monitorPreferenceFile(){return Engine::deviceSettingsFile().getSiblingFile("monitor.state");}
  void setMonitorMode(int value,bool persist=true){monitorMode=jlimit(0,2,value);monitor.setCompact(monitorMode!=0);headerBar.setMonitorMode(monitorMode);if(persist){auto f=monitorPreferenceFile();if(f.getParentDirectory().createDirectory().wasOk())f.replaceWithText(String(monitorMode));}resized();}
  static File stripWidthPreferenceFile(){return Engine::deviceSettingsFile().getSiblingFile("mixer-strip-width.state");}
- static File sidebarPreferenceFile(){return Engine::deviceSettingsFile().getSiblingFile("navigation-layout.state");}
+ // 4A.1 (owner, 2026-12-17): navigation starts collapsed to icons. A new file name lets that default apply once
+ // to existing installs; the operator's later choice is remembered as before.
+ static File sidebarPreferenceFile(){return Engine::deviceSettingsFile().getSiblingFile("navigation-layout-v2.state");}
  void wireRailControls(){navigationRail.onModeRequest=[this](int m){setSidebarMode(m);};railEdgeTab.onClick=[this]{setSidebarMode(lastShownSidebarMode);};addChildComponent(railEdgeTab);}
  void setSidebarMode(int mode,bool persist=true){sidebarMode=jlimit(0,2,mode);if(sidebarMode!=2)lastShownSidebarMode=sidebarMode;
   navigationRail.setDisplayMode(sidebarMode);navigationRail.setVisible(sidebarMode!=2);headerBar.setSidebarMode(sidebarMode);
@@ -691,8 +693,9 @@ bool testUnifiedMixer(){
   // Width is layout only: channel settings unchanged.
   if(strips[3]->c.gain.load()!=g0||strips[3]->c.pan.load()!=p0||strips[3]->c.source.load()!=src0)return fail(__LINE__);
   setMixerWidth(0,false);selectWorkspaceForCapture(2);
-  // Masters: compact 170 px by default, More widens to about 300 px; Inspector collapsed to 32 px by default.
-  if(mainMaster.isExpanded()||!mainMaster.isVisible()||mainMaster.getWidth()<160||mainMaster.getWidth()>170)return fail(__LINE__);
+  // Masters: compact by default (136 px column since Phase 4A.1, owner 2026-12-17; was 170), More widens to about
+  // 300 px; Inspector collapsed to 32 px by default.
+  if(mainMaster.isExpanded()||!mainMaster.isVisible()||mainMaster.getWidth()<126||mainMaster.getWidth()>136)return fail(__LINE__);
   if(inspectorShown||inspectorRailWidth!=32||mainMaster.getWidth()+inspectorRailWidth>204)return fail(__LINE__);
   const int before=fullyVisibleMainStripsForTest();
   inspectorShown=true;resized();if(inspectorRailWidth<266||inspectorRailWidth>326||fullyVisibleMainStripsForTest()>=before)return fail(__LINE__);
@@ -2861,7 +2864,7 @@ bool testMainStereoMaster(){
     // One master section: Main Stereo Master carries the master fader, meter, mute, limiter, rack and output, so the
     // pinned Master strip is folded into it. The spectrum sits above it (collapsible), or in the Analysis rail (layout 3).
     // PH12 unified mixer: Option A console column, 170 px compact; More widens it to about 300 px with the spectrum.
-    auto column=r.removeFromRight(mainMaster.isExpanded()?std::min(300,r.getWidth()/2):170);
+    auto column=r.removeFromRight(mainMaster.isExpanded()?std::min(300,r.getWidth()/2):136);   // 4A.1: compact master column (was 170)
     if(mixerLayout!=3&&mainMaster.isExpanded()){spectrumToggle.setVisible(true);spectrumToggle.setBounds(column.removeFromTop(22).reduced(2,1));
      if(spectrumOpen&&masterSpectrum.isOnline()){masterSpectrum.setBounds(column.removeFromTop(96).reduced(2));masterSpectrum.setVisible(true);}}
     mainMaster.setBounds(column.reduced(2,0));r.removeFromRight(4);
