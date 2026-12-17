@@ -1,5 +1,12 @@
 # Corrective issue and feature register
 
+**2026-12-17 — Approved native UI** at `ba4f383` ([record](APPROVED_UI_IMPLEMENTATION.md)): no new defects are open. The differences from the images are documented, not faked:
+- Live: DCA names, no DCA or master pan, no bus record arm, Click instead of Link.
+- Routing: the Output column is read only.
+- Arrangement: no marquee tool.
+
+These wait for owner visual review. The Appearance settings page geometry also needs owner visual review. Physical 125 / 150 % scaling on the show PC is a hardware check. PH2-01, macOS requalification and 128-channel performance stay open.
+
 **2026-12-17 — Owner-approved UI design lock:** [Mandatory native implementation contract and exact approved image files](../design/approved-ui/README.md). Branch `phase4a-approved-ui` begins at `36999dc` (source `951eb99`). Design assets and checklist only; no new native implementation, build, tests, CI or hardware acceptance. Claude Local implements and builds; Codex Local independently audits. Phase 4B remains on hold. PH2-01 remains open.
 
 **2026-12-17** Phase 4A.1 follow-up at `951eb99` on `phase4a-ui-refinement`: the compact Main Master no longer shows LUFS, true peak or output text (expanded view only), master column 170 to 136 px, navigation starts collapsed. Clean build 167/167 native, 19/19 Phase 4A, CTest, ASIO; exe `6766CAEE...E99C`. No engine change; awaiting owner approval. [Report](PHASE4A1_MIXER_REFINEMENT.md)

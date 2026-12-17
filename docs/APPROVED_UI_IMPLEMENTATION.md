@@ -25,8 +25,8 @@ This is the implementation record for the owner-approved design contract in
 | 6 | Plugin Manager, Plugins group and insert rack | `671eee6` | plugin-manager.png |
 | 7 | Audio Devices, Input / Output and Routing | `51f5eec` | input-output.png, routing.png |
 | 8 | Live Performance | `725cec5` | live-performance.png |
-| 9 | System, Midnight, Silver and Custom appearance | see the final commit on the branch | appearance-palettes.png |
-| 10 | Application-wide visual consistency | see the final commit on the branch | (shared shell and palette) |
+| 9 | System, Midnight, Silver and Custom appearance | `ba4f383` | appearance-palettes.png |
+| 10 | Application-wide visual consistency | `ba4f383` | (shared shell and palette) |
 
 ## What each checkpoint does
 
@@ -239,6 +239,27 @@ Evidence is in `docs/evidence/approved-ui/`:
 - The build manifest.
 
 The source SHA for the evidence is recorded in the evidence README.
+
+Results at `ba4f383` (clean `tools/build-windows.ps1` build, Windows 11, MSVC 19.44):
+
+- Tests: CTest passed, `--test-asio` passed, `--test-stems` 168/168 (167 existing groups plus `testApprovedUi`), `--test-phase4a` 19/19.
+- Executable SHA-256: `63C7B94D4E204F3B213937605A3CBA256062FD892563546F1897D7A5E8F447EB`. Unsigned. No installer was built.
+- Layout audit over 72 matrix captures: 0 findings.
+- Performance against `951eb99` is within run-to-run noise:
+  - 0 deadline misses.
+  - Callback p99 0.075–0.175 ms against 0.067–0.174 ms.
+  - Peak working set 273 MB against 285 MB.
+- Comparison with the 8 images at 1672 x 941:
+  - Coarse (1/8 scale) mean colour difference 12–20 of 255.
+  - Mean colour within a few levels.
+  - The per-pixel differences come mostly from sample content: meters, waveforms, names and device state. See `compare/comparison.md`.
+
+Still open, and outside this work:
+- PH2-01.
+- macOS requalification.
+- 128-channel performance.
+- Physical-device acceptance, including real 125 / 150 % Windows scaling on the show PC.
+- Licensed plug-ins.
 
 ## UI requirements UI-001 … UI-083
 

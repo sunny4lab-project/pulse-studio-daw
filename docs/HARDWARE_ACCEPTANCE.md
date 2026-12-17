@@ -608,6 +608,26 @@ Simulated evidence: `testP4A*` ([PHASE4A_TRACKS.md](PHASE4A_TRACKS.md)). Physica
    size; record misses, CPU and RSS against `1f423ad`.
 6. **Still pending after 94d562f.** Test 16, 28, 32, 48, 64 and 128 channels. Log linked underruns, late helpers and driver dropouts separately. Confirm FOH and IEM timing by physical loopback. Duplicate and restore licensed inserts with Broadcast retention on and off. Check independent settings, one counterpart, disarmed input and unconfirmed external ports after restore. Keep raw device reports private.
 
+## 18. Approved native UI on the show PC (UI-001…UI-083)
+
+Simulated evidence: `testApprovedUi` and `docs/evidence/approved-ui/` ([record](APPROVED_UI_IMPLEMENTATION.md)). Physical checks:
+
+1. **Scaling.** Set Windows display scaling to 100, 125 and 150 % on the show PC. Check every approved screen: nothing is clipped or overlapping, and every control can still be reached.
+2. **Live bank.** With the interface connected, play a song. Move a Live bus fader, the master fader and a DCA fader. Check that the Main mixer bus strips, the Main Master and the DCA member channels follow, audibly and on the meters. The FOH and Monitors destinations should show real levels.
+3. **Input / Output staging.** Rename an input and turn an output off. Cancel, and check that nothing changed. Repeat and Apply: the device must not restart and routing must not change by itself.
+4. **Routing guards.** While recording or LIVE, try to change a source or bus. Check that the existing guard messages appear and that the audio does not drop.
+5. **Appearance.** Switch between System, Midnight, Silver and Custom during playback, and import and export a theme. Check that there is no dropout and no restart, and that the choice is still there after you restart the application.
+6. **CPU and RAM.** Record CPU and RAM with the approved UI open on Main Mixer and on Live Performance for 10 minutes at the show buffer size.
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| Scaling 100 / 125 / 150 % | | Pending physical test |
+| Live bank to engine | | Pending physical test |
+| I/O Apply / Cancel | | Pending physical test |
+| Routing guards | | Pending physical test |
+| Appearance during playback | | Pending physical test |
+| 10-minute CPU / RAM | | Pending physical test |
+
 ## Evidence to attach to the acceptance result
 
 Record the source SHA, CI run and attempt, installer SHA-256, Windows edition
