@@ -82,4 +82,34 @@
    const bool sb=acts[2].ticked();acts[2].run();if(acts[2].ticked()==sb)return auiFail(__LINE__);acts[2].run();if(acts[2].ticked()!=sb)return auiFail(__LINE__);
    auto panel=makeSectionsPanel();bool comp=false;for(int k=0;k<panel->actionCountForTest();++k)comp=comp||panel->actionLabelForTest(k)=="Compensated mode";if(!comp)return auiFail(__LINE__);
    if(engineFingerprintForTest()!=before)return auiFail(__LINE__);}
+  // ---- 7. Settings shell, Input / Output (staged) and Routing ----
+  {using C=pulse::settings::Category;const auto before=engineFingerprintForTest();
+   openSettings((int)C::InputConfig);resized();if(!settingsNav.isApproved()||!approvedIo.isVisible()||inputConfig.isVisible()||outputConfig.isVisible())return auiFail(__LINE__);
+   if(!settingsNav.navRowForTest((int)C::InputConfig).getToggleState()||!settingsNav.rowVisibleForTest((int)C::OutputConfig))return auiFail(__LINE__);
+   openSettings((int)C::OutputConfig);resized();if(!approvedIo.isVisible()||!settingsNav.navRowForTest((int)C::InputConfig).getToggleState())return auiFail(__LINE__);   // one Input / Output page
+   pulse::layout::Device d;d.span=8;d.enabled.setRange(0,8,true);d.enabled.setBit(7,false);for(int c=0;c<8;++c){d.driverNames.add("In "+String(c+1));d.aliases.add(c==0?"Kick":c==1?"Snare":"");}
+   auto& io=approvedIo.inputs;io.setDeviceForTest(d);if(io.rowsForTest()!=8||io.available()!=7||io.enabledCount()!=7||io.dirty())return auiFail(__LINE__);
+   io.setPairsViewForTest(true);if(io.rowsForTest()!=4||io.available()!=3)return auiFail(__LINE__);io.setPairsViewForTest(false);   // pair 4 has a channel off in the driver
+   io.setSearchForTest("snare");if(io.rowsForTest()!=1||io.rowForTest(0).index!=1)return auiFail(__LINE__);
+   io.allForTest(false);if(!io.stagedForTest().monoOff[1]||io.stagedForTest().monoOff[0]||!io.dirty()||!approvedIo.apply.isEnabled())return auiFail(__LINE__);   // None changes only the listed rows
+   io.setSearchForTest("");io.stageName(io.rowForTest(2),"Toms");if(io.nameFor(io.rowForTest(2))!="Toms")return auiFail(__LINE__);
+   if(engineFingerprintForTest()!=before)return auiFail(__LINE__);   // staged: nothing reaches the engine before Apply
+   approvedIo.cancel.onClick();if(io.dirty()||approvedIo.apply.isEnabled())return auiFail(__LINE__);
+   io.setDeviceForTest(d);io.allForTest(false);if(io.apply().isEmpty())return auiFail(__LINE__);   // no device: Apply refuses, nothing is saved
+   if(!io.dirty()||engineFingerprintForTest()!=before)return auiFail(__LINE__);   // a refused Apply keeps the staged edits
+   approvedIo.cancel.onClick();if(io.dirty())return auiFail(__LINE__);
+   // Device row: offline, rate and buffer disabled; Configure device... opens Audio Devices.
+   if(approvedIo.bar.rateForTest().isEnabled()&&e.devices.getCurrentAudioDevice()==nullptr)return auiFail(__LINE__);
+   {auto& dc=approvedIo.bar.deviceForTest();bool has=false;for(int k=0;k<dc.getNumItems();++k)has=has||dc.getItemText(k).startsWith("Configure device");if(!has)return auiFail(__LINE__);
+    dc.setSelectedId(9000,sendNotificationSync);if(settingsCategory!=(int)C::AudioDevices||!audioDevicePage.isVisible())return auiFail(__LINE__);}
+   // Routing: the channel routing page, legacy tabs from Sections, guarded strip calls.
+   openSettings((int)C::Routing);resized();if(!approvedRouting.isVisible()||matrix.isVisible())return auiFail(__LINE__);
+   {auto panel=makeSectionsPanel();int patch=-1,back=-1;for(int k=0;k<panel->actionCountForTest();++k){if(panel->actionLabelForTest(k)=="Input patch")patch=k;if(panel->actionLabelForTest(k)=="Channel routing")back=k;}
+    if(patch<0||back<0)return auiFail(__LINE__);panel->runActionForTest(patch);if(!matrix.isVisible()||approvedRouting.isVisible()||matrix.currentTab()!=1)return auiFail(__LINE__);
+    auto again=makeSectionsPanel();again->runActionForTest(back);if(!approvedRouting.isVisible()||matrix.isVisible())return auiFail(__LINE__);}
+   {auto& s0=*strips[0];const int b0=s0.c.bus.load();const int nb=(b0+1)%B;approvedRouting.chooseBusForTest(0,nb);if(s0.c.bus.load()!=nb||approvedRouting.rowTextForTest(0,2)!=s0.busDisplayName(nb))return auiFail(__LINE__);
+    approvedRouting.chooseBusForTest(0,b0);if(s0.c.bus.load()!=b0)return auiFail(__LINE__);
+    if(approvedRouting.rowTextForTest(0,1)!=(s0.isStereo()?"Stereo":"Mono")||approvedRouting.rowTextForTest(0,3).isEmpty())return auiFail(__LINE__);}
+   if(approvedRouting.mainOutputForTest().getNumItems()<1||approvedRouting.broadcastOutputForTest().getNumItems()<1)return auiFail(__LINE__);
+   closeSettings();}
   prefs.deleteFile();sectionsFileOverride=File();return true;}

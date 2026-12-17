@@ -6,6 +6,7 @@
 #include <array>
 #include <functional>
 #include <vector>
+#include <algorithm>
 
 namespace pulse::settings {
 enum class Category { General = 0, AudioDevices, InputConfig, OutputConfig, Midi, Routing, MonitorMixes, Plugins, Recording, Performance, Appearance, Shortcuts, Advanced };
@@ -63,13 +64,64 @@ class SettingsNavigator : public juce::Component {
   int active = 0;
   void filter() {
     visible = pulse::settings::search(search.getText());
+    if (approved) { // approved order (design/approved-ui/routing.png): the design's seven, then the others
+      std::vector<int> v;
+      for (int c : approvedOrder())
+        if (std::find(visible.begin(), visible.end(), c) != visible.end() || (c == (int)pulse::settings::Category::InputConfig && std::find(visible.begin(), visible.end(), (int)pulse::settings::Category::OutputConfig) != visible.end()))
+          v.push_back(c);
+      visible = v;
+    }
     for (auto &b : rows)
       b.setVisible(false);
+    for (auto &b : navRows)
+      b.setVisible(false);
     for (int c : visible)
-      rows[(size_t)c].setVisible(true);
+      (approved ? static_cast<juce::Component &>(navRows[(size_t)c]) : rows[(size_t)c]).setVisible(true);
     resized();
     repaint();
   }
+  // Approved navigator row: large label, selection with an accent bar.
+  struct NavRow final : juce::Button {
+    NavRow() : juce::Button({}) { setWantsKeyboardFocus(true); }
+    void paintButton(juce::Graphics &g, bool hover, bool) override {
+      auto r = getLocalBounds().toFloat().reduced(1.f, 2.f);
+      if (getToggleState() || hover) {
+        g.setColour(getToggleState() ? PulseTheme::selection.brighter(.06f) : PulseTheme::strip.withAlpha(.6f));
+        g.fillRoundedRectangle(r, 6.f);
+      }
+      if (getToggleState()) {
+        g.setColour(PulseTheme::accent);
+        g.fillRoundedRectangle(r.getX(), r.getY(), 4.f, r.getHeight(), 2.f);
+      }
+      if (hasKeyboardFocus(false)) {
+        g.setColour(PulseTheme::accent.brighter(.3f));
+        g.drawRoundedRectangle(r, 6.f, 1.2f);
+      }
+      g.setColour(PulseTheme::text);
+      g.setFont(PulseTheme::font(18.f));
+      g.drawFittedText(getButtonText(), getLocalBounds().reduced(17, 0), juce::Justification::centredLeft, 1, .8f);
+    }
+  };
+  std::array<NavRow, pulse::settings::categoryCount> navRows;
+  bool approved = false;
+  static const std::vector<int> &approvedOrder() {
+    using C = pulse::settings::Category;
+    static const std::vector<int> o{(int)C::AudioDevices, (int)C::InputConfig, (int)C::Routing, (int)C::Midi, (int)C::Recording, (int)C::Appearance, (int)C::Plugins,
+                                    (int)C::General, (int)C::MonitorMixes, (int)C::Performance, (int)C::Shortcuts, (int)C::Advanced};
+    return o;
+  }
+  static juce::String approvedName(int c) {
+    using C = pulse::settings::Category;
+    switch ((C)c) {
+    case C::InputConfig: return "Input / Output";
+    case C::Midi: return "MIDI";
+    case C::Routing: return "Routing";
+    case C::Performance: return "Performance";
+    case C::Shortcuts: return "Shortcuts";
+    default: return pulse::settings::name(c);
+    }
+  }
+  int separatorY = -1;
 
 public:
   std::function<void(int)> onSelect;
@@ -123,13 +175,47 @@ public:
           onSelect(c);
       };
       addAndMakeVisible(b);
+      auto &n = navRows[(size_t)c];
+      n.setButtonText(approvedName(c));
+      n.setTitle(approvedName(c));
+      n.setTooltip(c == (int)pulse::settings::Category::InputConfig ? juce::String("Inputs and outputs: friendly names, Mono / Stereo pairs and enabled channels; Main and Broadcast outputs are in Routing") : pulse::settings::description(c));
+      n.onClick = [this, c] {
+        if (onSelect)
+          onSelect(c);
+      };
+      addChildComponent(n);
     }
     filter();
   }
+  void setApproved(bool a) {
+    if (approved == a)
+      return;
+    approved = a;
+    title.setVisible(!a);
+    if (a) {
+      search.getProperties().set("pulseApprovedSearch", true);
+      search.setIndents(40, 0);
+      search.setFont(PulseTheme::font(16.f));
+      search.setJustification(juce::Justification::centredLeft);
+      search.setTextToShowWhenEmpty(juce::String::fromUTF8("Search settings\xe2\x80\xa6"), PulseTheme::muted);
+    } else {
+      search.getProperties().remove("pulseApprovedSearch");
+      search.setIndents(4, 4);
+      search.setJustification(juce::Justification::topLeft);
+      search.setTextToShowWhenEmpty("Search settings", PulseTheme::muted);
+    }
+    filter();
+    setActive(active);
+  }
+  bool isApproved() const { return approved; }
+  juce::Button &navRowForTest(int c) { return navRows[(size_t)c]; }
   void setActive(int c) {
     active = c;
-    for (int k = 0; k < pulse::settings::categoryCount; ++k)
+    const int shownActive = approved && c == (int)pulse::settings::Category::OutputConfig ? (int)pulse::settings::Category::InputConfig : c;
+    for (int k = 0; k < pulse::settings::categoryCount; ++k) {
       rows[(size_t)k].setToggleState(k == c, juce::dontSendNotification);
+      navRows[(size_t)k].setToggleState(k == shownActive, juce::dontSendNotification);
+    }
   }
   int activeCategory() const { return active; }
   void setDetached(bool d) {
@@ -146,12 +232,33 @@ public:
     filter();
   }
   int visibleCountForTest() const { return (int)visible.size(); }
-  bool rowVisibleForTest(int c) const { return rows[(size_t)c].isVisible() && !rows[(size_t)c].getBounds().isEmpty(); }
+  bool rowVisibleForTest(int c) const {
+    if (approved && c == (int)pulse::settings::Category::OutputConfig)
+      c = (int)pulse::settings::Category::InputConfig; // approved: one Input / Output entry
+    const juce::Component &x = approved ? static_cast<const juce::Component &>(navRows[(size_t)c]) : rows[(size_t)c];
+    return x.isVisible() && !x.getBounds().isEmpty();
+  }
   juce::TextButton &rowForTest(int c) { return rows[(size_t)c]; }
   juce::Button &closeForTest() { return close; }
   void searchReturnForTest() { search.onReturnKey(); }
   static constexpr int preferredWidth = 206, narrowWidth = 168;
+  static constexpr int approvedWidth = 234;
   void paint(juce::Graphics &g) override {
+    if (approved) {
+      g.setColour(PulseTheme::panel.darker(.08f));
+      g.fillRoundedRectangle(getLocalBounds().toFloat(), 8.f);
+      g.setColour(PulseTheme::border);
+      g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f), 8.f, 1.f);
+      if (separatorY > 0) {
+        g.drawHorizontalLine(separatorY, 18.f, (float)getWidth() - 18.f);
+      }
+      if (visible.empty()) {
+        g.setColour(PulseTheme::muted);
+        g.setFont(PulseTheme::font(15.5f));
+        g.drawFittedText("No setting matches \"" + search.getText() + "\".", getLocalBounds().reduced(18).withTrimmedTop(20).removeFromTop(60), juce::Justification::topLeft, 3);
+      }
+      return;
+    }
     g.setColour(pulse::look::c(0xff181b1f));
     g.fillRoundedRectangle(getLocalBounds().toFloat(), 5.f);
     g.setColour(PulseTheme::border);
@@ -163,6 +270,28 @@ public:
     }
   }
   void resized() override {
+    if (approved) {
+      auto r = getLocalBounds().reduced(9, 0);
+      r.removeFromTop(24);
+      auto bottom = r.removeFromBottom(96);
+      bottom.removeFromTop(10);
+      search.setBounds(bottom.removeFromTop(38).reduced(4, 0));
+      bottom.removeFromTop(8);
+      auto b = bottom.removeFromTop(30).reduced(4, 0);
+      close.setBounds(b.removeFromRight(30));
+      b.removeFromRight(6);
+      detach.setBounds(b.removeFromRight(76));
+      const int h = juce::jlimit(36, 56, (r.getHeight() - 18) / std::max(1, (int)visible.size()));
+      separatorY = -1;
+      for (size_t k = 0; k < visible.size(); ++k) {
+        if (k == 7) {
+          separatorY = r.getY() + 8;
+          r.removeFromTop(17);
+        }
+        navRows[(size_t)visible[k]].setBounds(r.removeFromTop(h));
+      }
+      return;
+    }
     auto r = getLocalBounds().reduced(8);
     auto top = r.removeFromTop(28);
     close.setBounds(top.removeFromRight(28).reduced(1));

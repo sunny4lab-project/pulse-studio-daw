@@ -96,6 +96,7 @@
 #include "UI/SettingsTabs.h"
 #include "UI/SettingsNavigator.h"
 #include "Pages/HardwareChannelsPage.h"
+#include "Pages/ApprovedSettingsPages.h"
 #include "Pages/SettingsCategoryPages.h"
 #include "Phase3Tests.h"
 #include "Phase3AuditTests.h"
@@ -182,9 +183,9 @@ class Main : public Component, private Timer, private KeyListener, private Scrol
   if(w==(int)Workspace::Routing)return matrix.currentTab()==4?(int)C::MonitorMixes:(int)C::Routing;return workspaceForCategory(settingsCategory)==(int)Workspace::Settings?settingsCategory:(int)C::General;}
  bool settingsOpen()const{return WorkspaceManager::isSettingsSection(workspaces.index());}
  void openSettings(int c){using C=pulse::settings::Category;c=jlimit(0,pulse::settings::categoryCount-1,c);
-  if(settingsDetached){settingsCategory=c;if(c==(int)C::MonitorMixes)matrix.showTab(4);else if(c==(int)C::Routing&&matrix.currentTab()==4)matrix.showTab(0);   /* P3A-08: the window shows it; the main workspace stays */
+  if(settingsDetached){settingsCategory=c;if(c==(int)C::Routing)routingLegacyTab=-1;if(c==(int)C::MonitorMixes)matrix.showTab(4);else if(c==(int)C::Routing&&matrix.currentTab()==4)matrix.showTab(0);   /* P3A-08: the window shows it; the main workspace stays */
    layoutDetachedSettings();refreshSettingsPages(true);if(settingsWindow&&!settingsWindow->isVisible())settingsWindow->setVisible(true);return;}
-  if(!settingsOpen())settingsReturn=workspaces.index();settingsCategory=c;
+  if(!settingsOpen())settingsReturn=workspaces.index();settingsCategory=c;if(c==(int)C::Routing)routingLegacyTab=-1;
   if(c==(int)C::MonitorMixes)matrix.showTab(4);else if(c==(int)C::Routing&&matrix.currentTab()==4)matrix.showTab(0);
   workspaces.select(workspaceForCategory(c));rackButton.setToggleState(false,dontSendNotification);resized();refreshSettingsPages(true);}
  void closeSettings(){if(settingsDetached){dockSettings(false);return;}int back=settingsReturn;if(WorkspaceManager::isSettingsSection(back))back=(int)Workspace::Mixer;workspaces.select(back);resized();}
@@ -200,8 +201,9 @@ class Main : public Component, private Timer, private KeyListener, private Scrol
   void closeButtonPressed()override{if(onCloseRequest)onCloseRequest();}
   static constexpr int minWidth=720,minHeight=460;};
  SettingsHost settingsHost;std::unique_ptr<SettingsWindow> settingsWindow;bool settingsDetached=false;Component* detachedPage=nullptr;Label detachedTitle,detachedDescription;
- Component* pageForCategory(int c){using C=pulse::settings::Category;switch((C)c){case C::General:case C::Appearance:return &settingsPage;case C::AudioDevices:return &audioDevicePage;case C::InputConfig:return &inputConfig;
-   case C::OutputConfig:return &outputConfig;case C::Midi:return &midiPage;case C::Routing:case C::MonitorMixes:return &matrix;case C::Plugins:return &pluginSettings;case C::Recording:return &recordingSettings;
+ bool approvedRoutingShown()const{return stripStyle==4&&routingLegacyTab<0&&matrix.currentTab()!=4;}
+ Component* pageForCategory(int c){using C=pulse::settings::Category;const bool a=stripStyle==4;switch((C)c){case C::General:case C::Appearance:return &settingsPage;case C::AudioDevices:return &audioDevicePage;case C::InputConfig:return a?(Component*)&approvedIo:&inputConfig;
+   case C::OutputConfig:return a?(Component*)&approvedIo:&outputConfig;case C::Midi:return &midiPage;case C::Routing:return approvedRoutingShown()?(Component*)&approvedRouting:&matrix;case C::MonitorMixes:return &matrix;case C::Plugins:return &pluginSettings;case C::Recording:return &recordingSettings;
    case C::Performance:return &performancePage;case C::Shortcuts:return &shortcutsPage;case C::Advanced:return &externalPage;}return nullptr;}
  bool settingsWindowOpen()const{return settingsDetached&&settingsWindow!=nullptr&&settingsWindow->isVisible();}
  void detachSettings(){using C=pulse::settings::Category;if(settingsDetached){if(settingsWindow)settingsWindow->toFront(true);return;}
@@ -229,12 +231,13 @@ class Main : public Component, private Timer, private KeyListener, private Scrol
   if(page!=detachedPage){if(detachedPage){addChildComponent(detachedPage);detachedPage->setVisible(false);}detachedPage=page;if(page)settingsHost.addAndMakeVisible(page);}
   if(!page)return;page->setVisible(true);page->setBounds(r);
   if(page==&settingsPage){settingsPage.setSection(settingsCategory==(int)C::Appearance?1:0);settingsPage.refresh(sidebarMode,details.getToggleState(),inspectorShown,assetsShown,autosave.getToggleState(),mode.getSelectedId(),PulseTheme::lowGraphics,narrowStrips.getToggleState());}
+  if(page==&approvedIo||page==&approvedRouting)page->resized();
   if(page==&inputConfig||page==&outputConfig||page==&midiPage||page==&pluginSettings||page==&recordingSettings||page==&performancePage||page==&shortcutsPage)page->resized();}
- void refreshSettingsPages(bool force=false){if(!settingsOpen()&&!settingsDetached)return;if(inputConfig.isVisible())inputConfig.refresh(force);if(outputConfig.isVisible())outputConfig.refresh(force);
+ void refreshSettingsPages(bool force=false){if(!settingsOpen()&&!settingsDetached)return;if(inputConfig.isVisible())inputConfig.refresh(force);if(outputConfig.isVisible())outputConfig.refresh(force);if(approvedIo.isVisible())approvedIo.refresh();if(approvedRouting.isVisible())approvedRouting.refresh(force);
   if(force||++settingsTick%8==0){if(midiPage.isVisible())midiPage.refresh();if(pluginSettings.isVisible())pluginSettings.refresh();if(recordingSettings.isVisible())recordingSettings.refresh();if(performancePage.isVisible())performancePage.refresh();}}
  bool keyPressed(const KeyPress& key,Component*)override{if(key.getModifiers().isCommandDown()&&key.getKeyCode()==','){toggleSettings();return true;}if(key==KeyPress::escapeKey&&settingsOpen()&&dynamic_cast<TextEditor*>(Component::getCurrentlyFocusedComponent())==nullptr){closeSettings();return true;}if(key.getModifiers().isCommandDown()&&!key.getModifiers().isShiftDown()&&(key.getKeyCode()=='b'||key.getKeyCode()=='B')){toggleSidebarVisibility();return true;}if(key.getModifiers().isCommandDown()&&key.getModifiers().isShiftDown()&&(key.getKeyCode()=='m'||key.getKeyCode()=='M')){cycleMonitor();return true;}if(timelineArrangement.isShowing()&&dynamic_cast<TextEditor*>(Component::getCurrentlyFocusedComponent())==nullptr&&timelineArrangement.handleEditKey(key))return true;if(timelineArrangement.isShowing()&&dynamic_cast<TextEditor*>(Component::getCurrentlyFocusedComponent())==nullptr&&!key.getModifiers().isCommandDown()&&!key.getModifiers().isAltDown()){const auto c=key.getTextCharacter();if(c=='m'||c=='M'){timelineArrangement.addMarkerAtPlayhead();return true;}if(c=='['){timelineArrangement.gotoPreviousMarker();return true;}if(c==']'){timelineArrangement.gotoNextMarker();return true;}}if(!view.isShowing()||dynamic_cast<TextEditor*>(Component::getCurrentlyFocusedComponent())!=nullptr)return false;const bool cmd=key.getModifiers().isCommandDown();const int k=key.getKeyCode();if(cmd&&(k=='t'||k=='T')&&!key.getModifiers().isShiftDown()){addTrack.onClick();return true;}if(chosenStrip!=nullptr){if(cmd&&(k=='r'||k=='R')){chosenStrip->name.showEditor();return true;}if(cmd&&(k=='c'||k=='C')){clipboard=readSettings(*chosenStrip);return true;}if(cmd&&(k=='v'||k=='V')){pasteSettings(*chosenStrip);return true;}if(cmd&&(k=='d'||k=='D')){duplicateSettings(*chosenStrip);return true;}if(k==KeyPress::deleteKey){confirmDelete(*chosenStrip);return true;}}return false;}
  Engine e;pulse::aimix::Host aiMix{e};pulse::promix::Host proMix{e,aiMix};   /* Phase 5: modes, analysis, processing, quality (ProMixHost.h) */pulse::DeviceMonitor deviceMonitor{e};pulse::launch::CueLauncher launcher{e};bool watchDevices=true;Component::SafePointer<DialogWindow> deviceDialog; DashboardPage dashboard{e}; BrowserPanel browser; SetlistPanel setlist{e}; Label subtitle, deviceMetrics, workspaceDescription; MonitorPanel monitor{e}; Label sectionTitle, settingsText, masterLabel; TextButton firstBank{"<"}, nextBank{">"}; ArrangementView arrangement{e}; TextButton details{"Details"},trackMenu{"Tracks"},busToggle{"Buses"};bool busesExpanded=false,inspectorShown=false;   // PH12 unified mixer: the Inspector starts collapsed
-int mixerBank=0;TextButton inputsBank{"Inputs"},busesBank{"Buses"},allBank{"All"},inspectorToggle{"Inspector ON"},channelAdd{"+ Channel"},dcaButton{"DCA"},narrowStrips{"Narrow"};Component::SafePointer<Strip> chosenStrip;struct TrackSettings {float gain=.25f,pan=0,hp=0,ratio=1,threshold=-18;int source=-1,right=-1,bus=3,role=1;std::uint32_t colour=0xffb6c8d9u;bool autoColour=true,valid=false;String name;};TrackSettings clipboard; Label transportTime; bool timelineMixAvailable=false; OwnedArray<Strip> strips; struct TrackBank:Component{std::function<void()> onContext;void mouseDown(const MouseEvent& ev)override{if(ev.mods.isPopupMenu()&&onContext)onContext();}} bank; Viewport view; Label workspaceInfo; std::array<TextButton,WorkspaceManager::count> tabs; WorkspaceManager workspaces; Label title,status,routeStatus; TextButton setup{"Device"},open{"Import"},play{"Play"},stop{"Stop"},rec{"Rec WAV"},end{"End rec"}; Slider master; int busPage=0; TextButton prevBus{"< Buses"},nextBus{"Buses >"}; Label busPageLabel; std::array<Slider,B> busSliders; std::array<Label,B> busLabels; std::array<String,B> customNames; TextButton renameBus{"Rename bus"}; ComboBox busChoice; TextButton saveProject{"Save"},loadProject{"Load"}; TextButton loadEffect{"Load FX"}, bypassEffect{"Bypass M1"}; ComboBox mode; Label modeLabel; std::unique_ptr<FileChooser> chooser; RoutingPage matrix{e,strips,customNames}; ScenePanel scenes; Label integrationInfo; HeaderBar headerBar; NavigationRail navigationRail; StatusBar statusBar; SettingsTabs settingsTabs; /* Phase 3 centralized Settings window */ SettingsNavigator settingsNav; HardwareChannelsPage inputConfig{e,true},outputConfig{e,false}; MidiDevicesPage midiPage{e}; PluginSettingsPage pluginSettings{e}; RecordingSettingsPage recordingSettings{e}; PerformancePage performancePage{e}; ShortcutsPage shortcutsPage; int settingsCategory=0,settingsReturn=2,shownLayoutSerial=-1,settingsTick=0; bool textEditorsNormalised=false; MixerPage mixerPage; AudioDevicePage audioDevicePage{e,deviceMonitor}; BroadcastPage broadcastPage{e}; AIEngineerPage aiPage{e,strips}; AnalyticsPage analyticsPage{e}; ChannelInspector inspector{strips,e};Viewport inspectorScroll; ExternalAudioPage externalPage{e}; PluginRackPanel rackPanel{e,strips,customNames};AutoMixPanel mixerAi{aiMix,{pulse::aimix::Target::FOH,pulse::aimix::Target::FohBuses}},broadcastAi{aiMix,{pulse::aimix::Target::Broadcast,pulse::aimix::Target::BroadcastBuses}},engineerAi{aiMix,{pulse::aimix::Target::Broadcast,pulse::aimix::Target::FOH,pulse::aimix::Target::BroadcastBuses,pulse::aimix::Target::FohBuses}};TextButton aiMixButton{"AI Mix"}; TextButton addTrack{"+ Audio channel"},deleteTrack{"Delete channel"},trackTools{"DCA / Tracks"};Component::SafePointer<DialogWindow> trackDialog,timelineDialog;TextButton timelineButton{"Timeline"},autosave{"Idle autosave"},recover{"Recover last snapshot"};Label recoveryStatus;double lastSnapshot=0;Label trackCount;TextButton rackButton{"Inserts"},backToMixer{"< Back to Mixer"},masteringButton{"Master FX"},recordInputs{"Record inputs"},stopInputs{"Stop inputs"}; Label recordInfo; MasteringPanel mastering{e,customNames};OwnedArray<ConsoleOutputStrip> outputStrips;
+int mixerBank=0;TextButton inputsBank{"Inputs"},busesBank{"Buses"},allBank{"All"},inspectorToggle{"Inspector ON"},channelAdd{"+ Channel"},dcaButton{"DCA"},narrowStrips{"Narrow"};Component::SafePointer<Strip> chosenStrip;struct TrackSettings {float gain=.25f,pan=0,hp=0,ratio=1,threshold=-18;int source=-1,right=-1,bus=3,role=1;std::uint32_t colour=0xffb6c8d9u;bool autoColour=true,valid=false;String name;};TrackSettings clipboard; Label transportTime; bool timelineMixAvailable=false; OwnedArray<Strip> strips; struct TrackBank:Component{std::function<void()> onContext;void mouseDown(const MouseEvent& ev)override{if(ev.mods.isPopupMenu()&&onContext)onContext();}} bank; Viewport view; Label workspaceInfo; std::array<TextButton,WorkspaceManager::count> tabs; WorkspaceManager workspaces; Label title,status,routeStatus; TextButton setup{"Device"},open{"Import"},play{"Play"},stop{"Stop"},rec{"Rec WAV"},end{"End rec"}; Slider master; int busPage=0; TextButton prevBus{"< Buses"},nextBus{"Buses >"}; Label busPageLabel; std::array<Slider,B> busSliders; std::array<Label,B> busLabels; std::array<String,B> customNames; TextButton renameBus{"Rename bus"}; ComboBox busChoice; TextButton saveProject{"Save"},loadProject{"Load"}; TextButton loadEffect{"Load FX"}, bypassEffect{"Bypass M1"}; ComboBox mode; Label modeLabel; std::unique_ptr<FileChooser> chooser; RoutingPage matrix{e,strips,customNames}; ScenePanel scenes; Label integrationInfo; HeaderBar headerBar; NavigationRail navigationRail; StatusBar statusBar; SettingsTabs settingsTabs; /* Phase 3 centralized Settings window */ SettingsNavigator settingsNav; HardwareChannelsPage inputConfig{e,true},outputConfig{e,false};ApprovedIoPage approvedIo{e};ApprovedRoutingPage approvedRouting{e,strips};int routingLegacyTab=-1;   /* approved UI: Input / Output and Routing (checkpoint 7); a legacy routing tab is shown from Sections */ MidiDevicesPage midiPage{e}; PluginSettingsPage pluginSettings{e}; RecordingSettingsPage recordingSettings{e}; PerformancePage performancePage{e}; ShortcutsPage shortcutsPage; int settingsCategory=0,settingsReturn=2,shownLayoutSerial=-1,settingsTick=0; bool textEditorsNormalised=false; MixerPage mixerPage; AudioDevicePage audioDevicePage{e,deviceMonitor}; BroadcastPage broadcastPage{e}; AIEngineerPage aiPage{e,strips}; AnalyticsPage analyticsPage{e}; ChannelInspector inspector{strips,e};Viewport inspectorScroll; ExternalAudioPage externalPage{e}; PluginRackPanel rackPanel{e,strips,customNames};AutoMixPanel mixerAi{aiMix,{pulse::aimix::Target::FOH,pulse::aimix::Target::FohBuses}},broadcastAi{aiMix,{pulse::aimix::Target::Broadcast,pulse::aimix::Target::BroadcastBuses}},engineerAi{aiMix,{pulse::aimix::Target::Broadcast,pulse::aimix::Target::FOH,pulse::aimix::Target::BroadcastBuses,pulse::aimix::Target::FohBuses}};TextButton aiMixButton{"AI Mix"}; TextButton addTrack{"+ Audio channel"},deleteTrack{"Delete channel"},trackTools{"DCA / Tracks"};Component::SafePointer<DialogWindow> trackDialog,timelineDialog;TextButton timelineButton{"Timeline"},autosave{"Idle autosave"},recover{"Recover last snapshot"};Label recoveryStatus;double lastSnapshot=0;Label trackCount;TextButton rackButton{"Inserts"},backToMixer{"< Back to Mixer"},masteringButton{"Master FX"},recordInputs{"Record inputs"},stopInputs{"Stop inputs"}; Label recordInfo; MasteringPanel mastering{e,customNames};OwnedArray<ConsoleOutputStrip> outputStrips;
 public:
  InstrumentsPage instrumentsPage{e};bool instrumentsConnected=false;
  struct ArrangementDivider final:Component{std::function<void()> begin;std::function<void(int)> drag;std::function<void()> toggle;bool approved=false,collapsed=false,moved=false;   /* approved UI: the divider is the collapsible "Mixer" header (click toggles, drag resizes) */
@@ -2014,19 +2017,19 @@ bool testMainStereoMaster(){
     if(us>worst.load())worst=us;blocks.fetch_add(1);std::this_thread::sleep_for(std::chrono::microseconds(500));}});
   auto pumpUi=[](int ms){Thread::sleep(ms);};   /* message-thread operations below are synchronous; this only lets the audio thread run */
   bool ok=true;int line=0;auto expect=[&](bool c,int l){if(!c&&ok){ok=false;line=l;}};
-  openSettings((int)C::InputConfig);expect(settingsOpen()&&settingsNav.isVisible(),__LINE__);
+  /* approved UI: Input / Output is one page (ApprovedIoPage) when the approved layout is active */auto& ioPage=*pageForCategory((int)C::InputConfig);openSettings((int)C::InputConfig);expect(settingsOpen()&&settingsNav.isVisible(),__LINE__);
   settingsNav.detachForTest().onClick();pumpUi(30);
   expect(settingsDetached&&settingsWindow&&settingsWindow->isVisible()&&settingsNav.isDetached(),__LINE__);
   expect(!settingsOpen()&&workspaces.is(Workspace::Mixer),__LINE__);   // main window back on its workspace, still usable
-  expect(inputConfig.getParentComponent()==&settingsHost&&settingsNav.getParentComponent()==&settingsHost&&inputConfig.isVisible()&&!inputConfig.getBounds().isEmpty(),__LINE__);
+  expect(ioPage.getParentComponent()==&settingsHost&&settingsNav.getParentComponent()==&settingsHost&&ioPage.isVisible()&&!ioPage.getBounds().isEmpty(),__LINE__);
   expect(settingsWindow->isResizable()&&!settingsWindow->isCurrentlyModal()&&settingsWindow->getConstrainer()!=nullptr&&settingsWindow->getConstrainer()->getMinimumWidth()==SettingsWindow::minWidth,__LINE__);
   // The main window changes workspace while Settings stays open beside it.
-  workspaces.select(Workspace::Broadcast);resized();expect(inputConfig.isVisible()&&inputConfig.getParentComponent()==&settingsHost&&!settingsNav.getBounds().isEmpty(),__LINE__);
+  workspaces.select(Workspace::Broadcast);resized();expect(ioPage.isVisible()&&ioPage.getParentComponent()==&settingsHost&&!settingsNav.getBounds().isEmpty(),__LINE__);
   // Resizing re-lays the page out.
   for(auto [w,h]:std::array<std::pair<int,int>,3>{{{800,500},{1600,1000},{1100,720}}}){settingsWindow->setSize(w,h);pumpUi(10);
-   expect(inputConfig.getRight()<=settingsHost.getWidth()&&inputConfig.getBottom()<=settingsHost.getHeight()&&inputConfig.getWidth()>settingsHost.getWidth()/2&&!inputConfig.getBounds().intersects(settingsNav.getBounds()),__LINE__);}
+   expect(ioPage.getRight()<=settingsHost.getWidth()&&ioPage.getBottom()<=settingsHost.getHeight()&&ioPage.getWidth()>settingsHost.getWidth()/2&&!ioPage.getBounds().intersects(settingsNav.getBounds()),__LINE__);}
   // Every category opens in the window; the previous page goes back to the main window, hidden.
-  Component* previous=&inputConfig;
+  Component* previous=&ioPage;
   for(int c=0;c<pulse::settings::categoryCount;++c){settingsNav.rowForTest(c).onClick();auto* page=pageForCategory(c);
    expect(page&&page->getParentComponent()==&settingsHost&&page->isVisible()&&!page->getBounds().isEmpty()&&settingsNav.activeCategory()==c&&detachedTitle.getText()==pulse::settings::name(c),__LINE__);
    if(previous!=page)expect(previous->getParentComponent()==this&&!previous->isVisible(),__LINE__);previous=page;
@@ -2038,9 +2041,9 @@ bool testMainStereoMaster(){
   expect(!settingsDetached&&!settingsWindow->isVisible()&&settingsOpen()&&settingsNav.getParentComponent()==this&&pageForCategory(cat)->getParentComponent()==this&&pageForCategory(cat)->isVisible(),__LINE__);
   closeSettings();
   // Detach again and close with the window's close button: nothing stays in the window.
-  openSettings((int)C::Routing);settingsNav.detachForTest().onClick();expect(matrix.getParentComponent()==&settingsHost,__LINE__);
+  openSettings((int)C::Routing);settingsNav.detachForTest().onClick();auto& routePage=*pageForCategory((int)C::Routing);expect(routePage.getParentComponent()==&settingsHost,__LINE__);
   settingsWindow->closeButtonPressed();pumpUi(10);
-  expect(!settingsDetached&&!settingsWindow->isVisible()&&matrix.getParentComponent()==this&&settingsNav.getParentComponent()==this&&!settingsOpen()&&settingsHost.getNumChildComponents()==2,__LINE__);
+  expect(!settingsDetached&&!settingsWindow->isVisible()&&routePage.getParentComponent()==this&&settingsNav.getParentComponent()==this&&!settingsOpen()&&settingsHost.getNumChildComponents()==2,__LINE__);
   pumpUi(20);run=false;audio.join();
   const auto gatedNow=e.gatedBlocks.load();const unsigned stopsNow=e.deviceStopSerial.load();
   e.audioDeviceStopped();e.enabled=false;
@@ -2056,22 +2059,25 @@ bool testMainStereoMaster(){
   headerBar.settingsButtonForTest().onClick();
   if(!settingsOpen()||!settingsNav.isVisible()||settingsReturn!=(int)Workspace::Mixer||!headerBar.settingsButtonForTest().getToggleState())return fail(__LINE__);
   if(!WorkspaceManager::isOffRail((int)Workspace::Routing))return fail(__LINE__);   // routing lives in Settings
-  auto pageFor=[this](int c)->Component*{switch((C)c){case C::General:case C::Appearance:return &settingsPage;case C::AudioDevices:return &audioDevicePage;case C::InputConfig:return &inputConfig;
-   case C::OutputConfig:return &outputConfig;case C::Midi:return &midiPage;case C::Routing:case C::MonitorMixes:return &matrix;case C::Plugins:return &pluginSettings;case C::Recording:return &recordingSettings;
+  /* approved UI (checkpoint 7): Input and Output Configuration open the one Input / Output page, Routing opens the channel
+     routing page (the legacy routing tabs are in Sections); every other category keeps its page */
+  const bool ap=stripStyle==4;
+  auto pageFor=[this,ap](int c)->Component*{switch((C)c){case C::General:case C::Appearance:return &settingsPage;case C::AudioDevices:return &audioDevicePage;case C::InputConfig:return ap?(Component*)&approvedIo:&inputConfig;
+   case C::OutputConfig:return ap?(Component*)&approvedIo:&outputConfig;case C::Midi:return &midiPage;case C::Routing:return ap?(Component*)&approvedRouting:&matrix;case C::MonitorMixes:return &matrix;case C::Plugins:return &pluginSettings;case C::Recording:return &recordingSettings;
    case C::Performance:return &performancePage;case C::Shortcuts:return &shortcutsPage;case C::Advanced:return &externalPage;}return nullptr;};
-  const std::array<Component*,12> all{&settingsPage,&audioDevicePage,&inputConfig,&outputConfig,&midiPage,&matrix,&pluginSettings,&recordingSettings,&performancePage,&shortcutsPage,&externalPage,&mixerPage};
+  const std::array<Component*,14> all{&settingsPage,&audioDevicePage,&inputConfig,&outputConfig,&approvedIo,&approvedRouting,&midiPage,&matrix,&pluginSettings,&recordingSettings,&performancePage,&shortcutsPage,&externalPage,&mixerPage};
   for(auto size:std::array<Point<int>,3>{Point<int>(864,648),Point<int>(1360,800),Point<int>(1700,1000)}){setSize(size.x,size.y);
    for(int c=0;c<pulse::settings::categoryCount;++c){settingsNav.rowForTest(c).onClick();auto* page=pageFor(c);
     if(settingsNav.activeCategory()!=c||!page->isVisible()||page->getBounds().isEmpty()||page->getBounds().intersects(settingsNav.getBounds())||page->getRight()>getWidth())return fail(__LINE__);
     if(workspaceInfo.getText()!=pulse::settings::name(c)||!settingsNav.rowVisibleForTest(c))return fail(__LINE__);
     int shown=0;for(auto* x:all)shown+=x->isVisible()?1:0;if(shown!=1)return fail(__LINE__);
-    if((c==(int)C::MonitorMixes)!=(matrix.currentTab()==4)&&(c==(int)C::MonitorMixes||c==(int)C::Routing))return fail(__LINE__);
+    if((c==(int)C::MonitorMixes)!=(matrix.currentTab()==4)&&(c==(int)C::MonitorMixes||(c==(int)C::Routing&&!ap)))return fail(__LINE__);
     if((c==(int)C::General||c==(int)C::Appearance)&&settingsPage.sectionForTest()!=(c==(int)C::Appearance?1:0))return fail(__LINE__);}}
   setSize(1360,800);
   // Search narrows the list; Enter opens the first match.
   settingsNav.setSearchForTest("buffer");if(settingsNav.visibleCountForTest()<2||settingsNav.rowVisibleForTest((int)C::Appearance))return fail(__LINE__);
   settingsNav.searchReturnForTest();if(settingsNav.activeCategory()!=(int)C::AudioDevices||!audioDevicePage.isVisible())return fail(__LINE__);
-  settingsNav.setSearchForTest("");if(settingsNav.visibleCountForTest()!=pulse::settings::categoryCount)return fail(__LINE__);
+  settingsNav.setSearchForTest("");if(settingsNav.visibleCountForTest()!=pulse::settings::categoryCount-(ap?1:0))return fail(__LINE__);   /* approved: Input and Output share one entry */
   // Esc closes back to the workspace it came from; Ctrl/Cmd+, reopens the last category and closes again.
   keyPressed(KeyPress(KeyPress::escapeKey),nullptr);if(settingsOpen()||!workspaces.is(Workspace::Mixer)||settingsNav.isVisible()||headerBar.settingsButtonForTest().getToggleState())return fail(__LINE__);
   keyPressed(KeyPress(',',ModifierKeys::commandModifier,0),nullptr);if(!settingsOpen()||settingsNav.activeCategory()!=(int)C::AudioDevices)return fail(__LINE__);
@@ -2082,7 +2088,7 @@ bool testMainStereoMaster(){
   // Strips use the simplified list and reach Routing settings directly.
   while(strips.size()<3){if(!e.addChannel())return fail(__LINE__);appendStrip(e.channelCount()-1);}
   for(auto* x:strips)if(!x->sourceChoices||!x->onRoutingSettings)return fail(__LINE__);
-  workspaces.select(Workspace::Mixer);resized();strips[0]->onRoutingSettings();if(!settingsOpen()||settingsNav.activeCategory()!=(int)C::Routing||!matrix.isVisible())return fail(__LINE__);
+  workspaces.select(Workspace::Mixer);resized();strips[0]->onRoutingSettings();if(!settingsOpen()||settingsNav.activeCategory()!=(int)C::Routing||!pageForCategory((int)C::Routing)->isVisible())return fail(__LINE__);   /* approved UI: channel routing page */
   closeSettings();
   // Project save and recall keep every route exactly; Phase 3 adds nothing to the project file (layout is per device).
   const auto file=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("phase3-routes",".pulse");
@@ -2179,7 +2185,7 @@ bool testMainStereoMaster(){
    if(browser.isVisible())return pulse::testFailure(__FILE__,__LINE__);
    assetsShown=true;
    broadcastPage.onPatch();
-   if(!workspaces.is(Workspace::Routing)||!matrix.isVisible())
+   if(!workspaces.is(Workspace::Routing)||!pageForCategory((int)pulse::settings::Category::Routing)->isVisible())   /* approved UI: the channel routing page (matrix tabs in Sections) */
     return pulse::testFailure(__FILE__,__LINE__);
    workspaces.select(Workspace::Recording);
    details.setToggleState(true,dontSendNotification);
@@ -2371,7 +2377,9 @@ bool testMainStereoMaster(){
   statusBar.onOpenAudio=[this]{workspaces.select(Workspace::AudioDevices);resized();};headerBar.onEngine=[this]{statusBar.onOpenAudio();};headerBar.statusLine=[this]{return status.getText()+(routeStatus.getText().isNotEmpty()?"\n"+routeStatus.getText():String());};dashboard.setOpenAudio(statusBar.onOpenAudio);dashboard.setLocate([this](double at){if(e.transport.getLengthInSeconds()>0)e.transport.setPosition(jlimit(0.0,e.transport.getLengthInSeconds(),at));});matrix.setOpenAudio(statusBar.onOpenAudio);
   settingsTabs.onSelect=[this](int w){workspaces.select(w);resized();};addChildComponent(settingsTabs);
   settingsNav.onSelect=[this](int c){openSettings(c);};settingsNav.onClose=[this]{closeSettings();};settingsNav.onDetach=[this]{if(settingsDetached)dockSettings(true);else detachSettings();};addChildComponent(settingsNav);headerBar.onSettings=[this]{toggleSettings();};headerBar.onSections=[this](Component& a){showSections(a);};loadSectionPrefs();
-  for(auto* c:std::array<Component*,8>{&inputConfig,&outputConfig,&midiPage,&pluginSettings,&recordingSettings,&performancePage,&shortcutsPage,&settingsNav})addChildComponent(c);
+  for(auto* c:std::array<Component*,10>{&inputConfig,&outputConfig,&approvedIo,&approvedRouting,&midiPage,&pluginSettings,&recordingSettings,&performancePage,&shortcutsPage,&settingsNav})addChildComponent(c);
+  for(auto* bar:{&approvedIo.bar,&approvedRouting.bar}){bar->onConfigure=[this]{openSettings((int)pulse::settings::Category::AudioDevices);};bar->onInputOutput=[this]{openSettings((int)pulse::settings::Category::InputConfig);};
+   bar->beforeRestart=[this]{deviceMonitor.beginConfiguration();e.startAudio();};bar->afterRestart=[this]{deviceMonitor.tick(false);resized();};}
   pluginSettings.onOpenManager=[this]{workspaces.select(Workspace::Plugins);resized();};performancePage.onOpenDevices=[this]{openSettings((int)pulse::settings::Category::AudioDevices);};addAndMakeVisible(headerBar);addAndMakeVisible(navigationRail);addAndMakeVisible(statusBar);PulseTheme::style(workspaceInfo,18,true);workspaceDescription.setFont(PulseTheme::font(11.5f));workspaceDescription.setColour(Label::textColourId,PulseTheme::muted);addAndMakeVisible(workspaceDescription);setSize(1360,800);{auto f=stripWidthPreferenceFile();setMixerWidth(watchDevices&&f.existsAsFile()&&f.getSize()<16?jlimit(0,2,f.loadFileAsString().getIntValue()):0,false);}{auto f=sidebarPreferenceFile();setSidebarMode(watchDevices&&f.existsAsFile()&&f.getSize()<16?jlimit(0,2,f.loadFileAsString().getIntValue()):1,false);}{auto f=monitorPreferenceFile();setMonitorMode(watchDevices&&f.existsAsFile()&&f.getSize()<16?jlimit(0,2,f.loadFileAsString().getIntValue()):1,false);}if(watch)enableProductionTracks();startTimerHz(15);}
  StringArray activeInputs(){return e.activeChannelNames(true);}
  void addHardwareInputs(){if(!e.canEditInserts()||deviceMonitor.requiresReview()||deviceDialog!=nullptr){topologyWarning();return;}auto names=activeInputs();std::vector<int> unused;for(int i=0;i<names.size()&&i<pulse::src::hardwareLimit;++i){if(!e.channelEnabled(true,i))continue;bool mapped=false;for(auto& c:e.ch)if(c.source.load()==i||c.rightSource.load()==i){mapped=true;break;}if(!mapped)unused.push_back(i);}if(unused.empty()){AlertWindow::showMessageBoxAsync(AlertWindow::InfoIcon,"Hardware inputs","All enabled inputs already have mixer channels, or no inputs are enabled.");return;}rackPanel.closeEditor();int first=e.channelCount();if(!e.addChannels(unused)){structuralEditFailed("Hardware inputs","Could not allocate input channels.");return;}for(int i=0;i<(int)unused.size();++i){appendStrip(first+i);strips[first+i]->name.setText(names[unused[(size_t)i]],dontSendNotification);}topologyChanged();workspaces.select(2);rackButton.setToggleState(false,dontSendNotification);resized();}
@@ -2478,6 +2486,13 @@ bool testMainStereoMaster(){
     {"Record inputs",[this]{recordInputs.triggerClick();},nullptr,"Start input capture (armed inputs)"},{"Stop inputs",[this]{stopInputs.triggerClick();},nullptr,"Stop input capture"}};
    if(timelineMixAvailable)acts.push_back({arrangementShowsTimeline?"Hardware mixer":"Timeline mixer",[this]{timelineMixToggle.onClick();},nullptr,"Switch the arrangement mixer between hardware channels and timeline tracks"});
    for(auto& a:timelineArrangement.sectionActions())acts.push_back(a);}
+  else if(stripStyle==4&&(w==3||(w==11&&(settingsCategory==(int)pulse::settings::Category::InputConfig||settingsCategory==(int)pulse::settings::Category::OutputConfig)))){title=w==3?"Routing sections":"Input / Output sections";items={browserItem};
+   if(w==3){acts.push_back({"Channel routing",[this]{routingLegacyTab=-1;if(matrix.currentTab()==4)matrix.showTab(0);resized();},[this]{return approvedRoutingShown();},"Source, format, bus and output of every channel; Main and Broadcast outputs"});
+    const char* tabs[]={"Routing matrix","Input patch","Output patch","Buses & flow"};const char* tips[]={"Full routing matrix and output summary","Input patch for every channel","Output patch: Main, Broadcast, aux and monitor outputs","Bus outputs, bus direct outputs and signal flow"};
+    for(int t=0;t<4;++t)acts.push_back({tabs[t],[this,t]{routingLegacyTab=t;matrix.showTab(t);resized();},[this,t]{return !approvedRoutingShown()&&matrix.currentTab()==t;},tips[t]});
+    acts.push_back({"Monitor mixes",[this]{openSettings((int)pulse::settings::Category::MonitorMixes);},nullptr,"Musician monitor (IEM) mixes and their outputs"});}
+   else{acts.push_back({String::fromUTF8("Driver channels (inputs)\xe2\x80\xa6"),[this]{inputConfig.openDriverChannels(&headerBar.sectionsButtonForTest());},nullptr,"Enable or disable input channels in the driver itself (reopens the device; asks nothing while audio is in use)"});
+    acts.push_back({String::fromUTF8("Driver channels (outputs)\xe2\x80\xa6"),[this]{outputConfig.openDriverChannels(&headerBar.sectionsButtonForTest());},nullptr,"Enable or disable output channels in the driver itself"});}}
   else if(w==13||(w==2&&rackButton.getToggleState())){title="Plugin Manager sections";items={browserItem};for(auto& a:rackPanel.sectionActions())acts.push_back(a);}
   else{title=String(WorkspaceManager::isSettingsSection(w)?"Settings":WorkspaceManager::names[w])+" sections";
    items={browserItem,SectionItem{"Monitor panel",[this]{return monitorMode!=2;},[this](bool v){if((monitorMode!=2)!=v&&headerBar.onMonitorToggle)headerBar.onMonitorToggle();},"Output monitor beside the page"}};}
@@ -2853,7 +2868,8 @@ bool testMainStereoMaster(){
    for(Component* c:std::array<Component*,4>{&headerBar,&statusBar,&navigationRail,&pageScroll})c->toFront(false);}
   const bool monitorWorkspace=workspaces.is(Workspace::Dashboard)||workspaces.is(Workspace::Live)||workspaces.is(Workspace::Mixer)||workspaces.is(Workspace::Broadcast)||workspaces.is(Workspace::Recording)||workspaces.is(Workspace::AI);monitor.setVisible(monitorWorkspace&&monitorMode!=2);if(monitor.isVisible()){monitor.setBounds(r.removeFromRight(monitorMode==0?210:48));r.removeFromRight(6);}else monitor.setBounds(0,0,0,0);
   {const bool open=WorkspaceManager::isSettingsSection(workspace);settingsNav.setVisible(open);headerBar.setSettingsOpen(open);if(!open)settingsReturn=workspace;
-   if(open){settingsCategory=categoryForWorkspace(workspace);settingsNav.setActive(settingsCategory);settingsNav.setBounds(r.removeFromLeft(getWidth()>=1200?SettingsNavigator::preferredWidth:SettingsNavigator::narrowWidth));r.removeFromLeft(6);}
+   settingsNav.setApproved(stripStyle==4);
+   if(open){settingsCategory=categoryForWorkspace(workspace);settingsNav.setActive(settingsCategory);if(stripStyle==4){r.removeFromTop(6);r.removeFromLeft(14);}settingsNav.setBounds(r.removeFromLeft(stripStyle==4?(getWidth()>=1200?SettingsNavigator::approvedWidth:SettingsNavigator::preferredWidth):getWidth()>=1200?SettingsNavigator::preferredWidth:SettingsNavigator::narrowWidth).withTrimmedBottom(stripStyle==4?6:0));r.removeFromLeft(stripStyle==4?10:6);}
    else settingsNav.setBounds(0,0,0,0);}
   // Approved UI: no workspace title / description row (UI-008, UI-026, UI-073). Only the Arrangement tool row and the
   // Mixer's plug-in rack "back" row keep a strip of header space.
@@ -2873,7 +2889,7 @@ bool testMainStereoMaster(){
   dashboard.setVisible(workspace==0);if(workspace==0)dashboard.setBounds(r);
   bool mixing=workspace==2||(workspace==7&&!arrangementMixerHidden);bool showRacks=workspace==13||(workspace==2&&rackButton.getToggleState());bool showMastering=workspace==15;masteringButton.setVisible(false);mastering.setVisible(showMastering);rackButton.setVisible(workspace==2&&!showRacks&&!showsTimeline);rackPanel.setVisible(showRacks);
   for(auto* x:std::array<Component*,14>{&view,&sectionTitle,&modeLabel,&mode,&details,&master,&masterLabel,&prevBus,&nextBus,&busChoice,&renameBus,&busPageLabel,&firstBank,&nextBank})x->setVisible(mixing&&!showRacks);
-  settingsText.setVisible(false);matrix.setVisible(workspace==3);if(workspace==3)matrix.setBounds(r);
+  settingsText.setVisible(false);{const bool ar=workspace==3&&approvedRoutingShown();approvedRouting.setVisible(ar);matrix.setVisible(workspace==3&&!ar);if(workspace==3)(ar?(Component&)approvedRouting:(Component&)matrix).setBounds(ar?r.withTrimmedRight(6).withTrimmedBottom(6):r);}
   scenes.setVisible(workspace==10);if(workspace==10)scenes.setBounds(r);
   setlist.setVisible(workspace==9||workspace==1);
   if(workspace==9||workspace==1){setlist.setStage(workspace==1);setlist.setBounds(r.reduced(2));}
@@ -2886,7 +2902,8 @@ bool testMainStereoMaster(){
   bool info=workspace==11;integrationInfo.setVisible(false);autosave.setVisible(false);recover.setVisible(false);recoveryStatus.setVisible(false);
   {using C=pulse::settings::Category;const int cat=info?settingsCategory:-1;
    const std::array<std::pair<Component*,C>,7> pages{{{&inputConfig,C::InputConfig},{&outputConfig,C::OutputConfig},{&midiPage,C::Midi},{&pluginSettings,C::Plugins},{&recordingSettings,C::Recording},{&performancePage,C::Performance},{&shortcutsPage,C::Shortcuts}}};
-   for(auto [page,c]:pages){page->setVisible(cat==(int)c);if(cat==(int)c)page->setBounds(r);}
+   const bool aio=stripStyle==4&&(cat==(int)C::InputConfig||cat==(int)C::OutputConfig);approvedIo.setVisible(aio);if(aio)approvedIo.setBounds(r.withTrimmedRight(6).withTrimmedBottom(6));
+   for(auto [page,c]:pages){const bool on=cat==(int)c&&!(aio&&(page==&inputConfig||page==&outputConfig));page->setVisible(on);if(on)page->setBounds(r);}
    info=info&&(cat==(int)C::General||cat==(int)C::Appearance);if(info)settingsPage.setSection(cat==(int)C::Appearance?1:0);}
   settingsPage.setVisible(info);if(info){settingsPage.setBounds(r);settingsPage.refresh(sidebarMode,details.getToggleState(),inspectorShown,assetsShown,autosave.getToggleState(),mode.getSelectedId(),PulseTheme::lowGraphics,narrowStrips.getToggleState());}
   bool detailMode=details.getToggleState()&&!(mixerLayout>0&&workspace==2);for(auto* s:strips)s->setDetailed(detailMode);

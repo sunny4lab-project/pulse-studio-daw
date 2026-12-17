@@ -250,4 +250,14 @@
   {ok=prepareApprovedSample()&&ok;selectWorkspaceForCapture(2);auto& lead=*strips[6];const float f[]={110.f,260.f,1900.f,8000.f},gdb[]={3.6f,-2.6f,4.8f,.6f},q[]={1.2f,1.4f,1.1f,.9f};
    for(int b=0;b<4;++b){lead.c.eqFreq[(size_t)b]=f[b];lead.c.eqGain[(size_t)b]=gdb[b];lead.c.eqQ[(size_t)b]=q[b];}
    showInspectorForCapture(true);selectStrip(lead);inspector.selectTabForTest(0);inspector.bandButtonForTest(0).onClick();resized();timerCallback();resized();save("inspector",false);showInspectorForCapture(false);}
+  // Input / Output and Routing (design/approved-ui/input-output.png, routing.png). No device is opened by a capture, so the
+  // I/O lists show a synthetic 48 x 48 device (sample names, documented as such) and the device row shows Offline.
+  {ok=prepareApprovedSample()&&ok;auto dev=[](bool in){pulse::layout::Device d;d.span=48;d.enabled.setRange(0,48,true);
+    const char* ins[]={"Kick","Snare","Toms","Bass","Keys L","Keys R","Lead","BGV 1","BGV 2","Pastor"};const char* outs[]={"Main L","Main R","Out 3","Out 4","Out 5","Out 6","Out 7","Out 8","Broadcast L","Broadcast R"};
+    for(int c=0;c<48;++c){d.driverNames.add((in?"Input ":"Output ")+String(c+1));d.aliases.add(c<10?String(in?ins[c]:outs[c]):String());}
+    for(int p=0;p<24;++p)d.pairAliases.add({});
+    if(in)d.layout.monoOff.setRange(28,20,true);else{d.layout.monoOff.setRange(0,48,true);for(int c:{0,1,8,9})d.layout.monoOff.setBit(c,false);}return d;};
+   openSettings((int)pulse::settings::Category::InputConfig);approvedIo.inputs.setDeviceForTest(dev(true));approvedIo.outputs.setDeviceForTest(dev(false));resized();save("input-output",false);
+   approvedIo.inputs.reload();approvedIo.outputs.reload();
+   openSettings((int)pulse::settings::Category::Routing);resized();approvedRouting.refresh(true);save("routing",false);save("routing-sections",true);closeSettings();}
   selectWorkspaceForCapture(2);return ok;}

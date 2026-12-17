@@ -181,7 +181,15 @@ class HardwareChannelsPage : public juce::Component, private juce::ListBoxModel 
       pulse::ioui::select(broadcastOut, e, e.broadcastPair.load(), names);
   }
 
+  juce::Component *driverAnchor = nullptr;
+
 public:
+  // Approved UI: Sections > Driver channels... opens the same panel under the given anchor.
+  void openDriverChannels(juce::Component *anchor) {
+    driverAnchor = anchor;
+    driverChannels.onClick();
+    driverAnchor = nullptr;
+  }
   std::function<void()> beforeDriverChange;
   std::function<void(const juce::String &)> afterDriverChange;
   HardwareChannelsPage(Engine &engine, bool inputs) : e(engine), input(inputs) {
@@ -224,8 +232,9 @@ public:
           safe->afterDriverChange(error);
         safe->refresh(true);
       };
-      if (driverChannels.isShowing())
-        juce::CallOutBox::launchAsynchronously(std::move(panel), driverChannels.getScreenBounds(), nullptr);
+      juce::Component *anchor = driverAnchor != nullptr && driverAnchor->isShowing() ? driverAnchor : &driverChannels;
+      if (anchor->isShowing())
+        juce::CallOutBox::launchAsynchronously(std::move(panel), anchor->getScreenBounds(), nullptr);
     };
     if (!input) {
       for (auto *c : std::array<juce::Component *, 5>{&mainOut, &broadcastOut, &mainLabel, &broadcastLabel, &mainNote})

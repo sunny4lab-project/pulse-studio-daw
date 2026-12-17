@@ -16,10 +16,12 @@ public:
  // In the 3D console they sit in a recessed well with a chevron; Flat keeps JUCE's drawing.
  Font getComboBoxFont(ComboBox& box) override {return PulseTheme::font(box.getProperties().contains("pulseApprovedCombo")?16.5f:12.5f);}
  // Approved search fields (Plugin Manager, Input / Output): rounded field with a magnifier at the left.
- void fillTextEditorBackground(Graphics& g,int w,int h,TextEditor& t) override {if(!t.getProperties().contains("pulseApprovedSearch")){LookAndFeel_V4::fillTextEditorBackground(g,w,h,t);return;}
+ void fillTextEditorBackground(Graphics& g,int w,int h,TextEditor& t) override {
+  if(t.getProperties().contains("pulseApprovedField")){g.setColour(PulseTheme::bgPrimary.brighter(.03f));g.fillRoundedRectangle(Rectangle<float>(0,0,(float)w,(float)h).reduced(.5f),6.f);return;}
+  if(!t.getProperties().contains("pulseApprovedSearch")){LookAndFeel_V4::fillTextEditorBackground(g,w,h,t);return;}
   auto r=Rectangle<float>(0,0,(float)w,(float)h).reduced(.5f);g.setColour(PulseTheme::bgPrimary.brighter(.03f));g.fillRoundedRectangle(r,6.f);
   g.setColour(PulseTheme::icon);const float cx=20.f,cy=h*.5f;g.drawEllipse(cx-7.f,cy-7.f,12.f,12.f,1.6f);g.drawLine(cx+3.5f,cy+3.5f,cx+8.f,cy+8.f,1.7f);}
- void drawTextEditorOutline(Graphics& g,int w,int h,TextEditor& t) override {if(!t.getProperties().contains("pulseApprovedSearch")){LookAndFeel_V4::drawTextEditorOutline(g,w,h,t);return;}
+ void drawTextEditorOutline(Graphics& g,int w,int h,TextEditor& t) override {if(!t.getProperties().contains("pulseApprovedSearch")&&!t.getProperties().contains("pulseApprovedField")){LookAndFeel_V4::drawTextEditorOutline(g,w,h,t);return;}
   g.setColour(t.hasKeyboardFocus(true)?PulseTheme::accent:PulseTheme::border.brighter(.2f));g.drawRoundedRectangle(Rectangle<float>(0,0,(float)w,(float)h).reduced(.5f),6.f,1.f);}
  Font getPopupMenuFont() override {return PulseTheme::font(13.f);}
  void positionComboBoxText(ComboBox& box,Label& label) override {const bool a=box.getProperties().contains("pulseApprovedCombo");label.setBounds(a?10:4,1,box.getWidth()-(a?40:26),box.getHeight()-2);label.setFont(getComboBoxFont(box));}
