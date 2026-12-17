@@ -66,6 +66,24 @@ Same audit workload (Mixer and every page at 1366 x 768 and 1920 x 1080, 100 and
 
 The differences are within run-to-run noise: the changes affect layout and one font, not the meter or repaint paths. The callback is synthetic (no audio device), so it measures interference from UI work, not driver latency. Physical ASIO latency remains a hardware check.
 
+## Follow-up corrections (owner, 2026-12-17): compact master and collapsed navigation
+
+Commit `951eb99`. No engine changes: the Main Master fader, Mute, limiter, output selector and their bindings are unchanged. The pinned master and the independent Broadcast processing are kept. The Broadcast Program Master is untouched.
+
+| Area | Before | After |
+| --- | --- | --- |
+| Compact Main Master | Showed the short-term LUFS value, "S LUFS M / I / Pk dBFS / TP dBTP (est.)" and "Out: Out 1 / 2 (unavailable)   Lim off" | Fader, stereo meter with scale, limiter activity bar, Mute and More only. Loudness, peak, true peak and the output status and selector are in the expanded view (More) |
+| Master column width | 170 px | 136 px, so more channel strips fit (10 instead of 8 Standard strips at 1366 x 768) |
+| Navigation | Expanded with labels when that was the last saved choice | Starts collapsed to icons. The preference file was renamed (`navigation-layout-v2.state`), so existing installs start collapsed once; the operator's later choice is remembered |
+
+`testUiCorrection` now also checks that the compact master shows no loudness or output text, that the expanded view does, and that navigation starts collapsed. `testUnifiedMixer` expects the 136 px compact master (the 170 px bound encoded the earlier specification).
+
+Clean build of `951eb99` (`tools/build-windows.ps1`): CTest passed, `--test-asio` passed, `--test-stems` 167 / 167, `--test-phase4a` 19 / 19. Executable SHA-256 `6766CAEE76273C16536A5214844EC986F84DD6D5866280883E42941EE37DE99C` (unsigned, no installer).
+
+Same audit workload as above: callback p99 with UI idle / rendering 0.065 / 0.075 ms (64 frames), 0.100 / 0.108 ms (128), 0.170 / 0.221 ms (256); worst callback 0.517 ms; 0 deadline misses; 545 / 497 / 435 full-window renders at 150 % in 10 s; peak working set 260.4 MB; CPU time 35.5 s. All within the run-to-run spread of the baseline runs.
+
+Comparison sheets `Master-*.jpg` in the evidence folder show 16e6f91 beside `951eb99`; `Master-expanded-951eb99.jpg` shows where the loudness, true peak and output now appear (More).
+
 ## Comparison images
 
 Evidence folder `docs/evidence/phase4a1-mixer/`. Each sheet shows strip A and Design C, before (`16e6f91`) and after (`42a9e6e`): at 1920 x 1080 and 1366 x 768, with 28, 48 and 64 channels, in the Compact, Standard and Expanded widths, scrolled to the start and the end, and in Standard with the Inspector open.

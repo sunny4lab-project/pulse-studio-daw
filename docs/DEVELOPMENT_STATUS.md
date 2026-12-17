@@ -1,5 +1,7 @@
 # Development status
 
+**2026-12-17** Phase 4A.1 follow-up at `951eb99` on `phase4a-ui-refinement`: the compact Main Master no longer shows LUFS, true peak or output text (expanded view only), master column 170 to 136 px, navigation starts collapsed. Clean build 167/167 native, 19/19 Phase 4A, CTest, ASIO; exe `6766CAEE...E99C`. No engine change; awaiting owner approval. [Report](PHASE4A1_MIXER_REFINEMENT.md)
+
 **2026-12-17** [Phase 4A.1 Main Mixer visual correction](PHASE4A1_MIXER_REFINEMENT.md) on local branch `phase4a-ui-refinement` at `42a9e6e`, from `16e6f91`. Fader scale legibility, Mixer toolbar wrap at small sizes and high scaling, width buttons scoped to the Mixer, Design C bus alignment, new `testUiCorrection` group. Clean Windows build: 167/167 native, 19/19 Phase 4A, CTest, ASIO. Strip A stays the default until the owner chooses strip A or Design C. Broadcast Mixer and audio architecture unchanged; no hosted CI. Phase 4B stays paused (local commit `6f7395c` on `phase4b-multitrack-recording-transport`, unbuilt).
 
 **2026-12-15** [Independent Phase 4A audit](PHASE4A_INDEPENDENT_AUDIT.md) at `94d562f` on `audit/phase4a-independent`. Windows Release passed 166/166 native groups, 19/19 focused groups, CTest and ASIO. Unsigned installer payload verified. PH2-01, macOS requalification and physical acceptance remain open. No production approval or Phase 4B.
