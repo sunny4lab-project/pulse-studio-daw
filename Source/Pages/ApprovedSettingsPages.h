@@ -746,9 +746,10 @@ class ApprovedRoutingPage final : public juce::Component, private juce::ListBoxM
     void resized() override {
       const auto c = p.columns(getWidth());
       auto cell = [&](juce::Component &x, int from, int width) { x.setBounds(juce::Rectangle<int>(from, 0, width, getHeight()).reduced(0, 9)); };
-      cell(source, c[0], c[1] - c[0] - 30);
-      cell(format, c[1], c[2] - c[1] - 42);
-      cell(bus, c[2], c[3] - c[2] - 34);
+      const bool tight = getWidth() < 800;
+      cell(source, c[0], c[1] - c[0] - (tight ? 8 : 30));
+      cell(format, c[1], c[2] - c[1] - (tight ? 8 : 42));
+      cell(bus, c[2], c[3] - c[2] - (tight ? 8 : 34));
       cell(output, c[3], getWidth() - c[3]);
     }
   };
@@ -829,7 +830,13 @@ public:
   }
   ~ApprovedRoutingPage() override { list.setModel(nullptr); }
   Strip *strip(int i) const { return juce::isPositiveAndBelow(i, std::min(strips.size(), e.channelCount())) ? strips[i] : nullptr; }
-  std::array<int, 4> columns(int w) const { return {std::max(150, w * 18 / 100), std::max(330, w * 39 / 100), std::max(480, w * 58 / 100), std::max(640, w * 82 / 100)}; }
+  // Column starts (Source, Format, Bus, Output). Below 800 px the columns are proportional so nothing leaves the row.
+  std::array<int, 4> columns(int w) const {
+    if (w < 800)
+      return {w * 23 / 100, w * 50 / 100, w * 66 / 100, w * 83 / 100};
+    return {std::max(150, w * 18 / 100), std::max(330, w * 39 / 100), std::max(480, w * 58 / 100), std::max(640, w * 82 / 100)};
+  }
+  bool narrow = false; // Main / Broadcast outputs below the table instead of beside it
   void sourceMenu(int i, juce::Component &target) {
     auto *s = strip(i);
     if (!s)
@@ -944,10 +951,14 @@ public:
     g.setFont(pulse::approvedui::font(18.f));
     const char *n[] = {"Source", "Format", "Bus", "Output"};
     for (int k = 0; k < 4; ++k)
-      g.drawText(n[k], juce::Rectangle<int>(header.getX() + c[(size_t)k], header.getY(), 160, header.getHeight()), juce::Justification::centredLeft, false);
+      g.drawFittedText(n[k], juce::Rectangle<int>(header.getX() + c[(size_t)k], header.getY(), (k < 3 ? c[(size_t)k + 1] : header.getWidth()) - c[(size_t)k] - 4, header.getHeight()), juce::Justification::centredLeft, 1, .8f);
     g.setColour(PulseTheme::border);
-    g.drawVerticalLine(side.getX() - 14, (float)header.getY(), (float)getHeight() - 26.f);
-    g.drawHorizontalLine(header.getY(), (float)side.getX() + 14.f, (float)side.getRight());
+    if (narrow)
+      g.drawHorizontalLine(side.getY() - 10, (float)side.getX(), (float)side.getRight());
+    else {
+      g.drawVerticalLine(side.getX() - 14, (float)header.getY(), (float)getHeight() - 26.f);
+      g.drawHorizontalLine(header.getY(), (float)side.getX() + 14.f, (float)side.getRight());
+    }
     g.setColour(PulseTheme::text);
     g.setFont(pulse::approvedui::font(19.f, false));
     g.drawText("Main", mainOut.getBounds().translated(0, -46).withHeight(36), juce::Justification::centredLeft, false);
@@ -955,7 +966,7 @@ public:
     if (note.isNotEmpty()) {
       g.setColour(juce::Colour(0xfff0b33b));
       g.setFont(pulse::approvedui::font(15.5f));
-      g.drawFittedText(note, side.withTop(broadcastOut.getBottom() + 18).withHeight(90), juce::Justification::topLeft, 4);
+      g.drawFittedText(note, narrow ? side.withTop(broadcastOut.getBottom() + 4).withHeight(22) : side.withTop(broadcastOut.getBottom() + 18).withHeight(90), juce::Justification::topLeft, narrow ? 1 : 4);
     }
   }
   void resized() override {
@@ -963,14 +974,28 @@ public:
     r.removeFromTop(30);
     bar.setBounds(r.removeFromTop(48));
     r.removeFromTop(34);
-    side = r.removeFromRight(juce::jlimit(240, 334, r.getWidth() * 22 / 100));
-    r.removeFromRight(28);
+    narrow = r.getWidth() < 900;
+    if (narrow) {
+      r.removeFromBottom(14);
+      side = r.removeFromBottom(122);
+      r.removeFromBottom(20);
+      auto s = side.withTrimmedTop(40).removeFromTop(44);
+      mainOut.setBounds(s.removeFromLeft((s.getWidth() - 20) / 2));
+      s.removeFromLeft(20);
+      broadcastOut.setBounds(s);
+    }
+    else
+      side = r.removeFromRight(juce::jlimit(240, 334, r.getWidth() * 22 / 100));
+    if (!narrow)
+      r.removeFromRight(28);
     header = r.removeFromTop(52);
-    list.setBounds(header.getX(), header.getBottom(), header.getWidth(), r.getHeight() - 20);
-    auto s = side.withTrimmedLeft(14);
-    s.removeFromTop(58);
-    mainOut.setBounds(s.removeFromTop(44));
-    s.removeFromTop(70);
-    broadcastOut.setBounds(s.removeFromTop(44));
+    list.setBounds(header.getX(), header.getBottom(), header.getWidth(), r.getHeight() - (narrow ? 0 : 20));
+    if (!narrow) {
+      auto s = side.withTrimmedLeft(14);
+      s.removeFromTop(58);
+      mainOut.setBounds(s.removeFromTop(44));
+      s.removeFromTop(70);
+      broadcastOut.setBounds(s.removeFromTop(44));
+    }
   }
 };

@@ -144,4 +144,33 @@
    if(engineFingerprintForTest()!=before)return auiFail(__LINE__);
    // Existing stage controls stay reachable from Sections.
    {auto panel=makeSectionsPanel();int found=0;for(int k=0;k<panel->actionCountForTest();++k){const auto l=panel->actionLabelForTest(k);found+=l.startsWith("Setlist Manager")||l=="Scenes & recall"||l=="Full mixer"||l=="Routing"||l=="Open arrangement";}if(found!=5)return auiFail(__LINE__);}}
+  // ---- 9. Appearance: System / Midnight / Silver / Custom, visual only, no restart (design/approved-ui/README.md) ----
+  {auto& st=pulse::look::state();const auto saved=st;auto* laf=&LookAndFeel::getDefaultLookAndFeel();const auto before=engineFingerprintForTest();
+   openSettings((int)pulse::settings::Category::Appearance);resized();auto& ap=approvedAppearance;
+   if(!ap.isVisible()||ap.persistEnabled||settingsPage.sectionForTest()!=1||ap.getWidth()<400)return auiFail(__LINE__);
+   ap.modeButtonForTest(2).onClick();if(st.mode!=pulse::look::SilverMode||st.legacy||st.active.name!="Silver"||PulseTheme::bgPrimary.getPerceivedBrightness()<.5f)return auiFail(__LINE__);
+   ap.modeButtonForTest(1).onClick();if(st.active.name!="Midnight"||PulseTheme::bgPrimary.getPerceivedBrightness()>.5f)return auiFail(__LINE__);
+   st.systemDark=false;ap.modeButtonForTest(0).onClick();if(st.mode!=pulse::look::System||st.active.name!="Silver")return auiFail(__LINE__);
+   st.systemDark=true;ap.setMode(0);if(st.active.name!="Midnight")return auiFail(__LINE__);
+   // Custom: an edit switches to Custom and previews at once; unreadable text is corrected and reported.
+   ap.choosePreset(1);if(st.mode!=pulse::look::CustomMode||st.active.name!="Graphite")return auiFail(__LINE__);
+   ap.typeHexForTest("accent","#FF8800");if(st.active.accent!=Colour(0xffff8800)||ap.hexForTest("accent")!="#FF8800")return auiFail(__LINE__);
+   ap.typeHexForTest("text","#202020");if(ap.notesForTest().isEmpty()||pulse::look::contrast(st.active.text,st.active.background)<4.5f)return auiFail(__LINE__);
+   const auto keep=ap.hexForTest("panels");ap.typeHexForTest("panels","#12");if(ap.hexForTest("panels")!=keep)return auiFail(__LINE__);
+   // Saved themes (in memory in tests): save, rename, delete; Graphite cannot be overwritten.
+   if(ap.saveAsNamed("Graphite")||!ap.saveAsNamed("Stage Night")||ap.presetCountForTest()!=2)return auiFail(__LINE__);
+   if(!ap.renameSelected("Stage Day")||st.custom.name!="Stage Day")return auiFail(__LINE__);
+   // Export / import: Pulse Studio theme files only, colours only.
+   auto dir=File::getSpecialLocation(File::tempDirectory).getChildFile("pulse-theme-test");dir.deleteRecursively();dir.createDirectory();
+   auto out=dir.getChildFile("stage.json");if(!ap.exportTo(out)||!out.loadFileAsString().contains("pulse-studio-theme-1"))return auiFail(__LINE__);
+   if(!ap.deleteSelected()||ap.presetCountForTest()!=1)return auiFail(__LINE__);
+   if(!ap.importFrom(out)||ap.presetCountForTest()!=2||st.custom.accent!=Colour(0xffff8800))return auiFail(__LINE__);
+   auto bad=dir.getChildFile("bad.json");bad.replaceWithText("{\"format\":\"other\",\"accent\":\"#00ff00\"}");if(ap.importFrom(bad)||!ap.messageForTest().startsWith("Not imported"))return auiFail(__LINE__);
+   auto extra=dir.getChildFile("extra.json");extra.replaceWithText("{\"format\":\"pulse-studio-theme-1\",\"name\":\"Extra\",\"accent\":\"#112233\",\"script\":\"run me\"}");
+   if(!ap.importFrom(extra)||st.custom.accent!=Colour(0xff112233)||st.custom.name!="Extra")return auiFail(__LINE__);
+   auto evil=dir.getChildFile("evil.json");evil.replaceWithText("{\"format\":\"pulse-studio-theme-1\",\"accent\":\"javascript:1\"}");if(ap.importFrom(evil))return auiFail(__LINE__);
+   dir.deleteRecursively();
+   // Visual only: the engine state is untouched by every appearance change.
+   if(engineFingerprintForTest()!=before)return auiFail(__LINE__);
+   st.mode=saved.mode;st.custom=saved.custom;st.systemDark=saved.systemDark;ap.testThemes.clear();pulse::look::restoreLegacy(laf);if(!st.legacy)return auiFail(__LINE__);closeSettings();}
   prefs.deleteFile();sectionsFileOverride=File();return true;}

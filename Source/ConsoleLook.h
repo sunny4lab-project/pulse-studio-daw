@@ -14,7 +14,7 @@ public:
  Font getLabelFont(Label& label) override {auto f=label.getFont();return std::abs(f.getHeight()-15.f)<.01f?f.withHeight(bodyTextSize):f;}
  // Dropdowns use the app's text size (JUCE's default scales up to 16px with box height).
  // In the 3D console they sit in a recessed well with a chevron; Flat keeps JUCE's drawing.
- Font getComboBoxFont(ComboBox& box) override {return PulseTheme::font(box.getProperties().contains("pulseApprovedCombo")?16.5f:12.5f);}
+ Font getComboBoxFont(ComboBox& box) override {return PulseTheme::font(box.getProperties().contains("pulseApprovedCombo")?jlimit(12.5f,16.5f,box.getHeight()*.6f):12.5f);}
  // Approved search fields (Plugin Manager, Input / Output): rounded field with a magnifier at the left.
  void fillTextEditorBackground(Graphics& g,int w,int h,TextEditor& t) override {
   if(t.getProperties().contains("pulseApprovedField")){g.setColour(PulseTheme::bgPrimary.brighter(.03f));g.fillRoundedRectangle(Rectangle<float>(0,0,(float)w,(float)h).reduced(.5f),6.f);return;}
@@ -44,8 +44,11 @@ public:
    l->setColour(Label::textColourId,pulse::look::c(0xffd8f2b8));l->setJustificationType(Justification::centred);}
   return l;
  }
- Font getTextButtonFont(TextButton& button,int height) override {return button.getProperties().contains("timelineHeaderAction")?Font(10.5f,Font::bold):Font(jlimit(10.f,12.f,height*0.43f));}
+ Font getTextButtonFont(TextButton& button,int height) override {if(button.getProperties().contains("pulseApprovedPill"))return PulseTheme::font(jlimit(11.f,15.5f,height*.56f));return button.getProperties().contains("timelineHeaderAction")?Font(10.5f,Font::bold):Font(jlimit(10.f,12.f,height*0.43f));}
  void drawButtonText(Graphics& g,TextButton& b,bool over,bool down) override {
+  // Approved control style on existing pages (pulse::approvedui::styleTree): rounded outline button, larger text.
+  if(b.getProperties().contains("pulseApprovedPill")&&!b.getButtonText().containsChar('\n')){g.setColour(PulseTheme::text.withAlpha(b.isEnabled()?1.f:.45f));g.setFont(getTextButtonFont(b,b.getHeight()));
+   g.drawFittedText(b.getButtonText(),b.getLocalBounds().reduced(6,0),Justification::centred,1,.8f);return;}
   if(const auto* st=b.getProperties().getVarPointer("insertState")){const int state=(int)*st;
    g.setColour(state==0?pulse::look::c(0xff7b858f):state==1?pulse::look::c(0xffe8f5d8):pulse::look::c(0xff8a939c));g.setFont(Font(jlimit(9.f,11.f,b.getHeight()*.55f),state==1?Font::bold:Font::plain));
    g.drawFittedText(state==0?String("+ Insert"):b.getButtonText(),b.getLocalBounds().reduced(state==1?6:4,0),Justification::centred,1,.8f);return;}
@@ -58,6 +61,11 @@ public:
   if(!text.containsChar('\n')){LookAndFeel_V4::drawButtonText(g,b,over,down);return;}auto a=b.getLocalBounds().reduced(1,3);g.setColour(b.getToggleState()?PulseTheme::cyan:PulseTheme::muted);g.setFont(Font(Font::getDefaultMonospacedFontName(),11.f,Font::bold));g.drawFittedText(text.upToFirstOccurrenceOf("\n",false,false),a.removeFromTop(a.getHeight()/2),Justification::centred,1);g.setFont(10.f);g.drawFittedText(text.fromFirstOccurrenceOf("\n",false,false),a,Justification::centred,1);}
  // Flat studio controls use the same surface as the workspace chrome.
  void drawButtonBackground(Graphics& g,Button& b,const Colour& base,bool over,bool down) override {
+  if(b.getProperties().contains("pulseApprovedPill")){auto r=b.getLocalBounds().toFloat().reduced(.5f);const bool on=b.getToggleState();
+   Colour fill=on?PulseTheme::selection.brighter(.08f):PulseTheme::strip;const int cid=on?TextButton::buttonOnColourId:TextButton::buttonColourId;
+   if(b.isColourSpecified(cid)&&b.findColour(cid).getSaturation()>.3f)fill=b.findColour(cid).withMultipliedSaturation(.85f);   /* status colours (record, stop, warning) keep their meaning */
+   g.setColour(fill.brighter(b.isEnabled()&&over?(down?.1f:.05f):0.f).withMultipliedAlpha(b.isEnabled()?1.f:.6f));g.fillRoundedRectangle(r,6.f);
+   g.setColour(b.hasKeyboardFocus(false)?PulseTheme::accent.brighter(.3f):on?PulseTheme::text.withAlpha(.5f):PulseTheme::border.brighter(.2f));g.drawRoundedRectangle(r,6.f,b.hasKeyboardFocus(false)?1.4f:1.f);return;}
   // Insert slots: empty = dashed outline; active = lit; bypassed = dark with an amber edge.
   if(const auto* st=b.getProperties().getVarPointer("insertState")){
    const int state=(int)*st;auto r=b.getLocalBounds().toFloat().reduced(.7f);

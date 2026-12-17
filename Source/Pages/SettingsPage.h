@@ -27,6 +27,13 @@ public:
   for(auto* c:std::array<juce::Component*,9>{&autosave,&recover,&save,&mixMode,&checkUpdate,&updateCandidates,&updateAtStartup,&updateStatus,&status})c->setVisible(section!=1||c==&status);
   if(section!=1)refreshUpdate();resized();repaint();}
  int sectionForTest()const{return section;}
+ // Approved UI: the Theme / Custom theme panel (ApprovedAppearancePage) shown above the display preferences in the
+ // Appearance section. The 3D console / Flat choice is labelled Rendering so it is not confused with the theme.
+ juce::Component* themePanel=nullptr;
+ std::function<int(int)> themeHeight;   // the panel's preferred height at a width; the panel scrolls when taller than the space
+ juce::Viewport themeView;
+ void setThemePanel(juce::Component* p){if(themePanel==p)return;themeView.setViewedComponent(nullptr,false);themePanel=p;if(p){themeView.setViewedComponent(p,false);themeView.setScrollBarsShown(true,false);if(themeView.getParentComponent()==nullptr)addChildComponent(themeView);}resized();}
+ juce::Viewport& themeViewForTest(){return themeView;}
  std::function<void(int)> onAppearance,onNavigation,onDensity,onInspector,onBrowser,onMixMode;
  std::function<void(bool)> onAutosave;
  std::function<void()> onRecover;
@@ -53,7 +60,7 @@ public:
   addAndMakeVisible(status);PulseTheme::style(status,11,false,PulseTheme::muted);
   choices(appearance,{{"3D console",1},{"Flat",2}});
   appearance.setSelectedId(1,juce::dontSendNotification);
-  appearance.setTooltip("3D console draws bevels, shadows and knob/fader bodies from cached images, so it costs about the same CPU as Flat. Audio and metering are unchanged.");
+  appearance.setTitle("Rendering");appearance.setTooltip("Rendering: 3D console draws bevels, shadows and knob/fader bodies from cached images, so it costs about the same CPU as Flat. Audio and metering are unchanged.");
   choices(navigation,{{"Compact - 56 px",1},{"Full labels",2},{"Hidden - Ctrl/Cmd+B",3}});
   choices(density,{{"Narrow - 58 px",3},{"Standard - 84 px",1},{"Detailed - 118 px",2}});
   choices(inspector,{{"Docked",1},{"Hidden",2}});
@@ -110,25 +117,30 @@ public:
   if(!preferencesPanel.isEmpty())pulseui::card(g,preferencesPanel,"Workspace preferences");
   if(!safetyPanel.isEmpty())pulseui::card(g,safetyPanel,"Project / safety");
   if(!aboutPanel.isEmpty())pulseui::card(g,aboutPanel,"About Pulse Studio");
-  auto row=[&](juce::Rectangle<int> b,const juce::String& name){g.setFont(PulseTheme::font(11));g.setColour(PulseTheme::muted);g.drawText(name,b,juce::Justification::centredLeft);};
+  auto row=[&](juce::Rectangle<int> b,const juce::String& name){g.setFont(PulseTheme::font(pulseui::approvedCards()?15.f:11));g.setColour(PulseTheme::muted);g.drawText(name,b,juce::Justification::centredLeft);};
   auto p=preferencesPanel.reduced(10).withTrimmedTop(37);
-  if(!preferencesPanel.isEmpty())for(auto* name:{"Appearance","Navigation","Channel density","Inspector","Asset browser"})row(p.removeFromTop(33).removeFromLeft(p.getWidth()*35/100),name);
+  if(!preferencesPanel.isEmpty())for(auto* name:{"Rendering","Navigation","Channel density","Inspector","Asset browser"})row(p.removeFromTop(33).removeFromLeft(p.getWidth()*35/100),name);
   auto q=safetyPanel.reduced(10).withTrimmedTop(37);
   if(safetyPanel.isEmpty())return;
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Idle autosave");
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Default mix mode");
   row(q.removeFromTop(33).removeFromLeft(q.getWidth()*35/100),"Project backup");
-  g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(11));
+  g.setColour(PulseTheme::muted);g.setFont(PulseTheme::font(pulseui::approvedCards()?13.5f:11));
   g.drawFittedText("Local recovery - save work before recalling.",safetyPanel.reduced(10).withTrimmedTop(134).removeFromTop(18),juce::Justification::centredLeft,1);
   auto a=aboutPanel.reduced(10).withTrimmedTop(36);
   g.setColour(PulseTheme::cyan.withAlpha(.09f));g.fillRoundedRectangle(a.removeFromTop(std::min(42,a.getHeight())).toFloat(),3);
-  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(11));
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(pulseui::approvedCards()?14.f:11));
   g.drawFittedText("Pulse Studio "+pulse::update::currentVersion()+". Native JUCE audio workstation. Live input routing, plugin scanning and hardware setup require a connected device; the UI never simulates real audio activity.",aboutPanel.reduced(18).withTrimmedTop(39).removeFromTop(40),juce::Justification::centredLeft,2);
  }
  void resized()override{
   auto r=getLocalBounds().reduced(4);const int gap=6;
   auto top=r.removeFromTop(std::min(282,std::max(238,r.getHeight()*55/100)));
-  if(section==1){preferencesPanel=top.removeFromLeft(std::min(top.getWidth(),640));safetyPanel={};aboutPanel={};}
+  themeView.setVisible(themePanel!=nullptr&&section==1);if(themePanel)themePanel->setVisible(section==1);
+  if(section==1&&themePanel){auto all=getLocalBounds().withTrimmedRight(6).withTrimmedBottom(6);safetyPanel={};aboutPanel={};
+   auto place=[&](juce::Rectangle<int> a){themeView.setBounds(a);const int w=a.getWidth()-(themeHeight&&themeHeight(a.getWidth())>a.getHeight()?themeView.getScrollBarThickness()+4:0);themePanel->setSize(w,std::max(a.getHeight(),themeHeight?themeHeight(w):a.getHeight()));};
+   if(all.getWidth()>=1240){preferencesPanel=all.removeFromRight(std::min(440,all.getWidth()/3)).withHeight(282);all.removeFromRight(14);place(all);}
+   else{const int prefs=std::min(282,all.getHeight()/2);place(all.removeFromTop(all.getHeight()-prefs-14));all.removeFromTop(14);preferencesPanel=all.withWidth(std::min(all.getWidth(),640)).withHeight(prefs);}}
+  else if(section==1){preferencesPanel=top.removeFromLeft(std::min(top.getWidth(),640));safetyPanel={};aboutPanel={};}
   else if(section==0){safetyPanel=top.removeFromLeft(std::min(top.getWidth(),640));preferencesPanel={};r.removeFromTop(std::min(gap,r.getHeight()));aboutPanel=r.removeFromTop(std::min(160,r.getHeight()));}
   else{preferencesPanel=top.removeFromLeft((top.getWidth()-gap)/2);top.removeFromLeft(gap);safetyPanel=top;
   r.removeFromTop(std::min(gap,r.getHeight()));aboutPanel=r.removeFromTop(std::min(160,r.getHeight()));}

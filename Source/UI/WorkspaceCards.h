@@ -2,8 +2,13 @@
 #include "EnterpriseTheme.h"
 #include "ChromeCache.h"
 namespace pulseui {
+// Approved UI (design/approved-ui/README.md): workspaces without their own approved image keep their layout and share
+// the approved shell and palette. With approvedCards() on, cards are flat rounded panels with the approved title.
+inline bool& approvedCards(){static bool on=false;return on;}   // message thread only
 inline void card(juce::Graphics& g,juce::Rectangle<int> b,const juce::String& title){
  if(b.isEmpty())return;
+ if(approvedCards()){g.setColour(PulseTheme::panel);g.fillRoundedRectangle(b.toFloat().reduced(.5f),8.f);g.setColour(PulseTheme::border);g.drawRoundedRectangle(b.toFloat().reduced(.5f),8.f,1.f);
+  g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(juce::jlimit(12.f,17.f,(float)b.getHeight()*.5f)));g.drawFittedText(title,b.reduced(12,0).removeFromTop(31),juce::Justification::centredLeft,1,.85f);return;}
  if(!PulseTheme::lowGraphics){// 3D console: cached raised card with a bevelled title band
   pulse::chrome::card(g,b,PulseTheme::panel,pulse::look::c(0xff0f1113));
   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(12,true));

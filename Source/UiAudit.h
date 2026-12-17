@@ -247,7 +247,7 @@
     g.drawImageAt(panel->createComponentSnapshot(panel->getLocalBounds(),true,1.f),x+6,y+6);}
    auto file=folder.getChildFile(name+".png");file.deleteFile();auto s=file.createOutputStream();ok=s!=nullptr&&png.writeImageToStream(img,*s)&&ok;};
   setStripStyleForCapture(4);setMixerWidth(1,false);setSize(1672,941);selectSidebarForCapture(1);selectMonitorForCapture(2);showInspectorForCapture(false);mixerBank=0;
-  for(auto [ws,name]:std::initializer_list<std::pair<int,const char*>>{{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{13,"plugin-manager"},{4,"audio-devices"},{1,"live-performance"},{11,"settings"},{0,"dashboard"}}){
+  for(auto [ws,name]:std::initializer_list<std::pair<int,const char*>>{{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{13,"plugin-manager"},{4,"audio-devices"},{1,"live-performance"},{11,"settings"},{0,"dashboard"},{8,"ai-engineer"},{14,"instruments"},{15,"mastering"},{12,"analytics"},{10,"snapshots"},{9,"setlist"},{5,"external"}}){
    if(ws==6){const char* bn[]={"Kick","Snare","Bass","Keys","Guitar","Lead","Alto","Tenor","Pastor","Music","Vocals","FX"};for(int i=0;i<12;++i)strips[i]->name.setText(bn[i],dontSendNotification);topologyChanged();}
    if(ws==7){ok=prepareApprovedArrangementSample(folder)&&ok;}
    if(ws==13)useSamplePluginLibrary(folder.getChildFile("sample-plugins"));
@@ -274,5 +274,43 @@
     if(in)d.layout.monoOff.setRange(28,20,true);else{d.layout.monoOff.setRange(0,48,true);for(int c:{0,1,8,9})d.layout.monoOff.setBit(c,false);}return d;};
    openSettings((int)pulse::settings::Category::InputConfig);approvedIo.inputs.setDeviceForTest(dev(true));approvedIo.outputs.setDeviceForTest(dev(false));resized();save("input-output",false);
    approvedIo.inputs.reload();approvedIo.outputs.reload();
-   openSettings((int)pulse::settings::Category::Routing);resized();approvedRouting.refresh(true);save("routing",false);save("routing-sections",true);closeSettings();}
+   openSettings((int)pulse::settings::Category::Routing);resized();approvedRouting.refresh(true);save("routing",false);save("routing-sections",true);
+   using SC=pulse::settings::Category;const std::pair<SC,const char*> other[]={{SC::General,"settings-general"},{SC::AudioDevices,"settings-audio-devices"},{SC::Midi,"settings-midi"},{SC::Recording,"settings-recording"},{SC::Plugins,"settings-plugins"},
+    {SC::MonitorMixes,"settings-monitor-mixes"},{SC::Performance,"settings-performance"},{SC::Shortcuts,"settings-shortcuts"},{SC::Advanced,"settings-advanced"}};
+   for(auto [c,n]:other){openSettings((int)c);resized();save(n,false);}closeSettings();}
+  // Appearance (design/approved-ui/appearance-palettes.png): the Main Mixer with Sections open in Graphite (Custom preset),
+  // Midnight and Silver, then Settings > Appearance. The capture never writes the user's appearance file and puts the
+  // palette it started with back.
+  {ok=prepareApprovedSample()&&ok;auto& st=pulse::look::state();const auto keep=st;auto* laf=&LookAndFeel::getDefaultLookAndFeel();approvedAppearance.persistEnabled=false;
+   const std::pair<int,const char*> looks[]={{pulse::look::CustomMode,"appearance-graphite"},{pulse::look::MidnightMode,"appearance-midnight"},{pulse::look::SilverMode,"appearance-silver"}};
+   for(auto [m,n]:looks){st.custom=pulse::look::graphite();st.mode=m;pulse::look::activate(laf);selectWorkspaceForCapture(2);resized();timerCallback();for(auto* s2:strips)s2->repaint();save(n,true);}
+   st.mode=pulse::look::MidnightMode;pulse::look::activate(laf);openSettings((int)pulse::settings::Category::Appearance);resized();save("appearance-settings",false);closeSettings();
+   st.mode=keep.mode;st.custom=keep.custom;if(keep.legacy)pulse::look::restoreLegacy(laf);else pulse::look::activate(laf);approvedAppearance.persistEnabled=watchDevices;}
+  if(captureMatrix)ok=captureApprovedMatrix(folder.getChildFile("matrix"))&&ok;
   selectWorkspaceForCapture(2);return ok;}
+ // --capture-approved <folder> --matrix: the approved screens at the contract's window sizes and Windows scaling
+ // (snapshot scale 1.0 / 1.25 / 1.5 renders what 100 / 125 / 150 percent DPI draws for the same logical size), and a
+ // layout audit: every visible control inside the window, none overlapping another sibling control, none clipped to
+ // nothing. Findings go to matrix/layout-audit.txt.
+ bool captureMatrix=false;
+ bool captureApprovedMatrix(const File& dir){dir.createDirectory();PNGImageFormat png;bool ok=prepareApprovedSample();String audit;int faults=0;
+  struct Size{int w,h;std::initializer_list<float> scales;};const Size sizes[]={{864,648,{1.f}},{1366,768,{1.f,1.25f,1.5f}},{1672,941,{1.f}},{1920,1080,{1.f,1.25f,1.5f}},{2560,1440,{1.f}}};
+  const std::pair<int,const char*> screens[]={{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{1,"live-performance"},{13,"plugin-manager"},{-3,"routing"},{-1,"input-output"},{-2,"appearance"}};
+  prepareLiveSample(dir);useSamplePluginLibrary(dir.getChildFile("sample-plugins"));   /* never the user's plug-in library */
+  for(auto& sz:sizes){setSize(sz.w,sz.h);
+   for(auto [ws,name]:screens){if(ws>=0){closeSettings();selectWorkspaceForCapture(ws);}else openSettings(ws==-1?(int)pulse::settings::Category::InputConfig:ws==-2?(int)pulse::settings::Category::Appearance:(int)pulse::settings::Category::Routing);
+    if(ws==13){useSamplePluginLibrary(dir.getChildFile("sample-plugins"));rackPanel.selectChannel(5);}
+    resized();timerCallback();resized();
+    if(ws==13){auto* lib=rackPanel.libraryForTest();if(lib==nullptr||lib->rowNameForTest(40).isNotEmpty()){++faults;audit<<"plugin-manager skipped: sample library not active\n";continue;}}   /* privacy: never capture the user's plug-ins */
+    // Layout audit (logical pixels): controls of the visible page.
+    std::function<void(Component&)> walk=[&](Component& c){if(!c.isVisible())return;juce::Array<Component*> kids;for(auto* k:c.getChildren())if(k->isVisible()&&!k->getBounds().isEmpty())kids.add(k);
+     for(auto* k:kids){const auto b=getLocalArea(&c,k->getBounds());const bool control=dynamic_cast<Button*>(k)||dynamic_cast<Slider*>(k)||dynamic_cast<ComboBox*>(k)||dynamic_cast<TextEditor*>(k);
+      if(control&&!getLocalBounds().contains(b.getCentre())){++faults;audit<<sz.w<<"x"<<sz.h<<" "<<name<<": outside window: "<<k->getTitle()<<" "<<k->getName()<<" "<<b.toString()<<"\n";}
+      if(control&&(k->getWidth()<8||k->getHeight()<8)){++faults;audit<<sz.w<<"x"<<sz.h<<" "<<name<<": too small: "<<k->getTitle()<<" "<<k->getName()<<" "<<b.toString()<<"\n";}}
+     for(int i=0;i<kids.size();++i)for(int j=i+1;j<kids.size();++j){auto* a=kids[i];auto* b=kids[j];const bool ca=dynamic_cast<Button*>(a)||dynamic_cast<ComboBox*>(a)||dynamic_cast<TextEditor*>(a),cb=dynamic_cast<Button*>(b)||dynamic_cast<ComboBox*>(b)||dynamic_cast<TextEditor*>(b);
+      if(ca&&cb&&a->getBounds().getIntersection(b->getBounds()).getWidth()>2&&a->getBounds().getIntersection(b->getBounds()).getHeight()>2){++faults;audit<<sz.w<<"x"<<sz.h<<" "<<name<<": overlap: "<<a->getTitle()<<"|"<<a->getName()<<" / "<<b->getTitle()<<"|"<<b->getName()<<"\n";}}
+     for(auto* k:kids)walk(*k);};
+    walk(*this);
+    for(float sc:sz.scales){auto img=createComponentSnapshot(getLocalBounds(),true,sc);auto f=dir.getChildFile(String(name)+"-"+String(sz.w)+"x"+String(sz.h)+"@"+String(roundToInt(sc*100))+".png");f.deleteFile();if(auto st=f.createOutputStream())ok=png.writeImageToStream(img,*st)&&ok;else ok=false;}}}
+  closeSettings();restoreLiveSample();if(auto* lib=rackPanel.libraryForTest())lib->restoreUserLibrary();dir.getChildFile("sample-plugins").deleteRecursively();setSize(1672,941);resized();
+  dir.getChildFile("layout-audit.txt").replaceWithText("Layout audit: "+String(faults)+" findings\n"+audit);return ok;}

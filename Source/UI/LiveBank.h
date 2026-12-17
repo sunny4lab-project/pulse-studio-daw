@@ -305,11 +305,11 @@ public:
     const int masterW = juce::jlimit(110, 146, r.getWidth() / 11);
     master->setBounds(r.removeFromRight(masterW));
     r.removeFromRight(18);
-    const int gap = 6;
+    const int gap = r.getWidth() < 900 ? 4 : 6;
     // Bus strips are wider than DCA strips (design: about 160 and 100 px); both shrink together to fill the bank.
     const int avail = r.getWidth() - (nd > 0 ? 18 : 0);
     const double unit = (nb * 1.6 + nd * 1.0) > 0 ? (double)(avail - gap * std::max(0, nb + nd - 1)) / (nb * 1.6 + nd * 1.0) : 0.0;
-    const int bw = juce::jlimit(70, 170, (int)(unit * 1.6)), dw = juce::jlimit(60, 104, (int)unit);
+    const int bw = juce::jlimit(52, 170, (int)(unit * 1.6)), dw = juce::jlimit(44, 104, (int)unit);
     for (auto *s : buses)
       if (s->isVisible()) {
         s->setBounds(r.removeFromLeft(bw));
