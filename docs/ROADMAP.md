@@ -1,5 +1,7 @@
 # Development roadmap
 
+**2026-12-18 — Approved UI Figma pass** at `fa7dfb1` ([the Figma pass](APPROVED_UI_IMPLEMENTATION.md#figma-pass-owner-brief-of-2026-12-18)). Next: the owner reviews the Figma side-by-sides (`evidence/approved-ui/compare-figma/`), Codex Local verifies independently, and an installer build needs Inno Setup on the build PC. Phase 4B stays on hold.
+
 **2026-12-17 — Approved UI corrective pass** at `2d31fd1` ([the corrective pass](APPROVED_UI_IMPLEMENTATION.md#corrective-pass-owner-brief-after-review-of-428111c)). Next: the owner reviews the side-by-side screenshots, Codex Local verifies independently, then the owner decides on the documented differences. Phase 4B stays on hold.
 
 **2026-12-17 — Approved native UI implemented** at `ba4f383` on `phase4a-approved-ui` ([record](APPROVED_UI_IMPLEMENTATION.md)). Next: Codex Local verifies it independently, then the owner gives visual acceptance and decides on the documented differences. After that comes the owner's merge decision. Phase 4B stays on hold until the owner resumes it.

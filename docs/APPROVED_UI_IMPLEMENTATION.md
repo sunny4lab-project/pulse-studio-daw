@@ -28,6 +28,28 @@ This is the implementation record for the owner-approved design contract in
 | 9 | System, Midnight, Silver and Custom appearance | `ba4f383` | appearance-palettes.png |
 | 10 | Application-wide visual consistency | `ba4f383` | (shared shell and palette) |
 
+## Figma pass (owner brief of 2026-12-18)
+
+The owner made the Figma file `2P6PJve2OqNedRqRsSneHM` (page "Pulse Studio • Locked design reconstruction") the specification. Its contract frame says the file is an editable reconstruction of `design/approved-ui` at `035a1be`, and the source PNGs stay authoritative for unresolved detail. Measured against the PNGs, the Figma frames differ from them by a mean of 7–18 levels of 255, mostly in sample content. The one real change is the Plugin Manager origin grouping. This pass implements that, matches the header type to the Figma sizes, and closes the remaining Figma differences listed below. It adds no other layout.
+
+| Brief item | What changed | How it is checked |
+|---|---|---|
+| 1 Plugin Manager | The navigation follows Figma 06: **All Plugins**, **Favorites**, then two collapsible headings. **Native Stock Plugins** is the built-in registry (`pulse::native::descriptions()`, format Pulse Native), with Effects / Instruments and the processing types of stock effects. **Third-Party Plugins** is the scanned registry: everything the scanner found, including Pulse Audio VST3s installed separately. It has Effects / Instruments, then a **Manufacturers** label with collapsible manufacturer groups and their types. Every name and count comes from the library. The list shows a section row for each origin ("Built-in · 8", "Scanned · N"), stock rows first. Built-in rows show the status **Built-in** with no scan dot, because they are part of the application and are never scanned or quarantined. The footer reads "Stock: N built-in, Third-party: N installed, Last scan …". The right side shows only formats this build hosts (no VST2 or AAX). Search, favorites, sort, scan, load, drag-and-drop to the rack, bypass, remove and state recall are unchanged. Section rows cannot be selected or loaded. Built-in instruments are still refused in an effect slot. | `testApprovedUi` section 6 (see the test contract changes). Capture `plugin-manager.png`. |
+| 2 Main and Broadcast | Strip, master and Sections geometry already matched the Figma contract (strip 116 x 484, gap 2, pan 38, fader travel 225, master 133, Sections 238, row 33). The header now uses the Figma type: brand 23 px semibold, project 18 px, timecode and tempo 21 px, Sections 16 px, scaled down in two steps for narrower windows. The logo starts past the rail as in the frame. LUFS, dBTP and output detail stay under More; the Inspector stays collapsible; Patch / I/O, AI Mix and Setup stay in Sections; Broadcast processing stays independent. | `testApprovedUi` 1b, 2, 3, 7. Captures `main-mixer.png`, `broadcast-mixer.png`. |
+| 3 Remaining interfaces | Settings, Input / Output and Routing panels sit 39 px below the header and end 40 px above the window edge at 941 px, as in Figma 06 Input / Output (the margin shrinks to 6 px at 648 px). The Arrangement dock shows sample meter levels in the capture, as the frame does; outside the capture it shows real track levels only while playing. Live, Inspector and the Sections menu already matched. | Captures, `compare-figma/`. |
+| 4 Appearance | Unchanged and still tested: Midnight dark, Silver light, System follows Windows and picks Midnight or Silver, Custom with Graphite as a preset, saved and restored. | `testApprovedUi` section 9. `native-silver/`, `native-midnight/`. |
+| 5 Responsive | The matrix adds 1024 x 768 and 1440 x 900, so it covers all seven brief sizes (864 x 648, 1024 x 768, 1280 x 720, 1366 x 768, 1440 x 900, 1920 x 1080, 2560 x 1440) plus 1366 x 800 and 1672 x 941, with 125 % and 150 % renders. | `matrix/layout-audit.txt`: 144 captures, 0 findings. |
+| 6 Architecture | No engine file changed. Track ids, Mixer and Arrangement sync, racks, routing, project format, recording, playback and undo are untouched. | Full regression; `testP4ASaveRecall` (project save and reload keeps channel uids, track links, names and colours), `testSandboxProject` (plug-in state saved, reloaded and recalled in the sandboxed insert), `performance.md`. |
+
+### Figma differences that stay (not faked)
+
+- The Main Master keeps its More button ("…") beside M. Figma shows only M, but More is where the brief puts LUFS, dBTP and output detail.
+- The Figma Plugin Manager shows its sample library (136 plug-ins, VST2: 0). The native build shows the real library; the capture uses a synthetic 15-plug-in library. The 8 stock instruments are real.
+- Figma lists stock plug-ins with favourite stars filled; native shows the user's real favourites.
+- The Input / Output frame shows a connected WING ASIO; captures open no device and show Offline.
+- The Arrangement frame shows no M / S / R lit on the track headers while its dock shows Lead soloed. Native shows the same state in both views, because the Mixer and Arrangement share one channel state ("Arrangement uses the approved per-track values in both views").
+- Settings keeps its extra categories (General, Monitor Mixes, Performance, Shortcuts, Advanced, search, Window). Removing them would remove functionality.
+
 ## Corrective pass (owner brief after review of `428111c`)
 
 The independent review found that `428111c` passed its functional tests but did not match the images closely enough. The images in `design/approved-ui/` are the specification. This pass corrects the geometry and typography; it adds no new layout. Results are measured against the images at 1672 x 941.
@@ -217,6 +239,7 @@ Each change follows from the approved design. None of them weakens an assertion 
   - The legacy Routing tab check is skipped when the approved Routing page is shown.
 - **testWorkspaceNavigation:** Broadcast's Patch and the routing settings action expect the Routing *page* (`pageForCategory(Routing)`) to be visible, not the legacy matrix specifically.
 - **testUnifiedMixer (corrective pass):** in the approved style only, closing the insert block must leave the fader at least as long as before instead of strictly longer, because the compact bank shrinks rather than stretching the fader (brief item 1). The equal-length check across strips is unchanged, and the legacy styles keep the strict check.
+- **testApprovedUi section 6 (Figma pass):** the owner's brief and Figma 06 replace the navigation labels "All / Effects / Instruments / Favorites / Plugins" with "All Plugins / Favorites / Native Stock Plugins / Third-Party Plugins / Manufacturers". The label checks follow the new names. The other checks are kept and several are stricter: counts must equal the real library (8 built-in, 15 scanned, 23 in total; Effects 13; Instruments 2; Demo Works 4; Favorites 3), the built-in vendor must not appear among third-party manufacturers, the Effects view must not contain an instrument or a built-in, the origin section rows must be present and in order, each heading must collapse and expand, the footer must name both counts, and sorting is checked within the stock section. The engine assertions for load, the instrument refusal, bypass, drag-reorder and remove are unchanged.
 - **testApprovedUi:** a new group, registered in `--test-stems` and also run alone with `--test-approved-ui`. Its sections:
   - 1 Shell.
   - 1b Compact mixer geometry (corrective pass).
@@ -266,6 +289,17 @@ Evidence is in `docs/evidence/approved-ui/`:
 - The build manifest.
 
 The source SHA for the evidence is recorded in the evidence README.
+
+Results at `fa7dfb1`, the Figma pass (clean `tools/build-windows.ps1` build, Windows 11, MSVC 19.44, version 0.29.0-rc2, built 2026-12-18 04:17 UTC):
+
+- Executable: `C:\Users\<user>\Documents\PulseStudio-builds\fa7dfb15d7\dist\Pulse Studio.exe`, SHA-256 `F5588BB516DEB249D4429F84D0BCB5A6F73F1C2D9BCE4B2112447FC4BF4E4FBA`. Unsigned. No installer: Inno Setup is not installed on this PC.
+- Build script: CTest passed, `--test-asio` passed. Its `--test-stems` run passed 167 of 168 groups: `testBroadcastInventory` missed its timing budget once (block p99 5.77 ms against 5.33 ms; Main and Broadcast outputs were still sample-identical) while a DAW and other programs loaded the PC. So the manifest says "do not distribute" for that run.
+- The same group, run alone on the same executable, failed once more and then passed twice. Run alternately with the `2d31fd1` executable under the same load, both builds failed once (p99 16.0 ms and 10.8 ms) and both then passed (1.5 ms and 0.7 ms). This is load on the PC, not a regression: the pass changes no engine code.
+- A complete rerun on the same executable: `--test-stems` 168/168 (`test-stems-groups.txt`), `--test-phase4a` 19/19, `--test-approved-ui` passed.
+- Layout audit over 144 matrix captures at 9 sizes: 0 findings.
+- Against the Figma frames (`compare-figma/comparison.md`), mean difference: Main 10.5, Broadcast 14.0, Arrangement 22.6, Inspector 11.6, Plugin Manager 17.2, Routing 9.3, Input / Output 12.1, Live 15.5. The remaining differences are sample content and the items listed under "Figma differences that stay".
+- Against the PNGs (`compare/comparison.md`), edge overlap: Input / Output 20 % → 42 %, Routing 17 % → 31 %, Arrangement 31 % → 37 %, the others unchanged.
+- Performance against `2d31fd1` (`performance.md`): 0 deadline misses in all four runs, p99 within noise, peak working set 256–262 MB against 266–274 MB.
 
 Results at `2d31fd1`, the corrective pass (clean `tools/build-windows.ps1` build, Windows 11, MSVC 19.44, version 0.29.0-rc2, built 2026-12-17 16:06 UTC):
 

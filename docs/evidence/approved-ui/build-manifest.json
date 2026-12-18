@@ -1,23 +1,25 @@
 {
   "product": "Pulse Studio",
   "version": "0.29.0-rc2",
-  "source_sha": "2d31fd1a4be550ae5ab6104f000f44af3e490e22",
+  "source_sha": "fa7dfb15d7c9cc8a75aca7fe7b3e919ba78b041c",
   "source_branch": "phase4a-approved-ui",
   "source_modified": false,
-  "commit_date": "2026-12-17T10:05:40-06:00",
-  "build_date": "2026-12-17T16:06:48Z",
+  "commit_date": "2026-12-17T22:15:43-06:00",
+  "build_date": "2026-12-18T04:17:05Z",
   "compiler": "MSVC 194435230",
   "configuration": "Release x64, /MT, Visual Studio 17 2022 (same flags as CI)",
   "regression_tests": {
     "ctest": "passed",
     "asio_backend": "passed",
-    "native_suite": "passed",
-    "native_groups_passed": 168,
-    "native_groups_failed": [],
-    "native_report_build": "BUILD Pulse Studio 0.29.0-rc2, source 2d31fd1a4b, built 2026-12-17T16:06:48Z sha 2d31fd1a4be550ae5ab6104f000f44af3e490e22 platform Windows"
+    "native_suite": "failed (incomplete, inconsistent or stale native report)",
+    "native_groups_passed": 167,
+    "native_groups_failed": [
+      "testBroadcastInventory"
+    ],
+    "native_report_build": "BUILD Pulse Studio 0.29.0-rc2, source fa7dfb15d7, built 2026-12-18T04:17:05Z sha fa7dfb15d7c9cc8a75aca7fe7b3e919ba78b041c platform Windows"
   },
   "executable": "Pulse Studio.exe",
-  "executable_sha256": "7DB9CBDB7A5FF0CC1A7F2622E04FFE902FC637B2F82264C0CFF622FF724E36A6",
+  "executable_sha256": "F5588BB516DEB249D4429F84D0BCB5A6F73F1C2D9BCE4B2112447FC4BF4E4FBA",
   "installer": null,
   "installer_sha256": null
 }

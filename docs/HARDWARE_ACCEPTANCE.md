@@ -620,6 +620,7 @@ Simulated evidence: `testApprovedUi` and `docs/evidence/approved-ui/` ([record](
 6. **CPU and RAM.** Record CPU and RAM with the approved UI open on Main Mixer and on Live Performance for 10 minutes at the show buffer size.
 7. **Insert rack (corrective pass).** With playback stopped, load two licensed effects on a channel in the Plugin Manager, bypass one from its power icon, drag one by its handle to another slot and remove one with its close icon. Check that the audio and the Inspector's insert list follow each step.
 8. **Compact mixer on the show display.** At the show monitor's resolution and scaling, check that the Main and Broadcast strips stay compact and bottom-aligned and that the Inspector shows whole strips.
+9. **Plugin Manager origins (Figma pass).** On the show PC with the real plug-in library, check that Native Stock Plugins lists the 8 built-in instruments, that Third-Party Plugins lists every scanned plug-in (including any Pulse Audio VST3s) under the right manufacturers, and that the counts match the scan.
 
 | Check | Result | Notes |
 | --- | --- | --- |
@@ -631,6 +632,7 @@ Simulated evidence: `testApprovedUi` and `docs/evidence/approved-ui/` ([record](
 | 10-minute CPU / RAM | | Pending physical test |
 | Insert rack load / bypass / reorder / remove | | Pending physical test |
 | Compact mixer on the show display | | Pending physical test |
+| Plugin Manager origins with the real library | | Pending physical test |
 
 ## Evidence to attach to the acceptance result
 
