@@ -719,7 +719,7 @@ bool testUnifiedMixer(){
     // earlier approved strip until the owner accepts the bridge, so the two strips are compared only with it off.
     const bool sameStrip=!(stripStyle==4&&pulse::bridge::on());if(!sameStrip)pulse::testLogLine("unified: design bridge on, Broadcast keeps the earlier approved strip (Main Mixer checkpoint)");
     if(sameStrip&&(bp==pitch&&(bf.getWidth()!=f0.getWidth()||bm.getWidth()!=m0.getWidth())||bm.getY()-bf.getY()!=m0.getY()-f0.getY()||(bf.getHeight()-bm.getHeight())!=(f0.getHeight()-m0.getHeight())))return fail(__LINE__);
-    pulse::testLogLine("unified "+String(pulse::strip::widthName(mode))+": strip "+String(pitch-pulse::strip::gap)+" px, Main fader "+String(f0.getHeight())+" px, Broadcast fader "+String(bf.getHeight())+" px, visible Main "+String(fullyVisibleMainStripsForTest())+" / Broadcast "+String(broadcastVisibleForTest()));}
+    pulse::testLogLine("unified "+String(pulse::strip::widthName(mode))+": strip "+String(pitch-stripGap)+" px, Main fader "+String(f0.getHeight())+" px, Broadcast fader "+String(bf.getHeight())+" px, visible Main "+String(fullyVisibleMainStripsForTest())+" / Broadcast "+String(broadcastVisibleForTest()));}
    broadcastPage.showBusesForTest(true);if(!(stripStyle==4&&pulse::bridge::on())&&broadcastPage.approvedPitch==pitch&&broadcastPage.busFaderForTest(0).getWidth()!=f0.getWidth())return fail(__LINE__);broadcastPage.showBusesForTest(false);}
   // Width is layout only: channel settings unchanged.
   if(strips[3]->c.gain.load()!=g0||strips[3]->c.pan.load()!=p0||strips[3]->c.source.load()!=src0)return fail(__LINE__);
@@ -727,7 +727,7 @@ bool testUnifiedMixer(){
   // Masters: compact by default (136 px column since Phase 4A.1, owner 2026-12-17; was 170), More widens to about
   // 300 px; Inspector collapsed to 32 px by default.
   // Approved UI: the Master card is the strip width plus masterExtra (design/approved-ui/main-mixer.png; contract change).
-  if(mainMaster.isExpanded()||!mainMaster.isVisible()||(stripStyle==4?mainMaster.getWidth()!=approvedPitchNow-pulse::strip::gap+pulse::strip::masterExtra:(mainMaster.getWidth()<126||mainMaster.getWidth()>136)))return fail(__LINE__);
+  if(mainMaster.isExpanded()||!mainMaster.isVisible()||(stripStyle==4?mainMaster.getWidth()!=(pulse::bridge::on()?pulse::bridge::masterWidthFor(approvedPitchNow):approvedPitchNow-pulse::strip::gap+pulse::strip::masterExtra):(mainMaster.getWidth()<126||mainMaster.getWidth()>136)))return fail(__LINE__);
   // Approved UI: no collapsed Inspector tab (Sections > Inspector opens it; contract change), so the rail takes no width.
   if(inspectorShown||inspectorRailWidth!=(stripStyle==4?0:32)||mainMaster.getWidth()+inspectorRailWidth>204)return fail(__LINE__);
   const int before=fullyVisibleMainStripsForTest();
