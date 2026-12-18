@@ -238,6 +238,7 @@ public:
   PulseTheme::style(empty,12,false,PulseTheme::muted);
  }
 
+ std::vector<std::array<float,2>> captureLevels;   // illustrative dock levels for the approved captures; never set in normal use
  void refresh(){
   auto* current=engine.timeline.get();
   const auto count=current?static_cast<int>(current->session().tracks.size()):0;
@@ -294,7 +295,8 @@ public:
    strip.solo.setToggleState(mix.solo,juce::dontSendNotification);
    strip.setApproved(approved);if(approved){const bool v=channel>=0;if(strip.arm.isVisible()!=v){strip.arm.setVisible(v);strip.resized();}strip.arm.setEnabled(v&&engine.canEditInserts());strip.arm.setToggleState(v&&engine.ch[channel].recordArm.load(),juce::dontSendNotification);
     {const auto t=pulse::strip::approvedDb(strip.gain.getValue(),strip.gain.getMinimum());if(t!=strip.readoutText){strip.readoutText=t;strip.repaint(strip.readoutArea);}}}
-   const auto peak=engine.transport.isPlaying()&&!engine.clipLoop?source->trackPeak((std::size_t)i):std::array<float,2>{};
+   auto peak=engine.transport.isPlaying()&&!engine.clipLoop?source->trackPeak((std::size_t)i):std::array<float,2>{};
+   if(i<(int)captureLevels.size())peak=captureLevels[(size_t)i];   // screenshot sample only (UiAudit); empty otherwise
    const bool selected=i==selection;
    const bool selectionChanged=strip.selected!=selected;
    strip.selected=selected;

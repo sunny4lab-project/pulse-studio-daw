@@ -150,14 +150,14 @@ public:
  juce::String engineTip;juce::String getTooltip()override{return engineDot.expanded(6).contains(getMouseXYRelative())?engineTip+"\nClick for audio devices.":juce::String();}
  void mouseUp(const juce::MouseEvent& e)override{if(e.mouseWasClicked()&&(e.eventComponent==time||e.eventComponent==&beat))tempoAction(5);
   else if(e.mouseWasClicked()&&e.eventComponent==this&&engineDot.expanded(6).contains(e.getPosition())&&onEngine)onEngine();}
- float textScale=1.f;   // approved header typography scale for this width
+ float textScale=1.f,brandScale=1.f;   // approved header typography scale for this width
  static constexpr int rowHeight=54;
  static int preferredHeight(int){return rowHeight;}
  void paint(juce::Graphics& g)override{
   g.fillAll(PulseTheme::header);
   g.setColour(PulseTheme::bgPrimary.darker(.35f));g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
   g.setColour(PulseTheme::border);for(int x:dividers)if(x>=0)g.drawVerticalLine(x,15.f,(float)getHeight()-15.f);
-  if(!brandText.isEmpty()){g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.f*textScale,true));g.drawFittedText("Pulse Studio",brandText,juce::Justification::centredLeft,1);}
+  if(!brandText.isEmpty()){g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(19.f*brandScale,true));g.drawFittedText("Pulse Studio",brandText,juce::Justification::centredLeft,1);}
   if(!engineDot.isEmpty()){g.setColour(engineColour);g.fillEllipse(engineDot.toFloat());}
  }
  juce::String engineTooltipForTest(){return engineState.getTooltip();}
@@ -165,17 +165,21 @@ public:
   if(!title)return;
   auto r=getLocalBounds().reduced(14,0);const int w=getWidth();const int H=getHeight();
   // Approved header typography (design/approved-ui, 1672 px wide): about 25 % larger text on wide windows.
-  textScale=w>=1500?1.26f:w>=1240?1.12f:1.f;for(auto* b:{&project,&tempoMenu,&mixerMenu,&sectionsButton})b->textScale=textScale;
-  if(time)time->setFont(PulseTheme::font(19.f*textScale));beat.setFont(PulseTheme::font(19.f*textScale));tempo.setFont(PulseTheme::font(16.f*textScale));
+  // Figma 02 header at 1672 px: brand 23 px semibold, project 18 px, timecode and tempo 21 px, Sections 16 px (CSS px;
+  // a JUCE font height is about 1.2 x the CSS size). Narrower windows scale down in two steps.
+  textScale=w>=1500?1.26f:w>=1240?1.12f:1.f;const float sf=textScale/1.26f;brandScale=1.45f*sf;
+  for(auto* b:{&mixerMenu,&sectionsButton})b->textScale=textScale;project.textScale=1.35f*sf;tempoMenu.textScale=1.58f*sf;
+  if(time)time->setFont(PulseTheme::font(25.f*sf));beat.setFont(PulseTheme::font(25.f*sf));tempo.setFont(PulseTheme::font(21.f*sf));
   auto mid=[](juce::Rectangle<int> a,int h){return a.withSizeKeepingCentre(a.getWidth(),std::min(h,a.getHeight()));};
   for(auto* b:{&arr,&mix,&stage,&ai})b->setBounds(0,0,0,0);
   // Progressive compaction (UI-075/076): the brand text goes first, then gaps shrink; every control stays.
   const bool showBrand=w>=1180,roomy=w>=1000;
+  r.removeFromLeft(w>=1500?76:w>=1240?36:0);   /* Figma 02: the logo starts at x 105, past the 63 px rail */
   logo.setBounds(mid(r.removeFromLeft(40),40));
-  if(showBrand){r.removeFromLeft(4);const int bt=(int)(124*textScale);brandText=r.removeFromLeft(bt).withSizeKeepingCentre(bt,30);}else brandText={};
+  if(showBrand){r.removeFromLeft(4);const int bt=juce::GlyphArrangement::getStringWidthInt(PulseTheme::font(19.f*brandScale,true),"Pulse Studio")+8;brandText=r.removeFromLeft(bt).withSizeKeepingCentre(bt,30);}else brandText={};
   r.removeFromLeft(roomy?18:8);dividers[0]=r.getX();r.removeFromLeft(roomy?18:8);
   {// project name sized to its text, chevron right after it (design)
-   const int textW=juce::GlyphArrangement::getStringWidthInt(PulseTheme::font(16.f*textScale),project.caption);project.setBounds(mid(r.removeFromLeft(juce::jlimit(110,roomy?330:200,textW+40)),36));}
+   const int textW=juce::GlyphArrangement::getStringWidthInt(PulseTheme::font(16.f*project.textScale),project.caption);project.setBounds(mid(r.removeFromLeft(juce::jlimit(110,roomy?330:200,textW+40)),36));}
   // Broadcast workspace: mixer switcher after the project (design/approved-ui/broadcast-mixer.png).
   mixerMenu.setVisible(currentWorkspace==6);dividers[3]=-1;
   if(mixerMenu.isVisible()){r.removeFromLeft(roomy?14:6);dividers[3]=r.getX();r.removeFromLeft(roomy?14:6);mixerMenu.setBounds(mid(r.removeFromLeft(roomy?(int)(126*textScale):110),36));}
@@ -185,7 +189,7 @@ public:
   r.removeFromRight(roomy?10:6);engineDot=mid(r.removeFromRight(10),10).withSizeKeepingCentre(8,8);engineState.setBounds(engineDot.expanded(5));engineState.setVisible(true);engineState.setColour(juce::Label::textColourId,juce::Colours::transparentBlack);
   r.removeFromRight(roomy?14:4);
   // Centre cluster: transport | timecode | tempo, centred on the window where it fits.
-  const int bw=roomy?44:38,tW=4*bw,tcW=roomy?(int)(140*textScale):112,bpmW=roomy?(int)(150*textScale):124,gap=roomy?40:12;
+  const int bw=roomy?44:38,tW=4*bw,tcW=roomy?(int)(164*std::max(1.f,sf*1.f)*(w>=1500?1.f:w>=1240?.86f:.8f)):112,bpmW=roomy?(int)(176*(w>=1500?1.f:w>=1240?.86f:.8f)):124,gap=roomy?40:12;
   const int clusterW=tW+gap+tcW+gap+bpmW;const int x=juce::jlimit(r.getX(),std::max(r.getX(),r.getRight()-clusterW),w/2-clusterW/2+30);
   auto c=juce::Rectangle<int>(x,0,std::max(0,std::min(clusterW,r.getRight()-x)),H);
   for(auto* b:{&stop,&play,&record,&loopButton})b->setBounds(mid(c.removeFromLeft(bw),40).reduced(2,0));

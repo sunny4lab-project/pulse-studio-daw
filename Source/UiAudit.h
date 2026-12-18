@@ -193,6 +193,7 @@
  // Arrangement sample of the approved image: ten tracks linked to the sample channels, audio clips from generated
  // tones written to <folder>/sample-audio (capture only), Keys and Music as MIDI parts. Gains as in the image.
  bool prepareApprovedArrangementSample(const File& folder){
+  {const float lv[]={.62f,.55f,.72f,.52f,.60f,.66f,.48f,.56f,.60f,.55f};arrangementMix.captureLevels.clear();for(float v:lv)arrangementMix.captureLevels.push_back({v*.45f,v*.42f});}
   if(watchDevices)return false;auto dir=folder.getChildFile("sample-audio");dir.createDirectory();
   struct T{const char* name;int channel;float db;int kind;double from,to;};   // kind: 0 kick 1 snare 2 bass 3 midi 4 strum 5 phrase
   const T rows[]={{"Kick",0,-6.f,0,0.,112.},{"Snare",1,-5.2f,1,1.,114.},{"Bass",3,-4.f,2,0.,114.},{"Keys",4,-7.3f,3,4.,110.},{"Guitar",5,-8.8f,4,1.,114.},
@@ -268,7 +269,7 @@
    if(ws==6)broadcastPage.approvedSampleForCapture({-6.f,-5.2f,-8.1f,-4.f,-7.3f,-8.8f,-6.1f,-9.4f,-9.6f,-5.8f,-6.5f,-12.f},{.62f,.55f,.5f,.72f,.52f,.6f,.66f,.48f,.56f,.6f,.55f,.5f},{1,6},{-6.9f,-7.8f});
    resized();save(name,false);
    if(ws==2||ws==6||ws==13||ws==1)save(String(name)+"-sections",true);
-   if(ws==1)restoreLiveSample();
+   if(ws==1)restoreLiveSample();if(ws==7)arrangementMix.captureLevels.clear();
    if(ws==6){broadcastPage.busLimitForCapture=-1;broadcastPage.resized();}
    if(ws==13){clearSampleInserts(rackPanel.selectedRackIndex());if(auto* lib=rackPanel.libraryForTest())lib->restoreUserLibrary();}}
   // Inspector (design/approved-ui/inspector.png): Lead selected, its EQ bands set as in the image. Inserts show the
@@ -306,7 +307,7 @@
  // nothing. Findings go to matrix/layout-audit.txt.
  bool captureMatrix=false;
  bool captureApprovedMatrix(const File& dir){dir.createDirectory();PNGImageFormat png;bool ok=prepareApprovedSample();String audit;int faults=0;
-  struct Size{int w,h;std::initializer_list<float> scales;};const Size sizes[]={{864,648,{1.f}},{1280,720,{1.f,1.25f}},{1366,768,{1.f,1.25f,1.5f}},{1366,800,{1.f,1.25f}},{1672,941,{1.f,1.25f}},{1920,1080,{1.f,1.25f,1.5f}},{2560,1440,{1.f}}};
+  struct Size{int w,h;std::initializer_list<float> scales;};const Size sizes[]={{864,648,{1.f}},{1024,768,{1.f,1.25f}},{1280,720,{1.f,1.25f}},{1366,768,{1.f,1.25f,1.5f}},{1366,800,{1.f,1.25f}},{1440,900,{1.f,1.25f}},{1672,941,{1.f,1.25f}},{1920,1080,{1.f,1.25f,1.5f}},{2560,1440,{1.f}}};
   const std::pair<int,const char*> screens[]={{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{1,"live-performance"},{13,"plugin-manager"},{-3,"routing"},{-1,"input-output"},{-2,"appearance"}};
   prepareLiveSample(dir);useSamplePluginLibrary(dir.getChildFile("sample-plugins"));   /* never the user's plug-in library */
   for(auto& sz:sizes){setSize(sz.w,sz.h);

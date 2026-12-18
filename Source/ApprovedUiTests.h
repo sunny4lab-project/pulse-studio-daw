@@ -77,14 +77,26 @@
   {selectWorkspaceForCapture(13);resized();if(!rackPanel.approved)return auiFail(__LINE__);auto* lib=rackPanel.libraryForTest();if(!lib||!lib->approved)return auiFail(__LINE__);
    const auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("pulse-approved-plugins","");const auto before=engineFingerprintForTest();
    useSamplePluginLibrary(dir);struct Back{PluginBrowser* l;File d;~Back(){l->restoreUserLibrary();d.deleteRecursively();}} back{lib,dir};
-   if(lib->navLabelForTest(0)!="All"||lib->navLabelForTest(1)!="Effects"||lib->navLabelForTest(2)!="Instruments"||lib->navLabelForTest(3)!="Favorites")return auiFail(__LINE__);
-   if(lib->navLabelForTest(4)!="Plugins")return auiFail(__LINE__);   // owner amendment: the generated group is labelled "Plugins"
-   bool vendor=false;for(int i=0;i<lib->navRowsForTest();++i)vendor=vendor||lib->navLabelForTest(i)=="Demo Works";if(!vendor)return auiFail(__LINE__);   // manufacturers come from the detected library
+   // Figma 06 Plugin Manager (owner brief 2026-12-18): All Plugins, Favorites, then collapsible Native Stock Plugins
+   // (built-in registry) and Third-Party Plugins (scanned registry) with manufacturers. Counts come from the library.
+   if(lib->navLabelForTest(0)!="All Plugins"||lib->navLabelForTest(1)!="Favorites")return auiFail(__LINE__);
+   const int stockN=pulse::native::descriptions().size();
+   const int stock=lib->navIndexForTest("Native Stock Plugins"),third=lib->navIndexForTest("Third-Party Plugins");if(stock<0||third<=stock)return auiFail(__LINE__);
+   if(lib->navCountForTest(stock)!=stockN||lib->navCountForTest(third)!=15||lib->navCountForTest(0)!=stockN+15)return auiFail(__LINE__);
+   {const int si=lib->navIndexForTest("Instruments",stock);if(si<0||si>third||lib->navCountForTest(si)!=stockN)return auiFail(__LINE__);}
+   {const int fx=lib->navIndexForTest("Effects",third),in=lib->navIndexForTest("Instruments",third),cap=lib->navIndexForTest("Manufacturers",third),dw=lib->navIndexForTest("Demo Works",third);
+    if(fx<0||lib->navCountForTest(fx)!=13||in<0||lib->navCountForTest(in)!=2||cap<0||dw<cap||lib->navCountForTest(dw)!=4)return auiFail(__LINE__);   // manufacturers come from the detected library
+    if(lib->navIndexForTest("Pulse Studio",third)>=0)return auiFail(__LINE__);   // built-in instruments never appear as a third-party manufacturer
+    lib->selectNavForTest(fx);for(int r=0;r<lib->rowsForTest();++r)if(lib->rowNameForTest(r)=="Keys Player"||lib->rowNameForTest(r).startsWith("Pulse "))return auiFail(__LINE__);if(lib->rowsForTest()!=13)return auiFail(__LINE__);
+    if(lib->listRowsForTest()!=14||lib->listRowTextForTest(0)!="Third-Party Plugins")return auiFail(__LINE__);   // one origin section row
+    lib->toggleNavForTest(third);if(lib->navIndexForTest("Demo Works")>=0||lib->navExpandedForTest(lib->navIndexForTest("Third-Party Plugins")))return auiFail(__LINE__);   // collapsible
+    lib->toggleNavForTest(lib->navIndexForTest("Third-Party Plugins"));if(lib->navIndexForTest("Demo Works")<0)return auiFail(__LINE__);}
+   lib->selectNavForTest(lib->navIndexForTest("Native Stock Plugins"));if(lib->rowsForTest()!=stockN)return auiFail(__LINE__);for(int r=0;r<lib->rowsForTest();++r)if(!lib->rowNameForTest(r).startsWith("Pulse "))return auiFail(__LINE__);
    if(lib->summaryRight().contains("AAX")||lib->summaryRight().contains("VST2")||!lib->summaryRight().contains("VST3: 15"))return auiFail(__LINE__);   // only formats this build hosts
-   lib->selectNavForTest(1);for(int r=0;r<lib->rowsForTest();++r)if(lib->rowNameForTest(r)=="Keys Player")return auiFail(__LINE__);if(lib->rowsForTest()!=13)return auiFail(__LINE__);
-   lib->selectNavForTest(3);if(lib->rowsForTest()!=3)return auiFail(__LINE__);
-   lib->selectNavForTest(0);const int all=lib->rowsForTest();if(all<15)return auiFail(__LINE__);
-   const auto first=lib->rowNameForTest(0);lib->sortForTest(0);if(lib->rowNameForTest(0)==first||lib->rowNameForTest(all-1)!=first)return auiFail(__LINE__);lib->sortForTest(0);
+   if(!lib->summaryLeft().startsWith("Stock: "+String(stockN)+" built-in")||!lib->summaryLeft().contains("Third-party: 15 installed"))return auiFail(__LINE__);
+   lib->selectNavForTest(1);if(lib->rowsForTest()!=3)return auiFail(__LINE__);
+   lib->selectNavForTest(0);const int all=lib->rowsForTest();if(all!=stockN+15||lib->listRowsForTest()!=all+2||lib->listRowTextForTest(0)!="Native Stock Plugins"||lib->listRowTextForTest(stockN+1)!="Third-Party Plugins")return auiFail(__LINE__);   // both origin sections, stock first
+   const auto first=lib->rowNameForTest(0);lib->sortForTest(0);if(lib->rowNameForTest(0)==first||lib->rowNameForTest(stockN-1)!=first)return auiFail(__LINE__);lib->sortForTest(0);   /* sorting reverses within each origin section */
    {int row=-1;for(int r=0;r<all;++r)if(lib->rowNameForTest(r)=="Bus Glue")row=r;if(row<0||lib->isFavoriteForTest(row)||!lib->toggleFavoriteForTest(row))return auiFail(__LINE__);
     for(int r=0;r<lib->rowsForTest();++r)if(lib->rowNameForTest(r)=="Bus Glue")row=r;if(!lib->isFavoriteForTest(row))return auiFail(__LINE__);
     if(!dir.getChildFile("plugin-library.xml").loadFileAsString().contains("Favorite"))return auiFail(__LINE__);}   // persisted in the library's own folder
