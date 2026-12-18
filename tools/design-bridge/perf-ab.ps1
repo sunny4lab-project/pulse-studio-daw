@@ -21,6 +21,8 @@ param(
   [int]$TimeoutSeconds = 900
 )
 $ErrorActionPreference = 'Stop'
+# powershell -File passes "a,b,c" as one string: split it here (paths must not contain commas).
+$Config = @($Config | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $rows = @()
 for ($round = 1; $round -le $Rounds; $round++) {

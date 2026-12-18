@@ -26,6 +26,8 @@ namespace pulse::chrome {
 struct Cache {
  using Key = std::tuple<int, std::uint32_t, std::uint32_t, std::uint32_t, int, int, int>; // kind, colours x3, w, h, scale%
  static constexpr std::size_t maxEntries = 160;
+ // Byte bound as well (design bridge: whole strip and panel images are larger than nine-slice templates).
+ static constexpr std::size_t maxBytes = 24u << 20;
  // One rendered template plus its slices, each cut out once as a standalone image.
  // (Graphics::drawImage with a source rectangle allocates a sub-image on every call;
  // pre-cut slices are drawn without any allocation.)
@@ -44,7 +46,8 @@ struct Cache {
    order.splice(order.begin(), order, it->second.position);
    return it->second;
   }
-  while (entries.size() >= maxEntries && !order.empty()) {
+  const std::size_t need = (std::size_t)std::max(1, w) * (std::size_t)std::max(1, h) * 4;
+  while ((entries.size() >= maxEntries || bytes + need > maxBytes) && !order.empty()) {
    auto old = entries.find(order.back());
    bytes -= old->second.bytes;
    entries.erase(old); order.pop_back();

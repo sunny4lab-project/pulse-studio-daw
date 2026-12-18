@@ -163,7 +163,7 @@ inline int bleedOf(const Style& s) {
 }
 
 // Cache kinds of the bridge (pulse::chrome kinds stay below 100).
-enum CacheKind { kStyle = 100, kStrip = 101, kMeterColumn = 102, kStack = 103 };
+enum CacheKind { kStyle = 200, kMeterColumn = 202, kStack = 203 };   // legacy chrome uses 1-6 and 101 (kPanel3 + 100)
 
 // A style drawn into an integer box through the chrome cache: rendered once per style, size, colours, theme and
 // display scale, then copied. `id` tells different styles apart (use the address of the generated Style).
@@ -172,6 +172,15 @@ inline void paintCached(juce::Graphics& g, const Style& s, juce::Rectangle<int> 
   const float sc = pulse::chrome::scaleOf(g);
   const int m = bleedOf(s);
   const auto id = (std::uint32_t)(reinterpret_cast<std::uintptr_t>(&s) & 0xffffffffu);
+  // Flat-filled panels (strip, Master, Inspector, menu): one small nine-slice template fits every size, so the cache
+  // holds a few kilobytes per style instead of a whole panel image per size and scale.
+  const bool flat = !s.ellipse && s.nFills <= 1 && (s.nFills == 0 || s.fills[0].kind == paintSolid);
+  const int cap = m + (int)std::ceil(s.radius) + 4;
+  if (flat && r.getWidth() + 2 * m > 2 * cap + 8 && r.getHeight() + 2 * m > 2 * cap + 8) {
+    const pulse::chrome::Cache::Key nineKey{kStyle, id ^ (std::uint32_t)themeSerial() * 2654435761u, fill.getARGB(), stroke.getARGB(), -cap, 0, 0};
+    pulse::chrome::nine(g, r.expanded(m), nineKey, cap, [&](juce::Graphics& ig, juce::Rectangle<float> b) { paintStyle(ig, s, b.reduced((float)m), fill, stroke); });
+    return;
+  }
   pulse::chrome::Cache::Key key{kStyle, id ^ (std::uint32_t)themeSerial() * 2654435761u, fill.getARGB(), stroke.getARGB(), r.getWidth(), r.getHeight(), (int)(sc * 100)};
   const int w = r.getWidth() + 2 * m, h = r.getHeight() + 2 * m;
   auto& e = pulse::chrome::cache().get(key, (int)std::ceil(w * sc), (int)std::ceil(h * sc), [&](juce::Graphics& ig) {
