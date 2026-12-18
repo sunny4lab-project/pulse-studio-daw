@@ -3,108 +3,81 @@
         "label":  "base",
         "round":  1,
         "exit":  0,
-        "cpuSeconds":  53.9,
-        "peakMB":  265,
-        "wallSeconds":  88.1,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7499 callbacks, p50 0.0148 ms, p99 0.0582 ms, p99.9 0.1046 ms, max 4.0307 ms, deadline misses 1\r\nUI rendering: 7499 callbacks, p50 0.0178 ms, p99 0.0637 ms, p99.9 0.1084 ms, max 0.1875 ms, deadline misses 0, 575 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0319 ms, p99 0.1088 ms, p99.9 0.2150 ms, max 0.3676 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0299 ms, p99 0.0816 ms, p99.9 0.1632 ms, max 0.2199 ms, deadline misses 0, 581 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0430 ms, p99 0.1418 ms, p99.9 0.2184 ms, max 0.2649 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0470 ms, p99 0.1162 ms, p99.9 0.2018 ms, max 0.2074 ms, deadline misses 0, 571 full-window renders at 150 %"
+        "cpuSeconds":  57.4,
+        "peakMB":  265.1,
+        "wallSeconds":  90.3,
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0163 ms, p99 0.0636 ms, p99.9 0.1136 ms, max 0.2786 ms, deadline misses 0\r\nUI rendering: 7499 callbacks, p50 0.0222 ms, p99 0.0762 ms, p99.9 0.1125 ms, max 0.1798 ms, deadline misses 0, 567 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0287 ms, p99 0.0752 ms, p99.9 0.1339 ms, max 0.1885 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0363 ms, p99 0.0924 ms, p99.9 0.1495 ms, max 0.5312 ms, deadline misses 0, 583 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0481 ms, p99 0.1271 ms, p99.9 0.2151 ms, max 0.2161 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0517 ms, p99 0.1120 ms, p99.9 0.1547 ms, max 0.2072 ms, deadline misses 0, 612 full-window renders at 150 %"
     },
     {
         "label":  "bridge",
         "round":  1,
         "exit":  0,
-        "cpuSeconds":  53.5,
-        "peakMB":  275.4,
-        "wallSeconds":  87.2,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0161 ms, p99 0.0597 ms, p99.9 0.1333 ms, max 0.3429 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0172 ms, p99 0.0634 ms, p99.9 0.0965 ms, max 0.1440 ms, deadline misses 0, 585 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0273 ms, p99 0.0870 ms, p99.9 0.1696 ms, max 0.2432 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0320 ms, p99 0.0858 ms, p99.9 0.1386 ms, max 0.2099 ms, deadline misses 0, 591 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0393 ms, p99 0.1644 ms, p99.9 0.2203 ms, max 0.2652 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0510 ms, p99 0.1011 ms, p99.9 0.1396 ms, max 0.1417 ms, deadline misses 0, 577 full-window renders at 150 %"
+        "cpuSeconds":  59.2,
+        "peakMB":  262.1,
+        "wallSeconds":  88.5,
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0175 ms, p99 0.0604 ms, p99.9 0.0879 ms, max 0.1201 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0189 ms, p99 0.0720 ms, p99.9 0.1161 ms, max 0.3548 ms, deadline misses 0, 583 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0306 ms, p99 0.0746 ms, p99.9 0.1039 ms, max 0.1771 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0323 ms, p99 0.0856 ms, p99.9 0.1418 ms, max 0.1933 ms, deadline misses 0, 593 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0483 ms, p99 0.1018 ms, p99.9 0.2863 ms, max 0.3792 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0522 ms, p99 0.1168 ms, p99.9 0.1463 ms, max 0.1844 ms, deadline misses 0, 589 full-window renders at 150 %"
     },
     {
         "label":  "off",
         "round":  1,
         "exit":  0,
-        "cpuSeconds":  54.2,
+        "cpuSeconds":  57.9,
+        "peakMB":  263.9,
+        "wallSeconds":  88.7,
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0199 ms, p99 0.0726 ms, p99.9 0.1392 ms, max 0.3228 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0192 ms, p99 0.0750 ms, p99.9 0.1313 ms, max 0.4648 ms, deadline misses 0, 609 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0455 ms, p99 0.1144 ms, p99.9 0.1998 ms, max 0.4106 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0324 ms, p99 0.0872 ms, p99.9 0.1363 ms, max 0.1808 ms, deadline misses 0, 611 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0513 ms, p99 0.1406 ms, p99.9 0.2101 ms, max 0.2133 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0513 ms, p99 0.1200 ms, p99.9 0.2016 ms, max 0.2120 ms, deadline misses 0, 635 full-window renders at 150 %"
+    },
+    {
+        "label":  "base",
+        "round":  2,
+        "exit":  0,
+        "cpuSeconds":  56.3,
+        "peakMB":  264.9,
+        "wallSeconds":  88.3,
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7499 callbacks, p50 0.0211 ms, p99 0.0682 ms, p99.9 0.1360 ms, max 0.2267 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0177 ms, p99 0.0714 ms, p99.9 0.1209 ms, max 0.3269 ms, deadline misses 0, 617 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0312 ms, p99 0.0870 ms, p99.9 0.1547 ms, max 0.3178 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0350 ms, p99 0.0874 ms, p99.9 0.1381 ms, max 0.5564 ms, deadline misses 0, 631 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0447 ms, p99 0.1688 ms, p99.9 0.2399 ms, max 0.2765 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0525 ms, p99 0.1109 ms, p99.9 0.2286 ms, max 0.2694 ms, deadline misses 0, 626 full-window renders at 150 %"
+    },
+    {
+        "label":  "bridge",
+        "round":  2,
+        "exit":  0,
+        "cpuSeconds":  58.4,
+        "peakMB":  272,
+        "wallSeconds":  87.2,
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7499 callbacks, p50 0.0190 ms, p99 0.0652 ms, p99.9 0.1250 ms, max 0.2522 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0176 ms, p99 0.0689 ms, p99.9 0.1021 ms, max 0.1822 ms, deadline misses 0, 610 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0341 ms, p99 0.0951 ms, p99.9 0.1465 ms, max 0.1877 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0308 ms, p99 0.0873 ms, p99.9 0.1576 ms, max 0.2361 ms, deadline misses 0, 619 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0462 ms, p99 0.1203 ms, p99.9 0.1949 ms, max 0.1978 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0480 ms, p99 0.1119 ms, p99.9 0.1456 ms, max 0.1870 ms, deadline misses 0, 607 full-window renders at 150 %"
+    },
+    {
+        "label":  "off",
+        "round":  2,
+        "exit":  0,
+        "cpuSeconds":  55.7,
         "peakMB":  263.4,
         "wallSeconds":  88.3,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7499 callbacks, p50 0.0169 ms, p99 0.0585 ms, p99.9 0.1073 ms, max 0.1665 ms, deadline misses 0\r\nUI rendering: 7499 callbacks, p50 0.0173 ms, p99 0.0667 ms, p99.9 0.1353 ms, max 0.1838 ms, deadline misses 0, 587 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0307 ms, p99 0.0876 ms, p99.9 0.1750 ms, max 0.2957 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0280 ms, p99 0.0814 ms, p99.9 0.1394 ms, max 0.2226 ms, deadline misses 0, 578 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0465 ms, p99 0.1573 ms, p99.9 0.2278 ms, max 0.2292 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0465 ms, p99 0.1117 ms, p99.9 0.1835 ms, max 0.2615 ms, deadline misses 0, 581 full-window renders at 150 %"
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0168 ms, p99 0.0652 ms, p99.9 0.1384 ms, max 0.2111 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0178 ms, p99 0.0691 ms, p99.9 0.1005 ms, max 0.2146 ms, deadline misses 0, 632 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0319 ms, p99 0.0937 ms, p99.9 0.1875 ms, max 0.2263 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0309 ms, p99 0.0810 ms, p99.9 0.1366 ms, max 0.3136 ms, deadline misses 0, 634 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0462 ms, p99 0.1633 ms, p99.9 0.2142 ms, max 0.5196 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0487 ms, p99 0.1094 ms, p99.9 0.2026 ms, max 0.2427 ms, deadline misses 0, 631 full-window renders at 150 %"
     },
     {
         "label":  "base",
-        "round":  2,
+        "round":  3,
         "exit":  0,
-        "cpuSeconds":  54.4,
-        "peakMB":  261.6,
-        "wallSeconds":  88.3,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0214 ms, p99 0.0698 ms, p99.9 0.1412 ms, max 0.2269 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0175 ms, p99 0.0677 ms, p99.9 0.1426 ms, max 0.3120 ms, deadline misses 0, 565 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0323 ms, p99 0.0993 ms, p99.9 0.2097 ms, max 0.2412 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0291 ms, p99 0.0839 ms, p99.9 0.1606 ms, max 0.3654 ms, deadline misses 0, 583 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0482 ms, p99 0.1594 ms, p99.9 0.3123 ms, max 0.3245 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0473 ms, p99 0.1113 ms, p99.9 0.2598 ms, max 0.3700 ms, deadline misses 0, 587 full-window renders at 150 %"
+        "cpuSeconds":  56.7,
+        "peakMB":  278.2,
+        "wallSeconds":  88,
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0181 ms, p99 0.0630 ms, p99.9 0.1154 ms, max 0.4625 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0182 ms, p99 0.0682 ms, p99.9 0.1053 ms, max 0.3378 ms, deadline misses 0, 627 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0444 ms, p99 0.1300 ms, p99.9 0.2126 ms, max 0.2304 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0309 ms, p99 0.0858 ms, p99.9 0.1838 ms, max 0.3544 ms, deadline misses 0, 627 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0563 ms, p99 0.1700 ms, p99.9 0.3921 ms, max 0.4393 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0486 ms, p99 0.1183 ms, p99.9 0.2779 ms, max 0.4167 ms, deadline misses 0, 638 full-window renders at 150 %"
     },
     {
         "label":  "bridge",
-        "round":  2,
+        "round":  3,
         "exit":  0,
-        "cpuSeconds":  53.7,
-        "peakMB":  279.7,
+        "cpuSeconds":  55.7,
+        "peakMB":  276.9,
         "wallSeconds":  87.3,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0180 ms, p99 0.0625 ms, p99.9 0.1090 ms, max 0.1592 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0193 ms, p99 0.0698 ms, p99.9 0.1260 ms, max 0.3699 ms, deadline misses 0, 584 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0410 ms, p99 0.1236 ms, p99.9 0.1993 ms, max 0.3343 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0346 ms, p99 0.0786 ms, p99.9 0.1120 ms, max 0.1412 ms, deadline misses 0, 581 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0452 ms, p99 0.1475 ms, p99.9 0.2058 ms, max 0.2174 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0454 ms, p99 0.1104 ms, p99.9 0.1429 ms, max 0.3867 ms, deadline misses 0, 589 full-window renders at 150 %"
-    },
-    {
-        "label":  "off",
-        "round":  2,
-        "exit":  0,
-        "cpuSeconds":  54.8,
-        "peakMB":  261.4,
-        "wallSeconds":  88.3,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0166 ms, p99 0.0601 ms, p99.9 0.1183 ms, max 0.3152 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0178 ms, p99 0.0684 ms, p99.9 0.1164 ms, max 0.2141 ms, deadline misses 0, 573 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0280 ms, p99 0.0857 ms, p99.9 0.1472 ms, max 0.2613 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0289 ms, p99 0.0815 ms, p99.9 0.1275 ms, max 0.1823 ms, deadline misses 0, 582 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0375 ms, p99 0.0996 ms, p99.9 0.1874 ms, max 0.1887 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0531 ms, p99 0.1181 ms, p99.9 0.2297 ms, max 0.2541 ms, deadline misses 0, 578 full-window renders at 150 %"
-    },
-    {
-        "label":  "base",
-        "round":  3,
-        "exit":  0,
-        "cpuSeconds":  55.9,
-        "peakMB":  268.7,
-        "wallSeconds":  88.1,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0166 ms, p99 0.0616 ms, p99.9 0.1267 ms, max 0.2049 ms, deadline misses 0\r\nUI rendering: 7499 callbacks, p50 0.0176 ms, p99 0.0689 ms, p99.9 0.1509 ms, max 0.2664 ms, deadline misses 0, 601 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0308 ms, p99 0.0960 ms, p99.9 0.1496 ms, max 0.3238 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0285 ms, p99 0.0793 ms, p99.9 0.1580 ms, max 0.2557 ms, deadline misses 0, 595 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0473 ms, p99 0.1484 ms, p99.9 0.1902 ms, max 0.1983 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0480 ms, p99 0.1093 ms, p99.9 0.1953 ms, max 0.2403 ms, deadline misses 0, 610 full-window renders at 150 %"
-    },
-    {
-        "label":  "bridge",
-        "round":  3,
-        "exit":  0,
-        "cpuSeconds":  53.6,
-        "peakMB":  271.6,
-        "wallSeconds":  87.1,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0150 ms, p99 0.0803 ms, p99.9 0.1635 ms, max 0.1989 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0178 ms, p99 0.0667 ms, p99.9 0.1091 ms, max 0.2284 ms, deadline misses 0, 605 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0296 ms, p99 0.0886 ms, p99.9 0.1415 ms, max 0.1750 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0291 ms, p99 0.0791 ms, p99.9 0.1446 ms, max 0.4448 ms, deadline misses 0, 607 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0462 ms, p99 0.1447 ms, p99.9 0.1933 ms, max 0.1942 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0461 ms, p99 0.1105 ms, p99.9 0.1594 ms, max 0.2676 ms, deadline misses 0, 601 full-window renders at 150 %"
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0220 ms, p99 0.0712 ms, p99.9 0.1575 ms, max 0.2293 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0187 ms, p99 0.0751 ms, p99.9 0.1453 ms, max 1.3028 ms, deadline misses 0, 603 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0337 ms, p99 0.0878 ms, p99.9 0.1742 ms, max 0.5256 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0311 ms, p99 0.0820 ms, p99.9 0.1220 ms, max 0.3841 ms, deadline misses 0, 616 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0585 ms, p99 0.1798 ms, p99.9 0.2355 ms, max 0.2706 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0509 ms, p99 0.1145 ms, p99.9 0.1893 ms, max 0.2512 ms, deadline misses 0, 606 full-window renders at 150 %"
     },
     {
         "label":  "off",
         "round":  3,
         "exit":  0,
-        "cpuSeconds":  54.5,
-        "peakMB":  260.7,
-        "wallSeconds":  87.7,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7499 callbacks, p50 0.0193 ms, p99 0.0595 ms, p99.9 0.0989 ms, max 0.1820 ms, deadline misses 0\r\nUI rendering: 7499 callbacks, p50 0.0170 ms, p99 0.0664 ms, p99.9 0.1366 ms, max 0.2901 ms, deadline misses 0, 621 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0318 ms, p99 0.0954 ms, p99.9 0.1624 ms, max 0.2534 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0306 ms, p99 0.0821 ms, p99.9 0.1528 ms, max 0.2138 ms, deadline misses 0, 589 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0560 ms, p99 0.1781 ms, p99.9 0.2268 ms, max 0.2912 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0461 ms, p99 0.1069 ms, p99.9 0.1672 ms, max 0.1971 ms, deadline misses 0, 589 full-window renders at 150 %"
-    },
-    {
-        "label":  "base",
-        "round":  4,
-        "exit":  0,
-        "cpuSeconds":  54.7,
-        "peakMB":  263.2,
-        "wallSeconds":  87.7,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0203 ms, p99 0.0654 ms, p99.9 0.1253 ms, max 0.5070 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0171 ms, p99 0.0681 ms, p99.9 0.1248 ms, max 0.2118 ms, deadline misses 0, 581 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0332 ms, p99 0.0961 ms, p99.9 0.1355 ms, max 0.2965 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0293 ms, p99 0.0811 ms, p99.9 0.1396 ms, max 0.2808 ms, deadline misses 0, 604 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0525 ms, p99 0.1668 ms, p99.9 0.2036 ms, max 0.2138 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0530 ms, p99 0.1070 ms, p99.9 0.1545 ms, max 0.1623 ms, deadline misses 0, 608 full-window renders at 150 %"
-    },
-    {
-        "label":  "bridge",
-        "round":  4,
-        "exit":  0,
-        "cpuSeconds":  53.6,
-        "peakMB":  264.4,
-        "wallSeconds":  87.2,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0186 ms, p99 0.0612 ms, p99.9 0.1213 ms, max 0.2899 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0174 ms, p99 0.0666 ms, p99.9 0.1300 ms, max 0.2357 ms, deadline misses 0, 591 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0314 ms, p99 0.0911 ms, p99.9 0.1976 ms, max 0.3155 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0292 ms, p99 0.0987 ms, p99.9 0.2087 ms, max 1.3482 ms, deadline misses 0, 600 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0518 ms, p99 0.1691 ms, p99.9 0.2745 ms, max 0.3022 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0455 ms, p99 0.1094 ms, p99.9 0.2346 ms, max 0.3952 ms, deadline misses 0, 598 full-window renders at 150 %"
-    },
-    {
-        "label":  "off",
-        "round":  4,
-        "exit":  0,
-        "cpuSeconds":  55.1,
-        "peakMB":  261.2,
-        "wallSeconds":  87.8,
-        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0211 ms, p99 0.0809 ms, p99.9 0.1724 ms, max 0.3206 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0192 ms, p99 0.0653 ms, p99.9 0.1117 ms, max 0.2005 ms, deadline misses 0, 589 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0248 ms, p99 0.0918 ms, p99.9 0.1624 ms, max 0.2496 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0295 ms, p99 0.0866 ms, p99.9 0.1740 ms, max 0.2472 ms, deadline misses 0, 570 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0405 ms, p99 0.1365 ms, p99.9 0.2059 ms, max 0.2071 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0496 ms, p99 0.1203 ms, p99.9 0.1664 ms, max 0.2104 ms, deadline misses 0, 627 full-window renders at 150 %"
+        "cpuSeconds":  57.5,
+        "peakMB":  261,
+        "wallSeconds":  88,
+        "callback":  "32 channels, 64-frame blocks, 48 kHz, 10 s each\r\nUI idle: 7500 callbacks, p50 0.0209 ms, p99 0.0649 ms, p99.9 0.1188 ms, max 0.4748 ms, deadline misses 0\r\nUI rendering: 7500 callbacks, p50 0.0177 ms, p99 0.0700 ms, p99.9 0.1348 ms, max 0.2152 ms, deadline misses 0, 622 full-window renders at 150 %\r\n\r\n32 channels, 128-frame blocks, 48 kHz, 10 s each\r\nUI idle: 3750 callbacks, p50 0.0342 ms, p99 0.0970 ms, p99.9 0.1650 ms, max 0.2022 ms, deadline misses 0\r\nUI rendering: 3750 callbacks, p50 0.0322 ms, p99 0.0848 ms, p99.9 0.1810 ms, max 0.2974 ms, deadline misses 0, 625 full-window renders at 150 %\r\n\r\n32 channels, 256-frame blocks, 48 kHz, 10 s each\r\nUI idle: 1875 callbacks, p50 0.0555 ms, p99 0.1737 ms, p99.9 0.3186 ms, max 0.3609 ms, deadline misses 0\r\nUI rendering: 1875 callbacks, p50 0.0486 ms, p99 0.1129 ms, p99.9 0.2672 ms, max 0.2819 ms, deadline misses 0, 623 full-window renders at 150 %"
     }
 ]

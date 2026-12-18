@@ -57,47 +57,47 @@
    "label": "bridge",
    "capture": "appearance-midnight.png",
    "whole": {
-    "mean": 1.51,
-    "over32": 1.07,
-    "coarse": 1.15,
-    "blocks24": 0.64,
-    "edgeIoU": 96.4
+    "mean": 1.03,
+    "over32": 0.53,
+    "coarse": 0.64,
+    "blocks24": 0.01,
+    "edgeIoU": 97.8
    },
    "regions": {
     "header": {
-     "mean": 3.5,
-     "over32": 3.46,
-     "coarse": 1.91,
-     "blocks24": 1.28,
-     "edgeIoU": 96.1
+     "mean": 2.38,
+     "over32": 2.53,
+     "coarse": 0.51,
+     "blocks24": 0.0,
+     "edgeIoU": 97.2
     },
     "rail": {
-     "mean": 0.86,
+     "mean": 0.79,
      "over32": 1.06,
-     "coarse": 0.29,
+     "coarse": 0.26,
      "blocks24": 0.0,
      "edgeIoU": 98.3
     },
     "strips": {
-     "mean": 1.57,
-     "over32": 1.4,
-     "coarse": 1.12,
-     "blocks24": 0.79,
-     "edgeIoU": 97.1
+     "mean": 0.83,
+     "over32": 0.51,
+     "coarse": 0.44,
+     "blocks24": 0.0,
+     "edgeIoU": 98.3
     },
     "master": {
-     "mean": 1.35,
-     "over32": 1.05,
-     "coarse": 1.06,
-     "blocks24": 1.04,
-     "edgeIoU": 97.2
+     "mean": 0.72,
+     "over32": 0.47,
+     "coarse": 0.38,
+     "blocks24": 0.0,
+     "edgeIoU": 98.7
     },
     "sections": {
-     "mean": 2.99,
-     "over32": 3.36,
-     "coarse": 2.27,
-     "blocks24": 2.17,
-     "edgeIoU": 96.1
+     "mean": 1.59,
+     "over32": 1.92,
+     "coarse": 0.37,
+     "blocks24": 0.0,
+     "edgeIoU": 98.6
     }
    }
   }
