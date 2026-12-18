@@ -793,7 +793,7 @@ def main(argv):
         old = None
         if os.path.exists(full):
             with open(full, encoding="utf-8", newline="") as f:
-                old = f.read()
+                old = f.read().replace("\r\n", "\n")   # a Windows checkout may hold CRLF; the content is what counts
         if old != text:
             stale.append(path)
             if not check:

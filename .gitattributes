@@ -1,0 +1,4 @@
+# Pulse Design Bridge: generated files and the Figma snapshot are written with LF by the generator
+Source/UI/Generated/** text eol=lf
+design/figma/** text eol=lf
+design/figma/**/*.png binary
