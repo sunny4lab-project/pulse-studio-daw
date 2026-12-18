@@ -55,10 +55,9 @@ and timecode 00:00:00:00.
 ## Remaining measured differences
 
 See the evidence README for the numbers. What is left is rasterisation, not layout or colour:
-* Text: the glyphs now sit on Figma's positions and whole-pixel baselines and are filled as outlines, so their weight
-  matches. Figma's file appears to use Inter 3 (its variable font reports only weight and slant axes); the app bundles Inter 4.0, whose
-  spacing differs slightly (about 1 to 2 px over a long header label). Bundling Inter 3.19 should remove this; it needs a
-  font download and the owner's approval.
+* Text: drawn from the outlines of the embedded Inter 3.19, the version Figma uses (confirmed from the design's own glyph
+  outlines, see `Resources/Fonts/README.md`), at Figma's positions and whole-pixel baselines. Ink widths match within
+  0.1 px (`testApprovedUi`). What is left is anti-aliasing.
 * Snare / Pastor and Kick / Lead fader caps: 0.4 and 0.05 px apart, because Figma draws two different values at one height.
 * Selected strip outline (Inspector frame only): accent token, slightly brighter than the sampled #c8a7fa.
 * Readout label box: trimmed 6 px top and bottom where the fader slider reaches into it (components may not overlap);

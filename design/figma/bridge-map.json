@@ -3,7 +3,7 @@
   "about": "Hand-maintained mapping from Figma nodes to generated C++ names and native JUCE components. The generator reads only this file, design/figma/snapshot/*.json and the bundled font files. Ids are Figma node ids in the approved file; 'rel' gives the node whose top-left corner a box is measured from.",
   "snapshots": ["design/figma/snapshot/figma-snapshot.json", "design/figma/snapshot/inspector-snapshot.json"],
   "themeFrames": "design/figma/snapshot/theme-frames.json",
-  "fonts": {"regular": "Resources/Fonts/Inter-Regular-subset.otf", "semibold": "Resources/Fonts/Inter-SemiBold-subset.otf"},
+  "fonts": {"regular": "Resources/Fonts/Inter-Regular.otf", "semibold": "Resources/Fonts/Inter-SemiBold.otf"},
   "themes": {"collection": "Pulse Studio / Appearance", "modes": ["Graphite", "Midnight", "Silver"], "prefix": "color/"},
   "geometryCollection": "Pulse Studio / Geometry",
   "neutralTokens": ["background", "toolbar", "surface", "surfaceTop", "border", "text", "muted", "track", "control", "selection", "meterOff"],

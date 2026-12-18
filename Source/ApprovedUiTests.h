@@ -242,6 +242,14 @@
     g.setValue(-6.0,sendNotificationSync);if(std::abs(Decibels::gainToDecibels(strips[0]->c.gain.load())-(-6.0f))>.05f)return auiFail(__LINE__);   // the engine still gets the dB value
     g.setValue(keep,sendNotificationSync);
     auto& m=mainMaster.faderSliderForTest();if(std::abs(m.valueToProportionOfLength(-4.2)-pulse::bridge::masterCapShare())>.5/225.0)return auiFail(__LINE__);}
+   // Typeface: the embedded Inter 3.19 (not an installed font) lays text out exactly as Figma. Ink widths in px come from
+   // the glyph outlines of the design's own text layers.
+   {struct Ink{const char* text;float px;bool semibold;float width;};
+    const Ink inks[]={{"Pulse Studio",23.f,true,136.258f},{"Sunday Service Mix",18.f,false,165.566f},{"00:00:00:00",21.f,false,119.844f},{"120.00 BPM",20.f,false,109.527f},
+     {"Sections",16.f,false,63.628f},{"Mixer sections",18.f,true,125.291f},{"Input / Output",16.f,false,103.273f},{"Kick",17.f,false,32.711f},{"-6.0 dB",16.f,false,53.598f},{"M",16.f,false,11.409f}};
+    for(const auto& k:inks){const Font f=pulse::bridge::font(pulse::bridge::Text{k.px,k.semibold});GlyphArrangement ga;ga.addLineOfText(f,k.text,0.f,0.f);Path path;ga.createPath(path);
+     if(std::abs(path.getBounds().getWidth()-k.width)>.1f){Logger::writeToLog("ink width "+String(k.text)+" "+String(path.getBounds().getWidth(),3)+" Figma "+String(k.width,3));return auiFail(__LINE__);}}
+    if(pulse::fonts::sans(false)->getName()!="Inter")return auiFail(__LINE__);}
    // Half-pixel boxes and text: M / S / R keep Figma's half-pixel box inside whole-pixel bounds (the box still takes the
    // clicks), and the strip name and readout draw as Figma-placed text.
    {auto* s=strips[0];auto mf=pulse::bridge::exactRect(s->mute);

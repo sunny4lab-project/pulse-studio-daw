@@ -17,32 +17,32 @@
  },
  "map": {
   "path": "design/figma/bridge-map.json",
-  "fnv1a": "6ac3dda5"
+  "fnv1a": "df24d6e5"
  },
  "outputs": [
   {
    "path": "Source/UI/Generated/FigmaTokens.h",
-   "fnv1a": "93b0d135",
-   "bytes": 7299
+   "fnv1a": "4eb798d9",
+   "bytes": 7294
   },
   {
    "path": "Source/UI/Generated/FigmaStyles.h",
-   "fnv1a": "2ba9a4d9",
+   "fnv1a": "80623adc",
    "bytes": 15530
   },
   {
    "path": "Source/UI/Generated/FigmaIcons.h",
-   "fnv1a": "4ab744c3",
+   "fnv1a": "6631d840",
    "bytes": 28801
   },
   {
    "path": "Source/UI/Generated/FigmaLayout.h",
-   "fnv1a": "8c6bb0cb",
+   "fnv1a": "e2bd1372",
    "bytes": 12268
   },
   {
    "path": "Source/UI/Generated/FigmaComponentMap.h",
-   "fnv1a": "aae4136a",
+   "fnv1a": "8757c3e9",
    "bytes": 3203
   },
   {

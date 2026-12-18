@@ -7,15 +7,17 @@
 // sans-serif or monospaced typeface are resolved to these by ConsoleLook::getTypefaceForFont,
 // so existing Font(size, style) calls pick them up without changes.
 // Bold requests use Inter SemiBold, which reads better than Bold at the UI's small sizes.
-// Files are subsets (see Resources/Fonts/README.md); missing characters fall back to the system font.
+// Inter is 3.19, the version the Figma design uses, embedded unmodified; JetBrains Mono is a subset (see
+// Resources/Fonts/README.md). Installed copies of these fonts are never used. Characters neither font has (for
+// example Chinese or emoji in a track name) fall back to the system font.
 namespace pulse::fonts {
 
 inline juce::Typeface::Ptr load(const char* data, int size) {
  return juce::Typeface::createSystemTypefaceFor(data, (size_t)size);
 }
 inline juce::Typeface::Ptr sans(bool bold) {
- static auto regular = load(BinaryData::InterRegularsubset_otf, BinaryData::InterRegularsubset_otfSize);
- static auto semibold = load(BinaryData::InterSemiBoldsubset_otf, BinaryData::InterSemiBoldsubset_otfSize);
+ static auto regular = load(BinaryData::InterRegular_otf, BinaryData::InterRegular_otfSize);
+ static auto semibold = load(BinaryData::InterSemiBold_otf, BinaryData::InterSemiBold_otfSize);
  return bold ? semibold : regular;
 }
 inline juce::Typeface::Ptr mono(bool bold) {

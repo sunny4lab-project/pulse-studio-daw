@@ -81,6 +81,9 @@ $exe = Get-ChildItem (Join-Path $build 'PulseStudio_artefacts\Release') -Filter 
 if (-not $exe) { throw 'Pulse Studio.exe was not produced' }
 Copy-Item -LiteralPath $exe.FullName -Destination $dist -Force
 $distExe = Join-Path $dist $exe.Name
+# The SIL Open Font License must travel with the embedded fonts.
+New-Item -ItemType Directory -Force -Path (Join-Path $dist 'licenses') | Out-Null
+Copy-Item -Path (Join-Path $Source 'Resources\Fonts\*-OFL.txt') -Destination (Join-Path $dist 'licenses') -Force
 
 $infoFile = Join-Path $dist 'build-info.json'
 if (Test-Path -LiteralPath $infoFile) { Move-Item -LiteralPath $infoFile -Destination "$infoFile.bak" -Force }

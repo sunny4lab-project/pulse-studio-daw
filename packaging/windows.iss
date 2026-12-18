@@ -66,6 +66,7 @@ SignedUninstaller=yes
 [Files]
 Source: "{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\tools\showpc-check.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\Resources\Fonts\*-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\docs\SHOW_PC_RUNBOOK.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\HARDWARE_ACCEPTANCE.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\OUTSTANDING.md"; DestDir: "{app}\docs"; DestName: "KNOWN_LIMITATIONS.md"; Flags: ignoreversion

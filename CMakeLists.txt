@@ -51,10 +51,10 @@ if(WIN32)
  endif()
  message(STATUS "Pulse Studio Windows: ASIO driver backend ENABLED")
 endif()
-# Bundled UI fonts (subsets, SIL OFL 1.1; licences in Resources/Fonts).
+# Bundled UI fonts (Inter 3.19 as released, JetBrains Mono subsets; SIL OFL 1.1, licences in Resources/Fonts).
 juce_add_binary_data(PulseFonts SOURCES
- Resources/Fonts/Inter-Regular-subset.otf
- Resources/Fonts/Inter-SemiBold-subset.otf
+ Resources/Fonts/Inter-Regular.otf
+ Resources/Fonts/Inter-SemiBold.otf
  Resources/Fonts/JetBrainsMono-Medium-subset.ttf
  Resources/Fonts/JetBrainsMono-Bold-subset.ttf)
 target_link_libraries(PulseStudio PRIVATE PulseFonts juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp juce::juce_cryptography juce::juce_gui_extra juce::juce_recommended_config_flags)
