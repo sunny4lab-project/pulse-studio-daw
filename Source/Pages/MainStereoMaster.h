@@ -58,7 +58,7 @@ public:
   mastering.setTooltip("Open the Mastering workspace");mastering.onClick=[this]{if(onMastering)onMastering();};
   output.setTooltip("Main output pair, or No output (Main is still mixed, metered and recorded internally). Change with audio stopped; a pair used by an AUX, Broadcast destination or the monitor is refused.");
   output.onChange=[this]{if(pulse::ioui::intercept(output,e,0,e.masterPair.load()))return;const int id=output.getSelectedId();if(id<=0)return;const int pair=id-2;const auto why=e.outputRouteRefusal(0,pair);if(!e.setOutputPair(0,pair))note=why.isNotEmpty()?why:juce::String("That output cannot be used");else note.clear();update();};
-  addAndMakeVisible(more);more.onClick=[this]{if(onExpand)onExpand();else setExpanded(!expanded);};setExpanded(false);
+  addAndMakeVisible(more);more.onClick=[this]{if(onExpand)onExpand();else setExpanded(!expanded);};setExpanded(false);title.addMouseListener(this,false);
   addAndMakeVisible(outStatus);PulseTheme::style(outStatus,10,false,PulseTheme::muted);outStatus.setMinimumHorizontalScale(.7f);
   update();
  }
@@ -97,8 +97,11 @@ public:
   pulse::DisplaySignature sig;if(approvedCompact()&&figmaGeom.ok)pulse::bridge::signMeters(sig,figmaGeom,pl,pr,hold.clip);else PulseMeter::sign(sig,meter,pl,pr,hold,approvedCompact()?20:8);sig.integer((int)std::lround(grHold*4)).flag(active);gate.repaintIfChanged(*this,sig);
  }
  void paint(juce::Graphics& g)override{
-  if(approvedCompact()&&figmaGeom.ok){// Pulse Design Bridge: Figma master strip 4:1005 (no pan: the Main master has none)
+  if(approvedCompact()&&figmaGeom.ok){// Pulse Design Bridge: Figma master strip 4:1005
    pulse::bridge::paintStrip(g,figmaGeom,getLocalBounds(),{},false,true);
+   // The Figma Master pan knob, kept for future reference (owner 2026-12-18): drawn centred, not a control, no audio effect.
+   // The stereo Master has no pan or balance in the engine.
+   pulse::bridge::paintKnob(g,figmaGeom.a.pan.toFloat(),0.f,false,true);pulse::bridge::paintPanLabels(g,figmaGeom);
    pulse::bridge::paintMeters(g,figmaGeom,e.masterLeft.load(),e.masterRight.load(),hold.clip);
    if(grHold>.05f&&!grBar.isEmpty()){g.setColour(pulse::bridge::token(pulse::bridge::Tok::yellow));g.fillRect(grBar.withHeight((int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*grBar.getHeight())));}   // limiter gain reduction, only while limiting
    return;}
@@ -123,18 +126,19 @@ public:
   shortTerm.setBounds({});details.setBounds({});outStatus.setBounds({});
   figmaGeom=pulse::bridge::on()?pulse::bridge::stripLayout(getLocalBounds(),false,0,false,true,true,0,true):pulse::bridge::StripGeometry{};
   for(auto* x:std::array<juce::Component*,3>{&fader,&mute,&more})if(figmaGeom.ok)x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");
+  syncRange();
   if(figmaGeom.ok){title.setFont(pulse::bridge::font(pulse::figma::text::stripName));title.setColour(juce::Label::textColourId,pulse::bridge::resolve(pulse::figma::text::stripName.c));
    readout.setFont(pulse::bridge::font(pulse::figma::text::readout));readout.setColour(juce::Label::textColourId,pulse::bridge::resolve(pulse::figma::text::readout.c));}
   const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),false,0,false,true,true,0,false);
   title.setBounds(a.name);bar=a.bar;
-  if(figmaGeom.ok){const int gap=6;auto m=figmaGeom.mute;mute.setBounds(m.translated(-(m.getWidth()+gap)/2,0));more.setBounds(m.translated((m.getWidth()+gap)/2,0));}   // M where the design has it, More (not in the design) beside it
+  if(figmaGeom.ok){mute.setBounds(figmaGeom.mute);more.setVisible(false);more.setBounds(0,0,0,0);}   // Figma 4:1005: M only (owner 2026-12-18); the full Master opens from its name
   else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&more});readout.setBounds(a.readout);
   fader.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);fader.setBounds(a.fader);meter=a.meter;grBar=juce::Rectangle<int>(meter.getRight()+2,meter.getY(),3,meter.getHeight());scale={};}
  void resized()override{
   for(auto* c:std::array<juce::Component*,12>{&reset,&limiter,&ceiling,&release,&rack,&mastering,&inserts,&info,&output,&outputCaption,&shortTerm,&details})c->setVisible(expanded);
   readout.setVisible(false);state.setVisible(true);title.setJustificationType(juce::Justification::centredLeft);title.setColour(juce::Label::textColourId,PulseTheme::muted);title.setFont(PulseTheme::font(11,true));mute.setButtonText("Mute");more.setButtonText(expanded?"Less":"More");
   if(approvedCompact()){outStatus.setVisible(false);layoutApproved();return;}
-  figmaGeom={};for(auto* x:std::array<juce::Component*,3>{&fader,&mute,&more})x->getProperties().remove("pulseFigma");
+  figmaGeom={};more.setVisible(true);for(auto* x:std::array<juce::Component*,3>{&fader,&mute,&more})x->getProperties().remove("pulseFigma");
   outStatus.setVisible(false);   // 4A.1: the output text ("Out: ... (unavailable)") is shown only in the expanded view
   more.setTooltip(expanded?"Hide the advanced master controls":"Show loudness (LUFS), true peak, output routing, limiter settings, master rack, mastering, spectrum and processing details");
   if(!expanded){// Option A console column, compact
@@ -161,6 +165,8 @@ public:
  }
  // The master slider gets its range after this component is built, so the range is mirrored on every update.
  void syncRange(){if(fader.getMinimum()!=strip.getMinimum()||fader.getMaximum()!=strip.getMaximum()||fader.getInterval()!=strip.getInterval()){fader.setRange(strip.getMinimum(),strip.getMaximum(),strip.getInterval());fader.setValue(strip.getValue(),juce::dontSendNotification);}
+  if(figmaGeom.ok){pulse::bridge::applyFaderLaw(fader,pulse::bridge::masterCapDb,pulse::bridge::masterCapShare());return;}   // Figma position law (the value stays in dB)
+  if(fader.getProperties().contains("pulseFigmaLaw")){fader.getProperties().remove("pulseFigmaLaw");fader.setRange(strip.getMinimum(),strip.getMaximum(),strip.getInterval());fader.setSkewFactor(strip.getSkewFactor());fader.setValue(strip.getValue(),juce::dontSendNotification);}
   if(fader.getSkewFactor()!=strip.getSkewFactor())fader.setSkewFactor(strip.getSkewFactor());}
  void setFaderForTest(float db){syncRange();fader.setValue(db,juce::sendNotificationSync);}
  void setMuteForTest(bool on){mute.setToggleState(on,juce::dontSendNotification);mute.onClick();}
@@ -173,6 +179,17 @@ public:
  bool showsLoudnessTextForTest()const{return shortTerm.isVisible()||details.isVisible()||outStatus.isVisible()||output.isVisible();}
 private:
  Engine& e;juce::Slider& strip;
+public:
+ // Figma compact Master (M only): the name opens the full Master, double-click or right-click (menu).
+ void openFullFromTitle(){if(more.onClick)more.onClick();}
+ bool moreShownForTest()const{return more.isVisible();}
+ bool figmaForTest()const{return figmaGeom.ok;}
+ juce::Slider& faderSliderForTest(){return fader;}
+ void mouseDoubleClick(const juce::MouseEvent& ev)override{if(ev.eventComponent==&title&&figmaGeom.ok)openFullFromTitle();}
+ void mouseDown(const juce::MouseEvent& ev)override{if(ev.eventComponent!=&title||!figmaGeom.ok||!ev.mods.isPopupMenu())return;juce::PopupMenu m;m.addItem(1,expanded?"Hide the full Master":"Show the full Master");
+  juce::Component::SafePointer<MainStereoMaster> self(this);m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&title),[self](int id){if(self&&id==1)self->openFullFromTitle();});}
+ ~MainStereoMaster()override{title.removeMouseListener(this);}
+private:
  bool expanded=false;juce::TextButton more{"More"};juce::Label outStatus;
  juce::Label title,state,shortTerm,details,info,inserts,outputCaption;juce::TextButton reset{"Reset"},mute{"Mute"},limiter{"Limiter off"},rack{"Master rack"},mastering{"Mastering"};
  juce::ComboBox ceiling,release,output;juce::Slider fader;juce::StringArray lastOutputs;juce::String note;

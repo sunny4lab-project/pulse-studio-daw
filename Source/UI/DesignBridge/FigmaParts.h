@@ -4,6 +4,7 @@
 // navigation rail and Sections menu. Every control stays a JUCE component wired to the engine exactly as before:
 // these functions only decide where the controls sit and how their chrome is painted. No audio state is read here
 // except the values the caller passes in.
+#include <limits>
 #include "BridgeRender.h"
 #include "../Generated/FigmaTokens.h"
 #include "../Generated/FigmaStyles.h"
@@ -143,7 +144,8 @@ inline void paintMeterColumn(juce::Graphics& g, juce::Rectangle<int> trough, int
   if (lit > 0) {
     juce::Graphics::ScopedSaveState keep(g);
     const auto topOf = segmentRect(trough, std::min(lit, L::meterRule::segments) - 1).getY();
-    g.reduceClipRegion(juce::Rectangle<float>((float)trough.getX(), topOf - .5f, (float)trough.getWidth(), (float)trough.getBottom() - topOf + .5f).getSmallestIntegerContainer());
+    const int top = (int)std::floor(topOf);   // the row holding the segment's top edge, not the gap row above it
+    g.reduceClipRegion(juce::Rectangle<int>(trough.getX(), top, trough.getWidth(), trough.getBottom() - top));
     g.drawImageTransformed(column(true).image, place);
   }
   if (clip) { g.setColour(token(Tok::red)); g.fillRect(segmentRect(trough, L::meterRule::segments - 1)); }   // clip latch: top segment red until clicked
@@ -159,6 +161,73 @@ inline void signMeters(pulse::DisplaySignature& sig, const StripGeometry& s, flo
 
 // ---------------------------------------------------------------- controls (called from ConsoleLook for "pulseFigma")
 
+// Fader position law taken from the caps of Figma 4:60 (owner 2026-12-18: caps exactly where Figma draws them).
+// Monotone cubic (PCHIP) through one knot per design cap: dB -> share of the travel from the bottom (cap centre at
+// fader.y + (1 - share) * fader.h). Figma draws -5.2 and -5.8 dB (Snare, Pastor) at the same height, and -6.0 and
+// -6.1 (Kick, Lead) too; a fader must rise with its value, so those pairs are split by 0.4 and 0.05 px.
+// tools/design-bridge/fader-law.py derives the knots from the snapshot. Only the cap position changes: the slider
+// value, and so the engine gain, stays in dB.
+namespace faderLaw {
+inline constexpr int n = 15;
+inline constexpr double db[n] = {-60.0, -12.0, -9.6, -9.4, -8.8, -8.1, -7.3, -6.5, -6.1, -6.0, -5.8, -5.2, -4.2, -4.0, 3.52};
+inline constexpr double share[n] = {0.0, 0.35111, 0.38222, 0.39111, 0.44, 0.49778, 0.54222, 0.55556, 0.56867, 0.56911, 0.6293, 0.6329, 0.72444, 0.73778, 1.0};
+inline double slopeAt(int i) {
+  auto d = [](int k) { return (share[k + 1] - share[k]) / (db[k + 1] - db[k]); };
+  if (i == 0) return d(0);
+  if (i == n - 1) return d(n - 2);
+  const double a = d(i - 1), b = d(i), h0 = db[i] - db[i - 1], h1 = db[i + 1] - db[i];
+  if (a * b <= 0.0) return 0.0;
+  const double w1 = 2.0 * h1 + h0, w2 = h1 + 2.0 * h0;
+  return (w1 + w2) / (w1 / a + w2 / b);
+}
+inline double toShare(double v) {
+  if (v <= db[0]) return 0.0;
+  if (v >= db[n - 1]) return 1.0;
+  int i = 0; while (i < n - 2 && v > db[i + 1]) ++i;
+  const double h = db[i + 1] - db[i], t = (v - db[i]) / h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * share[i] + (t3 - 2 * t2 + t) * h * slopeAt(i) + (-2 * t3 + 3 * t2) * share[i + 1] + (t3 - t2) * h * slopeAt(i + 1);
+}
+inline double fromShare(double p) {   // inverse by bisection (toShare is strictly increasing)
+  double lo = db[0], hi = db[n - 1];
+  for (int k = 0; k < 48; ++k) { const double mid = .5 * (lo + hi); (toShare(mid) < p ? lo : hi) = mid; }
+  return .5 * (lo + hi);
+}
+} // namespace faderLaw
+// Gives a dB fader the Figma position law over its own range (idempotent). Channel and bus faders use the law as it
+// is (their range is -60 .. +3.52 dB, the knots' range). The Master fader stops at 0 dB, so its law is the same curve
+// pinned to the Master's own design cap: anchorDb at anchorShare (Figma 4:1023, -4.2 dB), bottom at 0, top at 1.
+inline void applyFaderLaw(juce::Slider& s, double anchorDb = std::numeric_limits<double>::quiet_NaN(), double anchorShare = 0.0) {
+  const double lo = s.getMinimum(), hi = s.getMaximum(), step = s.getInterval();
+  const juce::String key = juce::String(lo) + "/" + juce::String(hi) + "/" + juce::String(step) + "/" + juce::String(anchorDb) + "/" + juce::String(anchorShare);
+  if (s.getProperties()["pulseFigmaLaw"].toString() == key) return;
+  const double tl = faderLaw::toShare(lo), th = faderLaw::toShare(hi);
+  if (!(th > tl)) return;
+  const bool pinned = std::isfinite(anchorDb) && anchorDb > lo && anchorDb < hi && anchorShare > 0.0 && anchorShare < 1.0;
+  const double ta = pinned ? faderLaw::toShare(anchorDb) : 0.0;
+  auto to01 = [=](double v) {
+    const double t = faderLaw::toShare(juce::jlimit(lo, hi, v));
+    if (!pinned) return (t - tl) / (th - tl);
+    return t <= ta ? anchorShare * (t - tl) / (ta - tl) : anchorShare + (1.0 - anchorShare) * (t - ta) / (th - ta);
+  };
+  auto from01 = [=](double p) {
+    p = juce::jlimit(0.0, 1.0, p);
+    const double t = !pinned ? tl + p * (th - tl)
+                   : p <= anchorShare ? tl + p / anchorShare * (ta - tl) : ta + (p - anchorShare) / (1.0 - anchorShare) * (th - ta);
+    return juce::jlimit(lo, hi, faderLaw::fromShare(t));
+  };
+  juce::NormalisableRange<double> r(lo, hi,
+      [from01](double, double, double p) { return from01(p); },
+      [to01](double, double, double v) { return juce::jlimit(0.0, 1.0, to01(v)); },
+      [lo, hi, step](double, double, double v) { v = juce::jlimit(lo, hi, v); return step > 0.0 ? lo + step * std::round((v - lo) / step) : v; });
+  r.interval = step;
+  const double keep = s.getValue();
+  s.setNormalisableRange(r);
+  s.setValue(keep, juce::dontSendNotification);
+  s.getProperties().set("pulseFigmaLaw", key);
+}
+// The Master's design cap (Figma 4:1023 over fader 4:1014, readout 4:1072 "-4.2 dB").
+inline constexpr double masterCapDb = -4.2;
+inline double masterCapShare() { return 1.0 - ((double)L::master::faderCap.y + L::master::faderCap.h * .5 - L::master::fader.y) / L::master::fader.h; }
 inline constexpr int faderThumbRadius() { return (int)(L::strip::faderCap.h * .5f); }
 
 // Fader: (x, y, w, h) is the travel the slider maps its value over (the component minus the cap's half height above
@@ -222,7 +291,7 @@ inline void paintStripButtonText(juce::Graphics& g, juce::Rectangle<int> r, cons
 inline bool headerFits(int width) { return width >= 1400; }
 // Header boxes for a window `width` wide: left items keep their x, the transport cluster keeps its offset from the
 // centre, the right cluster its distance from the right edge (bridge-map.json anchors).
-struct HeaderGeometry { juce::Rectangle<int> logo, brand, project, stop, play, record, timecode, tempo, sections, gear; int separators[3]{}; };
+struct HeaderGeometry { juce::Rectangle<int> logo, brand, project, stop, play, record, timecode, tempo, sections, gear, minimize, maximize, close; int separators[3]{}; };
 inline HeaderGeometry headerLayout(int width) {
   namespace A = L::headerAnchor;
   const float cx = (float)width * .5f, right = (float)width;
@@ -240,10 +309,21 @@ inline HeaderGeometry headerLayout(int width) {
   h.tempo = at(cx + A::tempo_centre, L::header::tempo).withRight(at(cx + A::tempoChevron_centre, L::header::tempoChevron).getRight()).withY(7).withHeight(40);
   h.sections = at(right - A::sections_right, L::header::sections);
   h.gear = hit(at(right - A::gear_right, L::header::gear));
+  // Window controls (Figma 8:1070-8:1073): drawn in the header; the main window reports them to the OS as its
+  // minimise / maximise / close areas, so snapping and the maximise flyout keep working.
+  h.minimize = at(right - A::minimize_right, L::header::minimize);
+  h.maximize = at(right - A::maximize_right, L::header::maximize);
+  h.close = at(right - A::close_right, L::header::close);
   h.separators[0] = (int)A::separatorBrand_left;
   h.separators[1] = (int)std::lround(cx + A::separatorTransport_centre);
   h.separators[2] = (int)std::lround(cx + A::separatorTempo_centre);
   return h;
+}
+// Figma 8:1070-8:1073. Also drawn by the narrower (fallback) header, because the main window has no OS title bar.
+inline void paintWindowControls(juce::Graphics& g, const HeaderGeometry& h) {
+  if (!h.minimize.isEmpty()) drawText(g, juce::String::fromUTF8("\xe2\x80\x93"), T::windowMinimize, h.minimize.toFloat());
+  if (!h.maximize.isEmpty()) figma::icon::maximize(g, h.maximize.toFloat(), resolve(figma::icon::maximize_ink));
+  if (!h.close.isEmpty()) figma::icon::close(g, h.close.toFloat(), resolve(figma::icon::close_ink));
 }
 inline void paintHeader(juce::Graphics& g, juce::Rectangle<int> b, const HeaderGeometry& h, const std::array<int, 4>& dividers) {
   paintStyle(g, S::headerBar, b.toFloat());
@@ -251,7 +331,10 @@ inline void paintHeader(juce::Graphics& g, juce::Rectangle<int> b, const HeaderG
   for (int x : dividers)
     if (x >= 0) paintStyle(g, S::separator, juce::Rectangle<float>((float)x, L::header::separatorBrand.y, 1.f, L::header::separatorBrand.h));
   if (!h.brand.isEmpty()) drawText(g, "Pulse Studio", T::brand, h.brand.toFloat());
+  paintWindowControls(g, h);
 }
+// Hit areas of the header window controls: the full header height, centred on each glyph.
+inline juce::Rectangle<int> windowControlArea(juce::Rectangle<int> glyph, int headerHeight) { return glyph.isEmpty() ? glyph : juce::Rectangle<int>(glyph.getCentreX() - 22, 0, 44, headerHeight); }
 inline juce::Colour iconInk(bool hover, bool on) { return on ? token(Tok::text) : resolve(figma::icon::logo_ink).brighter(hover ? .15f : 0.f); }
 
 // ---------------------------------------------------------------- navigation rail

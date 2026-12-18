@@ -250,6 +250,8 @@ class Main : public Component, private Timer, private KeyListener, private Scrol
  Engine e;pulse::aimix::Host aiMix{e};pulse::promix::Host proMix{e,aiMix};   /* Phase 5: modes, analysis, processing, quality (ProMixHost.h) */pulse::DeviceMonitor deviceMonitor{e};pulse::launch::CueLauncher launcher{e};bool watchDevices=true;Component::SafePointer<DialogWindow> deviceDialog; DashboardPage dashboard{e}; BrowserPanel browser; SetlistPanel setlist{e}; Label subtitle, deviceMetrics, workspaceDescription; MonitorPanel monitor{e}; Label sectionTitle, settingsText, masterLabel; TextButton firstBank{"<"}, nextBank{">"}; ArrangementView arrangement{e}; TextButton details{"Details"},trackMenu{"Tracks"},busToggle{"Buses"};bool busesExpanded=false,inspectorShown=false;   // PH12 unified mixer: the Inspector starts collapsed
 int mixerBank=0;TextButton inputsBank{"Inputs"},busesBank{"Buses"},allBank{"All"},inspectorToggle{"Inspector ON"},channelAdd{"+ Channel"},dcaButton{"DCA"},narrowStrips{"Narrow"};Component::SafePointer<Strip> chosenStrip;struct TrackSettings {float gain=.25f,pan=0,hp=0,ratio=1,threshold=-18;int source=-1,right=-1,bus=3,role=1;std::uint32_t colour=0xffb6c8d9u;bool autoColour=true,valid=false;String name;};TrackSettings clipboard; Label transportTime; bool timelineMixAvailable=false; OwnedArray<Strip> strips; struct TrackBank:Component{std::function<void()> onContext;void mouseDown(const MouseEvent& ev)override{if(ev.mods.isPopupMenu()&&onContext)onContext();}} bank; Viewport view; Label workspaceInfo; std::array<TextButton,WorkspaceManager::count> tabs; WorkspaceManager workspaces; Label title,status,routeStatus; TextButton setup{"Device"},open{"Import"},play{"Play"},stop{"Stop"},rec{"Rec WAV"},end{"End rec"}; Slider master; int busPage=0; TextButton prevBus{"< Buses"},nextBus{"Buses >"}; Label busPageLabel; std::array<Slider,B> busSliders; std::array<Label,B> busLabels; std::array<String,B> customNames; TextButton renameBus{"Rename bus"}; ComboBox busChoice; TextButton saveProject{"Save"},loadProject{"Load"}; TextButton loadEffect{"Load FX"}, bypassEffect{"Bypass M1"}; ComboBox mode; Label modeLabel; std::unique_ptr<FileChooser> chooser; RoutingPage matrix{e,strips,customNames}; ScenePanel scenes; Label integrationInfo; HeaderBar headerBar; NavigationRail navigationRail; StatusBar statusBar; SettingsTabs settingsTabs; /* Phase 3 centralized Settings window */ SettingsNavigator settingsNav; HardwareChannelsPage inputConfig{e,true},outputConfig{e,false};ApprovedAppearancePage approvedAppearance; int approvedBankHeight=0;   /* approved compact bank height in the Mixer (0 = fills) */ApprovedIoPage approvedIo{e};ApprovedRoutingPage approvedRouting{e,strips};int routingLegacyTab=-1;   /* approved UI: Input / Output and Routing (checkpoint 7); a legacy routing tab is shown from Sections */ MidiDevicesPage midiPage{e}; PluginSettingsPage pluginSettings{e}; RecordingSettingsPage recordingSettings{e}; PerformancePage performancePage{e}; ShortcutsPage shortcutsPage; int settingsCategory=0,settingsReturn=2,shownLayoutSerial=-1,settingsTick=0; bool textEditorsNormalised=false; MixerPage mixerPage; AudioDevicePage audioDevicePage{e,deviceMonitor}; BroadcastPage broadcastPage{e}; AIEngineerPage aiPage{e,strips}; AnalyticsPage analyticsPage{e}; ChannelInspector inspector{strips,e};Viewport inspectorScroll; ExternalAudioPage externalPage{e}; PluginRackPanel rackPanel{e,strips,customNames};AutoMixPanel mixerAi{aiMix,{pulse::aimix::Target::FOH,pulse::aimix::Target::FohBuses}},broadcastAi{aiMix,{pulse::aimix::Target::Broadcast,pulse::aimix::Target::BroadcastBuses}},engineerAi{aiMix,{pulse::aimix::Target::Broadcast,pulse::aimix::Target::FOH,pulse::aimix::Target::BroadcastBuses,pulse::aimix::Target::FohBuses}};TextButton aiMixButton{"AI Mix"}; TextButton addTrack{"+ Audio channel"},deleteTrack{"Delete channel"},trackTools{"DCA / Tracks"};Component::SafePointer<DialogWindow> trackDialog,timelineDialog;TextButton timelineButton{"Timeline"},autosave{"Idle autosave"},recover{"Recover last snapshot"};Label recoveryStatus;double lastSnapshot=0;Label trackCount;TextButton rackButton{"Inserts"},backToMixer{"< Back to Mixer"},masteringButton{"Master FX"},recordInputs{"Record inputs"},stopInputs{"Stop inputs"}; Label recordInfo; MasteringPanel mastering{e,customNames};OwnedArray<ConsoleOutputStrip> outputStrips;
 public:
+ // Main window hit-testing for the Figma header window controls (Pulse Design Bridge).
+ juce::Component::WindowControlKind windowControlAt(juce::Point<int> p)const{return headerBar.getBounds().contains(p)?headerBar.windowControlAt(p-headerBar.getPosition()):juce::Component::WindowControlKind::client;}
  InstrumentsPage instrumentsPage{e};bool instrumentsConnected=false;
  struct ArrangementDivider final:Component{std::function<void()> begin;std::function<void(int)> drag;std::function<void()> toggle;bool approved=false,collapsed=false,moved=false;   /* approved UI: the divider is the collapsible "Mixer" header (click toggles, drag resizes) */
   ArrangementDivider(){setMouseCursor(MouseCursor::UpDownResizeCursor);setWantsKeyboardFocus(true);setTitle("Mixer");setDescription("Show or hide the arrangement mixer; drag to resize");}
@@ -2395,7 +2397,7 @@ bool testMainStereoMaster(){
   // status bar's engine/device text opens Settings > Audio devices.
   statusBar.onOpenAudio=[this]{workspaces.select(Workspace::AudioDevices);resized();};headerBar.onEngine=[this]{statusBar.onOpenAudio();};headerBar.statusLine=[this]{return status.getText()+(routeStatus.getText().isNotEmpty()?"\n"+routeStatus.getText():String());};dashboard.setOpenAudio(statusBar.onOpenAudio);dashboard.setLocate([this](double at){if(e.transport.getLengthInSeconds()>0)e.transport.setPosition(jlimit(0.0,e.transport.getLengthInSeconds(),at));});matrix.setOpenAudio(statusBar.onOpenAudio);
   settingsTabs.onSelect=[this](int w){workspaces.select(w);resized();};addChildComponent(settingsTabs);
-  settingsNav.onSelect=[this](int c){openSettings(c);};settingsNav.onClose=[this]{closeSettings();};settingsNav.onDetach=[this]{if(settingsDetached)dockSettings(true);else detachSettings();};addChildComponent(settingsNav);headerBar.onSettings=[this]{toggleSettings();};headerBar.onSections=[this](Component& a){showSections(a);};loadSectionPrefs();
+  settingsNav.onSelect=[this](int c){openSettings(c);};settingsNav.onClose=[this]{closeSettings();};settingsNav.onDetach=[this]{if(settingsDetached)dockSettings(true);else detachSettings();};addChildComponent(settingsNav);headerBar.onSectionsMenu=[this](Component& a){showSectionsActions(a);};headerBar.onSettings=[this]{toggleSettings();};headerBar.onSections=[this](Component& a){showSections(a);};loadSectionPrefs();
   for(auto* c:std::array<Component*,10>{&inputConfig,&outputConfig,&approvedIo,&approvedRouting,&midiPage,&pluginSettings,&recordingSettings,&performancePage,&shortcutsPage,&settingsNav})addChildComponent(c);
   for(auto* bar:{&approvedIo.bar,&approvedRouting.bar}){bar->onConfigure=[this]{openSettings((int)pulse::settings::Category::AudioDevices);};bar->onInputOutput=[this]{openSettings((int)pulse::settings::Category::InputConfig);};
    bar->beforeRestart=[this]{deviceMonitor.beginConfiguration();e.startAudio();};bar->afterRestart=[this]{deviceMonitor.tick(false);resized();};}
@@ -2529,8 +2531,10 @@ bool testMainStereoMaster(){
    items={browserItem,SectionItem{"Monitor panel",[this]{return monitorMode!=2;},[this](bool v){if((monitorMode!=2)!=v&&headerBar.onMonitorToggle)headerBar.onMonitorToggle();},"Output monitor beside the page"}};}
   acts.push_back(SectionAction{"Status bar",[this]{statusShown=!statusShown;saveSectionPrefs();resized();},[this]{return statusShown;},"Engine, CPU, peak, write errors and routing summary at the bottom of the window"});
   acts.push_back(SectionAction{"Navigation labels",[this]{setSidebarMode(sidebarMode==0?1:0);},[this]{return sidebarMode==0;},"Show the navigation with labels and collapsible categories"});
-  return std::make_unique<pulse::ui::SectionsPanel>(title,std::move(items),std::move(acts));}
+  return std::make_unique<pulse::ui::SectionsPanel>(title,std::move(items),std::move(acts),w==2&&!rackButton.getToggleState());}   // Main Mixer: Figma 4:1074, no View options row
  void showSections(Component& anchor){pulse::ui::SectionsPanel::show(anchor,makeSectionsPanel());}
+ // Right-click on Sections: the Main Mixer view actions (its Figma menu has no View options row); elsewhere the panel, as a click.
+ void showSectionsActions(Component& anchor){auto p=makeSectionsPanel();if(p->actionsMenuOnly)pulse::ui::SectionsPanel::showActionsMenu(anchor,p->actionsForMenu());else pulse::ui::SectionsPanel::show(anchor,std::move(p));}
  void setMixerWidth(int w,bool persist=true){stripWidthMode=jlimit(0,2,w);narrowStrips.setToggleState(false,dontSendNotification);details.setToggleState(false,dontSendNotification);for(auto* s:strips)s->setDetailed(false);
   broadcastPage.setStripWidth(stripWidthMode);
   if(persist&&watchDevices){auto f=stripWidthPreferenceFile();if(f.getParentDirectory().createDirectory().wasOk())f.replaceWithText(String(stripWidthMode));}
@@ -3206,7 +3210,23 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
    ok=stream!=nullptr&&png.writeImageToStream(img,*stream)&&ok;
   }
  }else ok=false;
- setApplicationReturnValue(ok?0:1);quit();});return;}struct W:DocumentWindow{W():DocumentWindow("Pulse Studio",pulse::look::c(0xff131a22),allButtons){setUsingNativeTitleBar(true);
+ setApplicationReturnValue(ok?0:1);quit();});return;}struct W:DocumentWindow{
+  // Pulse Design Bridge: the Figma header carries the window controls (8:1070-8:1073), so the window has no OS title
+  // bar or frame; findControlAtPoint tells Windows where the caption, the buttons and the resize edges are, so moving,
+  // Aero Snap, the maximise flyout and resizing stay native. With --design-bridge off the OS title bar is used.
+  const bool figmaFrame=pulse::bridge::on();
+  BorderSize<int> getBorderThickness()const override{return figmaFrame?BorderSize<int>():DocumentWindow::getBorderThickness();}
+  BorderSize<int> getContentComponentBorder()const override{return figmaFrame?BorderSize<int>():DocumentWindow::getContentComponentBorder();}
+  WindowControlKind findControlAtPoint(Point<float> pt)const override{
+   if(!figmaFrame)return DocumentWindow::findControlAtPoint(pt);
+   const auto p=pt.roundToInt();const int w=getWidth(),h=getHeight(),e=6;
+   if(!isFullScreen()&&!isMinimised()&&!(getPeer()!=nullptr&&getPeer()->isFullScreen())){
+    const bool l=p.x<e,r=p.x>=w-e,t=p.y<4,b=p.y>=h-e;
+    if(t&&l)return WindowControlKind::sizeTopLeft;if(t&&r)return WindowControlKind::sizeTopRight;if(b&&l)return WindowControlKind::sizeBottomLeft;if(b&&r)return WindowControlKind::sizeBottomRight;
+    if(t)return WindowControlKind::sizeTop;if(b)return WindowControlKind::sizeBottom;if(l)return WindowControlKind::sizeLeft;if(r)return WindowControlKind::sizeRight;}
+   if(auto* m=dynamic_cast<Main*>(getContentComponent()))return m->windowControlAt(m->getLocalPoint(this,p));
+   return WindowControlKind::client;}
+  W():DocumentWindow("Pulse Studio",pulse::look::c(0xff131a22),allButtons){setUsingNativeTitleBar(!figmaFrame);if(figmaFrame)setTitleBarHeight(0);
   // Start as a normal, centred, resizable window. Leave room for the OS frame and taskbar even on small / high-DPI displays.
   auto* display=Desktop::getInstance().getDisplays().getPrimaryDisplay();
   const auto area=display!=nullptr?display->userArea:juce::Rectangle<int>(0,0,1280,800);
@@ -3214,7 +3234,7 @@ class App : public JUCEApplication {std::unique_ptr<DocumentWindow> window; Cons
   const int minW=std::min(864,availableW),minH=std::min(648,availableH);
   const int initialW=jlimit(minW,availableW,std::min(1100,area.getWidth()*4/5));
   const int initialH=jlimit(minH,availableH,std::min(700,area.getHeight()*4/5));
-  setContentOwned(new Main,false);setResizable(true,true);setResizeLimits(minW,minH,std::max(3840,minW),std::max(2160,minH));
+  setContentOwned(new Main,false);setResizable(true,!figmaFrame);setResizeLimits(minW,minH,std::max(3840,minW),std::max(2160,minH));
   setFullScreen(false);setBounds(area.withSizeKeepingCentre(initialW,initialH));setVisible(true);
   if(isFullScreen()){setFullScreen(false);setBounds(area.withSizeKeepingCentre(initialW,initialH));}}void closeButtonPressed()override{JUCEApplication::getInstance()->systemRequestedQuit();}};window=std::make_unique<W>();}void shutdown()override{sandboxWorker.reset();window.reset();pulse::look::shutdown();LookAndFeel::setDefaultLookAndFeel(nullptr);}};
 START_JUCE_APPLICATION(App)

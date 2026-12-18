@@ -31,30 +31,46 @@ and placement:
 * `--design-bridge off` starts the app with the earlier approved drawing (A/B and fallback). When the bridge cannot fit (a
   header under 1400 px, a strip shorter than the design) the component falls back to the earlier approved layout.
 
-## Deviations from the Figma frame (intentional, not faked)
+## Design freeze (owner, 2026-12-18)
 
-| Figma | Native | Why |
+The owner's rule: the Main Mixer is the approved Figma frame 4:60 exactly. Nothing is added, removed, moved, resized,
+recoloured or substituted without the owner's explicit approval, and Figma is not changed to suit the implementation.
+The owner's answers on the differences listed at checkpoint `18df710`, all "as it is in Figma":
+
+| Figma | Native now | Notes |
 |---|---|---|
-| Master strip pan knob (4:1005) | no master pan | the engine has no master pan; the contract forbids drawing a control that does nothing |
-| Master shows M only | M and `...` (More: expanded master view) | the expanded master view must stay reachable |
-| Window minimize / maximize / close (8:1070) | operating system title bar | native window controls stay OS-native |
-| Header has no loop or return-to-start | hidden in the bridged header | both stay in the tempo menu (no functionality removed) |
-| Header has no engine status dot | dot 22 px left of Sections | engine state must stay visible |
-| Sections menu has 9 rows | 9 rows plus "View options..." | the row opens the existing view options |
-| Fader caps at the sample positions of the frame | caps follow the engine's dB law | the frame's caps are illustrative and not consistent with one law (Bass -4.0 dB 619 px, Snare -5.2 dB 642 px, Kick -6.0 dB 655 px); the engine scale is unchanged |
-| Meter levels in the frame | live meter values (capture: sample levels) | content, not chrome |
-| Selected strip outline (Inspector frame, sampled #c8a7fa) | accent token, slightly brighter | the outline follows the theme; Figma's colour is close to the Graphite accent #af8ce6 |
-| Readout box 37 px | label box trimmed 6 px top and bottom where the fader slider reaches into it | components may not overlap (UI correction test); the centred text stays in place |
-| Broadcast mixer strip (same strip as Main in the contract) | earlier approved strip (DB-01) | only the Main Mixer is converted until the owner accepts it; `testUnifiedMixer` compares the two strips with the bridge off |
-| Per-side stroke weights (26 nodes) | not drawn | listed in `design/figma/generated/unsupported.md` |
-| Inspector controls | chrome only (panel, swatch, dividers, EQ graph, gain ticks, frequency labels) | the Inspector controls keep their approved drawing in this checkpoint |
+| Master pan knob with L and R (4:1009) | drawn exactly as in Figma, centred | inactive and reserved for future use: not a control, no master balance, the stereo output is unchanged |
+| Master shows M only | M only | the full Master (loudness, true peak, limiter, rack, mastering, output) opens from a double-click on the Master name, or its right-click menu |
+| Window minimize / maximize / close (8:1070-8:1073) | drawn in the header; the main window has no OS title bar | `findControlAtPoint` reports the three buttons, the header caption and the resize edges to Windows, so moving, Aero Snap, the maximise flyout and resizing stay native; `--design-bridge off` restores the OS title bar |
+| No engine status dot | removed from the header | the engine state stays in Settings > Audio Devices and the device menus |
+| Sections menu has 9 rows | 9 rows, no "View options..." | the view actions (strip width, bank, Add channel, Tracks, DCA, racks) open from a right-click on Sections; other workspaces keep their row until their screens are converted |
+| Fader caps at the frame's positions | caps exactly there | the slider's position law passes through every design cap (`faderLaw`, refit by `tools/design-bridge/fader-law.py`); the value and the engine gain stay in dB. Figma draws -5.2 and -5.8 dB (Snare, Pastor) at one height, and -6.0 and -6.1 (Kick, Lead); a fader must rise with its value, so those pairs are 0.4 and 0.05 px apart. The Master (range to 0 dB) uses the same curve pinned at its own design cap |
+| Loop and return-to-start not in the header | hidden in the bridged header | both stay in the tempo menu |
+| Broadcast mixer strip | earlier approved strip (DB-01) | the owner approved converting it, but only after the Main Mixer is accepted: no other screen changes before that |
+
+Content the comparison capture now copies from the frame (sample data only, nothing in the app changes): Keys and
+Pastor armed, Snare and Lead soloed, each strip's lit meter segments, the channel colours of 4:120, the Master levels,
+and timecode 00:00:00:00.
+
+## Remaining measured differences
+
+See the evidence README for the numbers. What is left is rasterisation, not layout or colour:
+* Text: JUCE's software renderer lays every glyph out at the same size and position as Figma (text extents match to
+  1 px), but its anti-aliasing puts about 1.4 times as much ink on light-on-dark text as Figma's renderer.
+* Sub-pixel edges: Figma places some boxes on half pixels (for example the M / S / R buttons at x + 11.5); components
+  sit on whole pixels, so one anti-aliased edge column differs.
+* Selected strip outline (Inspector frame only): accent token, slightly brighter than the sampled #c8a7fa.
+* Readout label box: trimmed 6 px top and bottom where the fader slider reaches into it (components may not overlap);
+  the text is drawn in the same place.
+* Per-side stroke weights (26 nodes): not drawn, listed in `design/figma/generated/unsupported.md`.
+* Inspector controls: chrome only in this checkpoint.
 
 ## Unsupported Figma properties
 
 `design/figma/generated/unsupported.md` is generated from the snapshot. In this snapshot: per-side stroke weights (26
 nodes). Also, by design: blur radii are used as JUCE shadow radii (approximation of Figma's Gaussian blur), inner shadows
-are drawn as an outside shadow clipped to the shape, Midnight and Silver come from variables only (their frames were not
-extracted), and the window controls are not drawn. Figma features not present in the Main Mixer (images, blend modes,
+are drawn as an outside shadow clipped to the shape, and Midnight and Silver come from variables only (their frames were
+not extracted). Figma features not present in the Main Mixer (images, blend modes,
 layer blur, background blur, angular / diamond gradients, variable fonts, text on path, boolean operations at run time)
 are not implemented; the generator stops on an unknown path command or degenerate gradient rather than guess.
 

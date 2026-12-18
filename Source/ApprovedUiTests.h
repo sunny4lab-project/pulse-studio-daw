@@ -215,4 +215,32 @@
    // Visual only: the engine state is untouched by every appearance change.
    if(engineFingerprintForTest()!=before)return auiFail(__LINE__);
    st.mode=saved.mode;st.custom=saved.custom;st.systemDark=saved.systemDark;ap.testThemes.clear();pulse::look::restoreLegacy(laf);if(!st.legacy)return auiFail(__LINE__);closeSettings();}
+  // ---- Design freeze (owner 2026-12-18): the Main Mixer exactly as Figma 4:60, with every control still working.
+  if(pulse::bridge::on()){setSize(1672,941);closeSettings();selectWorkspaceForCapture(2);inspectorShown=false;resized();
+   // Figma Sections menu: no "View options" row; the same actions open from a right-click on Sections.
+   {auto p=makeSectionsPanel();if(!p->actionsMenuOnly||p->actionsForMenu().empty())return auiFail(__LINE__);
+    for(int i=0;i<p->rowCountForTest();++i)if(p->rowForTest(i)->getButtonText().startsWith("View options"))return auiFail(__LINE__);}
+   // Header: Figma window buttons are the window's minimise / maximise / close areas; the rest of the bar moves the window.
+   {using K=Component::WindowControlKind;auto at=[this](float x,float y){return windowControlAt(juce::Point<float>(x,y).roundToInt()+headerBar.getPosition());};
+    const float w=(float)headerBar.getWidth();namespace A=pulse::figma::layout::headerAnchor;
+    if(at(w-A::close_right+11.f,27.f)!=K::close||at(w-A::maximize_right+11.f,27.f)!=K::maximise||at(w-A::minimize_right+17.f,27.f)!=K::minimise)return auiFail(__LINE__);
+    if(at(w-A::sections_right-40.f,27.f)!=K::caption||at(headerBar.sectionsButtonForTest().getBounds().getCentreX(),27.f)!=K::client)return auiFail(__LINE__);
+    // Narrower than the Figma header (fallback layout): the window buttons stay, nothing overlaps them.
+    for(int nw:{1360,1100,864}){setSize(nw,800);resized();const auto& hg=headerBar.figmaHeaderForTest();
+     if(hg.close.isEmpty()||at((float)hg.close.getCentreX(),27.f)!=K::close||at((float)hg.maximize.getCentreX(),27.f)!=K::maximise||at((float)hg.minimize.getCentreX(),27.f)!=K::minimise)return auiFail(__LINE__);
+     for(auto* c:headerBar.getChildren())if(c->isVisible()&&!c->getBounds().isEmpty()&&c->getRight()>hg.minimize.getCentreX()-(nw<1000?15:22))return auiFail(__LINE__);
+     if(!headerBar.tempoMenuForTest().isVisible()||headerBar.tempoMenuForTest().getWidth()<100)return auiFail(__LINE__);}
+    setSize(1672,941);resized();}
+   // Master: M only (no "..."), the name opens the full Master; the inert pan knob is painted, not a control.
+   {if(!mainMaster.figmaForTest()||mainMaster.moreShownForTest())return auiFail(__LINE__);
+    const bool before=mainMaster.isExpanded();mainMaster.openFullFromTitle();if(mainMaster.isExpanded()==before)return auiFail(__LINE__);
+    mainMaster.openFullFromTitle();if(mainMaster.isExpanded()!=before)return auiFail(__LINE__);resized();}
+   // Fader caps at the Figma positions: share of travel for each design readout (within half a pixel of 225 px).
+   {auto& g=strips[0]->gain;const double keep=g.getValue();
+    const std::pair<double,double> caps[]={{-4.0,.73778},{-6.0,.56889},{-8.1,.49778},{-12.0,.35111}};
+    for(auto [db,share]:caps){if(std::abs(g.valueToProportionOfLength(db)-share)>.5/225.0)return auiFail(__LINE__);if(std::abs(g.proportionOfLengthToValue(share)-db)>.06)return auiFail(__LINE__);}
+    g.setValue(-6.0,sendNotificationSync);if(std::abs(Decibels::gainToDecibels(strips[0]->c.gain.load())-(-6.0f))>.05f)return auiFail(__LINE__);   // the engine still gets the dB value
+    g.setValue(keep,sendNotificationSync);
+    auto& m=mainMaster.faderSliderForTest();if(std::abs(m.valueToProportionOfLength(-4.2)-pulse::bridge::masterCapShare())>.5/225.0)return auiFail(__LINE__);}
+  }
   prefs.deleteFile();sectionsFileOverride=File();return true;}

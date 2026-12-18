@@ -84,6 +84,7 @@ public:
   for(auto* b:{&fx,&fx2,&fx3}){b->setVisible(false);b->setBounds(0,0,0,0);}peakReadout.setVisible(false);panText.setVisible(false);pan.setVisible(!masterView);solo.setVisible(!masterView);gain.setVisible(secFaders);inserts.setVisible(secInserts);
   figmaGeom=figma()?pulse::bridge::stripLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,false,secFaders,secMeters,0,masterView):pulse::bridge::StripGeometry{};
   for(auto* x:std::array<juce::Component*,4>{&gain,&pan,&mute,&solo})if(figmaGeom.ok)x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");
+  if(figmaGeom.ok)pulse::bridge::applyFaderLaw(gain);
   const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,false,secFaders,secMeters,0,!masterView);   // no master pan control exists: not drawn (README: do not fake)
   name.setBounds(a.name);colourBar=a.bar;route.setBounds(a.io);inserts.setBounds(a.inserts);pan.setBounds(a.pan);panLabels=a.panLabels;readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
   if(figmaGeom.ok){mute.setBounds(figmaGeom.mute);solo.setBounds(masterView?juce::Rectangle<int>():figmaGeom.solo);}

@@ -179,16 +179,19 @@
  // audio). Files: <screen>.png, <screen>-sections.png (Sections menu open) where the design shows it.
  bool prepareApprovedSample(){
   if(watchDevices)return false;
-  struct Row{const char* name;float db;std::uint32_t colour;bool solo,arm;float level;};
-  const Row rowsMain[]={{"Kick",-6.f,0xff4a8be5,false,false,.62f},{"Snare",-5.2f,0xff9a6ee0,true,false,.55f},{"Toms",-8.1f,0xff8d6ee0,false,false,.50f},{"Bass",-4.f,0xff4a8be5,false,true,.72f},
-   {"Keys",-7.3f,0xff4fc6c0,false,false,.52f},{"Guitar",-8.8f,0xff4fd0d8,false,false,.60f},{"Lead",-6.1f,0xffa98ae8,true,false,.66f},{"BGV 1",-9.4f,0xffe76fae,false,false,.48f},
-   {"BGV 2",-9.6f,0xffe76fae,false,false,.56f},{"Pastor",-5.8f,0xfff08a5d,false,true,.60f},{"Music",-6.5f,0xfff0d24a,false,false,.55f},{"FX Return",-12.f,0xffa98ae8,false,false,.50f}};
+  // Lit meter segments per column (left, right) as Figma 4:60 draws them; the preview level sits in the middle of that segment.
+  struct Row{const char* name;float db;std::uint32_t colour;bool solo,arm;int litL,litR;};
+  const Row rowsMain[]={{"Kick",-6.f,0xff4c98f1,false,false,12,16},{"Snare",-5.2f,0xffa77ae7,true,false,11,15},{"Toms",-8.1f,0xff8b80d9,false,false,14,14},{"Bass",-4.f,0xff4b91e6,false,false,15,14},
+   {"Keys",-7.3f,0xff64c5ca,false,true,13,17},{"Guitar",-8.8f,0xff62c8d0,false,false,15,15},{"Lead",-6.1f,0xffb494f0,true,false,12,16},{"BGV 1",-9.4f,0xffe77cc1,false,false,15,15},
+   {"BGV 2",-9.6f,0xffeb7cc2,false,false,16,16},{"Pastor",-5.8f,0xfff18e68,false,true,12,16},{"Music",-6.5f,0xfff4d543,false,false,13,17},{"FX Return",-12.f,0xffaf9bdf,false,false,13,14}};   // colours: Figma 4:120 per strip
+  auto levelForLit=[](int lit){return Decibels::decibelsToGain(((float)lit-.5f)/22.f*60.f-60.f);};   // pulse::bridge::litFor: 22 segments over -60..0 dB
   while(e.channelCount()<12)if(!e.addChannel())return false;
   rebuildStrips();if(strips.size()<12)return false;
   for(int i=0;i<12;++i){auto* s=strips[i];const auto& r=rowsMain[i];s->name.setText(r.name,dontSendNotification);s->gain.setValue(r.db,sendNotificationSync);s->pan.setValue(0.0,sendNotificationSync);
-   s->c.automaticColour=false;s->c.customColour=r.colour;s->c.solo=r.solo;s->c.recordArm=r.arm;s->c.mute=false;s->c.postL=r.level*.45f;s->c.postR=r.level*.42f;s->c.peak=r.level*.45f;s->c.postPeak=r.level*.45f;s->arm.setToggleState(r.arm,dontSendNotification);s->solo.setToggleState(r.solo,dontSendNotification);}
-  e.masterLeft=.34f;e.masterRight=.31f;mainMaster.setFaderForTest(-4.2f);
+   s->c.automaticColour=false;s->c.customColour=r.colour;s->c.solo=r.solo;s->c.recordArm=r.arm;s->c.mute=false;s->c.postL=levelForLit(r.litL);s->c.postR=levelForLit(r.litR);s->c.peak=std::max(s->c.postL.load(),s->c.postR.load());s->c.postPeak=s->c.peak.load();s->arm.setToggleState(r.arm,dontSendNotification);s->solo.setToggleState(r.solo,dontSendNotification);}
+  e.masterLeft=levelForLit(15);e.masterRight=levelForLit(14);mainMaster.setFaderForTest(-4.2f);   // Figma master 4:1005: 15 and 14 lit
   projectName="Sunday Service Mix";topologyChanged();
+  if(!e.transport.isPlaying())e.transport.setPosition(0.0);   // Figma 4:77 shows 00:00:00:00 (an earlier arrangement sample leaves the playhead at 32 s)
   for(auto* s:strips){s->refreshDisplay();s->repaint();}return true;}
  // Arrangement sample of the approved image: ten tracks linked to the sample channels, audio clips from generated
  // tones written to <folder>/sample-audio (capture only), Keys and Music as MIDI parts. Gains as in the image.

@@ -244,6 +244,7 @@ public:
   const int srcRows=sourceChoices?22:44,detailH=detailed?srcRows+22+44+19+15:0;
   figmaGeom=figma()?pulse::bridge::stripLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,secFaders,secMeters,detailH,false):pulse::bridge::StripGeometry{};
   for(auto* x:std::array<Component*,5>{&gain,&pan,&mute,&solo,&arm})if(figmaGeom.ok)x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");
+  if(figmaGeom.ok)pulse::bridge::applyFaderLaw(gain);
   const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,secFaders,secMeters,detailH);
   name.setBounds(a.name);colourBar=a.bar;headerBottom=a.bar.getBottom()+8;route.setBounds(a.io);inserts.setBounds(a.inserts);group.setBounds(a.sends);
   if(!a.sends.isEmpty())group.setTooltip("Destination bus (Main channels send to buses and FX returns)");

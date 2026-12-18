@@ -13,6 +13,9 @@ No hardware evidence was recorded for this checkpoint. The local runs used a syn
 - [ ] On the show display at 100 %, 125 % and 150 % Windows scaling, open the Main Mixer with the bridge on and with `--design-bridge off`. Record the source SHA from `--build-info`, the display size and the scale. Check the header, rail, strips, Master, Sections menu and Inspector for clipped text, blurred icons and misaligned controls.
 - [ ] With the interface armed safely at a low monitor level, move a fader, the pan, and mute and solo on one strip and on the Master. Confirm the engine follows (meters, output) and the screen matches the engine after each change.
 - [ ] Run a service-length idle period with meters active. Record CPU, peak working set and callback gaps beside the same run with `--design-bridge off`.
+- [ ] Design freeze window frame: with the bridge on, the window has the Figma header buttons and no Windows title bar. On each show display, drag the header to move the window, snap it to both halves and a corner (Win+Arrow and by dragging), hover the maximise button for the snap flyout, double-click the header to maximise and restore, resize from every edge and corner, and minimise, maximise and close with the header buttons and with Alt+F4. Repeat on a second monitor with a different scale. Record any edge that does not resize or any button that does not respond.
+- [ ] Master: double-click the Master name to open the full Master and again to close it; right-click it for the same. Turn the inactive Master knob area and confirm nothing changes (the knob is reserved; the stereo output is unaffected).
+- [ ] Main Mixer Sections: right-click the Sections button and run each view action (strip width, bank, Add channel, Tracks, DCA groups, plug-in racks).
 
 ### Follow-up to §16 — pending on the show system
 
