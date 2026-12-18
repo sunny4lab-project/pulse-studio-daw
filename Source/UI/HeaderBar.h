@@ -1,6 +1,7 @@
 #pragma once
 #include "EnterpriseTheme.h"
 #include "ChromeCache.h"
+#include "DesignBridge/FigmaParts.h"
 #include <array>
 // Approved shell header (design/approved-ui/main-mixer.png): brand, project menu, icon transport, timecode, tempo,
 // Sections and Settings in one 54 px row spanning the window. Window controls stay OS-native.
@@ -13,7 +14,30 @@ class HeaderBar : public juce::Component, public juce::TooltipClient {
   explicit IconButton(Kind k,const juce::String& label):Button(label),kind(k){setTooltip(label);setTitle(label);setWantsKeyboardFocus(true);}
   juce::String caption;   // project name / BPM text drawn before a chevron, or the Sections label
   float textScale=1.f;    // approved header typography grows with the window (design/approved-ui at 1672 px)
+  bool figma=false;const pulse::bridge::Text* captionStyle=nullptr;   // Pulse Design Bridge: drawn from the Figma header 4:61
+  void paintFigma(juce::Graphics& g,bool hover,bool down){
+   namespace B=pulse::bridge;namespace L=pulse::figma::layout::header;auto b=getLocalBounds().toFloat();const bool on=getToggleState();const auto ink=B::iconInk(hover,false);
+   auto centred=[&](const B::Box& x){return juce::Rectangle<float>(x.w,x.h).withCentre(b.getCentre());};
+   if(kind==sections){B::paintStyle(g,pulse::figma::style::sectionsButton,b,pulse::bridge::resolve(pulse::figma::style::sectionsButton.fills[0]).brighter(down?.08f:hover?.04f:0.f),on?B::token(B::Tok::accent):juce::Colour());
+    pulse::figma::icon::sliders(g,L::sectionsIcon.f(),ink);B::drawText(g,caption,pulse::figma::text::sectionsLabel,L::sectionsText.f());
+    if(hasKeyboardFocus(false)){g.setColour(B::token(B::Tok::accent));g.drawRoundedRectangle(b.reduced(1.5f),7.f,1.2f);}return;}
+   if(kind==chevron){if(hover||down){g.setColour(B::token(B::Tok::selection).withAlpha(down?.9f:.55f));g.fillRoundedRectangle(b.reduced(1.f),6.f);}
+    const auto chev=juce::Rectangle<float>(b.getRight()-L::projectChevron.w,b.getCentreY()-L::projectChevron.h*.5f,L::projectChevron.w,L::projectChevron.h);
+    B::drawText(g,caption,captionStyle!=nullptr?*captionStyle:pulse::figma::text::project,b.withRight(chev.getX()-4.f));pulse::figma::icon::chevron(g,chev,ink);
+    if(hasKeyboardFocus(false)){g.setColour(B::token(B::Tok::accent));g.drawRoundedRectangle(b.reduced(1.5f),6.f,1.2f);}return;}
+   if(hover||down){g.setColour(B::token(B::Tok::selection).withAlpha(down?.9f:.55f));g.fillRoundedRectangle(b.reduced(1.f),6.f);}
+   if(hasKeyboardFocus(false)){g.setColour(B::token(B::Tok::accent));g.drawRoundedRectangle(b.reduced(1.5f),6.f,1.2f);}
+   switch(kind){
+    case logo:pulse::figma::icon::logo(g,centred(L::logo),ink);break;
+    case stop:B::paintStyle(g,pulse::figma::style::stop,centred(L::stop),on?B::token(B::Tok::text):B::resolve(pulse::figma::style::stop.fills[0]).brighter(hover?.15f:0.f));break;
+    case play:pulse::figma::icon::play(g,centred(L::play),on?B::token(B::Tok::accent):ink);break;
+    case record:{const auto c=centred(L::record);B::paintStyle(g,pulse::figma::style::record,c,on?B::token(B::Tok::red).brighter(.25f):juce::Colour());if(on){g.setColour(B::token(B::Tok::red).withAlpha(.35f));g.drawEllipse(c.expanded(3.f),1.5f);}break;}
+    case gear:pulse::figma::icon::gear(g,centred(L::gear),on?B::token(B::Tok::accent):ink);break;
+    default:break;
+   }
+  }
   void paintButton(juce::Graphics& g,bool hover,bool down)override{
+   if(figma){paintFigma(g,hover,down);return;}
    auto b=getLocalBounds().toFloat();const bool on=getToggleState();
    const juce::Colour ink=PulseTheme::icon.brighter(hover?.15f:0.f);
    if(kind==sections){auto box=b.reduced(.5f);g.setColour(PulseTheme::panel.brighter(down?.08f:hover?.04f:0.f));g.fillRoundedRectangle(box,6.f);g.setColour(on?PulseTheme::accent:PulseTheme::border.brighter(.15f));g.drawRoundedRectangle(box,6.f,1.f);
@@ -153,7 +177,9 @@ public:
  float textScale=1.f,brandScale=1.f;   // approved header typography scale for this width
  static constexpr int rowHeight=54;
  static int preferredHeight(int){return rowHeight;}
+ bool figmaLayout=false;pulse::bridge::HeaderGeometry figmaHeader;
  void paint(juce::Graphics& g)override{
+  if(figmaLayout){pulse::bridge::paintHeader(g,getLocalBounds(),figmaHeader,dividers);if(!engineDot.isEmpty()){g.setColour(engineColour);g.fillEllipse(engineDot.toFloat());}return;}
   g.fillAll(PulseTheme::header);
   g.setColour(PulseTheme::bgPrimary.darker(.35f));g.drawHorizontalLine(getHeight()-1,0,(float)getWidth());
   g.setColour(PulseTheme::border);for(int x:dividers)if(x>=0)g.drawVerticalLine(x,15.f,(float)getHeight()-15.f);
@@ -161,8 +187,31 @@ public:
   if(!engineDot.isEmpty()){g.setColour(engineColour);g.fillEllipse(engineDot.toFloat());}
  }
  juce::String engineTooltipForTest(){return engineState.getTooltip();}
+ // Pulse Design Bridge header (Figma 4:61 at 1672 px): left items keep their x, transport keeps its offset from the centre,
+ // Sections and Settings their distance from the right edge. Loop and Return to start stay in the tempo menu, as in
+ // the approved header; the window controls stay the operating system's.
+ void layoutFigma(){
+  namespace B=pulse::bridge;namespace T=pulse::figma::text;const int w=getWidth();figmaLayout=true;figmaHeader=B::headerLayout(w);const auto& h=figmaHeader;
+  for(auto* b:{&logo,&reset,&stop,&play,&record,&loopButton,&settings,&sectionsButton,&project,&tempoMenu,&mixerMenu})b->figma=true;
+  project.captionStyle=&T::project;tempoMenu.captionStyle=&T::tempo;mixerMenu.captionStyle=&T::project;
+  for(auto* b:{&arr,&mix,&stage,&ai})b->setBounds(0,0,0,0);
+  logo.setBounds(h.logo);brandText=h.brand;dividers[0]=h.separators[0];
+  const int projectW=juce::jlimit(110,h.project.getWidth()+120,juce::GlyphArrangement::getStringWidthInt(B::font(T::project),project.caption)+(int)pulse::figma::layout::header::projectChevron.w+8);
+  project.setBounds(h.project.withWidth(std::max(h.project.getWidth(),projectW)));
+  mixerMenu.setVisible(currentWorkspace==6);dividers[3]=-1;
+  if(mixerMenu.isVisible()){dividers[3]=project.getRight()+14;mixerMenu.setBounds(dividers[3]+14,h.project.getY(),150,h.project.getHeight());}
+  stop.setBounds(h.stop);play.setBounds(h.play);record.setBounds(h.record);loopButton.setBounds(0,0,0,0);reset.setBounds(0,0,0,0);
+  dividers[1]=h.separators[1];dividers[2]=h.separators[2];
+  for(auto* l:{time,&beat})if(l){l->setFont(B::font(T::timecode));l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,B::resolve(T::timecode.c));l->setBounds(h.timecode);}
+  time->setVisible(!showBeats);beat.setVisible(showBeats);
+  tempoMenu.setBounds(h.tempo);tempo.setFont(B::font(T::tempo));tempo.setBounds(h.tempo.withWidth(std::min(90,h.tempo.getWidth())).withSizeKeepingCentre(std::min(90,h.tempo.getWidth()),30));if(tempo.isVisible())tempo.toFront(false);
+  sectionsButton.setBounds(h.sections);settings.setBounds(h.gear);
+  engineDot=juce::Rectangle<int>(h.sections.getX()-22,h.sections.getCentreY()-4,8,8);engineState.setBounds(engineDot.expanded(5));engineState.setVisible(true);engineState.setColour(juce::Label::textColourId,juce::Colours::transparentBlack);
+  deck=lcd=outputMeter={};repaint();}
  void resized()override{
   if(!title)return;
+  if(pulse::bridge::on()&&pulse::bridge::headerFits(getWidth())){layoutFigma();return;}
+  figmaLayout=false;for(auto* b:{&logo,&reset,&stop,&play,&record,&loopButton,&settings,&sectionsButton,&project,&tempoMenu,&mixerMenu})b->figma=false;
   auto r=getLocalBounds().reduced(14,0);const int w=getWidth();const int H=getHeight();
   // Approved header typography (design/approved-ui, 1672 px wide): about 25 % larger text on wide windows.
   // Figma 02 header at 1672 px: brand 23 px semibold, project 18 px, timecode and tempo 21 px, Sections 16 px (CSS px;

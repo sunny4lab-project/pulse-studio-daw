@@ -3,6 +3,7 @@
 #include "WorkspaceManager.h"
 #include "WorkspaceIcons.h"
 #include "ChromeCache.h"
+#include "DesignBridge/FigmaParts.h"
 class NavigationRail : public juce::Component {
  // Approved compact rail (design/approved-ui): seven icons. Each icon is a workspace category; a category with more
  // than one workspace opens its list when its icon is clicked while one of them is shown (or right-clicked), and
@@ -13,6 +14,7 @@ class NavigationRail : public juce::Component {
   std::function<void()> onMenu;
   void mouseDown(const juce::MouseEvent& e)override{if(e.mods.isPopupMenu()){if(onMenu)onMenu();return;}Button::mouseDown(e);}
   void paintButton(juce::Graphics& g,bool hover,bool down)override{
+   if(pulse::bridge::on()){pulse::bridge::paintRailIcon(g,kind,getLocalBounds().toFloat(),getToggleState(),hover,down,hasKeyboardFocus(false));return;}   // Pulse Design Bridge (Figma 4:92 ... 4:115)
    auto b=getLocalBounds().toFloat();const bool on=getToggleState();
    if(on||hover||down){g.setColour(on?PulseTheme::selection:PulseTheme::selection.withAlpha(.5f));g.fillRoundedRectangle(b.reduced(.5f),7.f);}
    if(hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(b.reduced(1.f),7.f,1.2f);}
@@ -30,7 +32,7 @@ class NavigationRail : public juce::Component {
   int kind;
  };
 public:
- static constexpr int compactWidth=64,iconCount=7;
+ static constexpr int compactWidth=63,iconCount=7;   // Figma geometry railWidth (was 64)
  // Category of each rail icon (workspace ids): Dashboard | Arrangement, Mastering | Instruments | Plugin Manager |
  // Mixer, Broadcast, Live | Analytics, AI Engineer | Setlist, Snapshots & Scenes.
  static const std::array<std::vector<int>,iconCount>& railGroups(){static const std::array<std::vector<int>,iconCount> g{{{0},{7,15},{14},{13},{2,6,1},{12,8},{9,10}}};return g;}
@@ -155,6 +157,7 @@ public:
  void revealSelection(){if(displayMode==2||selected<0||selected>=WorkspaceManager::count||!items[selected]||!items[selected]->isVisible())return;const auto b=items[selected]->getBounds();const int top=scroll.getViewPositionY(),height=scroll.getViewHeight();if(height<=0)return;if(b.getY()<top)scroll.setViewPosition(0,b.getY());else if(b.getBottom()>top+height)scroll.setViewPosition(0,b.getBottom()-height);}
  void setSelected(int workspace){const int i=WorkspaceManager::railEntry(workspace);const bool changed=selected!=i;selected=i;for(int j=0;j<WorkspaceManager::count;++j)if(items[j]){items[j]->setToggleState(i==j,juce::dontSendNotification);items[j]->setColour(juce::TextButton::buttonColourId,i==j?PulseTheme::active:PulseTheme::panel);items[j]->setColour(juce::TextButton::textColourOffId,i==j?PulseTheme::cyan:PulseTheme::text);}{const int k=iconFor(i);if(k>=0)lastInGroup[(size_t)k]=i;for(int n=0;n<iconCount;++n)if(icons[(size_t)n])icons[(size_t)n]->setToggleState(n==k,juce::dontSendNotification);}if(changed){const int group=groupFor(i);if(displayMode==0&&group>=0&&!expanded((size_t)group)){expandedMask|=1u<<group;resized();if(onGroupsChanged)onGroupsChanged(expandedMask);}revealSelection();}for(size_t g=0;g<groupHeadings.size();++g){groupHeadings[g].getProperties().set("containsActive",groupFor(i)==(int)g);groupHeadings[g].repaint();}repaint();}
  void paint(juce::Graphics& g) override {
+  if(displayMode==1&&pulse::bridge::on()){pulse::bridge::paintRail(g,getLocalBounds());return;}   // Pulse Design Bridge (Figma 4:63)
   g.fillAll(PulseTheme::rail);g.setColour(PulseTheme::railDivider);g.drawVerticalLine(getWidth()-1,0,(float)getHeight());
   if(!PulseTheme::lowGraphics){g.setColour(juce::Colours::black.withAlpha(.45f));g.drawVerticalLine(getWidth()-2,0,(float)getHeight());g.setColour(juce::Colours::white.withAlpha(.04f));g.drawVerticalLine(getWidth()-1,0,(float)getHeight());}// 3D: bevelled edge
   if(displayMode==0){
@@ -200,7 +203,8 @@ public:
   else if(displayMode==1){expandButton.setBounds({});hideButton.setBounds({});}
   if(displayMode==1){// approved compact rail: seven 48 px category icons on a 63 px pitch
    scroll.setBounds({});auto a=r;a.removeFromTop(12);const int step=juce::jlimit(36,63,a.getHeight()/iconCount);
-   for(auto& b:icons){auto cell=a.removeFromTop(step);b->setBounds(cell.withSizeKeepingCentre(48,std::min(48,step-4)));}
+   if(pulse::bridge::on()&&a.getHeight()>=iconCount*(int)pulse::figma::layout::railRule::iconPitch){for(int i=0;i<iconCount;++i)icons[(size_t)i]->setBounds(pulse::bridge::railCell(i));}   // Figma: 47 x 48 cells on a 63 px pitch
+   else for(auto& b:icons){auto cell=a.removeFromTop(step);b->setBounds(cell.withSizeKeepingCentre(48,std::min(48,step-4)));}
    for(auto* item:items)if(item){item->setVisible(false);item->setBounds({});}for(auto& h:groupHeadings)h.setBounds({});for(auto& c:content.cards)c={};
    for(auto* action:actions)if(action){action->setVisible(false);action->setBounds({});}return;}
   for(auto& b:icons)b->setBounds({});

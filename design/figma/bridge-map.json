@@ -1,0 +1,128 @@
+{
+  "format": "pulse-design-bridge-map-1",
+  "about": "Hand-maintained mapping from Figma nodes to generated C++ names and native JUCE components. The generator reads only this file, design/figma/snapshot/*.json and the bundled font files. Ids are Figma node ids in the approved file; 'rel' gives the node whose top-left corner a box is measured from.",
+  "snapshots": ["design/figma/snapshot/figma-snapshot.json", "design/figma/snapshot/inspector-snapshot.json"],
+  "fonts": {"regular": "Resources/Fonts/Inter-Regular-subset.otf", "semibold": "Resources/Fonts/Inter-SemiBold-subset.otf"},
+  "themes": {"collection": "Pulse Studio / Appearance", "modes": ["Graphite", "Midnight", "Silver"], "prefix": "color/"},
+  "geometryCollection": "Pulse Studio / Geometry",
+  "neutralTokens": ["background", "toolbar", "surface", "surfaceTop", "border", "text", "muted", "track", "control", "selection", "meterOff"],
+
+  "boxes": {
+    "header": {
+      "bar": {"id": "4:61"}, "rule": {"id": "4:62"},
+      "logo": {"id": "4:65"}, "brand": {"id": "4:67"}, "separatorBrand": {"id": "4:68"},
+      "project": {"id": "4:69"}, "projectChevron": {"id": "4:70"},
+      "stop": {"id": "4:72"}, "play": {"id": "4:73"}, "record": {"id": "4:75"}, "separatorTransport": {"id": "4:76"},
+      "timecode": {"id": "4:77"}, "separatorTempo": {"id": "4:78"}, "tempo": {"id": "4:79"}, "tempoChevron": {"id": "4:80"},
+      "sections": {"id": "4:82"}, "sectionsIcon": {"id": "4:83", "rel": "4:82"}, "sectionsText": {"id": "4:88", "rel": "4:82"},
+      "gear": {"id": "4:89"}, "minimize": {"id": "8:1070"}, "maximize": {"id": "8:1071"}, "close": {"id": "8:1073"}
+    },
+    "rail": {
+      "bar": {"id": "4:63"}, "rule": {"id": "4:64", "rel": "4:63"},
+      "home": {"id": "4:92", "rel": "4:63"}, "wave": {"id": "4:94", "rel": "4:63"}, "music": {"id": "4:96", "rel": "4:63"},
+      "grid": {"id": "4:100", "rel": "4:63"}, "sliders": {"id": "4:106", "rel": "4:63"}, "bars": {"id": "4:111", "rel": "4:63"},
+      "folder": {"id": "4:115", "rel": "4:63"}, "selected": {"id": "4:105", "rel": "4:106"}
+    },
+    "strip": {
+      "frame": {"id": "4:117", "rel": "4:117"}, "top": {"id": "4:118", "rel": "4:117"}, "name": {"id": "4:119", "rel": "4:117"},
+      "bar": {"id": "4:120", "rel": "4:117"}, "pan": {"id": "4:121", "rel": "4:117"}, "panPointer": {"id": "I4:121;3:6", "rel": "4:121"},
+      "panL": {"id": "4:124", "rel": "4:117"}, "panR": {"id": "4:125", "rel": "4:117"},
+      "fader": {"id": "4:126", "rel": "4:117"}, "faderSlot": {"id": "I4:126;3:11", "rel": "4:126"},
+      "faderCap": {"id": "4:135", "rel": "4:117"}, "faderCapLine": {"id": "I4:135;3:9", "rel": "4:135"},
+      "meterL": {"id": "4:138", "rel": "4:117"}, "meterR": {"id": "4:161", "rel": "4:117"},
+      "segmentBottom": {"id": "4:139", "rel": "4:138"}, "segmentTop": {"id": "4:160", "rel": "4:138"},
+      "readout": {"id": "4:184", "rel": "4:117"},
+      "mute": {"id": "4:185", "rel": "4:117"}, "solo": {"id": "4:187", "rel": "4:117"}, "arm": {"id": "4:189", "rel": "4:117"}
+    },
+    "master": {
+      "frame": {"id": "4:1005", "rel": "4:1005"}, "top": {"id": "4:1006", "rel": "4:1005"}, "name": {"id": "4:1007", "rel": "4:1005"},
+      "bar": {"id": "4:1008", "rel": "4:1005"}, "pan": {"id": "4:1009", "rel": "4:1005"},
+      "panL": {"id": "4:1012", "rel": "4:1005"}, "panR": {"id": "4:1013", "rel": "4:1005"},
+      "fader": {"id": "4:1014", "rel": "4:1005"}, "faderCap": {"id": "4:1023", "rel": "4:1005"},
+      "meterL": {"id": "4:1026", "rel": "4:1005"}, "meterR": {"id": "4:1049", "rel": "4:1005"},
+      "readout": {"id": "4:1072", "rel": "4:1005"}, "mute": {"id": "4:1073", "rel": "4:1005"}
+    },
+    "sections": {
+      "menu": {"id": "4:1075"}, "heading": {"id": "4:1076", "rel": "4:1075"}, "divider": {"id": "4:1077", "rel": "4:1075"},
+      "firstLabel": {"id": "4:1079", "rel": "4:1075"}, "secondLabel": {"id": "4:1081", "rel": "4:1075"},
+      "checkbox": {"id": "4:1078", "rel": "4:1079"}, "check": {"id": "4:1089", "rel": "4:1088"}
+    },
+    "inspector": {
+      "panel": {"id": "5:3078", "rel": "5:3078"}, "colour": {"id": "5:3079", "rel": "5:3078"}, "title": {"id": "5:3080", "rel": "5:3078"},
+      "power": {"id": "5:3081", "rel": "5:3078"}, "sourceLabel": {"id": "5:3083", "rel": "5:3078"}, "busLabel": {"id": "5:3084", "rel": "5:3078"},
+      "source": {"id": "5:3085", "rel": "5:3078"}, "bus": {"id": "5:3089", "rel": "5:3078"},
+      "tabEq": {"id": "5:3093", "rel": "5:3078"}, "tabDynamics": {"id": "5:3095", "rel": "5:3078"}, "tabInserts": {"id": "5:3097", "rel": "5:3078"}, "tabSends": {"id": "5:3099", "rel": "5:3078"},
+      "eqGraph": {"id": "5:3101", "rel": "5:3078"}, "band1": {"id": "5:3129", "rel": "5:3078"}, "band2": {"id": "5:3131", "rel": "5:3078"},
+      "knobFrequency": {"id": "5:3138", "rel": "5:3078"}, "fieldFrequency": {"id": "5:3141", "rel": "5:3078"}, "paramFrequency": {"id": "5:3137", "rel": "5:3078"},
+      "insertDivider": {"id": "5:3155", "rel": "5:3078"}, "insertsHeading": {"id": "5:3156", "rel": "5:3078"},
+      "insertRow1": {"id": "5:3157", "rel": "5:3078"}, "insertRow2": {"id": "5:3163", "rel": "5:3078"},
+      "insertCheck": {"id": "5:3158", "rel": "5:3157"}, "insertName": {"id": "5:3161", "rel": "5:3157"}, "insertMore": {"id": "5:3162", "rel": "5:3157"},
+      "addInsert": {"id": "5:3173", "rel": "5:3078"}, "scrollThumb": {"id": "14:2260", "rel": "5:3078"}
+    }
+  },
+
+  "styles": {
+    "headerBar": "4:61", "headerRule": "4:62", "railBar": "4:63", "railRule": "4:64", "railSelected": "4:105", "separator": "4:68",
+    "stop": "4:72", "record": "4:75", "sectionsButton": "4:82",
+    "stripPanel": "4:117", "stripTop": "4:118", "colourBar": "4:120", "masterBar": "4:1008",
+    "knobBody": "I4:121;3:5", "knobPointer": "I4:121;3:6",
+    "faderSlot": "I4:126;3:11", "faderTick": "I4:126;3:12", "faderCap": "I4:135;3:8", "faderCapLine": "I4:135;3:9",
+    "meterTrough": "4:138", "meterOff": "4:151",
+    "stripButton": "4:185", "stripButtonSolo": "4:261", "stripButtonArm": "4:485",
+    "menuPanel": "4:1075", "menuDivider": "4:1077", "checkboxOff": "4:1078", "checkboxOn": "4:1088",
+    "inspectorPanel": "5:3078", "dropdown": "5:3085", "tabOn": "5:3093", "tabOff": "5:3095", "eqGraph": "5:3101",
+    "bandOn": "5:3129", "bandOff": "5:3131", "field": "5:3141", "insertRow": "5:3157", "insertDivider": "5:3155", "scrollThumb": "14:2260",
+    "inspectorKnobBody": "I5:3138;14:2243", "inspectorKnobPointer": "I5:3138;14:2244", "knobRangeTrack": "14:2248", "knobRangeValue": "14:2249"
+  },
+
+  "texts": {
+    "brand": "4:67", "project": "4:69", "timecode": "4:77", "tempo": "4:79", "sectionsLabel": "4:88", "windowMinimize": "8:1070",
+    "stripName": "4:119", "panLabel": "4:124", "readout": "4:184", "buttonLabel": "4:186", "buttonLabelSolo": "4:262",
+    "menuHeading": "4:1076", "menuRow": "4:1079",
+    "inspectorTitle": "5:3080", "inspectorLabel": "5:3083", "dropdownValue": "5:3086", "tabLabel": "5:3094", "eqParameter": "5:3137",
+    "fieldValue": "5:3142", "insertsHeading": "5:3156", "pluginName": "5:3161", "more": "5:3162", "gainTick": "5:3103", "frequencyLabel": "13:2013",
+    "bandLabelOn": "5:3130"
+  },
+
+  "icons": {
+    "logo": "4:65", "chevron": "4:70", "play": "4:73", "sliders": "4:83", "gear": "4:89",
+    "home": "4:92", "waveform": "4:94", "music": "4:96", "grid": "4:100", "mixer": "4:106", "bars": "4:111", "folder": "4:115",
+    "maximize": "8:1071", "close": "8:1073", "check": "4:1089", "power": "5:3081"
+  },
+
+  "meter": {"stripTemplate": "4:117", "segmentsPerColumn": 22, "columns": [[22, 43], [45, 66]]},
+
+  "components": [
+    {"figma": "4:61", "name": "Header", "native": "HeaderBar", "binding": "global header, paint(); 54 px row"},
+    {"figma": "4:65", "name": "wave", "native": "HeaderBar::logo (IconButton)", "binding": "application and device menu"},
+    {"figma": "4:69", "name": "Project", "native": "HeaderBar::project (IconButton chevron)", "binding": "project menu: save, load, master effect, RC2 export"},
+    {"figma": "4:72", "name": "Stop", "native": "HeaderBar::stop", "binding": "transport stop (Main controls[3])"},
+    {"figma": "4:73", "name": "play", "native": "HeaderBar::play", "binding": "transport play (Main controls[2]), toggle shows playing"},
+    {"figma": "4:75", "name": "Record", "native": "HeaderBar::record", "binding": "record stereo WAV / stop recording (controls[4] / [5])"},
+    {"figma": "4:77", "name": "Timecode", "native": "HeaderBar::time (Label)", "binding": "engine transport position; click toggles bar.beat.tick"},
+    {"figma": "4:79", "name": "Tempo", "native": "HeaderBar::tempoMenu", "binding": "tempo, time signature, metronome, loop menu"},
+    {"figma": "4:82", "name": "Sections button", "native": "HeaderBar::sectionsButton", "binding": "opens pulse::ui::SectionsPanel (display state only)"},
+    {"figma": "4:89", "name": "gear", "native": "HeaderBar::settings", "binding": "Settings window (Ctrl/Cmd+,)"},
+    {"figma": "8:1070", "name": "Window controls", "native": "operating system title bar", "binding": "not drawn: native window controls stay OS-native"},
+    {"figma": "4:63", "name": "Navigation", "native": "NavigationRail (compact)", "binding": "seven category icons; workspace ids unchanged"},
+    {"figma": "4:105", "name": "Selected workspace", "native": "NavigationRail::GroupIcon toggle state", "binding": "selected category"},
+    {"figma": "4:117", "name": "Channel strip", "native": "Strip (Source/MixerStrip.h, style 4)", "binding": "Channel& c: gain, pan, mute, solo, recordArm, postL/postR meters"},
+    {"figma": "4:120", "name": "Channel color", "native": "Strip::colourBar", "binding": "getChannelColour(c); right-click name for colours"},
+    {"figma": "4:121", "name": "Pan", "native": "Strip::pan (Slider, rotary)", "binding": "c.pan"},
+    {"figma": "4:126", "name": "Fader travel", "native": "Strip::gain (Slider, linear vertical)", "binding": "c.gain (dB, -60..+3.52)"},
+    {"figma": "4:138", "name": "Meter", "native": "Strip meter area (PulseMeter levels)", "binding": "c.postL / c.postR, peak hold, clip latch"},
+    {"figma": "4:184", "name": "Readout", "native": "Strip::readout (Label, editable)", "binding": "gain value; type to set"},
+    {"figma": "4:185", "name": "M / S / R", "native": "Strip::mute / solo / arm (TextButton)", "binding": "c.mute, c.solo, c.recordArm (arm guard)"},
+    {"figma": "4:1005", "name": "Master", "native": "MainStereoMaster (approved)", "binding": "master fader, meter, mute"},
+    {"figma": "4:1075", "name": "Sections menu", "native": "pulse::ui::SectionsPanel", "binding": "section check boxes, display only"},
+    {"figma": "5:3078", "name": "Inspector", "native": "ChannelInspector in inspectorScroll", "binding": "selected channel; Sections > Inspector opens and closes it"}
+  ],
+
+  "anchors": {
+    "header": {
+      "left": ["logo", "brand", "separatorBrand", "project", "projectChevron"],
+      "centre": ["stop", "play", "record", "separatorTransport", "timecode", "separatorTempo", "tempo", "tempoChevron"],
+      "right": ["sections", "gear", "minimize", "maximize", "close"]
+    }
+  }
+}

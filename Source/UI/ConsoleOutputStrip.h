@@ -7,6 +7,7 @@
 #include "RepaintGate.h"
 #include "ChromeCache.h"
 #include "StripParts.h"
+#include "DesignBridge/FigmaParts.h"
 // A native bus or master strip; references existing project faders, no duplicate DSP.
 class ConsoleOutputStrip : public juce::Component {
  Engine& e;int bus;juce::Slider& gain;juce::Label name,panText,peakReadout;juce::Slider pan;juce::TextButton mute{"M"},solo{"S"},fx{"FX"},fx2{"+ Insert"},fx3{"+ Insert"};
@@ -22,13 +23,14 @@ public:
  juce::Colour busColour()const{const juce::uint32 colours[]={0xfff59e0b,0xff14e8c6,0xffa855f7,0xff94a3b8,0xff3b82f6,0xff06b6d4,0xff0ea5e9,0xff10b981,0xffc084fc,0xff38bdf8};return isMaster()?pulse::look::c(0xff9c9c9e):juce::Colour(colours[bus%10]);}
  void updateReadout(){if(style!=4||readout.isBeingEdited())return;const double v=gain.getValue();const juce::String t=pulse::strip::approvedDb(v,gain.getMinimum());if(readout.getText()!=t)readout.setText(t,juce::dontSendNotification);}
  void applyApprovedLook(){const bool a=style==4;
+  if(!figma()){figmaGeom={};for(auto* x:std::array<juce::Component*,4>{&gain,&pan,&mute,&solo})x->getProperties().remove("pulseFigma");}
   for(auto* b:{&mute,&solo}){if(a)b->getProperties().set("pulseApproved",true);else b->getProperties().remove("pulseApproved");}
   if(a){pan.getProperties().set("pulseApproved",true);}else pan.getProperties().remove("pulseApproved");
   if(a&&readout.getParentComponent()==nullptr){addChildComponent(readout);addChildComponent(route);readout.setJustificationType(juce::Justification::centred);readout.setEditable(false,true,false);readout.setTooltip("Fader level. Double-click to type a value.");
    readout.onTextChange=[this]{const auto t=readout.getText();gain.setValue(t.trim().startsWithIgnoreCase("-inf")?gain.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),juce::sendNotificationSync);updateReadout();};
    route.setJustificationType(juce::Justification::centred);route.setFont(PulseTheme::font(11.f));}
-  readout.setVisible(a&&secFaders);route.setVisible(a&&secIo);readout.setFont(pulse::strip::readoutFont());readout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));route.setColour(juce::Label::textColourId,PulseTheme::muted);
-  name.setFont(a?pulse::strip::nameFont():PulseTheme::font(11,true));name.setColour(juce::Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
+  readout.setVisible(a&&secFaders);route.setVisible(a&&secIo);readout.setFont(figma()?pulse::bridge::font(pulse::figma::text::readout):pulse::strip::readoutFont());readout.setColour(juce::Label::textColourId,figma()?pulse::bridge::resolve(pulse::figma::text::readout.c):PulseTheme::text.withAlpha(.82f));route.setColour(juce::Label::textColourId,PulseTheme::muted);
+  name.setFont(figma()?pulse::bridge::font(pulse::figma::text::stripName):a?pulse::strip::nameFont():PulseTheme::font(11,true));name.setColour(juce::Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
   if(a){gain.getProperties().set("pulseApproved",true);}else gain.getProperties().remove("pulseApproved");
   gain.setTextBoxStyle(a?juce::Slider::NoTextBox:juce::Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);updateReadout();}
  // Test hooks: run the same handlers a click or drag would.
@@ -48,7 +50,7 @@ public:
  void update(const juce::String& text){updateReadout();if(style==4&&secIo){const auto d=destinationText();if(route.getText()!=d)route.setText(d,juce::dontSendNotification);}if(style>0){const int h=inserts.preferredHeight();if(inserts.refresh()&&h!=inserts.preferredHeight())resized();}if(isMaster()){pulseRefreshInsertButton(fx,e.masterInserts,0);pulseRefreshInsertButton(fx2,e.masterInserts,1);pulseRefreshInsertButton(fx3,e.masterInserts,2);{const float db=juce::Decibels::gainToDecibels(std::max(e.masterLeft.load(),e.masterRight.load()),-100.f);const auto t=db<=-99.f?juce::String("-inf dBFS"):juce::String(db,1)+" dBFS";if(peakReadout.getText()!=t)peakReadout.setText(t,juce::dontSendNotification);}}else pulseRefreshInsertButton(fx,e.busInserts[(size_t)bus],0);if(name.getText()!=text)name.setText(text,juce::dontSendNotification);float p=isMaster()?0.f:e.busPan[bus].load();if(!pan.isMouseButtonDown())pan.setValue(p,juce::dontSendNotification);panText.setText(std::abs(p)<.01f?"C":juce::String(p<0?"L":"R")+juce::String((int)std::round(std::abs(p)*100)),juce::dontSendNotification);mute.setToggleState(isMaster()?e.masterMute.load():e.busMute[bus].load(),juce::dontSendNotification);solo.setToggleState(!isMaster()&&e.busSolo[bus].load(),juce::dontSendNotification);
   // Lean UI: only the meter area repaints, and only when a meter segment changes.
   const float ml=isMaster()?e.masterLeft.load():e.busLeft[bus].load(),mr=isMaster()?e.masterRight.load():e.busRight[bus].load();hold.update(ml,mr);
-  if(isShowing()){const auto area=meterArea();pulse::DisplaySignature s;PulseMeter::sign(s,area,ml,mr,hold,style==4?20:8);meterGate.repaintIfChanged(*this,s,area);}}
+  if(isShowing()){const auto area=meterArea();pulse::DisplaySignature s;if(figmaGeom.ok)pulse::bridge::signMeters(s,figmaGeom,ml,mr,hold.clip);else PulseMeter::sign(s,area,ml,mr,hold,style==4?20:8);meterGate.repaintIfChanged(*this,s,area);}}
  // Phase 4A.1: Design C (style 3, the approved default) uses the PH12 unified bus geometry as strip A does, so bus
  // faders and meters line up with the channel strips in the same bank.
  bool unified()const{return style==1||style==3;}
@@ -57,7 +59,13 @@ public:
  juce::Rectangle<int> sourceLine;   // unified strip: "INT" chip and the bus destination
  juce::String destinationText()const{if(isMaster())return "Main output";const int t=e.busOutput[(size_t)bus].load();return t==pulse::routing::toMain?juce::String::fromUTF8("\xe2\x86\x92 Main"):t>=0&&t<B?juce::String::fromUTF8("\xe2\x86\x92 ")+busName(t):juce::String("Direct out only");}
  void mouseDown(const juce::MouseEvent& ev)override{if(!ev.mods.isPopupMenu()){if(ev.eventComponent==this&&hold.clip&&meterArea().expanded(2).contains(ev.getPosition())){hold.clip=false;repaint(meterArea());}return;}juce::PopupMenu m;m.addItem(1,"Plugin inserts");m.addItem(2,"Rename bus",!isMaster());m.addItem(3,"Reset fader");juce::Component::SafePointer<ConsoleOutputStrip> self(this);m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&name),[self](int id){if(!self)return;if(id==1&&self->onFX)self->onFX();if(id==2&&self->onRename)self->onRename();if(id==3)self->gain.setValue(0,juce::sendNotificationSync);});}
+ // Pulse Design Bridge (Source/UI/DesignBridge): bus strips in the mixer bank use the Figma channel strip 4:117 so they
+ // line up with the channel strips; the controls are the same components.
+ bool figma()const{return style==4&&pulse::bridge::on();}
+ pulse::bridge::StripGeometry figmaGeom;
  void paint(juce::Graphics& g)override{auto b=getLocalBounds().toFloat().reduced(1);
+  if(figmaGeom.ok&&figma()){pulse::bridge::paintStrip(g,figmaGeom,getLocalBounds(),busColour(),false,isMaster());if(pan.isVisible())pulse::bridge::paintPanLabels(g,figmaGeom);
+   if(secMeters)pulse::bridge::paintMeters(g,figmaGeom,isMaster()?e.masterLeft.load():e.busLeft[bus].load(),isMaster()?e.masterRight.load():e.busRight[bus].load(),hold.clip);return;}
   if(style==4){auto s=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(s,6.f);g.setColour(PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(s,6.f,1.f);
    g.setColour(busColour());g.fillRoundedRectangle(colourBar.toFloat(),2.f);
    if(!panLabels.isEmpty()&&pan.isVisible()){g.setColour(PulseTheme::muted);g.setFont(pulse::strip::panLabelFont());g.drawText("L",panLabels.withWidth(16),juce::Justification::centredLeft,false);g.drawText("R",panLabels.withTrimmedLeft(panLabels.getWidth()-16),juce::Justification::centredRight,false);}
@@ -71,12 +79,15 @@ public:
    g.setColour(pulse::look::c(0xff9aa6b2));g.setFont(PulseTheme::font(9.5f));g.drawFittedText(destinationText(),line.withTrimmedLeft(3),juce::Justification::centredLeft,1,.7f);}
   PulseMeter::drawStereoHold(g,meterArea(),isMaster()?e.masterLeft.load():e.busLeft[bus].load(),isMaster()?e.masterRight.load():e.busRight[bus].load(),hold);
  }
- int approvedPreferredHeight()const{return pulse::strip::approvedStripHeight(secIo,secInserts?inserts.preferredHeight():0,false);}
+ int approvedPreferredHeight()const{if(figma())return pulse::bridge::stripHeight(secIo,secInserts?inserts.preferredHeight():0,false,0);return pulse::strip::approvedStripHeight(secIo,secInserts?inserts.preferredHeight():0,false);}
  void layoutApproved(){const bool masterView=isMaster();sourceLine={};
   for(auto* b:{&fx,&fx2,&fx3}){b->setVisible(false);b->setBounds(0,0,0,0);}peakReadout.setVisible(false);panText.setVisible(false);pan.setVisible(!masterView);solo.setVisible(!masterView);gain.setVisible(secFaders);inserts.setVisible(secInserts);
-  const auto a=pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,false,secFaders,secMeters,0,!masterView);   // no master pan control exists: not drawn (README: do not fake)
+  figmaGeom=figma()?pulse::bridge::stripLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,false,secFaders,secMeters,0,masterView):pulse::bridge::StripGeometry{};
+  for(auto* x:std::array<juce::Component*,4>{&gain,&pan,&mute,&solo})if(figmaGeom.ok)x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");
+  const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,false,secFaders,secMeters,0,!masterView);   // no master pan control exists: not drawn (README: do not fake)
   name.setBounds(a.name);colourBar=a.bar;route.setBounds(a.io);inserts.setBounds(a.inserts);pan.setBounds(a.pan);panLabels=a.panLabels;readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
-  if(masterView)pulse::strip::placeApprovedButtons(a.buttons,{&mute});else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo});
+  if(figmaGeom.ok){mute.setBounds(figmaGeom.mute);solo.setBounds(masterView?juce::Rectangle<int>():figmaGeom.solo);}
+  else if(masterView)pulse::strip::placeApprovedButtons(a.buttons,{&mute});else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo});
   name.setTooltip(name.getText()+(masterView?" | main output":" | stereo bus | "+destinationText())+"\nRight-click for options.");}
  void resized()override{if(style==4){layoutApproved();return;}auto r=getLocalBounds().reduced(4);const bool masterView=isMaster();sourceLine={};
   if(unified()&&!masterView){// PH12 unified strip: the same rows and fader travel as the channel strips

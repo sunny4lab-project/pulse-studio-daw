@@ -1,0 +1,1453 @@
+{
+ "tool": "pulse-design-bridge/generate",
+ "version": 1,
+ "figmaFile": "2P6PJve2OqNedRqRsSneHM",
+ "approvedVersion": {
+  "note": "The Figma plugin API does not expose a version id; the snapshot content hash identifies the extracted design.",
+  "snapshots": [
+   {
+    "path": "design/figma/snapshot/figma-snapshot.json",
+    "fnv1a": "513a23b5"
+   },
+   {
+    "path": "design/figma/snapshot/inspector-snapshot.json",
+    "fnv1a": "fc50fcc5"
+   }
+  ]
+ },
+ "map": {
+  "path": "design/figma/bridge-map.json",
+  "fnv1a": "7b5acb6c"
+ },
+ "outputs": [
+  {
+   "path": "Source/UI/Generated/FigmaTokens.h",
+   "fnv1a": "d3d6d1eb",
+   "bytes": 5151
+  },
+  {
+   "path": "Source/UI/Generated/FigmaStyles.h",
+   "fnv1a": "fc294cd6",
+   "bytes": 15216
+  },
+  {
+   "path": "Source/UI/Generated/FigmaIcons.h",
+   "fnv1a": "b330eec8",
+   "bytes": 28689
+  },
+  {
+   "path": "Source/UI/Generated/FigmaLayout.h",
+   "fnv1a": "c50937e0",
+   "bytes": 12240
+  },
+  {
+   "path": "Source/UI/Generated/FigmaComponentMap.h",
+   "fnv1a": "ee966c02",
+   "bytes": 3008
+  },
+  {
+   "path": "design/figma/generated/unsupported.md",
+   "fnv1a": "e1d7a819",
+   "bytes": 1078
+  }
+ ],
+ "bank": {
+  "stripPitch": 118,
+  "stripGap": 2,
+  "stripWidth": 116,
+  "stripHeight": 484,
+  "stripCount": 12,
+  "left": 18,
+  "bottom": 47,
+  "masterWidth": 133,
+  "masterExtra": 17,
+  "masterGap": 33,
+  "right": 11
+ },
+ "boxes": [
+  {
+   "group": "header",
+   "name": "bar",
+   "figma": "4:61",
+   "rel": null,
+   "box": [
+    0,
+    0,
+    1672,
+    54
+   ]
+  },
+  {
+   "group": "header",
+   "name": "brand",
+   "figma": "4:67",
+   "rel": null,
+   "box": [
+    143,
+    0,
+    160,
+    54
+   ]
+  },
+  {
+   "group": "header",
+   "name": "close",
+   "figma": "8:1073",
+   "rel": null,
+   "box": [
+    1630,
+    16,
+    22,
+    22
+   ]
+  },
+  {
+   "group": "header",
+   "name": "gear",
+   "figma": "4:89",
+   "rel": null,
+   "box": [
+    1460,
+    15,
+    24,
+    24
+   ]
+  },
+  {
+   "group": "header",
+   "name": "logo",
+   "figma": "4:65",
+   "rel": null,
+   "box": [
+    105,
+    13,
+    28,
+    28
+   ]
+  },
+  {
+   "group": "header",
+   "name": "maximize",
+   "figma": "8:1071",
+   "rel": null,
+   "box": [
+    1587,
+    16,
+    22,
+    22
+   ]
+  },
+  {
+   "group": "header",
+   "name": "minimize",
+   "figma": "8:1070",
+   "rel": null,
+   "box": [
+    1537,
+    0,
+    34,
+    54
+   ]
+  },
+  {
+   "group": "header",
+   "name": "play",
+   "figma": "4:73",
+   "rel": null,
+   "box": [
+    707,
+    16,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "header",
+   "name": "project",
+   "figma": "4:69",
+   "rel": null,
+   "box": [
+    345,
+    0,
+    190,
+    54
+   ]
+  },
+  {
+   "group": "header",
+   "name": "projectChevron",
+   "figma": "4:70",
+   "rel": null,
+   "box": [
+    516,
+    17,
+    16,
+    16
+   ]
+  },
+  {
+   "group": "header",
+   "name": "record",
+   "figma": "4:75",
+   "rel": null,
+   "box": [
+    766,
+    16,
+    21,
+    21
+   ]
+  },
+  {
+   "group": "header",
+   "name": "rule",
+   "figma": "4:62",
+   "rel": null,
+   "box": [
+    0,
+    53,
+    1672,
+    1
+   ]
+  },
+  {
+   "group": "header",
+   "name": "sections",
+   "figma": "4:82",
+   "rel": null,
+   "box": [
+    1304,
+    7,
+    126,
+    40
+   ]
+  },
+  {
+   "group": "header",
+   "name": "sectionsIcon",
+   "figma": "4:83",
+   "rel": "4:82",
+   "box": [
+    12,
+    9,
+    22,
+    22
+   ]
+  },
+  {
+   "group": "header",
+   "name": "sectionsText",
+   "figma": "4:88",
+   "rel": "4:82",
+   "box": [
+    45,
+    0,
+    76,
+    40
+   ]
+  },
+  {
+   "group": "header",
+   "name": "separatorBrand",
+   "figma": "4:68",
+   "rel": null,
+   "box": [
+    315,
+    12,
+    1,
+    30
+   ]
+  },
+  {
+   "group": "header",
+   "name": "separatorTempo",
+   "figma": "4:78",
+   "rel": null,
+   "box": [
+    1025,
+    12,
+    1,
+    30
+   ]
+  },
+  {
+   "group": "header",
+   "name": "separatorTransport",
+   "figma": "4:76",
+   "rel": null,
+   "box": [
+    824,
+    12,
+    1,
+    30
+   ]
+  },
+  {
+   "group": "header",
+   "name": "stop",
+   "figma": "4:72",
+   "rel": null,
+   "box": [
+    656,
+    18,
+    18,
+    18
+   ]
+  },
+  {
+   "group": "header",
+   "name": "tempo",
+   "figma": "4:79",
+   "rel": null,
+   "box": [
+    1052,
+    0,
+    130,
+    54
+   ]
+  },
+  {
+   "group": "header",
+   "name": "tempoChevron",
+   "figma": "4:80",
+   "rel": null,
+   "box": [
+    1187,
+    18,
+    16,
+    16
+   ]
+  },
+  {
+   "group": "header",
+   "name": "timecode",
+   "figma": "4:77",
+   "rel": null,
+   "box": [
+    845,
+    0,
+    164,
+    54
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "addInsert",
+   "figma": "5:3173",
+   "rel": "5:3078",
+   "box": [
+    18,
+    825,
+    139,
+    35
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "band1",
+   "figma": "5:3129",
+   "rel": "5:3078",
+   "box": [
+    18,
+    456,
+    27,
+    27
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "band2",
+   "figma": "5:3131",
+   "rel": "5:3078",
+   "box": [
+    52,
+    456,
+    27,
+    27
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "bus",
+   "figma": "5:3089",
+   "rel": "5:3078",
+   "box": [
+    242,
+    96,
+    205,
+    38
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "busLabel",
+   "figma": "5:3084",
+   "rel": "5:3078",
+   "box": [
+    242,
+    65,
+    180,
+    25
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "colour",
+   "figma": "5:3079",
+   "rel": "5:3078",
+   "box": [
+    19,
+    25,
+    22,
+    22
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "eqGraph",
+   "figma": "5:3101",
+   "rel": "5:3078",
+   "box": [
+    56,
+    212,
+    390,
+    195
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "fieldFrequency",
+   "figma": "5:3141",
+   "rel": "5:3078",
+   "box": [
+    179,
+    545,
+    82,
+    30
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "insertCheck",
+   "figma": "5:3158",
+   "rel": "5:3157",
+   "box": [
+    11,
+    11,
+    18,
+    18
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "insertDivider",
+   "figma": "5:3155",
+   "rel": "5:3078",
+   "box": [
+    18,
+    594,
+    429,
+    1
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "insertMore",
+   "figma": "5:3162",
+   "rel": "5:3157",
+   "box": [
+    381,
+    0,
+    36,
+    42
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "insertName",
+   "figma": "5:3161",
+   "rel": "5:3157",
+   "box": [
+    51,
+    0,
+    320,
+    42
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "insertRow1",
+   "figma": "5:3157",
+   "rel": "5:3078",
+   "box": [
+    18,
+    644,
+    429,
+    42
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "insertRow2",
+   "figma": "5:3163",
+   "rel": "5:3078",
+   "box": [
+    18,
+    705,
+    429,
+    42
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "insertsHeading",
+   "figma": "5:3156",
+   "rel": "5:3078",
+   "box": [
+    18,
+    601,
+    200,
+    35
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "knobFrequency",
+   "figma": "5:3138",
+   "rel": "5:3078",
+   "box": [
+    196,
+    484,
+    44,
+    44
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "panel",
+   "figma": "5:3078",
+   "rel": "5:3078",
+   "box": [
+    0,
+    0,
+    465,
+    881
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "paramFrequency",
+   "figma": "5:3137",
+   "rel": "5:3078",
+   "box": [
+    174,
+    450,
+    86,
+    28
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "power",
+   "figma": "5:3081",
+   "rel": "5:3078",
+   "box": [
+    417,
+    21,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "scrollThumb",
+   "figma": "14:2260",
+   "rel": "5:3078",
+   "box": [
+    456,
+    8,
+    5,
+    655
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "source",
+   "figma": "5:3085",
+   "rel": "5:3078",
+   "box": [
+    18,
+    96,
+    208,
+    38
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "sourceLabel",
+   "figma": "5:3083",
+   "rel": "5:3078",
+   "box": [
+    18,
+    65,
+    180,
+    25
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "tabDynamics",
+   "figma": "5:3095",
+   "rel": "5:3078",
+   "box": [
+    129,
+    151,
+    106,
+    40
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "tabEq",
+   "figma": "5:3093",
+   "rel": "5:3078",
+   "box": [
+    18,
+    151,
+    106,
+    40
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "tabInserts",
+   "figma": "5:3097",
+   "rel": "5:3078",
+   "box": [
+    240,
+    151,
+    106,
+    40
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "tabSends",
+   "figma": "5:3099",
+   "rel": "5:3078",
+   "box": [
+    351,
+    151,
+    106,
+    40
+   ]
+  },
+  {
+   "group": "inspector",
+   "name": "title",
+   "figma": "5:3080",
+   "rel": "5:3078",
+   "box": [
+    52,
+    12,
+    280,
+    45
+   ]
+  },
+  {
+   "group": "master",
+   "name": "bar",
+   "figma": "4:1008",
+   "rel": "4:1005",
+   "box": [
+    7,
+    47,
+    119,
+    5
+   ]
+  },
+  {
+   "group": "master",
+   "name": "fader",
+   "figma": "4:1014",
+   "rel": "4:1005",
+   "box": [
+    29,
+    150,
+    28,
+    225
+   ]
+  },
+  {
+   "group": "master",
+   "name": "faderCap",
+   "figma": "4:1023",
+   "rel": "4:1005",
+   "box": [
+    35,
+    193,
+    27,
+    38
+   ]
+  },
+  {
+   "group": "master",
+   "name": "frame",
+   "figma": "4:1005",
+   "rel": "4:1005",
+   "box": [
+    0,
+    0,
+    133,
+    484
+   ]
+  },
+  {
+   "group": "master",
+   "name": "meterL",
+   "figma": "4:1026",
+   "rel": "4:1005",
+   "box": [
+    94,
+    150,
+    10,
+    221
+   ]
+  },
+  {
+   "group": "master",
+   "name": "meterR",
+   "figma": "4:1049",
+   "rel": "4:1005",
+   "box": [
+    105,
+    150,
+    10,
+    221
+   ]
+  },
+  {
+   "group": "master",
+   "name": "mute",
+   "figma": "4:1073",
+   "rel": "4:1005",
+   "box": [
+    53,
+    437,
+    27,
+    28
+   ]
+  },
+  {
+   "group": "master",
+   "name": "name",
+   "figma": "4:1007",
+   "rel": "4:1005",
+   "box": [
+    4,
+    5,
+    125,
+    40
+   ]
+  },
+  {
+   "group": "master",
+   "name": "pan",
+   "figma": "4:1009",
+   "rel": "4:1005",
+   "box": [
+    47.5,
+    75,
+    38,
+    38
+   ]
+  },
+  {
+   "group": "master",
+   "name": "panL",
+   "figma": "4:1012",
+   "rel": "4:1005",
+   "box": [
+    8,
+    105,
+    36,
+    24
+   ]
+  },
+  {
+   "group": "master",
+   "name": "panR",
+   "figma": "4:1013",
+   "rel": "4:1005",
+   "box": [
+    89,
+    105,
+    36,
+    24
+   ]
+  },
+  {
+   "group": "master",
+   "name": "readout",
+   "figma": "4:1072",
+   "rel": "4:1005",
+   "box": [
+    0,
+    388,
+    133,
+    37
+   ]
+  },
+  {
+   "group": "master",
+   "name": "top",
+   "figma": "4:1006",
+   "rel": "4:1005",
+   "box": [
+    1,
+    1,
+    131,
+    51
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "bar",
+   "figma": "4:63",
+   "rel": null,
+   "box": [
+    0,
+    54,
+    63,
+    887
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "bars",
+   "figma": "4:111",
+   "rel": "4:63",
+   "box": [
+    21,
+    347,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "folder",
+   "figma": "4:115",
+   "rel": "4:63",
+   "box": [
+    21,
+    410,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "grid",
+   "figma": "4:100",
+   "rel": "4:63",
+   "box": [
+    21,
+    221,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "home",
+   "figma": "4:92",
+   "rel": "4:63",
+   "box": [
+    21,
+    32,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "music",
+   "figma": "4:96",
+   "rel": "4:63",
+   "box": [
+    21,
+    158,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "rule",
+   "figma": "4:64",
+   "rel": "4:63",
+   "box": [
+    62,
+    0,
+    1,
+    887
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "selected",
+   "figma": "4:105",
+   "rel": "4:106",
+   "box": [
+    -12,
+    -13,
+    47,
+    48
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "sliders",
+   "figma": "4:106",
+   "rel": "4:63",
+   "box": [
+    21,
+    284,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "rail",
+   "name": "wave",
+   "figma": "4:94",
+   "rel": "4:63",
+   "box": [
+    21,
+    95,
+    23,
+    23
+   ]
+  },
+  {
+   "group": "sections",
+   "name": "check",
+   "figma": "4:1089",
+   "rel": "4:1088",
+   "box": [
+    1,
+    1,
+    16,
+    16
+   ]
+  },
+  {
+   "group": "sections",
+   "name": "checkbox",
+   "figma": "4:1078",
+   "rel": "4:1079",
+   "box": [
+    -36,
+    12,
+    18,
+    18
+   ]
+  },
+  {
+   "group": "sections",
+   "name": "divider",
+   "figma": "4:1077",
+   "rel": "4:1075",
+   "box": [
+    0,
+    43,
+    239,
+    1
+   ]
+  },
+  {
+   "group": "sections",
+   "name": "firstLabel",
+   "figma": "4:1079",
+   "rel": "4:1075",
+   "box": [
+    57,
+    45,
+    168,
+    33
+   ]
+  },
+  {
+   "group": "sections",
+   "name": "heading",
+   "figma": "4:1076",
+   "rel": "4:1075",
+   "box": [
+    19,
+    0,
+    199,
+    44
+   ]
+  },
+  {
+   "group": "sections",
+   "name": "menu",
+   "figma": "4:1075",
+   "rel": null,
+   "box": [
+    1269,
+    57,
+    239,
+    354
+   ]
+  },
+  {
+   "group": "sections",
+   "name": "secondLabel",
+   "figma": "4:1081",
+   "rel": "4:1075",
+   "box": [
+    57,
+    78,
+    168,
+    33
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "arm",
+   "figma": "4:189",
+   "rel": "4:117",
+   "box": [
+    77.5,
+    437,
+    27,
+    28
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "bar",
+   "figma": "4:120",
+   "rel": "4:117",
+   "box": [
+    7,
+    47,
+    102,
+    5
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "fader",
+   "figma": "4:126",
+   "rel": "4:117",
+   "box": [
+    23,
+    150,
+    28,
+    225
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "faderCap",
+   "figma": "4:135",
+   "rel": "4:117",
+   "box": [
+    29,
+    228,
+    27,
+    38
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "faderCapLine",
+   "figma": "I4:135;3:9",
+   "rel": "4:135",
+   "box": [
+    1,
+    18,
+    25,
+    1
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "faderSlot",
+   "figma": "I4:126;3:11",
+   "rel": "4:126",
+   "box": [
+    17,
+    0,
+    6,
+    225
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "frame",
+   "figma": "4:117",
+   "rel": "4:117",
+   "box": [
+    0,
+    0,
+    116,
+    484
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "meterL",
+   "figma": "4:138",
+   "rel": "4:117",
+   "box": [
+    77,
+    150,
+    10,
+    221
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "meterR",
+   "figma": "4:161",
+   "rel": "4:117",
+   "box": [
+    88,
+    150,
+    10,
+    221
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "mute",
+   "figma": "4:185",
+   "rel": "4:117",
+   "box": [
+    11.5,
+    437,
+    27,
+    28
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "name",
+   "figma": "4:119",
+   "rel": "4:117",
+   "box": [
+    4,
+    5,
+    108,
+    40
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "pan",
+   "figma": "4:121",
+   "rel": "4:117",
+   "box": [
+    39,
+    75,
+    38,
+    38
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "panL",
+   "figma": "4:124",
+   "rel": "4:117",
+   "box": [
+    8,
+    105,
+    36,
+    24
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "panPointer",
+   "figma": "I4:121;3:6",
+   "rel": "4:121",
+   "box": [
+    18,
+    1,
+    2,
+    14
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "panR",
+   "figma": "4:125",
+   "rel": "4:117",
+   "box": [
+    72,
+    105,
+    36,
+    24
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "readout",
+   "figma": "4:184",
+   "rel": "4:117",
+   "box": [
+    0,
+    388,
+    116,
+    37
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "segmentBottom",
+   "figma": "4:139",
+   "rel": "4:138",
+   "box": [
+    2,
+    210.95,
+    7,
+    9.05
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "segmentTop",
+   "figma": "4:160",
+   "rel": "4:138",
+   "box": [
+    2,
+    0,
+    7,
+    9.05
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "solo",
+   "figma": "4:187",
+   "rel": "4:117",
+   "box": [
+    44.5,
+    437,
+    27,
+    28
+   ]
+  },
+  {
+   "group": "strip",
+   "name": "top",
+   "figma": "4:118",
+   "rel": "4:117",
+   "box": [
+    1,
+    1,
+    114,
+    51
+   ]
+  }
+ ],
+ "regions": [
+  {
+   "name": "header",
+   "box": [
+    0,
+    0,
+    1672,
+    54
+   ]
+  },
+  {
+   "name": "rail",
+   "box": [
+    0,
+    54,
+    63,
+    887
+   ]
+  },
+  {
+   "name": "strips",
+   "box": [
+    81,
+    410,
+    1414,
+    484
+   ]
+  },
+  {
+   "name": "master",
+   "box": [
+    1528,
+    410,
+    133,
+    484
+   ]
+  },
+  {
+   "name": "sections-menu",
+   "box": [
+    1269,
+    57,
+    239,
+    354
+   ]
+  },
+  {
+   "name": "workspace",
+   "box": [
+    63,
+    54,
+    1609,
+    356
+   ]
+  }
+ ],
+ "components": [
+  {
+   "figma": "4:61",
+   "name": "Header",
+   "native": "HeaderBar",
+   "binding": "global header, paint(); 54 px row"
+  },
+  {
+   "figma": "4:65",
+   "name": "wave",
+   "native": "HeaderBar::logo (IconButton)",
+   "binding": "application and device menu"
+  },
+  {
+   "figma": "4:69",
+   "name": "Project",
+   "native": "HeaderBar::project (IconButton chevron)",
+   "binding": "project menu: save, load, master effect, RC2 export"
+  },
+  {
+   "figma": "4:72",
+   "name": "Stop",
+   "native": "HeaderBar::stop",
+   "binding": "transport stop (Main controls[3])"
+  },
+  {
+   "figma": "4:73",
+   "name": "play",
+   "native": "HeaderBar::play",
+   "binding": "transport play (Main controls[2]), toggle shows playing"
+  },
+  {
+   "figma": "4:75",
+   "name": "Record",
+   "native": "HeaderBar::record",
+   "binding": "record stereo WAV / stop recording (controls[4] / [5])"
+  },
+  {
+   "figma": "4:77",
+   "name": "Timecode",
+   "native": "HeaderBar::time (Label)",
+   "binding": "engine transport position; click toggles bar.beat.tick"
+  },
+  {
+   "figma": "4:79",
+   "name": "Tempo",
+   "native": "HeaderBar::tempoMenu",
+   "binding": "tempo, time signature, metronome, loop menu"
+  },
+  {
+   "figma": "4:82",
+   "name": "Sections button",
+   "native": "HeaderBar::sectionsButton",
+   "binding": "opens pulse::ui::SectionsPanel (display state only)"
+  },
+  {
+   "figma": "4:89",
+   "name": "gear",
+   "native": "HeaderBar::settings",
+   "binding": "Settings window (Ctrl/Cmd+,)"
+  },
+  {
+   "figma": "8:1070",
+   "name": "Window controls",
+   "native": "operating system title bar",
+   "binding": "not drawn: native window controls stay OS-native"
+  },
+  {
+   "figma": "4:63",
+   "name": "Navigation",
+   "native": "NavigationRail (compact)",
+   "binding": "seven category icons; workspace ids unchanged"
+  },
+  {
+   "figma": "4:105",
+   "name": "Selected workspace",
+   "native": "NavigationRail::GroupIcon toggle state",
+   "binding": "selected category"
+  },
+  {
+   "figma": "4:117",
+   "name": "Channel strip",
+   "native": "Strip (Source/MixerStrip.h, style 4)",
+   "binding": "Channel& c: gain, pan, mute, solo, recordArm, postL/postR meters"
+  },
+  {
+   "figma": "4:120",
+   "name": "Channel color",
+   "native": "Strip::colourBar",
+   "binding": "getChannelColour(c); right-click name for colours"
+  },
+  {
+   "figma": "4:121",
+   "name": "Pan",
+   "native": "Strip::pan (Slider, rotary)",
+   "binding": "c.pan"
+  },
+  {
+   "figma": "4:126",
+   "name": "Fader travel",
+   "native": "Strip::gain (Slider, linear vertical)",
+   "binding": "c.gain (dB, -60..+3.52)"
+  },
+  {
+   "figma": "4:138",
+   "name": "Meter",
+   "native": "Strip meter area (PulseMeter levels)",
+   "binding": "c.postL / c.postR, peak hold, clip latch"
+  },
+  {
+   "figma": "4:184",
+   "name": "Readout",
+   "native": "Strip::readout (Label, editable)",
+   "binding": "gain value; type to set"
+  },
+  {
+   "figma": "4:185",
+   "name": "M / S / R",
+   "native": "Strip::mute / solo / arm (TextButton)",
+   "binding": "c.mute, c.solo, c.recordArm (arm guard)"
+  },
+  {
+   "figma": "4:1005",
+   "name": "Master",
+   "native": "MainStereoMaster (approved)",
+   "binding": "master fader, meter, mute"
+  },
+  {
+   "figma": "4:1075",
+   "name": "Sections menu",
+   "native": "pulse::ui::SectionsPanel",
+   "binding": "section check boxes, display only"
+  },
+  {
+   "figma": "5:3078",
+   "name": "Inspector",
+   "native": "ChannelInspector in inspectorScroll",
+   "binding": "selected channel; Sections > Inspector opens and closes it"
+  }
+ ]
+}

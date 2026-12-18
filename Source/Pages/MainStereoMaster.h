@@ -8,6 +8,7 @@
 #include "../UI/VerticalStereoMeter.h"
 #include "../UI/RepaintGate.h"
 #include "../UI/StripParts.h"
+#include "../UI/DesignBridge/FigmaParts.h"
 
 class MainStereoMaster final : public juce::Component {
 public:
@@ -93,9 +94,14 @@ public:
   {const juce::String o=output.getSelectedId()<=0?juce::String("No output selected"):output.getText();const juce::String t="Out: "+o+"   Lim "+(e.limiterEnabled.load()?(grHold<.05f?juce::String("0.0"):"-"+juce::String(grHold,1))+" dB":juce::String("off"));
    if(outStatus.getText()!=t){outStatus.setText(t,juce::dontSendNotification);outStatus.setTooltip(t+(note.isNotEmpty()?"\n"+note:juce::String()));}}
   const float pl=e.masterLeft.load(),pr=e.masterRight.load();hold.update(pl,pr);if(approved)updateReadout();
-  pulse::DisplaySignature sig;PulseMeter::sign(sig,meter,pl,pr,hold,approvedCompact()?20:8);sig.integer((int)std::lround(grHold*4)).flag(active);gate.repaintIfChanged(*this,sig);
+  pulse::DisplaySignature sig;if(approvedCompact()&&figmaGeom.ok)pulse::bridge::signMeters(sig,figmaGeom,pl,pr,hold.clip);else PulseMeter::sign(sig,meter,pl,pr,hold,approvedCompact()?20:8);sig.integer((int)std::lround(grHold*4)).flag(active);gate.repaintIfChanged(*this,sig);
  }
  void paint(juce::Graphics& g)override{
+  if(approvedCompact()&&figmaGeom.ok){// Pulse Design Bridge: Figma master strip 4:1005 (no pan: the Main master has none)
+   pulse::bridge::paintStrip(g,figmaGeom,getLocalBounds(),{},false,true);
+   pulse::bridge::paintMeters(g,figmaGeom,e.masterLeft.load(),e.masterRight.load(),hold.clip);
+   if(grHold>.05f&&!grBar.isEmpty()){g.setColour(pulse::bridge::token(pulse::bridge::Tok::yellow));g.fillRect(grBar.withHeight((int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*grBar.getHeight())));}   // limiter gain reduction, only while limiting
+   return;}
   if(approvedCompact()){auto s=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(s,6.f);g.setColour(PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(s,6.f,1.f);
    g.setColour(PulseTheme::faderCap.withAlpha(.9f));g.fillRoundedRectangle(bar.toFloat(),2.f);
    PulseMeter::drawStereoHold(g,meter,e.masterLeft.load(),e.masterRight.load(),hold,20);
@@ -115,13 +121,20 @@ public:
   state.setVisible(false);readout.setVisible(true);title.setText("Master",juce::dontSendNotification);title.setJustificationType(juce::Justification::centred);title.setFont(pulse::strip::nameFont());title.setColour(juce::Label::textColourId,PulseTheme::text);
   mute.setButtonText("M");more.setButtonText(juce::String::fromUTF8("\xe2\x8b\xaf"));readout.setFont(pulse::strip::readoutFont());readout.setColour(juce::Label::textColourId,PulseTheme::text.withAlpha(.82f));updateReadout();
   shortTerm.setBounds({});details.setBounds({});outStatus.setBounds({});
-  const auto a=pulse::strip::approvedLayout(getLocalBounds(),false,0,false,true,true,0,false);
-  title.setBounds(a.name);bar=a.bar;pulse::strip::placeApprovedButtons(a.buttons,{&mute,&more});readout.setBounds(a.readout);
+  figmaGeom=pulse::bridge::on()?pulse::bridge::stripLayout(getLocalBounds(),false,0,false,true,true,0,true):pulse::bridge::StripGeometry{};
+  for(auto* x:std::array<juce::Component*,3>{&fader,&mute,&more})if(figmaGeom.ok)x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");
+  if(figmaGeom.ok){title.setFont(pulse::bridge::font(pulse::figma::text::stripName));title.setColour(juce::Label::textColourId,pulse::bridge::resolve(pulse::figma::text::stripName.c));
+   readout.setFont(pulse::bridge::font(pulse::figma::text::readout));readout.setColour(juce::Label::textColourId,pulse::bridge::resolve(pulse::figma::text::readout.c));}
+  const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),false,0,false,true,true,0,false);
+  title.setBounds(a.name);bar=a.bar;
+  if(figmaGeom.ok){const int gap=6;auto m=figmaGeom.mute;mute.setBounds(m.translated(-(m.getWidth()+gap)/2,0));more.setBounds(m.translated((m.getWidth()+gap)/2,0));}   // M where the design has it, More (not in the design) beside it
+  else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&more});readout.setBounds(a.readout);
   fader.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);fader.setBounds(a.fader);meter=a.meter;grBar=juce::Rectangle<int>(meter.getRight()+2,meter.getY(),3,meter.getHeight());scale={};}
  void resized()override{
   for(auto* c:std::array<juce::Component*,12>{&reset,&limiter,&ceiling,&release,&rack,&mastering,&inserts,&info,&output,&outputCaption,&shortTerm,&details})c->setVisible(expanded);
   readout.setVisible(false);state.setVisible(true);title.setJustificationType(juce::Justification::centredLeft);title.setColour(juce::Label::textColourId,PulseTheme::muted);title.setFont(PulseTheme::font(11,true));mute.setButtonText("Mute");more.setButtonText(expanded?"Less":"More");
   if(approvedCompact()){outStatus.setVisible(false);layoutApproved();return;}
+  figmaGeom={};for(auto* x:std::array<juce::Component*,3>{&fader,&mute,&more})x->getProperties().remove("pulseFigma");
   outStatus.setVisible(false);   // 4A.1: the output text ("Out: ... (unavailable)") is shown only in the expanded view
   more.setTooltip(expanded?"Hide the advanced master controls":"Show loudness (LUFS), true peak, output routing, limiter settings, master rack, mastering, spectrum and processing details");
   if(!expanded){// Option A console column, compact
@@ -163,5 +176,6 @@ private:
  bool expanded=false;juce::TextButton more{"More"};juce::Label outStatus;
  juce::Label title,state,shortTerm,details,info,inserts,outputCaption;juce::TextButton reset{"Reset"},mute{"Mute"},limiter{"Limiter off"},rack{"Master rack"},mastering{"Mastering"};
  juce::ComboBox ceiling,release,output;juce::Slider fader;juce::StringArray lastOutputs;juce::String note;
+ pulse::bridge::StripGeometry figmaGeom;
  juce::Rectangle<int> meter,scale,grBar;PulseMeter::Hold hold;pulse::RepaintGate gate;float grHold=0.f;int grTicks=0;
 };

@@ -3,6 +3,7 @@
 // that used to be permanent toolbar buttons. Section visibility is display only: the callbacks change layout state,
 // never audio state (UI amendment "Sections").
 #include "EnterpriseTheme.h"
+#include "DesignBridge/FigmaParts.h"
 namespace pulse::ui {
 struct SectionItem {juce::String label;std::function<bool()> get;std::function<void(bool)> set;juce::String tooltip;};
 struct SectionAction {juce::String label;std::function<void()> run;std::function<bool()> ticked;juce::String tooltip;};
@@ -11,6 +12,7 @@ class SectionsPanel final : public juce::Component {
   bool check=true;std::function<bool()> ticked;
   Row(const juce::String& n,bool isCheck):Button(n),check(isCheck){setTitle(n);setWantsKeyboardFocus(true);}
   void paintButton(juce::Graphics& g,bool hover,bool down)override{
+   if(pulse::bridge::on()){pulse::bridge::paintMenuRow(g,getLocalBounds(),getButtonText(),check,ticked?ticked():getToggleState(),hover,down,hasKeyboardFocus(false));return;}   // Pulse Design Bridge (Figma 4:1078 ... 4:1089)
    auto b=getLocalBounds().toFloat();if(hover||down||hasKeyboardFocus(false)){g.setColour(PulseTheme::selection.withAlpha(down?.9f:.6f));g.fillRoundedRectangle(b.reduced(4.f,1.f),5.f);}
    const bool on=ticked?ticked():getToggleState();auto r=getLocalBounds().reduced(20,0);if(!check)r.removeFromLeft(38);
    if(check){auto box=r.removeFromLeft(20).toFloat().withSizeKeepingCentre(19.f,19.f);g.setColour(on?PulseTheme::text.withAlpha(.92f):PulseTheme::panel.darker(.15f));g.fillRoundedRectangle(box,3.5f);
@@ -36,10 +38,13 @@ public:
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(r).withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::downwards),[safe,acts](int id){
      if(id<=0||id>(int)acts.size())return;auto run=acts[(size_t)id-1].run;if(safe!=nullptr)if(auto* box=safe->findParentComponentOfClass<juce::CallOutBox>())box->dismiss();if(run)run();});};
    addAndMakeVisible(r);}
-  setSize(width,preferredHeight());
+  if(pulse::bridge::on())getProperties().set("pulseFigmaMenu",true);   // ConsoleLook draws the Figma menu panel behind it
+  setSize(panelWidth(),preferredHeight());
  }
+ static int panelWidth(){return pulse::bridge::on()?pulse::bridge::menuWidth():width;}
  static constexpr int width=237;
- int preferredHeight()const{return headH+(int)items.size()*rowH+(actions.empty()?0:dividerGap*2+rowH)+10;}
+ int preferredHeight()const{if(pulse::bridge::on())return pulse::bridge::menuHeading()+(int)items.size()*pulse::bridge::menuRow()+(actions.empty()?0:dividerGap*2+pulse::bridge::menuRow())+12;
+  return headH+(int)items.size()*rowH+(actions.empty()?0:dividerGap*2+rowH)+10;}
  // Runs action k (index into the view actions) as its menu item would; tests use this.
  bool runActionForTest(int k){if(!juce::isPositiveAndBelow(k,(int)actions.size()))return false;if(actions[(size_t)k].run)actions[(size_t)k].run();return true;}
  int actionCountForTest()const{return (int)actions.size();}
@@ -47,19 +52,25 @@ public:
  int rowCountForTest()const{return rows.size();}
  juce::Button* rowForTest(int i){return juce::isPositiveAndBelow(i,rows.size())?rows[i]:nullptr;}
  void paint(juce::Graphics& g)override{
+  if(pulse::bridge::on()){pulse::bridge::paintMenuHeading(g,heading,getWidth());
+   if(!actions.empty()&&firstAction<rows.size()){const int y=rows[firstAction]->getY()-dividerGap;pulse::bridge::paintStyle(g,pulse::figma::style::menuDivider,juce::Rectangle<float>(12.f,(float)y,(float)getWidth()-24.f,1.f));}return;}
   g.setColour(PulseTheme::text);g.setFont(PulseTheme::font(21.f));g.drawFittedText(heading,getLocalBounds().removeFromTop(headH).reduced(19,0),juce::Justification::centredLeft,1);
   g.setColour(PulseTheme::border);g.drawHorizontalLine(headH-1,0.f,(float)getWidth());
   if(!actions.empty()&&firstAction<rows.size()){const int y=rows[firstAction]->getY()-dividerGap;g.drawHorizontalLine(y,12.f,(float)getWidth()-12.f);}
  }
  void resized()override{
-  auto r=getLocalBounds();r.removeFromTop(headH+4);
-  for(int i=0;i<rows.size();++i){if(i==firstAction&&!actions.empty())r.removeFromTop(dividerGap*2);rows[i]->setBounds(r.removeFromTop(rowH));}
+  const bool fb=pulse::bridge::on();auto r=getLocalBounds();r.removeFromTop(fb?pulse::bridge::menuHeading():headH+4);const int h=fb?pulse::bridge::menuRow():rowH;
+  for(int i=0;i<rows.size();++i){if(i==firstAction&&!actions.empty())r.removeFromTop(dividerGap*2);rows[i]->setBounds(r.removeFromTop(h));}
  }
  // Shows the panel under the Sections button; only one at a time.
  static void show(juce::Component& anchor,std::unique_ptr<SectionsPanel> panel){
   auto* top=anchor.getTopLevelComponent();if(top==nullptr)return;
   auto area=top->getLocalArea(&anchor,anchor.getLocalBounds());
-  auto& box=juce::CallOutBox::launchAsynchronously(std::move(panel),area,top);box.setArrowSize(0.f);box.setDismissalMouseClicksAreAlwaysConsumed(true);
+  auto* content=panel.get();auto& box=juce::CallOutBox::launchAsynchronously(std::move(panel),area,top);box.setArrowSize(0.f);box.setDismissalMouseClicksAreAlwaysConsumed(true);
+  if(pulse::bridge::on()&&content!=nullptr){// Figma 4:1075: the menu's top-left is (button x - 35, button bottom + 10)
+   namespace M=pulse::figma::layout::menuRule;const auto inBox=content->getPosition();
+   auto pos=juce::Point<int>(area.getX()+(int)M::offsetX,area.getBottom()+(int)M::offsetY)-inBox;
+   pos.x=juce::jlimit(0,std::max(0,top->getWidth()-box.getWidth()),pos.x);box.setTopLeftPosition(pos);}
  }
 };
 }

@@ -7,6 +7,7 @@
 #include "UI/RepaintGate.h"
 #include "UI/ChromeCache.h"
 #include "UI/StripParts.h"
+#include "UI/DesignBridge/FigmaParts.h"
 #include "UI/StripInserts.h"
 #include "UI/SourceMenu.h"
 struct ColourNameLabel : juce::Label {
@@ -54,12 +55,13 @@ public:
  void applyApprovedLook(){const bool a=style==4;
   for(auto* b:{&mute,&solo,&arm}){if(a)b->getProperties().set("pulseApproved",true);else b->getProperties().remove("pulseApproved");}
   if(a){gain.getProperties().set("pulseApproved",true);pan.getProperties().set("pulseApproved",true);}else{gain.getProperties().remove("pulseApproved");pan.getProperties().remove("pulseApproved");}
+  for(auto* x:std::array<Component*,5>{&gain,&pan,&mute,&solo,&arm}){if(figma())x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");}   // Pulse Design Bridge chrome (ConsoleLook)
   if(a){auto* s=&gain;gain.textFromValueFunction=[s](double v){if(v<=s->getMinimum()+.005)return String("-inf dB");return (v>=.05?"+":"")+String(v,1)+" dB";};}else pulse::strip::styleFader(gain);
   gain.setTextBoxStyle(a?Slider::NoTextBox:Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);gain.updateText();
   if(a&&readout.getParentComponent()==nullptr){addChildComponent(readout);readout.setJustificationType(Justification::centred);readout.setEditable(false,true,false);readout.setTooltip("Fader level. Double-click to type a value.");
    readout.onTextChange=[this]{const auto t=readout.getText();gain.setValue(t.trim().startsWithIgnoreCase("-inf")?gain.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),sendNotificationSync);updateReadout();};}
-  readout.setVisible(a&&secFaders);readout.setFont(pulse::strip::readoutFont());readout.setColour(Label::textColourId,PulseTheme::text.withAlpha(.82f));updateReadout();
-  name.setFont(a?pulse::strip::nameFont():Font(10.f,Font::bold));name.setColour(Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
+  readout.setVisible(a&&secFaders);readout.setFont(figma()?pulse::bridge::font(pulse::figma::text::readout):pulse::strip::readoutFont());readout.setColour(Label::textColourId,figma()?pulse::bridge::resolve(pulse::figma::text::readout.c):PulseTheme::text.withAlpha(.82f));updateReadout();
+  name.setFont(figma()?pulse::bridge::font(pulse::figma::text::stripName):a?pulse::strip::nameFont():Font(10.f,Font::bold));name.setColour(Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
   panText.setVisible(!a);inserts.setVisible(style>0&&(!a||secInserts));route.setVisible(!a||secIo);group.setVisible(detailed||(a&&secSends));gain.setVisible(!a||secFaders);}const pulse::InsertRack* displayRack=nullptr;std::function<void(Strip&)> onFX;
  Strip(Channel& s,int i):c(s){addChildComponent(aiBadge);addChildComponent(inserts);inserts.rack=nullptr;
   name.setMinimumHorizontalScale(.75f);inserts.onOpenRack=[this](int k){if(onInsertOpen)onInsertOpen(*this,k);else if(onFX)onFX(*this);};inserts.onBypass=[this](int k){if(onInsertBypass)onInsertBypass(*this,k);inserts.refresh();};inserts.onEditor=[this](int k){if(onInsertEditor)onInsertEditor(*this,k);};inserts.onLayout=[this]{resized();repaint();};name.openColours=[this]{if(onContext)onContext(*this);else openChannelColourMenu(name,c);};name.onSelect=[this]{if(onSelect)onSelect(*this);};name.setText("IN "+String(i+1),dontSendNotification); name.setEditable(false,true,false); for(int b=0;b<B;++b)group.addItem(busName(b),b+1);group.setSelectedId(4);group.onChange=[this]{const int old=c.bus.load();c.bus=group.getSelectedId()-1;if(!routeAllowed()){c.bus=old;group.setSelectedId(old+1,dontSendNotification);}};addAndMakeVisible(group);input.addItem("None",1);input.setSelectedId(1,dontSendNotification);input.onChange=[this]{const int old=c.source.load();c.source=input.getSelectedId()-2;if(!routeAllowed()){c.source=old;input.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(input);rightInput.addItem("Mono",1);rightInput.setSelectedId(1);rightInput.onChange=[this]{const int old=c.rightSource.load();c.rightSource=rightInput.getSelectedId()-2;if(!routeAllowed()){c.rightSource=old;rightInput.setSelectedId(old+2,dontSendNotification);}};addAndMakeVisible(rightInput);addChildComponent(source);source.setTitle("Input source");source.onChange=[this]{const int k=source.getSelectedId()-1;if(k>=0&&k<(int)shownChoices.size())assignSource(shownChoices[(size_t)k].left,shownChoices[(size_t)k].right);};for(auto label:{"General","Lead vocal","Speech","Backing vocal","Drums","Bass","Keys / guitar"})role.addItem(label,role.getNumItems()+1);role.setSelectedId(1);role.onChange=[this]{c.mixRole=role.getSelectedId();repaint();};addAndMakeVisible(role); name.setFont(Font(10.f,Font::bold));name.setColour(Label::textColourId,pulse::look::c(0xffd9e0e7));name.setTooltip("Right-click for track actions and routing; double-click to rename");name.setJustificationType(Justification::centred);name.setMinimumHorizontalScale(.6f);panText.setFont(Font(10.f));panText.setJustificationType(Justification::centred);panText.setColour(Label::textColourId,pulse::look::c(0xff94a3b8));addAndMakeVisible(panText); addAndMakeVisible(name);for(auto* button:{&fx,&fx2}){addAndMakeVisible(button);button->setTooltip("Open this channel insert rack");button->onClick=[this]{if(onFX)onFX(*this);};} for(auto* b:{&mute,&solo}){addAndMakeVisible(b);b->setClickingTogglesState(true);} mute.setColour(TextButton::buttonOnColourId,pulse::look::c(0xffa83240)); solo.setColour(TextButton::buttonOnColourId,pulse::look::c(0xff967322)); mute.setToggleState(c.mute.load(),dontSendNotification); mute.onClick=[this]{c.mute=mute.getToggleState();}; solo.onClick=[this]{c.solo=solo.getToggleState();}; gain.setSliderStyle(Slider::LinearVertical); gain.setRange(-60,3.52,0.01);gain.setSkewFactorFromMidPoint(-12);gain.setValue(Decibels::gainToDecibels(c.gain.load()));gain.setNumDecimalPlacesToDisplay(1);gain.setTextValueSuffix(" dB");gain.setTextBoxStyle(Slider::TextBoxBelow,false,54,18);gain.setDoubleClickReturnValue(true,0.0);gain.getProperties().set("pulseCompactFader",true);gain.onValueChange=[this]{c.gain=Decibels::decibelsToGain((float)gain.getValue(),-60.f);anchor=c.gain.load();if(currentMode==3||currentMode==4){manualOverride=true;lock.setToggleState(true,dontSendNotification);}}; lock.setClickingTogglesState(true);lock.onClick=[this]{if(!lock.getToggleState())manualOverride=false;}; lock.setColour(TextButton::buttonOnColourId,pulse::look::c(0xff967322)); addAndMakeVisible(lock); addAndMakeVisible(apply); addAndMakeVisible(advice); advice.setFont(Font(11.f)); advice.setJustificationType(Justification::centred); apply.onClick=[this]{if(apply.isEnabled() && anchor>=0.001f) setAuto(suggest());}; pan.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);pan.setRange(-1,1,0.01);pan.setValue(0);pan.setTextBoxStyle(Slider::NoTextBox,false,0,0);pan.onValueChange=[this]{c.pan=(float)pan.getValue();};addAndMakeVisible(gain);addAndMakeVisible(pan);
@@ -151,7 +153,7 @@ public:
   pulse::DisplaySignature chrome;chrome.flag(selected).flag(c.recordArm.load()).integer((long long)getChannelColour(c).getARGB()).text(name.getText());
   const float l=c.postL.load(),r=c.postR.load();hold.update(l,r);
   if(chromeGate.repaintIfChanged(*this,chrome)){meterGate.invalidate();return;}
-  const auto area=meterArea();pulse::DisplaySignature meter;PulseMeter::sign(meter,area,l,r,hold,style==4?20:8);
+  const auto area=meterArea();pulse::DisplaySignature meter;if(figmaGeom.ok&&figma())pulse::bridge::signMeters(meter,figmaGeom,l,r,hold.clip);else PulseMeter::sign(meter,area,l,r,hold,style==4?20:8);
   meterGate.repaintIfChanged(*this,meter,area);
  }
  pulse::RepaintGate chromeGate,meterGate;
@@ -184,6 +186,7 @@ public:
   if(ev.mods.isPopupMenu()){if(onContext)onContext(*this);}else if(onSelect)onSelect(*this);}
  ~Strip()override{route.removeMouseListener(this);}
  void paint(Graphics& g) override {
+  if(style==4&&figma()&&figmaGeom.ok){paintFigma(g);return;}   // Pulse Design Bridge: Figma strip chrome, no legacy panel under it
   auto bounds=getLocalBounds().toFloat().reduced(1);
   auto top=selected?pulse::look::c(0xff353e39):pulse::look::c(0xff2b3036);
   auto bottom=selected?pulse::look::c(0xff222b28):pulse::look::c(0xff1e2227);
@@ -206,6 +209,15 @@ public:
   if(c.recordArm.load()){g.setColour(pulse::look::c(0xfff35d67));g.fillEllipse((float)getWidth()-12.f,(float)name.getBounds().getCentreY()-3.f,6.f,6.f);}
   PulseMeter::drawStereoHold(g,meterArea(),c.postL.load(),c.postR.load(),hold);
  }
+ // Pulse Design Bridge (Source/UI/DesignBridge): the approved Figma strip 4:117. Controls are the same components.
+ static bool figmaEnabled(){return pulse::bridge::on();}
+ bool figma()const{return style==4&&figmaEnabled();}
+ pulse::bridge::StripGeometry figmaGeom;
+ void paintFigma(Graphics& g){
+  pulse::bridge::paintStrip(g,figmaGeom,getLocalBounds(),getChannelColour(c),selected,false);
+  pulse::bridge::paintPanLabels(g,figmaGeom);
+  if(secMeters)pulse::bridge::paintMeters(g,figmaGeom,c.postL.load(),c.postR.load(),hold.clip);
+ }
  void paintApproved(Graphics& g){
   auto b=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::strip);g.fillRoundedRectangle(b,6.f);
   g.setColour(selected?PulseTheme::text.withAlpha(.85f):PulseTheme::border.withAlpha(.85f));g.drawRoundedRectangle(b,6.f,selected?1.6f:1.f);
@@ -226,17 +238,19 @@ public:
  }
  // Approved strip geometry (117 px at the 1672 x 941 design): name, colour bar, [sections], pan, fader + meter, readout, M S R.
  // Approved compact height for the current sections (the bank is this tall and bottom-aligned).
- int approvedPreferredHeight()const{const int srcRows=sourceChoices?22:44,detailH=detailed?srcRows+22+44+19+15:0;return pulse::strip::approvedStripHeight(secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,detailH);}
+ int approvedPreferredHeight()const{const int srcRows=sourceChoices?22:44,detailH=detailed?srcRows+22+44+19+15:0;if(figma())return pulse::bridge::stripHeight(secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,detailH);return pulse::strip::approvedStripHeight(secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,detailH);}
  void layoutApproved(){
   updateRoute();name.setTooltip(fullTooltip());route.setTooltip(routeText()+". Click to change input, mono / stereo and bus.");
   const int srcRows=sourceChoices?22:44,detailH=detailed?srcRows+22+44+19+15:0;
-  const auto a=pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,secFaders,secMeters,detailH);
+  figmaGeom=figma()?pulse::bridge::stripLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,secFaders,secMeters,detailH,false):pulse::bridge::StripGeometry{};
+  for(auto* x:std::array<Component*,5>{&gain,&pan,&mute,&solo,&arm})if(figmaGeom.ok)x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");
+  const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,secSends||detailed,secFaders,secMeters,detailH);
   name.setBounds(a.name);colourBar=a.bar;headerBottom=a.bar.getBottom()+8;route.setBounds(a.io);inserts.setBounds(a.inserts);group.setBounds(a.sends);
   if(!a.sends.isEmpty())group.setTooltip("Destination bus (Main channels send to buses and FX returns)");
   if(detailed){auto d=a.detail;if(sourceChoices){source.setBounds(d.removeFromTop(22));input.setBounds(0,0,0,0);rightInput.setBounds(0,0,0,0);}else{input.setBounds(d.removeFromTop(22));rightInput.setBounds(d.removeFromTop(22));}
    role.setBounds(d.removeFromTop(22));auto knobs=d.removeFromTop(44);hp.setBounds(knobs.removeFromLeft(knobs.getWidth()/2));ratio.setBounds(knobs);auto tools=d.removeFromTop(19);lock.setBounds(tools.removeFromLeft(tools.getWidth()/2).reduced(1));apply.setBounds(tools.reduced(1));advice.setBounds(d.removeFromTop(15));}
   fx.setBounds(0,0,0,0);fx2.setBounds(0,0,0,0);pan.setBounds(a.pan);panLabels=a.panLabels;panText.setBounds({});
-  pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo,&arm});readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
+  if(figmaGeom.ok){mute.setBounds(figmaGeom.mute);solo.setBounds(figmaGeom.solo);arm.setBounds(figmaGeom.arm);}else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo,&arm});readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
   layoutAiBadge();}
  void resized() override {
   if(style==4){layoutApproved();return;}

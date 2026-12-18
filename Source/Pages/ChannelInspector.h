@@ -174,7 +174,18 @@ class ChannelInspector : public Component {
   for(auto& h:heads)h.setVisible(false);for(auto* c:std::array<Component*,16>{&channelInfo,&routeInfo,&autoInfo,&aiInfo,&routeButton,&rackButton,&autoButton,&aiButton,&insertList,&page,&selected,&heading,&hint,&bypass,&eqTitle,&dynamicsTitle})c->setVisible(false);
   sendsTitle.setVisible(false);for(auto& q:quick)q.setVisible(false);for(auto& q:quickLabels)q.setVisible(false);
   graph={};contentHeight=y;return contentHeight;}
- void paintApproved(Graphics& g){g.fillAll(PulseTheme::bgPrimary);auto panel=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::header);g.fillRoundedRectangle(panel,8.f);g.setColour(PulseTheme::border);g.drawRoundedRectangle(panel,8.f,1.f);
+ // Pulse Design Bridge: panel, EQ graph and divider chrome from the Figma Inspector 5:3078 (controls keep their approved drawing).
+ void paintFigmaChrome(Graphics& g){namespace S=pulse::figma::style;namespace B=pulse::bridge;g.fillAll(B::token(B::Tok::background));B::paintCached(g,S::inspectorPanel,getLocalBounds());
+  if(auto* s=current()){g.setColour(getChannelColour(s->c));g.fillRoundedRectangle(aSwatch.toFloat(),4.f);}
+  if(!aDivider.isEmpty())B::paintStyle(g,S::insertDivider,aDivider.toFloat());
+  if(aGraph.isEmpty())return;auto a=aGraph.toFloat();B::paintStyle(g,S::eqGraph,a);
+  for(int k=0;k<=4;++k){const float yy=a.getY()+a.getHeight()*k/4.f;g.setColour(B::token(B::Tok::border).withAlpha(k==2?.9f:.45f));g.drawHorizontalLine((int)yy,a.getX(),a.getRight());
+   const int db=12-6*k;B::drawText(g,db>0?"+"+String(db):String(db),pulse::figma::text::gainTick,Rectangle<float>(a.getX()-45.f,yy-9.f,35.f,18.f));}
+  const double fs[]={20,50,100,200,500,1000,2000,5000,10000,20000};const char* fl[]={"20","50","100","200","500","1k","2k","5k","10k","20k"};
+  for(int k=0;k<10;++k){const float xx=a.getX()+a.getWidth()*graphX(fs[k]);g.setColour(B::token(B::Tok::border).withAlpha(.35f));g.drawVerticalLine((int)xx,a.getY(),a.getBottom());B::drawText(g,fl[k],pulse::figma::text::frequencyLabel,Rectangle<float>(xx-18.f,a.getBottom()+3.f,36.f,22.f));}}
+ void paintApproved(Graphics& g){
+  if(pulse::bridge::on()){paintFigmaChrome(g);paintResponse(g);return;}
+  g.fillAll(PulseTheme::bgPrimary);auto panel=getLocalBounds().toFloat().reduced(.5f);g.setColour(PulseTheme::header);g.fillRoundedRectangle(panel,8.f);g.setColour(PulseTheme::border);g.drawRoundedRectangle(panel,8.f,1.f);
   if(auto* s=current()){g.setColour(getChannelColour(s->c));g.fillRoundedRectangle(aSwatch.toFloat(),4.f);}
   if(!aDivider.isEmpty()){g.setColour(PulseTheme::border);g.fillRect(aDivider);}
   if(aGraph.isEmpty())return;auto a=aGraph.toFloat();g.setColour(PulseTheme::bgPrimary.darker(.15f));g.fillRoundedRectangle(a,4.f);g.setColour(PulseTheme::border);g.drawRoundedRectangle(a.reduced(.5f),4.f,1.f);
@@ -183,6 +194,9 @@ class ChannelInspector : public Component {
    const int db=12-6*k;g.drawText(db>0?"+"+String(db):String(db),Rectangle<float>(a.getX()-38.f,yy-9.f,32.f,18.f).toNearestInt(),Justification::centredRight,false);}
   const double fs[]={20,50,100,200,500,1000,2000,5000,10000,20000};const char* fl[]={"20","50","100","200","500","1k","2k","5k","10k","20k"};
   for(int k=0;k<10;++k){const float xx=a.getX()+a.getWidth()*graphX(fs[k]);g.setColour(PulseTheme::border.withAlpha(.35f));g.drawVerticalLine((int)xx,a.getY(),a.getBottom());g.setColour(PulseTheme::muted);g.drawText(fl[k],Rectangle<float>(xx-18.f,a.getBottom()+6.f,36.f,18.f).toNearestInt(),Justification::centred,false);}
+  paintResponse(g);}
+ // EQ response curve and band handles (drawn live from the channel's EQ).
+ void paintResponse(Graphics& g){if(aGraph.isEmpty())return;auto a=aGraph.toFloat();
   auto* s=current();if(s&&!response12.isEmpty()){auto t=AffineTransform::scale(a.getWidth(),a.getHeight()).translated(a.getX(),a.getY());auto filled=response12;filled.lineTo(1.f,.5f);filled.lineTo(0.f,.5f);filled.closeSubPath();
    const auto ac=s->c.toneBypass.load()?PulseTheme::muted:getChannelColour(s->c).interpolatedWith(PulseTheme::text,.25f);auto under=response12;under.lineTo(1.f,1.f);under.lineTo(0.f,1.f);under.closeSubPath();
    g.setGradientFill(ColourGradient(ac.withAlpha(.34f),a.getX(),a.getY(),ac.withAlpha(.03f),a.getX(),a.getBottom(),false));g.fillPath(under,t);g.setColour(ac);g.strokePath(response12,PathStrokeType(2.f),t);(void)filled;

@@ -252,9 +252,13 @@
   // clamped to the window), from the same panel the button builds.
   auto save=[&](const String& name,bool sections){auto img=createComponentSnapshot(getLocalBounds(),true,1.f);
    if(sections){auto panel=makeSectionsPanel();panel->setVisible(true);auto& btn=headerBar.sectionsButtonForTest();const auto a=getLocalArea(&btn,btn.getLocalBounds());
+    if(pulse::bridge::on()){// Pulse Design Bridge: the menu where SectionsPanel::show opens it (Figma 4:1075), with its own panel chrome
+     namespace M=pulse::figma::layout::menuRule;const int x=jlimit(0,getWidth()-panel->getWidth(),a.getX()+(int)M::offsetX),y=a.getBottom()+(int)M::offsetY;Graphics g(img);
+     pulse::bridge::paintMenuPanel(g,{x,y,panel->getWidth(),panel->getHeight()});g.drawImageAt(panel->createComponentSnapshot(panel->getLocalBounds(),true,1.f),x,y);}
+    else{
     const int pw=panel->getWidth()+12,ph=panel->getHeight()+12,x=jlimit(4,getWidth()-pw-4,a.getCentreX()-pw/2),y=a.getBottom()+2;Graphics g(img);
     g.setColour(PulseTheme::popup);g.fillRoundedRectangle(Rectangle<float>((float)x,(float)y,(float)pw,(float)ph),8.f);g.setColour(PulseTheme::border);g.drawRoundedRectangle(Rectangle<float>((float)x+.5f,(float)y+.5f,(float)pw-1.f,(float)ph-1.f),8.f,1.f);
-    g.drawImageAt(panel->createComponentSnapshot(panel->getLocalBounds(),true,1.f),x+6,y+6);}
+    g.drawImageAt(panel->createComponentSnapshot(panel->getLocalBounds(),true,1.f),x+6,y+6);}}
    auto file=folder.getChildFile(name+".png");file.deleteFile();auto s=file.createOutputStream();ok=s!=nullptr&&png.writeImageToStream(img,*s)&&ok;};
   setStripStyleForCapture(4);setMixerWidth(1,false);setSize(1672,941);selectSidebarForCapture(1);selectMonitorForCapture(2);showInspectorForCapture(false);mixerBank=0;
   for(auto [ws,name]:std::initializer_list<std::pair<int,const char*>>{{2,"main-mixer"},{6,"broadcast-mixer"},{7,"arrangement"},{13,"plugin-manager"},{4,"audio-devices"},{1,"live-performance"},{11,"settings"},{0,"dashboard"},{8,"ai-engineer"},{14,"instruments"},{15,"mastering"},{12,"analytics"},{10,"snapshots"},{9,"setlist"},{5,"external"}}){

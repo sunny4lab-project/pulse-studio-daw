@@ -3,6 +3,7 @@
 #include "UI/EnterpriseTheme.h"
 #include "UI/ChromeCache.h"
 #include "UI/AppFonts.h"
+#include "UI/DesignBridge/FigmaParts.h"
 using namespace juce;
 class ConsoleLook : public LookAndFeel_V4 {
 public:
@@ -53,6 +54,7 @@ public:
    g.setColour(state==0?pulse::look::c(0xff7b858f):state==1?pulse::look::c(0xffe8f5d8):pulse::look::c(0xff8a939c));g.setFont(Font(jlimit(9.f,11.f,b.getHeight()*.55f),state==1?Font::bold:Font::plain));
    g.drawFittedText(state==0?String("+ Insert"):b.getButtonText(),b.getLocalBounds().reduced(state==1?6:4,0),Justification::centred,1,.8f);return;}
   auto text=b.getButtonText();
+  if(b.getProperties().contains("pulseFigma")){pulse::bridge::paintStripButtonText(g,b.getLocalBounds(),text,b.getToggleState(),b.isEnabled());return;}
   if(b.getProperties().contains("pulseApproved")){const bool on=b.getToggleState();g.setColour(on&&(text=="S"||text=="R")?Colour(0xff1b1a17):on?PulseTheme::bgPrimary:PulseTheme::text.withAlpha(b.isEnabled()?.92f:.4f));
    g.setFont(PulseTheme::font(jlimit(11.f,17.5f,b.getHeight()*.68f)));g.drawText(text,b.getLocalBounds(),Justification::centred,false);return;}
   // One- or two-letter buttons (M / S / R) in narrow strips: draw centred without JUCE's side indents, which truncate them.
@@ -74,6 +76,7 @@ public:
    if(state==1){g.setColour(pulse::look::c(0xff2c3a22).brighter(over?.08f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(PulseTheme::cyan.withAlpha(.8f));g.drawRoundedRectangle(r,4.f,1.f);g.fillRoundedRectangle(r.getX()+2.f,r.getCentreY()-3.f,2.f,6.f,1.f);return;}
    g.setColour(pulse::look::c(0xff1a1d21).brighter(over?.06f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(state==3?pulse::look::c(0xfffb7185):pulse::look::c(0xffb7791f));g.drawRoundedRectangle(r,4.f,state==3?1.4f:1.f);return;
   }
+  if(b.getProperties().contains("pulseFigma")){pulse::bridge::paintStripButton(g,b.getLocalBounds(),b.getButtonText(),b.getToggleState(),over,down,b.hasKeyboardFocus(false));return;}   // Pulse Design Bridge (Figma 4:185 / 4:261 / 4:485)
   // Approved strip buttons (M / S / R): square, flat; state colours keep their meaning (solo amber, record red).
   if(b.getProperties().contains("pulseApproved")){auto r=b.getLocalBounds().toFloat().reduced(.5f);const bool on=b.getToggleState();const auto t=b.getButtonText();
    const Colour fill=on?(t=="S"?PulseTheme::solo:t=="R"?PulseTheme::record:PulseTheme::text.withAlpha(.85f)):PulseTheme::selection;
@@ -103,6 +106,7 @@ public:
   }
   if(style!=Slider::LinearVertical){LookAndFeel_V4::drawLinearSlider(g,x,y,w,h,pos,minPos,maxPos,style,slider);return;}
   if(h<12||w<12)return;const float cx=x+w*0.5f;
+  if(slider.getProperties().contains("pulseFigma")){pulse::bridge::paintFader(g,x,y,w,h,pos,slider.hasKeyboardFocus(false));return;}   // Pulse Design Bridge (Figma 4:126 / 4:135)
   if(slider.getProperties().contains("pulseApproved")){drawApprovedFader(g,x,y,w,h,pos,slider);return;}
   if(!PulseTheme::lowGraphics)pulse::chrome::well(g,Rectangle<int>((int)std::lround(cx)-4,y,8,h),pulse::look::c(0xff05080d),3.f);
   else{g.setColour(pulse::look::c(0xff05080d));g.fillRoundedRectangle(cx-4,y,8,(float)h,3);
@@ -153,6 +157,7 @@ public:
   g.setColour(PulseTheme::faderCap.darker(.55f));g.fillRect(cap.getX()+1.f,pos-1.f,cap.getWidth()-2.f,2.f);g.drawRoundedRectangle(cap,4.f,.8f);
   if(slider.hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawRoundedRectangle(cap.expanded(2.f),5.f,1.2f);}}
  void drawCallOutBoxBackground(CallOutBox& box,Graphics& g,const Path&,Image&) override {
+  if(box.getNumChildComponents()>0&&box.getChildComponent(0)->getProperties().contains("pulseFigmaMenu")){pulse::bridge::paintMenuPanel(g,box.getChildComponent(0)->getBounds());return;}   // Pulse Design Bridge (Figma 4:1075)
   auto b=box.getLocalBounds().toFloat().reduced((float)getCallOutBoxBorderSize(box)-2.f);g.setColour(Colours::black.withAlpha(.35f));g.fillRoundedRectangle(b.translated(0,3.f),9.f);
   g.setColour(PulseTheme::popup);g.fillRoundedRectangle(b,8.f);g.setColour(PulseTheme::border.brighter(.12f));g.drawRoundedRectangle(b,8.f,1.f);}
  int getCallOutBoxBorderSize(const CallOutBox&) override {return 6;}
@@ -165,6 +170,7 @@ public:
    auto k=b.reduced(d*.14f);g.setGradientFill(ColourGradient(PulseTheme::knob.brighter(.18f),k.getX(),k.getY(),PulseTheme::knob.darker(.25f),k.getX(),k.getBottom(),false));g.fillEllipse(k);g.setColour(PulseTheme::border.brighter(.2f));g.drawEllipse(k.reduced(.5f),1.f);
    Path p;p.addRoundedRectangle(-1.2f,-k.getHeight()*.46f,2.4f,k.getHeight()*.28f,1.2f);g.setColour(PulseTheme::text);g.fillPath(p,AffineTransform::rotation(ang).translated(k.getCentreX(),k.getCentreY()));
    if(slider.hasKeyboardFocus(false)){g.setColour(PulseTheme::accent);g.drawEllipse(b.expanded(1.f),1.f);}return;}
+  if(slider.getProperties().contains("pulseFigma")){pulse::bridge::paintKnob(g,Rectangle<float>((float)x,(float)y,(float)w,(float)h),start+pos*(end-start),slider.hasKeyboardFocus(false),slider.isEnabled());return;}   // Pulse Design Bridge (Figma 4:121)
   if(slider.getProperties().contains("pulseApproved")){// approved pan knob: dark body, thin rim, light pointer
    const float d=std::max(2.f,std::min((float)w,(float)h)-2.f);auto b=Rectangle<float>(0,0,d,d).withCentre(Point<float>(x+w*.5f,y+h*.5f));
    g.setColour(Colours::black.withAlpha(.3f));g.fillEllipse(b.translated(0,1.5f));g.setGradientFill(ColourGradient(PulseTheme::knob.brighter(.18f),b.getX(),b.getY(),PulseTheme::knob.darker(.2f),b.getX(),b.getBottom(),false));g.fillEllipse(b);
@@ -181,7 +187,7 @@ public:
   if(!PulseTheme::lowGraphics){g.setColour(Colours::white.withAlpha(0.18f));g.drawEllipse(b.reduced(2.f),0.65f);}
   Path pointer;pointer.addRoundedRectangle(-1.f,-d*.36f,2.f,d*.30f,1.f);g.setColour(PulseTheme::cyan);g.fillPath(pointer,AffineTransform::rotation(start+pos*(end-start)).translated(b.getCentreX(),b.getCentreY()));
  }
- int getSliderThumbRadius(Slider& s) override {return s.getSliderStyle()==Slider::LinearVertical?10:LookAndFeel_V4::getSliderThumbRadius(s);}
+ int getSliderThumbRadius(Slider& s) override {if(s.getSliderStyle()==Slider::LinearVertical&&s.getProperties().contains("pulseFigma"))return pulse::bridge::faderThumbRadius();return s.getSliderStyle()==Slider::LinearVertical?10:LookAndFeel_V4::getSliderThumbRadius(s);}
 };
 // Text boxes left at JUCE's 14px default use the app's body size, like labels in ConsoleLook.
 // Run once over a window's children after construction; text boxes styled explicitly are unchanged.
