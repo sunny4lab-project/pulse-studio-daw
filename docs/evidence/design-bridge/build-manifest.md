@@ -2,13 +2,14 @@
 
 | Field | Value |
 |---|---|
-| Source revision | `18df7105f533b43801791dd5c7d1576ccd1cc661`  |
+| Source revision | `b272bdeec13c5c9c01a8fd4b357a3f2728fc290f`  |
 | Branch | claude/project-thread-gvv20s |
-| Commit date | 2026-12-18T13:16:01-06:00 |
-| Build date (UTC) | 2026-12-18T19:16:41Z |
+| Commit date | 2026-12-18T14:46:53-06:00 |
+| Build date (UTC) | 2026-12-18T20:47:44Z |
 | Application version | 0.29.0-rc2 |
+| Built on | <local PC>, MSVC 194435230 |
 | ctest | passed |
 | --test-asio | passed |
 | --test-stems | passed; 168 groups passed; failed: none |
-| Executable SHA-256 | `CC6298A873746F96ABE3DB1210D8B17340B1AA4A40E6B8A2AE4394128FA008A2` |
+| Executable SHA-256 | `D0D12B772F6A24D67A7A02A68625C9D866D9F06444103D79B18F7807EC4E69D7` |
 | Installer SHA-256 | not built (pass -Installer) |

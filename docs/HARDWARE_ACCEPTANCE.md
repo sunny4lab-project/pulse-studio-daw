@@ -6,7 +6,7 @@
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
 
-### Pulse Design Bridge Main Mixer (`18df710`) — pending on the show system
+### Pulse Design Bridge Main Mixer (`18df710`, design freeze `b272bde`) — pending on the show system
 
 No hardware evidence was recorded for this checkpoint. The local runs used a synthetic device.
 

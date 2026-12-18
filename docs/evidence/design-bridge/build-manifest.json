@@ -1,23 +1,26 @@
-{
-  "product": "Pulse Studio",
-  "version": "0.29.0-rc2",
-  "source_sha": "18df7105f533b43801791dd5c7d1576ccd1cc661",
-  "source_branch": "claude/project-thread-gvv20s",
-  "source_modified": false,
-  "commit_date": "2026-12-18T13:16:01-06:00",
-  "build_date": "2026-12-18T19:16:41Z",
-  "compiler": "MSVC 194435230",
-  "configuration": "Release x64, /MT, Visual Studio 17 2022 (same flags as CI)",
-  "regression_tests": {
-    "ctest": "passed",
-    "asio_backend": "passed",
-    "native_suite": "passed",
-    "native_groups_passed": 168,
-    "native_groups_failed": [],
-    "native_report_build": "BUILD Pulse Studio 0.29.0-rc2, source 18df7105f5, built 2026-12-18T19:16:41Z sha 18df7105f533b43801791dd5c7d1576ccd1cc661 platform Windows"
-  },
-  "executable": "Pulse Studio.exe",
-  "executable_sha256": "CC6298A873746F96ABE3DB1210D8B17340B1AA4A40E6B8A2AE4394128FA008A2",
-  "installer": null,
-  "installer_sha256": null
+﻿{
+    "product":  "Pulse Studio",
+    "version":  "0.29.0-rc2",
+    "source_sha":  "b272bdeec13c5c9c01a8fd4b357a3f2728fc290f",
+    "source_branch":  "claude/project-thread-gvv20s",
+    "source_modified":  false,
+    "commit_date":  "2026-12-18T14:46:53-06:00",
+    "build_date":  "2026-12-18T20:47:44Z",
+    "built_on":  "<local PC>",
+    "compiler":  "MSVC 194435230",
+    "configuration":  "Release x64, /MT, Visual Studio 17 2022 (same flags as CI)",
+    "regression_tests":  {
+                             "ctest":  "passed",
+                             "asio_backend":  "passed",
+                             "native_suite":  "passed",
+                             "native_groups_passed":  168,
+                             "native_groups_failed":  [
+
+                                                      ],
+                             "native_report_build":  "BUILD Pulse Studio 0.29.0-rc2, source b272bdeec1, built 2026-12-18T20:47:44Z sha b272bdeec13c5c9c01a8fd4b357a3f2728fc290f platform Windows"
+                         },
+    "executable":  "Pulse Studio.exe",
+    "executable_sha256":  "D0D12B772F6A24D67A7A02A68625C9D866D9F06444103D79B18F7807EC4E69D7",
+    "installer":  null,
+    "installer_sha256":  null
 }

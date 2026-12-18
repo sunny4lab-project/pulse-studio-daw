@@ -1,5 +1,7 @@
 # Development roadmap
 
+**2026-12-18 — Design Bridge design freeze** at `b272bde`. Next: Codex Local verification and owner approval of the Main Mixer; then the Broadcast strip (approved), and the remaining screens one at a time. Open question for the owner: whether to match Figma's lighter text rendering. Phase 4B stays paused.
+
 **2026-12-18 — [Pulse Design Bridge](DESIGN_BRIDGE.md)** Main Mixer checkpoint at `18df710` ([evidence](evidence/design-bridge/README.md)). Next: Codex Local verifies it independently and the owner approves the Main Mixer visually. Only then: the Broadcast mixer, Arrangement, Plugin Manager, Settings and the remaining pages through the same bridge, one page at a time, each with the same comparison and performance evidence. Phase 4B stays paused.
 
 **2026-12-18 — Approved UI Figma pass** at `fa7dfb1` ([the Figma pass](APPROVED_UI_IMPLEMENTATION.md#figma-pass-owner-brief-of-2026-12-18)). Next: the owner reviews the Figma side-by-sides (`evidence/approved-ui/compare-figma/`), Codex Local verifies independently, and an installer build needs Inno Setup on the build PC. Phase 4B stays on hold.

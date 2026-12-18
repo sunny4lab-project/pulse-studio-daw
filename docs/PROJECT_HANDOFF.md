@@ -15,7 +15,7 @@ Run `tools\git-sync-check.ps1` before starting and `tools\build-windows.ps1` aft
 
 | Item | State (2026-12-18) |
 | --- | --- |
-| Current development branch | `claude/project-thread-gvv20s`: the [Pulse Design Bridge](DESIGN_BRIDGE.md) Main Mixer proof of concept, from `phase4a-approved-ui` `d2317e1` (the owner-approved native UI, [APPROVED_UI_IMPLEMENTATION.md](APPROVED_UI_IMPLEMENTATION.md)). Neither is merged into main. |
+| Current development branch | `claude/project-thread-gvv20s`: the [Pulse Design Bridge](DESIGN_BRIDGE.md) Main Mixer under the owner's design freeze (`b272bde`), from `phase4a-approved-ui` `d2317e1` (the owner-approved native UI, [APPROVED_UI_IMPLEMENTATION.md](APPROVED_UI_IMPLEMENTATION.md)). Neither is merged into main. |
 | Latest verified commit | Windows `18df7105f533b43801791dd5c7d1576ccd1cc661` (design bridge Main Mixer checkpoint, local build: Claude Local). Independent verification by Codex Local is pending for it and for `fa7dfb1`. |
 | Completed work | Phases 1-3 corrective work and audits, PH2-01 requalification (`97d0918`), universal routing, build identification (`--build-info`, test-log header, installer and CI manifest, `tools/build-windows.ps1`) and the sync check (`tools/git-sync-check.ps1`).; Phase 4A unified tracks (software, simulated evidence). |
 | Outstanding defects | PH2-01, macOS timeout, licensed effect recall, P12-PLUG-1, and physical checks. See [issue register](KNOWN_ISSUES.md). |

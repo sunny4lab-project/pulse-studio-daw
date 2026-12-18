@@ -1,9 +1,9 @@
-chrome cache after the audit: 98 entries, 1.38 MB
+chrome cache after the audit: 101 entries, 1.42 MB
 kind 1: 33 entries, 0.32 MB
 kind 2: 16 entries, 0.21 MB
 kind 3: 4 entries, 0.06 MB
 kind 6: 4 entries, 0.01 MB
 kind 101: 10 entries, 0.33 MB
-kind 200: 22 entries, 0.31 MB
+kind 200: 25 entries, 0.35 MB
 kind 202: 6 entries, 0.09 MB
 kind 203: 3 entries, 0.05 MB
