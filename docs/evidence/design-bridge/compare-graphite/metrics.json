@@ -1,0 +1,105 @@
+{
+ "figma": "main-mixer-graphite.png",
+ "size": [
+  1672,
+  941
+ ],
+ "results": [
+  {
+   "label": "before",
+   "capture": "appearance-graphite.png",
+   "whole": {
+    "mean": 10.1,
+    "over32": 7.44,
+    "coarse": 7.83,
+    "blocks24": 9.52,
+    "edgeIoU": 48.9
+   },
+   "regions": {
+    "header": {
+     "mean": 18.38,
+     "over32": 12.52,
+     "coarse": 12.89,
+     "blocks24": 19.46,
+     "edgeIoU": 57.2
+    },
+    "rail": {
+     "mean": 3.95,
+     "over32": 2.67,
+     "coarse": 1.56,
+     "blocks24": 0.65,
+     "edgeIoU": 91.9
+    },
+    "strips": {
+     "mean": 13.08,
+     "over32": 12.52,
+     "coarse": 9.13,
+     "blocks24": 13.25,
+     "edgeIoU": 50.7
+    },
+    "master": {
+     "mean": 11.74,
+     "over32": 10.23,
+     "coarse": 9.17,
+     "blocks24": 12.92,
+     "edgeIoU": 46.1
+    },
+    "sections": {
+     "mean": 26.74,
+     "over32": 12.76,
+     "coarse": 26.09,
+     "blocks24": 29.31,
+     "edgeIoU": 17.7
+    }
+   }
+  },
+  {
+   "label": "bridge",
+   "capture": "appearance-graphite.png",
+   "whole": {
+    "mean": 3.88,
+    "over32": 2.88,
+    "coarse": 3.4,
+    "blocks24": 3.32,
+    "edgeIoU": 89.9
+   },
+   "regions": {
+    "header": {
+     "mean": 3.99,
+     "over32": 3.8,
+     "coarse": 2.34,
+     "blocks24": 2.31,
+     "edgeIoU": 93.0
+    },
+    "rail": {
+     "mean": 0.86,
+     "over32": 1.05,
+     "coarse": 0.29,
+     "blocks24": 0.0,
+     "edgeIoU": 98.3
+    },
+    "strips": {
+     "mean": 5.98,
+     "over32": 5.2,
+     "coarse": 5.34,
+     "blocks24": 6.42,
+     "edgeIoU": 89.5
+    },
+    "master": {
+     "mean": 5.43,
+     "over32": 4.3,
+     "coarse": 4.91,
+     "blocks24": 6.77,
+     "edgeIoU": 82.3
+    },
+    "sections": {
+     "mean": 3.03,
+     "over32": 3.36,
+     "coarse": 2.22,
+     "blocks24": 2.35,
+     "edgeIoU": 96.5
+    }
+   }
+  }
+ ]
+}

@@ -6,6 +6,14 @@
 
 **Phase 3 audit follow-up** — [Source, results and decision](PHASE3_AUDIT_FOLLOWUP.md) at `dbc218a`. All 147 native groups passed on Linux, Windows and macOS, including the original 138. Phase 4 remains on hold. PH2-01 and physical qualification remain open.
 
+### Pulse Design Bridge Main Mixer (`18df710`) — pending on the show system
+
+No hardware evidence was recorded for this checkpoint. The local runs used a synthetic device.
+
+- [ ] On the show display at 100 %, 125 % and 150 % Windows scaling, open the Main Mixer with the bridge on and with `--design-bridge off`. Record the source SHA from `--build-info`, the display size and the scale. Check the header, rail, strips, Master, Sections menu and Inspector for clipped text, blurred icons and misaligned controls.
+- [ ] With the interface armed safely at a low monitor level, move a fader, the pan, and mute and solo on one strip and on the Master. Confirm the engine follows (meters, output) and the screen matches the engine after each change.
+- [ ] Run a service-length idle period with meters active. Record CPU, peak working set and callback gaps beside the same run with `--design-bridge off`.
+
 ### Follow-up to §16 — pending on the show system
 
 - [ ] Record source SHA, OS, driver, device identity and channel order. On appropriate hardware check physical 257/258 and 1025/1026 alongside instruments 1 and 8. Include aliases, custom L/R, disabled right, reconnect and output conflict refusal. Verify Main, Broadcast and IEM fader and effect isolation.

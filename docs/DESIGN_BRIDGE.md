@@ -45,6 +45,7 @@ and placement:
 | Meter levels in the frame | live meter values (capture: sample levels) | content, not chrome |
 | Selected strip outline (Inspector frame, sampled #c8a7fa) | accent token, slightly brighter | the outline follows the theme; Figma's colour is close to the Graphite accent #af8ce6 |
 | Readout box 37 px | label box trimmed 6 px top and bottom where the fader slider reaches into it | components may not overlap (UI correction test); the centred text stays in place |
+| Broadcast mixer strip (same strip as Main in the contract) | earlier approved strip (DB-01) | only the Main Mixer is converted until the owner accepts it; `testUnifiedMixer` compares the two strips with the bridge off |
 | Per-side stroke weights (26 nodes) | not drawn | listed in `design/figma/generated/unsupported.md` |
 | Inspector controls | chrome only (panel, swatch, dividers, EQ graph, gain ticks, frequency labels) | the Inspector controls keep their approved drawing in this checkpoint |
 

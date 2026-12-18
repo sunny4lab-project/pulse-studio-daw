@@ -1,0 +1,33 @@
+Mixer, audio stopped
+  input wait: p50 0.04 ms, p95 0.17, p99 4.47, max 9.28 ms (1306)
+  full repaint: p50 0.02 ms, p95 0.02, p99 0.02, max 0.02 ms (12)
+  console tick: p50 0.43 ms, p95 0.69, p99 0.75, max 0.75 ms (12)
+Mixer, audio running (48 kHz, 256)
+  input wait: p50 0.03 ms, p95 0.14, p99 3.83, max 8.73 ms (1307)
+  full repaint: p50 0.01 ms, p95 0.02, p99 0.02, max 0.02 ms (12)
+  console tick: p50 0.28 ms, p95 0.55, p99 0.58, max 0.58 ms (12)
+Mixer, audio + AI Mix Live (FOH and Broadcast)
+  input wait: p50 0.04 ms, p95 0.15, p99 4.12, max 7.97 ms (1307)
+  full repaint: p50 0.01 ms, p95 0.02, p99 0.02, max 0.02 ms (12)
+  console tick: p50 0.41 ms, p95 0.65, p99 0.72, max 0.72 ms (12)
+Open page: Dashboard
+  input wait: p50 0.04 ms, p95 0.14, p99 1.03, max 6.07 ms (702)
+  full repaint: p50 0.01 ms, p95 0.01, p99 0.01, max 0.01 ms (6)
+  console tick: p50 0.12 ms, p95 0.14, p99 0.14, max 0.14 ms (6)
+  click to repainted window: p50 1.81 ms, p95 1.81, p99 1.81, max 1.81 ms (1)
+Open page: Instruments and MIDI
+  input wait: p50 0.03 ms, p95 0.12, p99 2.16, max 6.69 ms (703)
+  full repaint: p50 0.01 ms, p95 0.01, p99 0.01, max 0.01 ms (6)
+  console tick: p50 0.08 ms, p95 0.14, p99 0.14, max 0.14 ms (6)
+  click to repainted window: p50 2.20 ms, p95 2.20, p99 2.20, max 2.20 ms (1)
+Open page: Plugin Manager
+  input wait: p50 0.04 ms, p95 0.76, p99 10.70, max 23.20 ms (702)
+  full repaint: p50 0.01 ms, p95 0.01, p99 0.01, max 0.01 ms (6)
+  console tick: p50 0.19 ms, p95 0.51, p99 0.51, max 0.51 ms (6)
+  click to repainted window: p50 24.68 ms, p95 24.68, p99 24.68, max 24.68 ms (1)
+Mixer clicks: mute, solo, fader (audio + AI Live), 11 of 11 strips in view
+  input wait: p50 0.04 ms, p95 0.14, p99 1.85, max 8.78 ms (6546)
+  full repaint: p50 0.02 ms, p95 0.02, p99 0.02, max 0.02 ms (4)
+  console tick: p50 0.46 ms, p95 0.56, p99 0.56, max 0.56 ms (4)
+  click to repainted window: p50 0.57 ms, p95 1.03, p99 1.11, max 1.28 ms (60)
+TOTAL screen/engine mismatches: 0, clicks without effect 0, worst input wait 23.2 ms, worst click 24.7 ms
