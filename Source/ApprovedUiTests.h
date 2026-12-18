@@ -242,5 +242,12 @@
     g.setValue(-6.0,sendNotificationSync);if(std::abs(Decibels::gainToDecibels(strips[0]->c.gain.load())-(-6.0f))>.05f)return auiFail(__LINE__);   // the engine still gets the dB value
     g.setValue(keep,sendNotificationSync);
     auto& m=mainMaster.faderSliderForTest();if(std::abs(m.valueToProportionOfLength(-4.2)-pulse::bridge::masterCapShare())>.5/225.0)return auiFail(__LINE__);}
+   // Half-pixel boxes and text: M / S / R keep Figma's half-pixel box inside whole-pixel bounds (the box still takes the
+   // clicks), and the strip name and readout draw as Figma-placed text.
+   {auto* s=strips[0];auto mf=pulse::bridge::exactRect(s->mute);
+    if(!s->mute.getProperties().contains("pulseFigmaRect")||std::abs((float)s->mute.getX()+mf.getX()-s->figmaGeom.muteF.getX())>.01f||std::abs((float)s->mute.getY()+mf.getY()-s->figmaGeom.muteF.getY())>.01f)return auiFail(__LINE__);
+    if(std::abs(mf.getWidth()-s->figmaGeom.muteF.getWidth())>.01f)return auiFail(__LINE__);
+    if(!s->mute.getLocalBounds().toFloat().contains(mf))return auiFail(__LINE__);
+    if(!s->name.getProperties().contains("pulseFigmaText")||!s->readout.getProperties().contains("pulseFigmaText"))return auiFail(__LINE__);}
   }
   prefs.deleteFile();sectionsFileOverride=File();return true;}

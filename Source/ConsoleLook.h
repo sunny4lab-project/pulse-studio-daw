@@ -46,6 +46,13 @@ public:
   return l;
  }
  Font getTextButtonFont(TextButton& button,int height) override {if(button.getProperties().contains("pulseApprovedPill"))return PulseTheme::font(jlimit(11.f,15.5f,height*.56f));return button.getProperties().contains("timelineHeaderAction")?Font(10.5f,Font::bold):Font(jlimit(10.f,12.f,height*0.43f));}
+ // Pulse Design Bridge labels: Figma-placed outline text (fractional position, exact coverage), as pulse::bridge::drawText.
+ void drawLabel(Graphics& g,Label& l) override {
+  if(!l.getProperties().contains("pulseFigmaText")){LookAndFeel_V4::drawLabel(g,l);return;}
+  g.fillAll(l.findColour(Label::backgroundColourId));
+  if(!l.isBeingEdited()){const float alpha=l.isEnabled()?1.f:.5f;g.setColour(l.findColour(Label::textColourId).withMultipliedAlpha(alpha));
+   pulse::bridge::fillText(g,l.getText(),getLabelFont(l),l.getBorderSize().subtractedFrom(l.getLocalBounds()).toFloat(),l.getJustificationType(),l.getMinimumHorizontalScale()>0.f?l.getMinimumHorizontalScale():.8f);}
+  g.setColour(l.findColour(Label::outlineColourId));g.drawRect(l.getLocalBounds());}
  void drawButtonText(Graphics& g,TextButton& b,bool over,bool down) override {
   // Approved control style on existing pages (pulse::approvedui::styleTree): rounded outline button, larger text.
   if(b.getProperties().contains("pulseApprovedPill")&&!b.getButtonText().containsChar('\n')){g.setColour(PulseTheme::text.withAlpha(b.isEnabled()?1.f:.45f));g.setFont(getTextButtonFont(b,b.getHeight()));
@@ -54,7 +61,7 @@ public:
    g.setColour(state==0?pulse::look::c(0xff7b858f):state==1?pulse::look::c(0xffe8f5d8):pulse::look::c(0xff8a939c));g.setFont(Font(jlimit(9.f,11.f,b.getHeight()*.55f),state==1?Font::bold:Font::plain));
    g.drawFittedText(state==0?String("+ Insert"):b.getButtonText(),b.getLocalBounds().reduced(state==1?6:4,0),Justification::centred,1,.8f);return;}
   auto text=b.getButtonText();
-  if(b.getProperties().contains("pulseFigma")){pulse::bridge::paintStripButtonText(g,b.getLocalBounds(),text,b.getToggleState(),b.isEnabled());return;}
+  if(b.getProperties().contains("pulseFigma")){pulse::bridge::paintStripButtonText(g,pulse::bridge::exactRect(b),text,b.getToggleState(),b.isEnabled());return;}
   if(b.getProperties().contains("pulseApproved")){const bool on=b.getToggleState();g.setColour(on&&(text=="S"||text=="R")?Colour(0xff1b1a17):on?PulseTheme::bgPrimary:PulseTheme::text.withAlpha(b.isEnabled()?.92f:.4f));
    g.setFont(PulseTheme::font(jlimit(11.f,17.5f,b.getHeight()*.68f)));g.drawText(text,b.getLocalBounds(),Justification::centred,false);return;}
   // One- or two-letter buttons (M / S / R) in narrow strips: draw centred without JUCE's side indents, which truncate them.
@@ -76,7 +83,7 @@ public:
    if(state==1){g.setColour(pulse::look::c(0xff2c3a22).brighter(over?.08f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(PulseTheme::cyan.withAlpha(.8f));g.drawRoundedRectangle(r,4.f,1.f);g.fillRoundedRectangle(r.getX()+2.f,r.getCentreY()-3.f,2.f,6.f,1.f);return;}
    g.setColour(pulse::look::c(0xff1a1d21).brighter(over?.06f:0.f));g.fillRoundedRectangle(r,4.f);g.setColour(state==3?pulse::look::c(0xfffb7185):pulse::look::c(0xffb7791f));g.drawRoundedRectangle(r,4.f,state==3?1.4f:1.f);return;
   }
-  if(b.getProperties().contains("pulseFigma")){pulse::bridge::paintStripButton(g,b.getLocalBounds(),b.getButtonText(),b.getToggleState(),over,down,b.hasKeyboardFocus(false));return;}   // Pulse Design Bridge (Figma 4:185 / 4:261 / 4:485)
+  if(b.getProperties().contains("pulseFigma")){pulse::bridge::paintStripButton(g,pulse::bridge::exactRect(b),b.getButtonText(),b.getToggleState(),over,down,b.hasKeyboardFocus(false));return;}   // Pulse Design Bridge (Figma 4:185 / 4:261 / 4:485)
   // Approved strip buttons (M / S / R): square, flat; state colours keep their meaning (solo amber, record red).
   if(b.getProperties().contains("pulseApproved")){auto r=b.getLocalBounds().toFloat().reduced(.5f);const bool on=b.getToggleState();const auto t=b.getButtonText();
    const Colour fill=on?(t=="S"?PulseTheme::solo:t=="R"?PulseTheme::record:PulseTheme::text.withAlpha(.85f)):PulseTheme::selection;

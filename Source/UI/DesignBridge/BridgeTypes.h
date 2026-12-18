@@ -20,7 +20,10 @@ struct Col {
   float mix = 0.f;            // 0 = tok, 1 = mixTok
   std::uint32_t argb = 0;     // literal colour (Graphite value for tokens, kept for the manifest)
   float alpha = 1.f;
+  std::int16_t themed = -1;   // literal of the Main Mixer frame: index of its per-theme values (Themed), or -1
 };
+// One literal colour of the design in each named theme, from the theme's own Figma frame (alpha included).
+struct Themed { std::uint32_t argb[3]; };
 struct Stop { float pos; Col c; };
 enum PaintKind : std::uint8_t { paintNone = 0, paintSolid = 1, paintLinear = 2 };
 // Linear gradients: start and end points as fractions of the shape's box (from Figma's gradient transform).

@@ -55,10 +55,11 @@ and timecode 00:00:00:00.
 ## Remaining measured differences
 
 See the evidence README for the numbers. What is left is rasterisation, not layout or colour:
-* Text: JUCE's software renderer lays every glyph out at the same size and position as Figma (text extents match to
-  1 px), but its anti-aliasing puts about 1.4 times as much ink on light-on-dark text as Figma's renderer.
-* Sub-pixel edges: Figma places some boxes on half pixels (for example the M / S / R buttons at x + 11.5); components
-  sit on whole pixels, so one anti-aliased edge column differs.
+* Text: the glyphs now sit on Figma's positions and whole-pixel baselines and are filled as outlines, so their weight
+  matches. Figma's file uses Inter 3 (its variable font has only weight and slant axes); the app bundles Inter 4.0, whose
+  spacing differs slightly (about 1 to 2 px over a long header label). Bundling Inter 3.19 would remove this; it needs a
+  font download and the owner's approval.
+* Snare / Pastor and Kick / Lead fader caps: 0.4 and 0.05 px apart, because Figma draws two different values at one height.
 * Selected strip outline (Inspector frame only): accent token, slightly brighter than the sampled #c8a7fa.
 * Readout label box: trimmed 6 px top and bottom where the fader slider reaches into it (components may not overlap);
   the text is drawn in the same place.
@@ -69,8 +70,9 @@ See the evidence README for the numbers. What is left is rasterisation, not layo
 
 `design/figma/generated/unsupported.md` is generated from the snapshot. In this snapshot: per-side stroke weights (26
 nodes). Also, by design: blur radii are used as JUCE shadow radii (approximation of Figma's Gaussian blur), inner shadows
-are drawn as an outside shadow clipped to the shape, and Midnight and Silver come from variables only (their frames were
-not extracted). Figma features not present in the Main Mixer (images, blend modes,
+are drawn as an outside shadow clipped to the shape, and the literal colours of the Midnight and
+Silver Main Mixer frames (7:1570, 7:2610) come from `design/figma/snapshot/theme-frames.json`; other pages use the
+variables and token blends. Figma features not present in the Main Mixer (images, blend modes,
 layer blur, background blur, angular / diamond gradients, variable fonts, text on path, boolean operations at run time)
 are not implemented; the generator stops on an unknown path command or degenerate gradient rather than guess.
 

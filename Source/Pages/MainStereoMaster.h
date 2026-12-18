@@ -101,7 +101,7 @@ public:
    pulse::bridge::paintStrip(g,figmaGeom,getLocalBounds(),{},false,true);
    // The Figma Master pan knob, kept for future reference (owner 2026-12-18): drawn centred, not a control, no audio effect.
    // The stereo Master has no pan or balance in the engine.
-   pulse::bridge::paintKnob(g,figmaGeom.a.pan.toFloat(),0.f,false,true);pulse::bridge::paintPanLabels(g,figmaGeom);
+   pulse::bridge::paintKnob(g,figmaGeom.knobF.isEmpty()?figmaGeom.a.pan.toFloat():figmaGeom.knobF.expanded(6.f),0.f,false,true);pulse::bridge::paintPanLabels(g,figmaGeom);
    pulse::bridge::paintMeters(g,figmaGeom,e.masterLeft.load(),e.masterRight.load(),hold.clip);
    if(grHold>.05f&&!grBar.isEmpty()){g.setColour(pulse::bridge::token(pulse::bridge::Tok::yellow));g.fillRect(grBar.withHeight((int)std::lround(juce::jlimit(0.f,1.f,grHold/12.f)*grBar.getHeight())));}   // limiter gain reduction, only while limiting
    return;}
@@ -127,11 +127,12 @@ public:
   figmaGeom=pulse::bridge::on()?pulse::bridge::stripLayout(getLocalBounds(),false,0,false,true,true,0,true):pulse::bridge::StripGeometry{};
   for(auto* x:std::array<juce::Component*,3>{&fader,&mute,&more})if(figmaGeom.ok)x->getProperties().set("pulseFigma",true);else x->getProperties().remove("pulseFigma");
   syncRange();
+  pulse::bridge::markText(title,figmaGeom.ok);pulse::bridge::markText(readout,figmaGeom.ok);
   if(figmaGeom.ok){title.setFont(pulse::bridge::font(pulse::figma::text::stripName));title.setColour(juce::Label::textColourId,pulse::bridge::resolve(pulse::figma::text::stripName.c));
    readout.setFont(pulse::bridge::font(pulse::figma::text::readout));readout.setColour(juce::Label::textColourId,pulse::bridge::resolve(pulse::figma::text::readout.c));}
   const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),false,0,false,true,true,0,false);
   title.setBounds(a.name);bar=a.bar;
-  if(figmaGeom.ok){mute.setBounds(figmaGeom.mute);more.setVisible(false);more.setBounds(0,0,0,0);}   // Figma 4:1005: M only (owner 2026-12-18); the full Master opens from its name
+  if(figmaGeom.ok){pulse::bridge::placeExact(mute,figmaGeom.muteF);more.setVisible(false);more.setBounds(0,0,0,0);}   // Figma 4:1005: M only (owner 2026-12-18); the full Master opens from its name
   else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&more});readout.setBounds(a.readout);
   fader.setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);fader.setBounds(a.fader);meter=a.meter;grBar=juce::Rectangle<int>(meter.getRight()+2,meter.getY(),3,meter.getHeight());scale={};}
  void resized()override{

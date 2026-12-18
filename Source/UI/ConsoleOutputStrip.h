@@ -30,6 +30,7 @@ public:
    readout.onTextChange=[this]{const auto t=readout.getText();gain.setValue(t.trim().startsWithIgnoreCase("-inf")?gain.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),juce::sendNotificationSync);updateReadout();};
    route.setJustificationType(juce::Justification::centred);route.setFont(PulseTheme::font(11.f));}
   readout.setVisible(a&&secFaders);route.setVisible(a&&secIo);readout.setFont(figma()?pulse::bridge::font(pulse::figma::text::readout):pulse::strip::readoutFont());readout.setColour(juce::Label::textColourId,figma()?pulse::bridge::resolve(pulse::figma::text::readout.c):PulseTheme::text.withAlpha(.82f));route.setColour(juce::Label::textColourId,PulseTheme::muted);
+  pulse::bridge::markText(readout,figma());pulse::bridge::markText(name,figma());
   name.setFont(figma()?pulse::bridge::font(pulse::figma::text::stripName):a?pulse::strip::nameFont():PulseTheme::font(11,true));name.setColour(juce::Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
   if(a){gain.getProperties().set("pulseApproved",true);}else gain.getProperties().remove("pulseApproved");
   gain.setTextBoxStyle(a?juce::Slider::NoTextBox:juce::Slider::TextBoxBelow,false,50,pulse::strip::readoutHeight);updateReadout();}
@@ -87,7 +88,7 @@ public:
   if(figmaGeom.ok)pulse::bridge::applyFaderLaw(gain);
   const auto a=figmaGeom.ok?figmaGeom.a:pulse::strip::approvedLayout(getLocalBounds(),secIo,secInserts?inserts.preferredHeight():0,false,secFaders,secMeters,0,!masterView);   // no master pan control exists: not drawn (README: do not fake)
   name.setBounds(a.name);colourBar=a.bar;route.setBounds(a.io);inserts.setBounds(a.inserts);pan.setBounds(a.pan);panLabels=a.panLabels;readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
-  if(figmaGeom.ok){mute.setBounds(figmaGeom.mute);solo.setBounds(masterView?juce::Rectangle<int>():figmaGeom.solo);}
+  if(figmaGeom.ok){pulse::bridge::placeExact(mute,figmaGeom.muteF);pulse::bridge::placeExact(solo,masterView?juce::Rectangle<float>():figmaGeom.soloF);}
   else if(masterView)pulse::strip::placeApprovedButtons(a.buttons,{&mute});else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo});
   name.setTooltip(name.getText()+(masterView?" | main output":" | stereo bus | "+destinationText())+"\nRight-click for options.");}
  void resized()override{if(style==4){layoutApproved();return;}auto r=getLocalBounds().reduced(4);const bool masterView=isMaster();sourceLine={};

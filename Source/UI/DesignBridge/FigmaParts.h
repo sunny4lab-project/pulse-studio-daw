@@ -16,7 +16,7 @@
 
 namespace pulse::bridge {
 
-inline void install() { themeTable() = {figma::themes, (int)(sizeof(figma::themes) / sizeof(figma::themes[0]))}; emToHeightRef() = figma::emToHeight; }
+inline void install() { themeTable() = {figma::themes, (int)(sizeof(figma::themes) / sizeof(figma::themes[0])), figma::themed, figma::themedCount}; emToHeightRef() = figma::emToHeight; }
 // True while the bridge draws the Main Mixer (default on; --design-bridge off for A/B checks).
 inline bool on() { static const bool once = (install(), true); juce::ignoreUnused(once); return enabled(); }
 
@@ -30,12 +30,30 @@ namespace T = pulse::figma::text;
 inline int extraHeight(bool io, int insertsHeight, bool sends, int detailHeight) { return (io ? 22 : 0) + (insertsHeight > 0 ? insertsHeight + 4 : 0) + (sends ? 24 : 0) + detailHeight; }
 inline int stripHeight(bool io, int insertsHeight, bool sends, int detailHeight) { return (int)L::bank::stripHeight + extraHeight(io, insertsHeight, sends, detailHeight); }
 
+inline bool onWholePixels(juce::Rectangle<float> r) { return r.getX() == std::floor(r.getX()) && r.getY() == std::floor(r.getY()) && r.getWidth() == std::floor(r.getWidth()) && r.getHeight() == std::floor(r.getHeight()); }
+// Right edge of the fader slider past the cap, so the cap's drop shadow (radius 5) is not cut off.
+inline float faderSpanRight() { return std::max(L::strip::fader.right(), L::strip::faderCap.right() + 5.f); }
 struct StripGeometry {
   bool ok = false;               // false: the bounds are too small for the design; the caller keeps its earlier layout
   float kx = 1.f;                // horizontal scale (strip width / design width)
   pulse::strip::Approved a;      // name, bar, io, inserts, sends, detail, pan (slider), fader (slider), meter, readout, buttons
   juce::Rectangle<int> top, knob, panL, panR, meterL, meterR, mute, solo, arm;
+  juce::Rectangle<float> knobF, muteF, soloF, armF;   // the same boxes unrounded (Figma puts M / S / R and the Master knob on half pixels)
 };
+// Places a bridged button on whole pixels around its Figma box and records the box inside it, so the look draws the
+// button exactly where Figma does (half-pixel edges included).
+inline void placeExact(juce::Component& c, juce::Rectangle<float> f) {
+  if (f.isEmpty()) { c.setBounds({}); c.getProperties().remove("pulseFigmaRect"); return; }
+  const auto r = f.getSmallestIntegerContainer();
+  c.setBounds(r);
+  c.getProperties().set("pulseFigmaRect", juce::String(f.getX() - (float)r.getX()) + " " + juce::String(f.getY() - (float)r.getY()) + " " + juce::String(f.getWidth()) + " " + juce::String(f.getHeight()));
+}
+inline juce::Rectangle<float> exactRect(const juce::Component& c) {
+  const auto v = c.getProperties()["pulseFigmaRect"].toString();
+  if (v.isEmpty()) return c.getLocalBounds().toFloat();
+  const auto t = juce::StringArray::fromTokens(v, " ", "");
+  return t.size() == 4 ? juce::Rectangle<float>(t[0].getFloatValue(), t[1].getFloatValue(), t[2].getFloatValue(), t[3].getFloatValue()) : c.getLocalBounds().toFloat();
+}
 
 // Figma boxes of the channel strip (4:117) or the master strip (4:1005) placed in `b`. Content below the colour bar is
 // bottom-aligned: extra height (optional sections) goes between the bar and the pan control.
@@ -50,7 +68,8 @@ inline StripGeometry stripLayout(juce::Rectangle<int> b, bool io, int insertsHei
   const float off = (float)(b.getHeight() - (int)L::bank::stripHeight);   // >= extra
   // Scaled position and width (text boxes, bars); centre-scaled with the design size (knob, buttons).
   auto P = [&](const Box& r, float dy) { return juce::Rectangle<float>((float)b.getX() + r.x * kx, (float)b.getY() + r.y + dy, r.w * kx, r.h).toNearestInt(); };
-  auto C = [&](const Box& r, float dy) { const float w = r.w * shrink, h = r.h * shrink; return juce::Rectangle<float>((float)b.getX() + r.cx() * kx - w * .5f, (float)b.getY() + r.cy() + dy - h * .5f, w, h).toNearestInt(); };
+  auto CF = [&](const Box& r, float dy) { const float w = r.w * shrink, h = r.h * shrink; return juce::Rectangle<float>((float)b.getX() + r.cx() * kx - w * .5f, (float)b.getY() + r.cy() + dy - h * .5f, w, h); };
+  auto C = [&](const Box& r, float dy) { return CF(r, dy).toNearestInt(); };
   const auto& top = master ? L::master::top : L::strip::top;
   const auto& name = master ? L::master::name : L::strip::name;
   const auto& bar = master ? L::master::bar : L::strip::bar;
@@ -71,11 +90,11 @@ inline StripGeometry stripLayout(juce::Rectangle<int> b, bool io, int insertsHei
     if (detailHeight > 0) s.a.detail = r.removeFromTop(detailHeight);
     if (sends) { s.a.sends = r.removeFromTop(22).reduced(0, 1); r.removeFromTop(2); }
   }
-  s.knob = C(pan, off);
+  s.knob = C(pan, off); s.knobF = CF(pan, off);
   s.a.pan = s.knob.expanded(6);   // the slider: knob plus room for its drop shadow
   s.panL = P(panL, off); s.panR = P(panR, off); s.a.panLabels = s.panL.getUnion(s.panR);
   if (faders) {
-    const float x0 = fader.x, x1 = std::max(fader.right(), cap.right());
+    const float x0 = fader.x, x1 = std::max(fader.x + faderSpanRight() - L::strip::fader.x, cap.right());
     s.a.fader = juce::Rectangle<float>((float)b.getX() + x0 * kx, (float)b.getY() + fader.y + off - cap.h * .5f, (x1 - x0) * kx, fader.h + cap.h).toNearestInt();
   }
   if (meters) { s.meterL = P(mL, off); s.meterR = P(mR, off); s.a.meter = s.meterL.getUnion(s.meterR); }
@@ -83,8 +102,8 @@ inline StripGeometry stripLayout(juce::Rectangle<int> b, bool io, int insertsHei
   // The fader slider reaches half a cap below the travel, into the readout box; the label gives up the same amount at top
   // and bottom so the components do not overlap and the centred value stays where the design puts it.
   if (faders && s.a.fader.getBottom() > s.a.readout.getY()) { const int d = s.a.fader.getBottom() - s.a.readout.getY(); s.a.readout = s.a.readout.reduced(0, d); }
-  if (master) { s.mute = C(L::master::mute, off); s.a.buttons = s.mute; }
-  else { s.mute = C(L::strip::mute, off); s.solo = C(L::strip::solo, off); s.arm = C(L::strip::arm, off); s.a.buttons = s.mute.getUnion(s.arm); }
+  if (master) { s.mute = C(L::master::mute, off); s.muteF = CF(L::master::mute, off); s.a.buttons = s.mute; }
+  else { s.mute = C(L::strip::mute, off); s.solo = C(L::strip::solo, off); s.arm = C(L::strip::arm, off); s.muteF = CF(L::strip::mute, off); s.soloF = CF(L::strip::solo, off); s.armF = CF(L::strip::arm, off); s.a.buttons = s.mute.getUnion(s.arm); }
   return s;
 }
 
@@ -135,18 +154,19 @@ inline void paintMeterColumn(juce::Graphics& g, juce::Rectangle<int> trough, int
     return pulse::chrome::cache().get(key, (int)std::ceil((trough.getWidth() + 2 * m) * sc), (int)std::ceil((trough.getHeight() + 2 * m) * sc), [&](juce::Graphics& ig) {
       ig.addTransform(juce::AffineTransform::scale(sc));
       const juce::Rectangle<int> t(m, m, trough.getWidth(), trough.getHeight());
-      if (!on) paintStyle(ig, S::meterTrough, t.toFloat());
+      paintStyle(ig, S::meterTrough, t.toFloat());
       for (int k = 0; k < L::meterRule::segments; ++k) paintStyle(ig, on ? S::meterLit[k] : S::meterOff, segmentRect(t, k));
     });
   };
   const auto place = juce::AffineTransform::scale(1.f / sc).translated((float)(trough.getX() - 2), (float)(trough.getY() - 2));
-  g.drawImageTransformed(column(false).image, place);
-  if (lit > 0) {
-    juce::Graphics::ScopedSaveState keep(g);
+  // Each part of the column is drawn once (unlit above, lit below): stacking the two would lighten the gaps.
+  const auto area = trough.expanded(2);
+  if (lit <= 0) g.drawImageTransformed(column(false).image, place);
+  else {
     const auto topOf = segmentRect(trough, std::min(lit, L::meterRule::segments) - 1).getY();
     const int top = (int)std::floor(topOf);   // the row holding the segment's top edge, not the gap row above it
-    g.reduceClipRegion(juce::Rectangle<int>(trough.getX(), top, trough.getWidth(), trough.getBottom() - top));
-    g.drawImageTransformed(column(true).image, place);
+    { juce::Graphics::ScopedSaveState keep(g); if (g.reduceClipRegion(area.withBottom(top))) g.drawImageTransformed(column(false).image, place); }
+    { juce::Graphics::ScopedSaveState keep(g); if (g.reduceClipRegion(area.withTop(top))) g.drawImageTransformed(column(true).image, place); }
   }
   if (clip) { g.setColour(token(Tok::red)); g.fillRect(segmentRect(trough, L::meterRule::segments - 1)); }   // clip latch: top segment red until clicked
 }
@@ -233,7 +253,7 @@ inline constexpr int faderThumbRadius() { return (int)(L::strip::faderCap.h * .5
 // Fader: (x, y, w, h) is the travel the slider maps its value over (the component minus the cap's half height above
 // and below); `pos` is the cap centre the slider computed from the engine value.
 inline void paintFader(juce::Graphics& g, int x, int y, int w, int h, float pos, bool focused) {
-  const float span = std::max(L::strip::fader.right(), L::strip::faderCap.right()) - L::strip::fader.x;
+  const float span = faderSpanRight() - L::strip::fader.x;
   const float kx = (float)w / span;
   const auto slot = juce::Rectangle<float>((float)x + L::strip::faderSlot.x * kx, (float)y, L::strip::faderSlot.w, (float)h);
   paintCached(g, S::faderSlot, slot.toNearestInt());
@@ -262,7 +282,8 @@ inline void paintKnob(juce::Graphics& g, juce::Rectangle<float> area, float angl
   const float d = std::min(L::strip::pan.w, std::min(area.getWidth(), area.getHeight()) - 12.f);
   if (d < 8.f) return;
   const auto body = juce::Rectangle<float>(d, d).withCentre(area.getCentre());
-  paintCached(g, S::knobBody, body.toNearestInt());
+  if (onWholePixels(body)) paintCached(g, S::knobBody, body.toNearestInt());
+  else paintStyle(g, S::knobBody, body, resolve(S::knobBody.fills[0]), resolve(S::knobBody.stroke));
   const float k = d / L::strip::pan.w;
   const auto& p = L::strip::panPointer;
   juce::Path ptr;
@@ -273,17 +294,18 @@ inline void paintKnob(juce::Graphics& g, juce::Rectangle<float> area, float angl
 }
 
 // M / S / R: off, lit solo (amber), lit record (red), lit mute (light neutral, dark label).
-inline void paintStripButton(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text, bool on, bool over, bool down, bool focused) {
+inline void paintStripButton(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text, bool on, bool over, bool down, bool focused) {
   const Style& s = on && text == "S" ? S::stripButtonSolo : on && text == "R" ? S::stripButtonArm : S::stripButton;
   juce::Colour fill = on && text != "S" && text != "R" ? resolve(S::checkboxOn.fills[0].c) : resolve(s.fills[0]);
   if (over || down) fill = fill.brighter(down ? .12f : .07f);
-  paintCached(g, s, r, fill);
-  if (focused) { g.setColour(token(Tok::accent)); g.drawRoundedRectangle(r.toFloat().reduced(.5f), s.radius, 1.2f); }
+  if (onWholePixels(r)) paintCached(g, s, r.toNearestInt(), fill);
+  else paintStyle(g, s, r, fill, resolve(s.stroke));   // half-pixel Figma box: drawn in place (a cached image would be resampled)
+  if (focused) { g.setColour(token(Tok::accent)); g.drawRoundedRectangle(r.reduced(.5f), s.radius, 1.2f); }
 }
-inline void paintStripButtonText(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text, bool on, bool enabled) {
+inline void paintStripButtonText(juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text, bool on, bool enabled) {
   const bool dark = on && text != "R";
   auto colour = dark ? resolve(T::buttonLabelSolo.c) : resolve(T::buttonLabel.c);
-  drawText(g, text, T::buttonLabel, r.toFloat(), colour.withMultipliedAlpha(enabled ? 1.f : .4f));
+  drawText(g, text, T::buttonLabel, r, colour.withMultipliedAlpha(enabled ? 1.f : .4f));
 }
 
 // ---------------------------------------------------------------- header
@@ -352,7 +374,8 @@ inline void paintRailIcon(juce::Graphics& g, int kind, juce::Rectangle<float> ce
   if (on || hover || down) paintStyle(g, S::railSelected, cell, on ? juce::Colour() : resolve(S::railSelected.fills[0]).withMultipliedAlpha(.5f));
   if (focused) { g.setColour(token(Tok::accent)); g.drawRoundedRectangle(cell.reduced(1.f), S::railSelected.radius, 1.2f); }
   const auto icon = juce::Rectangle<float>(L::railRule::iconSize, L::railRule::iconSize).withCentre(cell.getCentre());
-  const auto ink = on ? token(Tok::text) : resolve(figma::icon::home_ink).brighter(hover ? .15f : 0.f);
+  // Figma draws the selected icon in the same ink as the others; the selected box (4:105) alone marks it.
+  const auto ink = resolve(figma::icon::home_ink).brighter(hover && !on ? .15f : 0.f);
   const auto knobFill = on ? resolve(S::railSelected.fills[0]) : token(Tok::toolbar);
   switch (kind) {
     case 0: figma::icon::home(g, icon, ink); break;

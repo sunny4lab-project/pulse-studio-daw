@@ -61,6 +61,7 @@ public:
   if(a&&readout.getParentComponent()==nullptr){addChildComponent(readout);readout.setJustificationType(Justification::centred);readout.setEditable(false,true,false);readout.setTooltip("Fader level. Double-click to type a value.");
    readout.onTextChange=[this]{const auto t=readout.getText();gain.setValue(t.trim().startsWithIgnoreCase("-inf")?gain.getMinimum():t.retainCharacters("+-0123456789.").getDoubleValue(),sendNotificationSync);updateReadout();};}
   readout.setVisible(a&&secFaders);readout.setFont(figma()?pulse::bridge::font(pulse::figma::text::readout):pulse::strip::readoutFont());readout.setColour(Label::textColourId,figma()?pulse::bridge::resolve(pulse::figma::text::readout.c):PulseTheme::text.withAlpha(.82f));updateReadout();
+  pulse::bridge::markText(readout,figma());pulse::bridge::markText(name,figma());
   name.setFont(figma()?pulse::bridge::font(pulse::figma::text::stripName):a?pulse::strip::nameFont():Font(10.f,Font::bold));name.setColour(Label::textColourId,a?PulseTheme::text:pulse::look::c(0xffd9e0e7));
   panText.setVisible(!a);inserts.setVisible(style>0&&(!a||secInserts));route.setVisible(!a||secIo);group.setVisible(detailed||(a&&secSends));gain.setVisible(!a||secFaders);}const pulse::InsertRack* displayRack=nullptr;std::function<void(Strip&)> onFX;
  Strip(Channel& s,int i):c(s){addChildComponent(aiBadge);addChildComponent(inserts);inserts.rack=nullptr;
@@ -251,7 +252,7 @@ public:
   if(detailed){auto d=a.detail;if(sourceChoices){source.setBounds(d.removeFromTop(22));input.setBounds(0,0,0,0);rightInput.setBounds(0,0,0,0);}else{input.setBounds(d.removeFromTop(22));rightInput.setBounds(d.removeFromTop(22));}
    role.setBounds(d.removeFromTop(22));auto knobs=d.removeFromTop(44);hp.setBounds(knobs.removeFromLeft(knobs.getWidth()/2));ratio.setBounds(knobs);auto tools=d.removeFromTop(19);lock.setBounds(tools.removeFromLeft(tools.getWidth()/2).reduced(1));apply.setBounds(tools.reduced(1));advice.setBounds(d.removeFromTop(15));}
   fx.setBounds(0,0,0,0);fx2.setBounds(0,0,0,0);pan.setBounds(a.pan);panLabels=a.panLabels;panText.setBounds({});
-  if(figmaGeom.ok){mute.setBounds(figmaGeom.mute);solo.setBounds(figmaGeom.solo);arm.setBounds(figmaGeom.arm);}else pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo,&arm});readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
+  if(figmaGeom.ok){pulse::bridge::placeExact(mute,figmaGeom.muteF);pulse::bridge::placeExact(solo,figmaGeom.soloF);pulse::bridge::placeExact(arm,figmaGeom.armF);}else{for(auto* x:{&mute,&solo,&arm})x->getProperties().remove("pulseFigmaRect");pulse::strip::placeApprovedButtons(a.buttons,{&mute,&solo,&arm});}readout.setBounds(a.readout);gain.setBounds(a.fader);approvedMeter=a.meter;
   layoutAiBadge();}
  void resized() override {
   if(style==4){layoutApproved();return;}

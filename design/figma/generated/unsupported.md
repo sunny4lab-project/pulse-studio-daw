@@ -12,6 +12,6 @@ Notes:
 * Figma blur radii are used as JUCE `DropShadow` radii; inner shadows are drawn as a shadow of the shape's outside clipped to the shape.
 * Neutral literal colours are matched to a blend of two Graphite tokens (within 2/255 per channel) so they follow the theme;
   gradient stops of machined parts (knob, fader cap, meter segments) keep their literal colours in every theme.
-* The Midnight and Silver frames were not extracted: those themes come from the Figma variables only.
+* Midnight and Silver: the Main Mixer literals come from their own frames (theme-frames.json); other pages use the Figma variables and token blends.
 * The window minimize / maximize / close glyphs are drawn in the header; the main window reports their areas to the
   operating system (Component::findControlAtPoint), so snapping and resizing stay native.

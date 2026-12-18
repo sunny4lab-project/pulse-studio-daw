@@ -220,7 +220,7 @@ public:
   if(mixerMenu.isVisible()){dividers[3]=project.getRight()+14;mixerMenu.setBounds(dividers[3]+14,h.project.getY(),150,h.project.getHeight());}
   stop.setBounds(h.stop);play.setBounds(h.play);record.setBounds(h.record);loopButton.setBounds(0,0,0,0);reset.setBounds(0,0,0,0);
   dividers[1]=h.separators[1];dividers[2]=h.separators[2];
-  for(auto* l:{time,&beat})if(l){l->setFont(B::font(T::timecode));l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,B::resolve(T::timecode.c));l->setBounds(h.timecode);}
+  for(auto* l:{time,&beat})if(l){B::markText(*l,true);l->setFont(B::font(T::timecode));l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,B::resolve(T::timecode.c));l->setBounds(h.timecode);}
   time->setVisible(!showBeats);beat.setVisible(showBeats);
   tempoMenu.setBounds(h.tempo);tempo.setFont(B::font(T::tempo));tempo.setBounds(h.tempo.withWidth(std::min(90,h.tempo.getWidth())).withSizeKeepingCentre(std::min(90,h.tempo.getWidth()),30));if(tempo.isVisible())tempo.toFront(false);
   sectionsButton.setBounds(h.sections);settings.setBounds(h.gear);
@@ -229,7 +229,7 @@ public:
  void resized()override{
   if(!title)return;
   if(pulse::bridge::on()&&pulse::bridge::headerFits(getWidth())){layoutFigma();return;}
-  figmaLayout=false;for(auto* b:{&logo,&reset,&stop,&play,&record,&loopButton,&settings,&sectionsButton,&project,&tempoMenu,&mixerMenu})b->figma=false;
+  figmaLayout=false;for(auto* b:{&logo,&reset,&stop,&play,&record,&loopButton,&settings,&sectionsButton,&project,&tempoMenu,&mixerMenu})b->figma=false;for(auto* l:{time,&beat})if(l)pulse::bridge::markText(*l,false);
   auto r=getLocalBounds().reduced(14,0);const int w=getWidth();const int H=getHeight();
   // Bridge on, narrower than the Figma header: the window still has no OS title bar, so keep the Figma window buttons
   // at their design distance from the right edge and lay the rest out to their left.

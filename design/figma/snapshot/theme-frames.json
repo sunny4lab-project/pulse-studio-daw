@@ -1,0 +1,171 @@
+{
+ "about": "Literal (unbound) paint colours of the Main Mixer theme frames, relative to the Graphite frame. Read-only extraction with the Figma plugin API, comparing the three frames node by node (same tree order). A node of 4:60 that is not listed has the same unbound paints in all three frames.",
+ "fileKey": "2P6PJve2OqNedRqRsSneHM",
+ "extracted": "2026-12-18",
+ "frames": {
+  "Graphite": "4:60",
+  "Midnight": "7:1570",
+  "Silver": "7:2610"
+ },
+ "nodeCount": 1044,
+ "midnight": "identical to Graphite (0 differing paints)",
+ "overrides": {
+  "4:66": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:71": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:81": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:84": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:85": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:86": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:87": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:90": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:91": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:93": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:95": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:97": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:98": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:99": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:101": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:102": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:103": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:104": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:107": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:108": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:109": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:110": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:112": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:113": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:114": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:116": {
+   "strokes": {
+    "Silver": "#344052"
+   }
+  },
+  "4:72": {
+   "fills": {
+    "Silver": "#344052"
+   }
+  },
+  "4:74": {
+   "fills": {
+    "Silver": "#344052"
+   }
+  },
+  "8:1072": {
+   "strokes": {
+    "Silver": "#293442"
+   }
+  },
+  "8:1074": {
+   "strokes": {
+    "Silver": "#293442"
+   }
+  }
+ },
+ "rules": [
+  {
+   "match": "nodes of 4:60 named 'Meter <n> segment <n>'",
+   "Silver": "no unbound gradient fill and no unbound stroke (only the bound variable fill)",
+   "verified": "243 lit segments, 269 paints, 0 exceptions"
+  }
+ ]
+}

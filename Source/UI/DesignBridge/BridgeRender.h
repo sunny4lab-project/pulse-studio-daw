@@ -15,7 +15,7 @@ namespace pulse::bridge {
 // ---------------------------------------------------------------- themes
 
 // Set by FigmaTheme.h (generated themes). Index 0 is Graphite.
-struct ThemeTable { const Theme* const* themes = nullptr; int count = 0; };
+struct ThemeTable { const Theme* const* themes = nullptr; int count = 0; const Themed* themed = nullptr; int themedCount = 0; };
 inline ThemeTable& themeTable() { static ThemeTable t; return t; }
 
 // Off switch for A/B comparison and benchmarks (--design-bridge off). When off, callers draw their earlier approved chrome.
@@ -28,6 +28,7 @@ struct ActiveTokens {
   std::uint32_t argb[tokenCount]{};
   juce::uint32 key[5]{};   // what the values were computed from
   int serial = 0;          // changes whenever the values change (part of cache keys)
+  int themeIndex = -1;     // the named theme in use (index in ThemeTable), or -1 for a user palette
 };
 inline ActiveTokens& activeTokens() {
   static ActiveTokens t;
@@ -40,9 +41,10 @@ inline ActiveTokens& activeTokens() {
   const auto& table = themeTable();
   const Theme* theme = table.count > 0 ? table.themes[0] : nullptr;
   bool custom = !s.legacy;
+  t.themeIndex = s.legacy && table.count > 0 ? 0 : -1;
   if (!s.legacy)
     for (int i = 0; i < table.count; ++i)
-      if (p.name == table.themes[i]->name) { theme = table.themes[i]; custom = false; }
+      if (p.name == table.themes[i]->name) { theme = table.themes[i]; custom = false; t.themeIndex = i; }
   if (theme != nullptr) std::copy(std::begin(theme->argb), std::end(theme->argb), std::begin(t.argb));
   if (custom) {   // a user palette: its own surfaces and text, the design's status colours
     auto set = [&](Tok k, juce::Colour c) { t.argb[(int)k] = c.getARGB(); };
@@ -57,6 +59,11 @@ inline juce::Colour token(Tok k) { return juce::Colour(activeTokens().argb[(int)
 inline int themeSerial() { return activeTokens().serial; }
 
 inline juce::Colour resolve(const Col& c) {
+  if (c.themed >= 0) {
+    const auto& t = activeTokens();
+    const auto& table = themeTable();
+    if (t.themeIndex >= 0 && t.themeIndex < 3 && c.themed < table.themedCount) return juce::Colour(table.themed[c.themed].argb[t.themeIndex]);
+  }
   if (c.tok < 0) return juce::Colour(c.argb);
   auto a = juce::Colour(activeTokens().argb[c.tok]);
   if (c.mixTok >= 0) a = a.interpolatedWith(juce::Colour(activeTokens().argb[c.mixTok]), c.mix);
@@ -74,11 +81,25 @@ inline juce::Font font(const Text& t, float scale = 1.f) {
 inline juce::Justification justification(const Text& t) {
   return t.align == alignCentre ? juce::Justification::centred : t.align == alignRight ? juce::Justification::centredRight : juce::Justification::centredLeft;
 }
+// Labels drawn like drawText (ConsoleLook::drawLabel): set on the bridged strip, Master and header labels.
+inline void markText(juce::Component& c, bool on) { if (on) c.getProperties().set("pulseFigmaText", true); else c.getProperties().remove("pulseFigmaText"); }
+// Outline-filled text in an unrounded box (see drawText).
+inline void fillText(juce::Graphics& g, const juce::String& s, const juce::Font& f, juce::Rectangle<float> box, juce::Justification j, float minScale = .8f) {
+  juce::GlyphArrangement ga;
+  ga.addFittedText(f, s, box.getX(), box.getY(), box.getWidth(), box.getHeight(), j, 1, minScale);
+  if (ga.getNumGlyphs() == 0) return;
+  // Figma rounds the baseline to a whole design pixel below the top of the text box (its glyph outlines confirm it for
+  // every Main Mixer text style).
+  const float base = ga.getGlyph(0).getBaselineY() - box.getY();
+  juce::Path p; ga.createPath(p);
+  g.fillPath(p, juce::AffineTransform::translation(0.f, std::round(base) - base));
+}
 // Text in its Figma box (vertically centred, as every text layer in the design is), fitted on one line.
 inline void drawText(juce::Graphics& g, const juce::String& s, const Text& t, juce::Rectangle<float> box, juce::Colour colour = {}, float scale = 1.f) {
   g.setColour(colour.isTransparent() ? resolve(t.c) : colour);
-  g.setFont(font(t, scale));
-  g.drawFittedText(s, box.toNearestInt(), justification(t), 1, .8f);
+  // Figma places text on fractional positions: lay the glyphs out in the unrounded box and fill their outlines (exact
+  // area coverage at the fractional position), instead of the glyph cache's whole-pixel placement.
+  fillText(g, s, font(t, scale), box, justification(t));
 }
 
 // ---------------------------------------------------------------- shapes

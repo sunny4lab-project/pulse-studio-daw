@@ -182,6 +182,17 @@ class Design:
         self.geometry = [(v["name"], v["values"][mode]) for v in geo["vars"]]
         self.neutral = bridge["neutralTokens"]
         self.mixes = {}
+        # Literal paints of the theme frames (design/figma/snapshot/theme-frames.json): a literal colour of the Main
+        # Mixer frame takes each named theme's own value from its Figma frame instead of a token blend.
+        tf_path = bridge["themeFrames"]
+        self.theme_frames = read_json(tf_path)
+        self.theme_frames_hash = fnv1a(js_stringify(self.theme_frames))
+        if sorted(self.theme_frames["frames"]) != sorted(self.modes):
+            raise BridgeError("theme frames %s do not match the Appearance modes %s" % (sorted(self.theme_frames["frames"]), self.modes))
+        self.themed_frame = self.theme_frames["frames"][self.modes[0]]
+        self.themed = []           # per-theme literal ARGB triples, in mode order
+        self.themed_index = {}
+        self.meter_rule = re.compile(r"^Meter \d+ segment \d+$")
         self.unsupported = {}
 
     def node(self, nid):
@@ -221,11 +232,42 @@ class Design:
         self.mixes[h] = best
         return best
 
-    def col(self, paint_or_hex, alpha=1.0, token=None, derive=True):
+    def themed_for(self, ctx, h, alpha):
+        """Index of the per-theme values of literal colour h on node ctx = (id, 'fills' | 'strokes', gradient), or None
+        when the node is not in the theme frames."""
+        if ctx is None:
+            return None
+        nid, kind, gradient = ctx
+        if self.frame_of.get(nid) != self.themed_frame:
+            return None
+        n = self.node(nid)
+        ov = self.theme_frames["overrides"].get(nid, {}).get(kind, {})
+        vals = []
+        for m in self.modes:
+            if m in ov:
+                v = argb(ov[m], alpha)
+            elif m == "Silver" and self.meter_rule.match(n["name"]) and (gradient or kind == "strokes"):
+                v = "0x00000000u"
+            else:
+                v = argb(h, alpha)
+            vals.append(v)
+        key = tuple(vals)
+        if key not in self.themed_index:
+            self.themed_index[key] = len(self.themed)
+            self.themed.append(key)
+        return self.themed_index[key]
+
+    def col(self, paint_or_hex, alpha=1.0, token=None, derive=True, ctx=None):
         """C++ Col initialiser."""
         h = paint_or_hex
         if token:
             return "{%d, -1, 0.f, %s, %s}" % (TOKENS.index(token), argb(h, 1.0), num(alpha))
+        t = self.themed_for(ctx, h, alpha)
+        if t is not None:
+            return self._col(h, alpha, derive)[:-1] + ", %d}" % t
+        return self._col(h, alpha, derive)
+
+    def _col(self, h, alpha, derive):
         m = self.mix_for(h) if derive else None
         if m:
             _, a, b, t = m
@@ -234,12 +276,12 @@ class Design:
             return "{%d, %d, %s, %s, %s}" % (TOKENS.index(a), TOKENS.index(b), num(t), argb(h, 1.0), num(alpha))
         return "{-1, -1, 0.f, %s, 1.0f}" % argb(h, alpha)
 
-    def paint(self, p, nid, box):
+    def paint(self, p, nid, box, kind="fills"):
         op = p.get("o", 1.0)
         if p["t"] == "SOLID":
             tok = p.get("v", "")
             tok = tok[len("color/"):] if tok.startswith("color/") else None
-            return "{%d, %s, %s}" % (1, self.col(p["c"], 1.0, tok), num(op))
+            return "{%d, %s, %s}" % (1, self.col(p["c"], 1.0, tok, ctx=(nid, kind, False)), num(op))
         if p["t"] == "GRADIENT_LINEAR":
             (a, b, c), (d, e, f) = p["m"]
             det = a * e - b * d
@@ -255,7 +297,7 @@ class Design:
             stops = []
             for s in p["stops"][:8]:
                 tok = s[3][len("color/"):] if len(s) > 3 and s[3].startswith("color/") else None
-                stops.append("{%s, %s}" % (num(s[0]), self.col(s[1], s[2], tok, derive=False)))
+                stops.append("{%s, %s}" % (num(s[0]), self.col(s[1], s[2], tok, derive=False, ctx=(nid, kind, True))))
             return "{%d, {}, %s, %s, %s, %s, %s, %d, {%s}}" % (2, num(op), num(x0), num(y0), num(x1), num(y1), len(stops), ", ".join(stops))
         self.note("paint type %s (not drawn)" % p["t"], nid)
         return None
@@ -264,7 +306,7 @@ class Design:
         n = self.node(nid)
         fills = []
         for p in n.get("fills", []) or []:
-            q = self.paint(p, nid, n["box"])
+            q = self.paint(p, nid, n["box"], "fills")
             if q:
                 fills.append(q)
         if len(fills) > 2:
@@ -276,7 +318,7 @@ class Design:
             if n.get("strokeWeight") == "mixed":
                 self.note("per-side stroke weights (strokeWeight mixed; stroke not drawn)", nid)
             else:
-                q = self.paint(strokes[0], nid, n["box"])
+                q = self.paint(strokes[0], nid, n["box"], "strokes")
                 if q:
                     stroke, sw, has = q, n.get("strokeWeight", 1), "true"
                     sa = {"INSIDE": 0, "CENTER": 1, "OUTSIDE": 2}[n.get("strokeAlign", "INSIDE")]
@@ -324,7 +366,7 @@ class Design:
         tok = f.get("v", "")
         tok = tok[len("color/"):] if tok.startswith("color/") else None
         return "{%s, %s, %d, %s}" % (num(t["size"]), "true" if "Semi" in t.get("style", "") or "Bold" in t.get("style", "") else "false",
-                                     align, self.col(f["c"], f.get("o", 1.0), tok))
+                                     align, self.col(f["c"], f.get("o", 1.0), tok, ctx=(nid, "fills", False)))
 
 
 # ---------------------------------------------------------------- SVG path data -> juce::Path
@@ -389,6 +431,7 @@ def font_em_to_height(path):
 
 def header_comment(design, what):
     snaps = ", ".join("%s %s" % (os.path.basename(p), h) for p, h, _ in design.snaps)
+    snaps += ", %s %s" % (os.path.basename(design.map["themeFrames"]), design.theme_frames_hash)
     return ("// %s\n// GENERATED by tools/design-bridge/generate.py v%d from Figma file %s (%s; map %s).\n"
             "// Do not edit: change the design or design/figma/bridge-map.json and regenerate. Hand-maintained code lives\n"
             "// outside Source/UI/Generated.\n#pragma once\n") % (what, VERSION, design.file_key, snaps, design.map_hash)
@@ -410,6 +453,15 @@ def gen_tokens(D):
         vals = ", ".join(argb(D.theme[m][t]) for t in TOKENS)
         L.append("inline constexpr Theme %s{\"%s\", {%s}};" % (ident(m.lower()), m, vals))
     L.append("inline constexpr const Theme* themes[] = {" + ", ".join("&" + ident(m.lower()) for m in D.modes) + "};")
+    L.append("")
+    L.append("// Literal colours of the Main Mixer frame per theme (%s), from its Figma theme frames (%s, %s). A Col's"
+             % (", ".join(D.modes), os.path.basename(D.map["themeFrames"]), D.theme_frames_hash))
+    L.append("// `themed` indexes this table; a user palette uses the Col's token blend instead.")
+    L.append("inline constexpr int themedCount = %d;" % max(1, len(D.themed)))
+    L.append("inline constexpr Themed themed[themedCount] = {")
+    for k, t in enumerate(D.themed or [("0x00000000u",) * len(D.modes)]):
+        L.append("  {{%s}},   // %d" % (", ".join(t), k))
+    L.append("};")
     L.append("")
     L.append("// Figma 'Pulse Studio / Geometry' variables (mode \"%s\"), design pixels." % D.geometry_mode.replace("\u00d7", "x"))
     L.append("namespace geometry {")
@@ -497,9 +549,21 @@ def gen_icons(D):
                 if p["t"] == "SOLID":
                     colours[p["c"]] = colours.get(p["c"], 0) + 1
         ink = sorted(colours.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        # Each colour of the icon takes its per-theme values from the layers that use it; they must agree.
+        where = {}
+        for n in layers:
+            for kind in ("strokes", "fills"):
+                for p in n.get(kind) or []:
+                    if p["t"] == "SOLID":
+                        where.setdefault(p["c"], []).append((n["id"], kind, False))
+        def icol(c):
+            per = {D.themed_for(x, c, 1.0) for x in where.get(c, [])}
+            if len(per) > 1:
+                raise BridgeError("icon %s: colour %s differs between its layers in the theme frames" % (name, c))
+            return D.col(c, ctx=where[c][0] if where.get(c) else None)
         L.append("// %s: Figma %s \"%s\", %s x %s px, %d layer(s). ink %s." % (name, nid, fr["name"], num(fw)[:-1], num(fh)[:-1], len(layers), ink))
         L.append("inline constexpr float %s_w = %s, %s_h = %s;" % (ident(name), num(fw), ident(name), num(fh)))
-        L.append("inline constexpr Col %s_ink = %s;" % (ident(name), D.col(ink)))
+        L.append("inline constexpr Col %s_ink = %s;" % (ident(name), icol(ink)))
         body = []
         for k, n in enumerate(layers):
             ox, oy = n["box"][0] - fx, n["box"][1] - fy
@@ -514,7 +578,7 @@ def gen_icons(D):
                 L.append("inline const juce::Path& %s_fill%d() { static const juce::Path path = [] { juce::Path p; p.setUsingNonZeroWinding(%s); %s return p; }(); return path; }"
                          % (ident(name), k, "false" if rule == "true" else "true", " ".join(code)))
                 c = fills[0]["c"]
-                colour = "ink" if c == ink else "second.isTransparent() ? resolve(Col%s) : second" % D.col(c)
+                colour = "ink" if c == ink else "second.isTransparent() ? resolve(Col%s) : second" % icol(c)
                 body.append("  fillLayer(g, %s_fill%d(), t, %s);" % (ident(name), k, colour))
             if strokes:
                 if n.get("strokeAlign", "CENTER") != "CENTER":
@@ -527,7 +591,7 @@ def gen_icons(D):
                 cap = {"ROUND": "juce::PathStrokeType::rounded", "SQUARE": "juce::PathStrokeType::square"}.get(n.get("strokeCap"), "juce::PathStrokeType::butt")
                 join = {"ROUND": "juce::PathStrokeType::curved", "BEVEL": "juce::PathStrokeType::beveled"}.get(n.get("strokeJoin"), "juce::PathStrokeType::mitered")
                 c = strokes[0]["c"]
-                colour = "ink" if c == ink else "second.isTransparent() ? resolve(Col%s) : second" % D.col(c)
+                colour = "ink" if c == ink else "second.isTransparent() ? resolve(Col%s) : second" % icol(c)
                 body.append("  strokeLayer(g, %s_stroke%d(), t, %s, %s, %s, %s);" % (ident(name), k, num(n["strokeWeight"]), join, cap, colour))
         L.append("// Draws the icon fitted and centred in r. ink: the icon's main colour; second: its other colour (default: the design's).")
         L.append("inline void %s(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour ink, juce::Colour second = {}) {" % ident(name))
@@ -739,7 +803,7 @@ def gen_unsupported(D):
           "* Figma blur radii are used as JUCE `DropShadow` radii; inner shadows are drawn as a shadow of the shape's outside clipped to the shape.",
           "* Neutral literal colours are matched to a blend of two Graphite tokens (within 2/255 per channel) so they follow the theme;",
           "  gradient stops of machined parts (knob, fader cap, meter segments) keep their literal colours in every theme.",
-          "* The Midnight and Silver frames were not extracted: those themes come from the Figma variables only.",
+          "* Midnight and Silver: the Main Mixer literals come from their own frames (theme-frames.json); other pages use the Figma variables and token blends.",
           "* The window minimize / maximize / close glyphs are drawn in the header; the main window reports their areas to the",
           "  operating system (Component::findControlAtPoint), so snapping and resizing stay native.",
           ""]
@@ -767,12 +831,13 @@ def generate():
     bridge = read_json("design/figma/bridge-map.json")
     D = Design(bridge)
     D.map_hash = fnv1a(js_stringify(bridge))
-    files = [
-        ("Source/UI/Generated/FigmaTokens.h", gen_tokens(D)),
-        ("Source/UI/Generated/FigmaStyles.h", gen_styles(D)),
-        ("Source/UI/Generated/FigmaIcons.h", gen_icons(D)),
-    ]
+    styles, icons = gen_styles(D), gen_icons(D)
     layout, boxes, bank = gen_layout(D)
+    files = [   # tokens last: they hold the per-theme literal table the other files index
+        ("Source/UI/Generated/FigmaTokens.h", gen_tokens(D)),
+        ("Source/UI/Generated/FigmaStyles.h", styles),
+        ("Source/UI/Generated/FigmaIcons.h", icons),
+    ]
     files.append(("Source/UI/Generated/FigmaLayout.h", layout))
     files.append(("Source/UI/Generated/FigmaComponentMap.h", gen_component_map(D)))
     scan_unsupported(D)
