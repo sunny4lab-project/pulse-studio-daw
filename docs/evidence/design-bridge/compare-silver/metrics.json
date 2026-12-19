@@ -9,19 +9,19 @@
    "label": "before",
    "capture": "appearance-silver.png",
    "whole": {
-    "mean": 14.47,
-    "over32": 11.22,
-    "coarse": 10.34,
-    "blocks24": 14.31,
-    "edgeIoU": 51.4
+    "mean": 14.41,
+    "over32": 11.18,
+    "coarse": 10.29,
+    "blocks24": 14.18,
+    "edgeIoU": 50.5
    },
    "regions": {
     "header": {
-     "mean": 18.88,
-     "over32": 18.21,
-     "coarse": 13.02,
-     "blocks24": 19.38,
-     "edgeIoU": 55.8
+     "mean": 18.67,
+     "over32": 17.94,
+     "coarse": 12.82,
+     "blocks24": 19.06,
+     "edgeIoU": 55.9
     },
     "rail": {
      "mean": 6.31,
@@ -31,24 +31,24 @@
      "edgeIoU": 87.8
     },
     "strips": {
-     "mean": 22.33,
+     "mean": 22.3,
      "over32": 19.21,
-     "coarse": 15.6,
-     "blocks24": 21.51,
-     "edgeIoU": 57.6
+     "coarse": 15.58,
+     "blocks24": 21.4,
+     "edgeIoU": 57.4
     },
     "master": {
-     "mean": 21.3,
-     "over32": 16.35,
-     "coarse": 15.96,
+     "mean": 21.23,
+     "over32": 16.32,
+     "coarse": 15.91,
      "blocks24": 18.85,
-     "edgeIoU": 47.6
+     "edgeIoU": 47.5
     },
     "sections": {
-     "mean": 34.6,
-     "over32": 15.42,
-     "coarse": 27.13,
-     "blocks24": 53.81,
+     "mean": 34.16,
+     "over32": 15.17,
+     "coarse": 26.69,
+     "blocks24": 53.73,
      "edgeIoU": 14.9
     }
    }
@@ -57,19 +57,19 @@
    "label": "bridge",
    "capture": "appearance-silver.png",
    "whole": {
-    "mean": 0.93,
-    "over32": 0.5,
-    "coarse": 0.52,
+    "mean": 0.69,
+    "over32": 0.15,
+    "coarse": 0.46,
     "blocks24": 0.0,
-    "edgeIoU": 93.7
+    "edgeIoU": 93.8
    },
    "regions": {
     "header": {
-     "mean": 2.38,
-     "over32": 2.53,
-     "coarse": 0.54,
+     "mean": 0.64,
+     "over32": 0.42,
+     "coarse": 0.28,
      "blocks24": 0.0,
-     "edgeIoU": 98.7
+     "edgeIoU": 99.2
     },
     "rail": {
      "mean": 0.79,
@@ -79,25 +79,25 @@
      "edgeIoU": 98.2
     },
     "strips": {
-     "mean": 0.89,
-     "over32": 0.46,
-     "coarse": 0.44,
+     "mean": 0.73,
+     "over32": 0.17,
+     "coarse": 0.37,
      "blocks24": 0.0,
-     "edgeIoU": 93.1
+     "edgeIoU": 93.2
     },
     "master": {
-     "mean": 0.79,
-     "over32": 0.45,
-     "coarse": 0.39,
+     "mean": 0.6,
+     "over32": 0.11,
+     "coarse": 0.32,
      "blocks24": 0.0,
-     "edgeIoU": 92.2
+     "edgeIoU": 92.5
     },
     "sections": {
-     "mean": 1.73,
-     "over32": 1.91,
-     "coarse": 0.4,
+     "mean": 0.6,
+     "over32": 0.22,
+     "coarse": 0.19,
      "blocks24": 0.0,
-     "edgeIoU": 98.9
+     "edgeIoU": 99.3
     }
    }
   }

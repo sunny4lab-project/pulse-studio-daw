@@ -1,5 +1,7 @@
 # Changelog
 
+**2026-12-19 — Design Bridge** at `cbd0919`. Changed: the bundled typeface is Inter 3.19, the version the Figma design uses, as released by rsms/inter (was an Inter 4.0 subset); it applies to every page. Added: the Windows build and installer ship the font licences; `testApprovedUi` checks text widths against Figma ([evidence](evidence/design-bridge/README.md)).
+
 **2026-12-18 — Design Bridge** at `5fa74e4`. Changed (bridge on): text drawn from outlines at Figma's positions and baselines; M / S / R and the Master knob on Figma's half-pixel boxes; Midnight and Silver literals from their own Figma frames (`theme-frames.json`); selected rail icon in Figma's ink; fader cap shadow not clipped; meter gaps drawn once. No engine change.
 
 **2026-12-18 — Design Bridge design freeze** at `b272bde`. Changed (Main Mixer, bridge on): the Master shows Figma's pan knob (inactive, reserved, no audio effect) and M only, its name opens the full Master; the header draws Figma's window buttons and the main window drops the OS title bar (`findControlAtPoint` keeps move, snap and resize native); no engine dot; no "View options" row in the Main Mixer Sections menu (right-click Sections for the view actions); fader caps at Figma's positions (position law only, values in dB); meter tops, project and tempo chevrons at Figma's offsets. Added `tools/design-bridge/fader-law.py`. No engine change.

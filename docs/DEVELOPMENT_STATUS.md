@@ -1,5 +1,7 @@
 # Development status
 
+**2026-12-19 — Design Bridge** at `cbd0919`: Inter 3.19 bundled; Figma mean difference 1.04 Graphite, 0.79 Midnight, 0.69 Silver. Local build: ctest and ASIO passed; native groups 167/168 in the build run (`testTempoTransitions`), then 168/168 in four reruns of the same executable and with the bridge off ([evidence](evidence/design-bridge/README.md)).
+
 **2026-12-18 — Design Bridge** at `5fa74e4`: Figma mean difference 1.28 Graphite, 1.03 Midnight, 0.93 Silver (was 1.76 / 1.51 / 1.76 at `b272bde`). Local build: ctest, ASIO and 168/168 native groups with the bridge on and off; performance within noise ([evidence](evidence/design-bridge/README.md)). Exe `ED6C733E...0C8E`. Submitted for Codex verification and owner approval.
 
 **2026-12-18 — Design Bridge design freeze** at `b272bde` (owner rule: the Main Mixer exactly as Figma 4:60, nothing added or changed without approval). The seven differences listed at `18df710` now follow Figma (see [DESIGN_BRIDGE.md](DESIGN_BRIDGE.md#design-freeze-owner-2026-12-18)). Local build: ctest, ASIO and 168/168 native groups with the bridge on and off; click-to-engine probe 0 mismatches; Figma mean difference 3.88 → 1.76 (Graphite), edge overlap 89.9 → 96.2 %; CPU and callback timing unchanged ([evidence](evidence/design-bridge/README.md)). Exe `D0D12B77...69D7`. Waiting for Codex verification and owner approval before other screens.
